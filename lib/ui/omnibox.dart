@@ -62,32 +62,36 @@ class _OmniboxPageState extends State<OmniboxPage> {
             Container(
               height: 64,
               padding: const EdgeInsets.symmetric(horizontal: 6),
-              decoration: BoxDecoration(
-                gradient: widget.secure ? AppTheme.secureGradient : null,
-                color: widget.secure ? null : context.bar,
-              ),
+              decoration: BoxDecoration(color: context.bar),
               child: Row(
                 children: [
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.arrow_back_rounded, color: widget.secure ? Colors.white : null),
+                    icon: const Icon(Icons.arrow_back_rounded),
                   ),
                   Expanded(
                     child: Container(
                       height: 44,
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       decoration: BoxDecoration(
-                        color: widget.secure ? Colors.white : context.pill,
+                        color: context.pill,
                         borderRadius: BorderRadius.circular(22),
                       ),
-                      child: TextField(
+                      child: Row(
+                        children: [
+                          if (widget.secure) ...[
+                            const Icon(Icons.shield_rounded, size: 18, color: AppTheme.teal),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: TextField(
                         controller: _text,
                         autofocus: true,
                         keyboardType: TextInputType.url,
                         textInputAction: TextInputAction.go,
                         autocorrect: false,
                         enableSuggestions: false,
-                        style: const TextStyle(fontSize: 16),
+                        style: TextStyle(fontSize: 16, color: context.colors.onSurface),
                         decoration: InputDecoration(
                           border: InputBorder.none,
                           hintText: widget.secure ? 'Search privately' : 'Search or type address',
@@ -95,13 +99,16 @@ class _OmniboxPageState extends State<OmniboxPage> {
                           contentPadding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                         onSubmitted: _go,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                   if (input.isNotEmpty)
                     IconButton(
                       onPressed: _text.clear,
-                      icon: Icon(Icons.close_rounded, color: widget.secure ? Colors.white : null),
+                      icon: const Icon(Icons.close_rounded),
                     ),
                 ],
               ),

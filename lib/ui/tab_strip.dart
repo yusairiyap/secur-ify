@@ -8,18 +8,25 @@ import '../core/theme.dart';
 import 'actions.dart';
 import 'widgets.dart';
 
-/// Chrome-style row of tabs across the top of the window on tablets.
+/// Chrome-style row of tabs above a pane, on tablets. Every pane has its own.
 ///
-/// - Tap a tab to show it (or jump to the pane that already shows it).
+/// - Tap a tab to show it in this pane.
 /// - Tap the open tab again, right-click, or long-press without moving for its menu.
-/// - Long-press and drag along the strip to reorder, or onto a pane to show it there.
+/// - Long-press and drag along the strip to reorder, or onto another pane or
+///   another pane's strip to move it there.
 class TabStrip extends StatefulWidget {
-  const TabStrip({super.key});
+  const TabStrip({super.key, required this.paneId});
+
+  final String paneId;
 
   static const double height = 44;
 
   static Color background(BuildContext context) =>
       context.isDark ? const Color(0xFF0D0F13) : const Color(0xFFE6E9F0);
+
+  /// Whether panes show a tab strip (tablets, unless turned off in settings).
+  static bool shown(BuildContext context) =>
+      Breakpoints.isTablet(context) && Scope.of(context).settings.tabStrip;
 
   @override
   State<TabStrip> createState() => _TabStripState();
@@ -51,13 +58,16 @@ class _TabStripState extends State<TabStrip> {
   @override
   Widget build(BuildContext context) {
     final browser = Scope.of(context).browser;
-    final active = browser.focusedTab.id;
-    final shown = browser.paneTabs.values.toSet();
-    final paneNumbers = {
-      for (final (i, pane) in browser.panes.indexed) browser.paneTabs[pane]: i + 1,
-    };
+    // Rebuild whenever tabs change (a const widget isn't rebuilt by its parent).
+    return ListenableBuilder(listenable: browser, builder: (context, _) => _build(context, browser));
+  }
+
+  Widget _build(BuildContext context, BrowserModel browser) {
+    final pane = widget.paneId;
+    final list = browser.tabsIn(pane);
+    final active = browser.paneTabs[pane];
     _keys.removeWhere((id, _) => browser.tabById(id) == null);
-    _revealActive(active);
+    if (active != null) _revealActive(active);
     final fg = context.colors.onSurfaceVariant;
     return Container(
       height: TabStrip.height,
@@ -66,7 +76,7 @@ class _TabStripState extends State<TabStrip> {
       child: LayoutBuilder(
         builder: (context, box) {
           const trailing = 96.0;
-          final count = browser.tabs.length;
+          final count = list.length;
           final width = ((box.maxWidth - trailing) / count).clamp(112.0, 220.0);
           return Row(
             children: [
@@ -76,27 +86,26 @@ class _TabStripState extends State<TabStrip> {
                   scrollDirection: Axis.horizontal,
                   itemCount: count,
                   itemBuilder: (context, i) {
-                    final tab = browser.tabs[i];
+                    final tab = list[i];
                     return _StripTab(
                       key: _keys.putIfAbsent(tab.id, GlobalKey.new),
                       browser: browser,
+                      paneId: pane,
                       tab: tab,
-                      index: i,
                       width: width,
                       active: tab.id == active,
-                      paneNumber: browser.multiPane && shown.contains(tab.id) ? paneNumbers[tab.id] : null,
                     );
                   },
                 ),
               ),
               IconButton(
                 tooltip: 'New tab',
-                onPressed: () => browser.newTab(),
+                onPressed: () => browser.newTab(pane: pane),
                 icon: Icon(Icons.add_rounded, color: fg),
               ),
               IconButton(
                 tooltip: 'All tabs',
-                onPressed: () => openTabs(context, browser.focusedPane),
+                onPressed: () => openTabs(context, pane),
                 icon: Icon(Icons.grid_view_rounded, size: 20, color: fg),
               ),
             ],
@@ -111,30 +120,36 @@ class _StripTab extends StatelessWidget {
   const _StripTab({
     super.key,
     required this.browser,
+    required this.paneId,
     required this.tab,
-    required this.index,
     required this.width,
     required this.active,
-    this.paneNumber,
   });
 
   final BrowserModel browser;
+  final String paneId;
   final BrowserTab tab;
-  final int index;
   final double width;
   final bool active;
-  final int? paneNumber;
 
   @override
   Widget build(BuildContext context) {
     return DragTarget<String>(
       // Live reorder: as a dragged tab passes over this one, it takes this slot.
       onWillAcceptWithDetails: (d) {
-        if (d.data == tab.id || browser.tabById(d.data) == null) return false;
-        browser.moveTab(d.data, index);
+        final dragged = browser.tabById(d.data);
+        if (dragged == null || dragged.id == tab.id) return false;
+        // Same strip: reorder live. Another pane's tab: it moves here on drop.
+        if (browser.ownerOf(dragged) == paneId) browser.moveTab(dragged.id, browser.tabs.indexOf(tab));
         return true;
       },
-      onAcceptWithDetails: (_) => HapticFeedback.selectionClick(),
+      onAcceptWithDetails: (d) {
+        HapticFeedback.selectionClick();
+        final dragged = browser.tabById(d.data);
+        if (dragged == null || browser.ownerOf(dragged) == paneId) return;
+        browser.moveTab(dragged.id, browser.tabs.indexOf(tab));
+        browser.showTab(dragged.id, paneId);
+      },
       builder: (context, _, _) => LongPressDraggable<String>(
         data: tab.id,
         hapticFeedbackOnStart: true,
@@ -145,7 +160,7 @@ class _StripTab extends StatelessWidget {
           child: SizedBox(
             width: width,
             height: TabStrip.height - 6,
-            child: _TabFace(tab: tab, active: true, paneNumber: null, onClose: null, floating: true),
+            child: _TabFace(tab: tab, active: true, onClose: null, floating: true),
           ),
         ),
         childWhenDragging: SizedBox(width: width),
@@ -160,12 +175,11 @@ class _StripTab extends StatelessWidget {
           width: width,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => active ? _menu(context) : browser.selectTab(tab.id),
+            onTap: () => active ? _menu(context) : browser.selectTab(tab.id, paneId),
             onSecondaryTap: () => _menu(context),
             child: _TabFace(
               tab: tab,
               active: active,
-              paneNumber: paneNumber,
               onClose: active || width >= 140 ? () => browser.closeTab(tab.id) : null,
             ),
           ),
@@ -189,8 +203,8 @@ class _StripTab extends StatelessWidget {
         const PopupMenuItem(value: 'duplicate', child: _MenuRow(Icons.copy_all_rounded, 'Duplicate')),
         if (browser.multiPane)
           for (final (i, pane) in browser.panes.indexed)
-            if (browser.paneTabs[pane] != tab.id)
-              PopupMenuItem(value: 'pane:$pane', child: _MenuRow(Icons.view_quilt_outlined, 'Show in pane ${i + 1}')),
+            if (pane != paneId)
+              PopupMenuItem(value: 'pane:$pane', child: _MenuRow(Icons.view_quilt_outlined, 'Move to pane ${i + 1}')),
         PopupMenuItem(
           value: 'secure',
           child: _MenuRow(
@@ -200,16 +214,16 @@ class _StripTab extends StatelessWidget {
         ),
         const PopupMenuDivider(),
         const PopupMenuItem(value: 'close', child: _MenuRow(Icons.close_rounded, 'Close')),
-        if (browser.tabs.length > 1)
-          const PopupMenuItem(value: 'others', child: _MenuRow(Icons.clear_all_rounded, 'Close other tabs')),
+        if (browser.tabsIn(paneId).length > 1)
+          const PopupMenuItem(value: 'others', child: _MenuRow(Icons.clear_all_rounded, 'Close other tabs here')),
       ],
     );
     if (choice == null || !context.mounted) return;
     switch (choice) {
       case 'new':
-        final fresh = browser.newTab(secure: tab.secure, show: false);
+        final fresh = browser.newTab(secure: tab.secure, pane: paneId, show: false);
         browser.moveTab(fresh.id, browser.tabs.indexOf(tab) + 1);
-        browser.selectTab(fresh.id);
+        browser.showTab(fresh.id, paneId);
       case 'duplicate':
         browser.duplicateTab(tab.id);
       case 'secure':
@@ -217,7 +231,7 @@ class _StripTab extends StatelessWidget {
       case 'close':
         await browser.closeTab(tab.id);
       case 'others':
-        await browser.closeOtherTabs(tab.id);
+        await browser.closeOtherTabs(tab.id, paneId);
       default:
         if (choice.startsWith('pane:')) browser.showTab(tab.id, choice.substring(5));
     }
@@ -240,19 +254,17 @@ class _MenuRow extends StatelessWidget {
       );
 }
 
-/// How one tab looks in the strip. Secure tabs keep the indigo-teal look.
+/// How one tab looks in the strip. Secure tabs only add a small shield.
 class _TabFace extends StatelessWidget {
   const _TabFace({
     required this.tab,
     required this.active,
-    required this.paneNumber,
     required this.onClose,
     this.floating = false,
   });
 
   final BrowserTab tab;
   final bool active;
-  final int? paneNumber;
   final VoidCallback? onClose;
   final bool floating;
 
@@ -261,17 +273,14 @@ class _TabFace extends StatelessWidget {
     return ListenableBuilder(
       listenable: tab,
       builder: (context, _) {
-        final secure = tab.secure;
-        final onDark = secure;
-        final text = onDark ? Colors.white : (active ? context.colors.onSurface : context.colors.onSurfaceVariant);
-        final Color? fill = secure ? null : (active || floating ? context.bar : Colors.transparent);
+        final text = active ? context.colors.onSurface : context.colors.onSurfaceVariant;
+        final home = tab.showHome || tab.url.isEmpty;
         return AnimatedContainer(
           duration: const Duration(milliseconds: 160),
           margin: const EdgeInsets.only(right: 4),
           padding: const EdgeInsets.only(left: 10, right: 2),
           decoration: BoxDecoration(
-            color: fill,
-            gradient: secure ? AppTheme.secureGradient : null,
+            color: active || floating ? context.bar : Colors.transparent,
             borderRadius: floating
                 ? BorderRadius.circular(12)
                 : const BorderRadius.vertical(top: Radius.circular(12)),
@@ -279,25 +288,21 @@ class _TabFace extends StatelessWidget {
                 ? Border(right: BorderSide(color: context.colors.outlineVariant.withValues(alpha: 0.4)))
                 : null,
           ),
-          foregroundDecoration: secure && !active && !floating
-              ? BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.28),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                )
-              : null,
           child: Row(
             children: [
               SizedBox(
                 width: 16,
                 height: 16,
-                child: tab.loading && !tab.showHome
-                    ? CircularProgressIndicator(strokeWidth: 2, color: onDark ? Colors.white : context.colors.primary)
-                    : secure && (tab.showHome || tab.url.isEmpty)
-                        ? const Icon(Icons.shield_rounded, size: 16, color: Colors.white)
-                        : tab.showHome || tab.url.isEmpty
-                            ? Icon(Icons.home_rounded, size: 16, color: text)
-                            : SiteIcon(url: tab.url, bytes: tab.favicon, title: tab.title, size: 16),
+                child: tab.loading && !home
+                    ? CircularProgressIndicator(strokeWidth: 2, color: context.colors.primary)
+                    : home
+                        ? Icon(Icons.home_rounded, size: 16, color: text)
+                        : SiteIcon(url: tab.url, bytes: tab.favicon, title: tab.title, size: 16),
               ),
+              if (tab.secure) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.shield_rounded, size: 14, color: AppTheme.teal),
+              ],
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -312,16 +317,6 @@ class _TabFace extends StatelessWidget {
                   ),
                 ),
               ),
-              if (paneNumber != null)
-                Container(
-                  margin: const EdgeInsets.only(left: 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: (onDark ? Colors.white : context.colors.primary).withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text('$paneNumber', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: text)),
-                ),
               if (onClose != null)
                 SizedBox(
                   width: 30,

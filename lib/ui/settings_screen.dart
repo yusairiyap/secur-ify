@@ -263,6 +263,14 @@ class SettingsScreen extends StatelessWidget {
               subtitle: Text(s.homeBackground == null ? 'Plain' : 'Your photo'),
               onTap: () => showBackgroundSheet(context),
             ),
+            if (Breakpoints.isTablet(context))
+              SwitchListTile(
+                secondary: const Icon(Icons.tab_rounded),
+                title: const Text('Tab strip above each pane'),
+                subtitle: const Text('Chrome-style tabs on tablets. Turn off to use the tab button instead'),
+                value: s.tabStrip,
+                onChanged: (v) => s.update((s) => s.tabStrip = v),
+              ),
             SwitchListTile(
               secondary: const Icon(Icons.restore_rounded),
               title: const Text('Reopen normal tabs on start'),

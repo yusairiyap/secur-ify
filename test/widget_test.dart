@@ -1,6 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:securify/browser/browser.dart';
 import 'package:securify/browser/layout.dart';
+import 'package:securify/browser/native.dart';
+import 'package:securify/data/library.dart';
+import 'package:securify/data/settings.dart';
 import 'package:securify/core/url.dart';
 import 'package:securify/ui/split_view.dart';
 
@@ -89,5 +93,67 @@ void main() {
     for (var i = 1; i <= 6; i++) {
       expect(find.text('Pane $i'), findsOneWidget);
     }
+  });
+
+  group('tab strip per pane', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    BrowserModel make() => BrowserModel(native: NativeBrowser(), settings: Settings(), library: Library());
+
+    test('+ adds the new tab to that pane and shows it', () {
+      final b = make();
+      final tab = b.newTab(pane: 'p1');
+      expect(b.tabsIn('p1').map((t) => t.id), contains(tab.id));
+      expect(b.paneTabs['p1'], tab.id);
+    });
+
+    test('a split pane gets its own strip', () {
+      final b = make();
+      b.newTab(pane: 'p1');
+      b.splitPane('p1', Axis.horizontal);
+      final second = b.panes.last;
+      expect(b.tabsIn('p1').length, 2);
+      expect(b.tabsIn(second).length, 1);
+      b.newTab(pane: second);
+      expect(b.tabsIn(second).length, 2);
+      expect(b.tabsIn('p1').length, 2);
+    });
+
+    test('moving a tab to another pane moves it between strips', () {
+      final b = make();
+      final first = b.tabs.first;
+      b.newTab(pane: 'p1');
+      b.splitPane('p1', Axis.vertical);
+      final second = b.panes.last;
+      b.showTab(first.id, second);
+      expect(b.ownerOf(first), second);
+      expect(b.tabsIn('p1').length, 1);
+      expect(b.paneTabs['p1'], isNot(first.id));
+    });
+
+    test('duplicate sits right after the original in the same strip', () {
+      final b = make();
+      final first = b.tabs.first;
+      final copy = b.duplicateTab(first.id)!;
+      expect(b.tabs.indexOf(copy), b.tabs.indexOf(first) + 1);
+      expect(b.ownerOf(copy), 'p1');
+    });
+
+    test('reorder moves a tab', () {
+      final b = make();
+      final a = b.tabs.first;
+      final c = b.newTab(pane: 'p1');
+      b.moveTab(c.id, 0);
+      expect(b.tabs.first, c);
+      expect(b.tabs[1], a);
+    });
+
+    test('closing a pane hands its tabs to another pane', () {
+      final b = make();
+      b.splitPane('p1', Axis.horizontal);
+      final second = b.panes.last;
+      b.newTab(pane: second);
+      b.closePane(second);
+      expect(b.tabsIn('p1').length, b.tabs.length);
+    });
   });
 }

@@ -7,6 +7,7 @@ import '../core/theme.dart';
 import '../core/url.dart';
 import 'actions.dart';
 import 'home_page.dart';
+import 'tab_strip.dart';
 import 'web_tab_view.dart';
 import 'widgets.dart';
 
@@ -22,7 +23,7 @@ class PaneView extends StatelessWidget {
     final browser = Scope.of(context).browser;
     final tab = browser.tabInPane(paneId);
     return DragTarget<String>(
-      onWillAcceptWithDetails: (d) => d.data != tab.id,
+      onWillAcceptWithDetails: (d) => d.data != tab.id && browser.tabById(d.data) != null,
       onAcceptWithDetails: (d) {
         HapticFeedback.mediumImpact();
         browser.showTab(d.data, paneId);
@@ -35,6 +36,11 @@ class PaneView extends StatelessWidget {
             children: [
               Column(
                 children: [
+                  ListenableBuilder(
+                    listenable: Scope.of(context).settings,
+                    builder: (context, _) =>
+                        TabStrip.shown(context) ? TabStrip(paneId: paneId) : const SizedBox.shrink(),
+                  ),
                   PaneToolbar(paneId: paneId, tab: tab),
                   _ProgressLine(tab: tab),
                   if (tab.findOpen) FindBar(tab: tab),
@@ -114,7 +120,7 @@ class PaneToolbar extends StatelessWidget {
     final browser = scope.browser;
     final secure = tab.secure;
     final focused = browser.focusedPane == paneId && browser.multiPane;
-    final fg = secure ? Colors.white : context.colors.onSurface;
+    final fg = context.colors.onSurface;
 
     return ListenableBuilder(
       listenable: browser,
@@ -126,12 +132,11 @@ class PaneToolbar extends StatelessWidget {
             height: 56,
             padding: const EdgeInsets.symmetric(horizontal: 6),
             decoration: BoxDecoration(
-              color: secure ? null : context.bar,
-              gradient: secure ? AppTheme.secureGradient : null,
+              color: context.bar,
               border: Border(
                 bottom: BorderSide(
                   color: focused
-                      ? (secure ? AppTheme.teal : context.colors.primary)
+                      ? context.colors.primary
                       : context.colors.outlineVariant.withValues(alpha: 0.5),
                   width: focused ? 3 : 1,
                 ),
@@ -167,7 +172,7 @@ class PaneToolbar extends StatelessWidget {
                     onPressed: () => toggleSecure(context, tab),
                     icon: Icon(
                       secure ? Icons.shield_rounded : Icons.shield_outlined,
-                      color: secure ? Colors.white : context.colors.primary,
+                      color: secure ? AppTheme.teal : context.colors.primary,
                     ),
                   ),
                 if (secure && tab.created && !tab.showHome)
@@ -178,8 +183,8 @@ class PaneToolbar extends StatelessWidget {
                     onPressed: () => browser.native.tab(tab.loading ? 'stop' : 'reload', tab.id),
                     icon: Icon(tab.loading ? Icons.close_rounded : Icons.refresh_rounded, color: fg),
                   ),
-                // Tablets have the tab strip, so the tab count button is phone-only.
-                if (!Breakpoints.isTablet(context)) _TabsButton(paneId: paneId, fg: fg),
+                // With the tab strip on screen, the tab count button isn't needed.
+                if (!TabStrip.shown(context)) _TabsButton(paneId: paneId, fg: fg),
                 IconButton(
                   tooltip: 'Menu',
                   onPressed: () => openMenu(context, paneId),
@@ -209,7 +214,7 @@ class _AddressPill extends StatelessWidget {
         ? (secure ? 'Search privately' : 'Search or type address')
         : UrlUtil.host(tab.url);
     return Material(
-      color: secure ? Colors.white.withValues(alpha: 0.16) : context.pill,
+      color: context.pill,
       borderRadius: BorderRadius.circular(20),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
@@ -219,12 +224,15 @@ class _AddressPill extends StatelessWidget {
           child: Row(
             children: [
               const SizedBox(width: 12),
+              // A teal shield is the only sign of secure mode, so the bar keeps its normal look.
               Icon(
-                home
-                    ? Icons.search_rounded
-                    : (https ? Icons.lock_rounded : Icons.lock_open_rounded),
+                secure
+                    ? Icons.shield_rounded
+                    : home
+                        ? Icons.search_rounded
+                        : (https ? Icons.lock_rounded : Icons.lock_open_rounded),
                 size: 16,
-                color: home || https ? fg.withValues(alpha: 0.7) : Colors.orange,
+                color: secure ? AppTheme.teal : (home || https ? fg.withValues(alpha: 0.7) : Colors.orange),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -246,7 +254,7 @@ class _AddressPill extends StatelessWidget {
                     margin: const EdgeInsets.only(right: 8),
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
-                      color: (secure ? Colors.white : AppTheme.teal).withValues(alpha: 0.18),
+                      color: AppTheme.teal.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -254,7 +262,7 @@ class _AddressPill extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: secure ? Colors.white : AppTheme.teal,
+                        color: AppTheme.teal,
                       ),
                     ),
                   ),
@@ -299,7 +307,7 @@ class _ResetButtonState extends State<_ResetButton> with SingleTickerProviderSta
       },
       icon: RotationTransition(
         turns: CurvedAnimation(parent: _spin, curve: Curves.easeOutBack),
-        child: const Icon(Icons.cleaning_services_rounded, color: Colors.white),
+        child: const Icon(Icons.cleaning_services_rounded, color: AppTheme.teal),
       ),
     );
   }

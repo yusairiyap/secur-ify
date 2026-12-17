@@ -120,13 +120,13 @@ class _TabCard extends StatelessWidget {
             Container(
               height: 40,
               padding: const EdgeInsets.only(left: 10),
-              decoration: BoxDecoration(gradient: tab.secure ? AppTheme.secureGradient : null),
               child: Row(
                 children: [
-                  if (tab.secure)
-                    const Icon(Icons.shield_rounded, size: 16, color: Colors.white)
-                  else
-                    SiteIcon(url: tab.url, bytes: tab.favicon, title: tab.title, size: 16),
+                  SiteIcon(url: tab.url, bytes: tab.favicon, title: tab.title, size: 16),
+                  if (tab.secure) ...[
+                    const SizedBox(width: 6),
+                    const Icon(Icons.shield_rounded, size: 14, color: AppTheme.teal),
+                  ],
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -136,7 +136,7 @@ class _TabCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: tab.secure ? Colors.white : c.onSurface,
+                        color: c.onSurface,
                       ),
                     ),
                   ),
@@ -145,7 +145,7 @@ class _TabCard extends StatelessWidget {
                     iconSize: 18,
                     tooltip: 'Close tab',
                     onPressed: () => browser.closeTab(tab.id),
-                    icon: Icon(Icons.close_rounded, color: tab.secure ? Colors.white : c.onSurfaceVariant),
+                    icon: Icon(Icons.close_rounded, color: c.onSurfaceVariant),
                   ),
                 ],
               ),

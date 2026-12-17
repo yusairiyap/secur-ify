@@ -241,28 +241,20 @@ class _BrowserScreenState extends State<BrowserScreen> {
           listenable: browser,
           builder: (context, _) {
             _paneKeys.removeWhere((id, _) => !browser.paneTabs.containsKey(id));
-            // Tablets get a Chrome-style tab strip across the top.
-            final tablet = Breakpoints.isTablet(context);
-            final secureTop = !tablet && browser.tabInPane(browser.panes.first).secure;
-            final panes = SplitView(
-              node: browser.root,
-              paneKeys: _paneKeys,
-              paneBuilder: (id) => PaneView(paneId: id),
-            );
+            // Each pane draws its own tab strip on tablets (see PaneView).
+            final strip = TabStrip.shown(context);
             return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: secureTop || context.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+              value: context.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
               child: Container(
-                color: secureTop
-                    ? AppTheme.indigo
-                    : tablet
-                        ? TabStrip.background(context)
-                        : context.bar,
+                color: strip ? TabStrip.background(context) : context.bar,
                 child: SafeArea(
                   child: Container(
                     color: Theme.of(context).scaffoldBackgroundColor,
-                    child: tablet
-                        ? Column(children: [const TabStrip(), Expanded(child: panes)])
-                        : panes,
+                    child: SplitView(
+                      node: browser.root,
+                      paneKeys: _paneKeys,
+                      paneBuilder: (id) => PaneView(paneId: id),
+                    ),
                   ),
                 ),
               ),

@@ -31,6 +31,10 @@ class BrowserModel extends ChangeNotifier {
 
   /// Which tab each pane shows (pane id -> tab id).
   final Map<String, String> paneTabs = {};
+
+  /// Which pane's tab strip each tab belongs to (tab id -> pane id).
+  /// A tab on screen always belongs to the pane showing it.
+  final Map<String, String> _owner = {};
   LayoutNode root = PaneNode('p1');
   String focusedPane = 'p1';
 
@@ -79,6 +83,19 @@ class BrowserModel extends ChangeNotifier {
   }
 
   bool get multiPane => panes.length > 1;
+
+  /// The pane whose tab strip lists [tab].
+  String ownerOf(BrowserTab tab) {
+    final shown = paneOfTab(tab.id);
+    if (shown != null) return shown;
+    final owner = _owner[tab.id];
+    if (owner != null && paneTabs.containsKey(owner)) return owner;
+    return panes.first;
+  }
+
+  /// The tabs in [paneId]'s tab strip, in tab order.
+  List<BrowserTab> tabsIn(String paneId) =>
+      tabs.where((t) => ownerOf(t) == paneId).toList();
 
   bool get hasSecureTabs => tabs.any((t) => t.secure);
 
@@ -150,9 +167,11 @@ class BrowserModel extends ChangeNotifier {
 
   BrowserTab newTab({bool? secure, String? url, String? pane, bool show = true}) {
     final tab = BrowserTab(id: _newTabId(), secure: secure ?? settings.newTabsSecure);
-    final at = tabs.indexOf(focusedTab);
+    final target = pane ?? focusedPane;
+    final at = tabs.indexOf(tabInPane(target));
     tabs.insert(at < 0 ? tabs.length : at + 1, tab);
-    if (show) showTab(tab.id, pane ?? focusedPane);
+    _owner[tab.id] = target;
+    if (show) showTab(tab.id, target);
     if (url != null && url.isNotEmpty) navigate(tab, url);
     notifyListeners();
     return tab;
@@ -168,14 +187,21 @@ class BrowserModel extends ChangeNotifier {
     }
   }
 
-  /// Shows [tabId] in [paneId]. If another pane shows it, the two panes swap tabs.
+  /// Shows [tabId] in [paneId] and moves it into that pane's tab strip.
+  /// If another pane was showing it, that pane shows its next tab instead.
   void showTab(String tabId, String paneId) {
+    final tab = tabById(tabId);
+    if (tab == null) return;
     final other = paneOfTab(tabId);
     final previous = paneTabs[paneId];
-    if (other != null && other != paneId && previous != null) {
-      paneTabs[other] = previous;
+    if (other != null && other != paneId) {
+      paneTabs[other] = (_unshownTab(near: tabs.indexOf(tab), pane: other) ??
+              _addHiddenTab(tab.secure, pane: other))
+          .id;
     }
+    if (previous != null && previous != tabId) _owner[previous] = paneId;
     paneTabs[paneId] = tabId;
+    _owner[tabId] = paneId;
     focusedPane = paneId;
     notifyListeners();
   }
@@ -196,9 +222,10 @@ class BrowserModel extends ChangeNotifier {
     if (tabs.isEmpty) {
       tabs.add(BrowserTab(id: _newTabId(), secure: settings.newTabsSecure));
     }
+    _owner.remove(tabId);
     for (final pane in paneTabs.keys.toList()) {
       if (paneTabs[pane] == tabId) {
-        paneTabs[pane] = _unshownTab(near: index)?.id ?? _addHiddenTab(tab.secure).id;
+        paneTabs[pane] = (_unshownTab(near: index, pane: pane) ?? _addHiddenTab(tab.secure, pane: pane)).id;
       }
     }
     _saveOpenTabs();
@@ -212,6 +239,7 @@ class BrowserModel extends ChangeNotifier {
     }
     tabs.clear();
     paneTabs.clear();
+    _owner.clear();
     root = PaneNode('p1');
     focusedPane = 'p1';
     final fresh = BrowserTab(id: _newTabId(), secure: settings.newTabsSecure);
@@ -241,42 +269,44 @@ class BrowserModel extends ChangeNotifier {
     if (source == null) return null;
     final tab = BrowserTab(id: _newTabId(), secure: source.secure)..desktop = source.desktop;
     tabs.insert(tabs.indexOf(source) + 1, tab);
-    showTab(tab.id, paneOfTab(source.id) ?? focusedPane);
+    showTab(tab.id, ownerOf(source));
     if (!source.showHome && source.url.isNotEmpty) navigate(tab, source.url);
     _saveOpenTabs();
     notifyListeners();
     return tab;
   }
 
-  /// Closes every tab except [tabId].
-  Future<void> closeOtherTabs(String tabId) async {
-    for (final t in tabs.where((t) => t.id != tabId).toList()) {
+  /// Closes every tab in [paneId]'s strip except [tabId].
+  Future<void> closeOtherTabs(String tabId, String paneId) async {
+    for (final t in tabsIn(paneId).where((t) => t.id != tabId).toList()) {
       await closeTab(t.id);
     }
   }
 
-  /// Tapping a tab in the strip: focus the pane that already shows it,
-  /// otherwise show it in the focused pane.
-  void selectTab(String tabId) {
-    final pane = paneOfTab(tabId);
-    if (pane != null) {
-      focusPane(pane);
+  /// Tapping a tab in [paneId]'s strip shows it there.
+  void selectTab(String tabId, String paneId) {
+    if (paneTabs[paneId] == tabId) {
+      focusPane(paneId);
     } else {
-      showTab(tabId, focusedPane);
+      showTab(tabId, paneId);
     }
   }
 
-  BrowserTab? _unshownTab({int near = 0}) {
+  /// A tab that no pane shows, closest to [near]; only from [pane]'s strip when given.
+  BrowserTab? _unshownTab({int near = 0, String? pane}) {
     final shown = paneTabs.values.toSet();
-    final free = tabs.where((t) => !shown.contains(t.id)).toList();
+    final free = tabs
+        .where((t) => !shown.contains(t.id) && (pane == null || ownerOf(t) == pane))
+        .toList();
     if (free.isEmpty) return null;
     free.sort((a, b) => (tabs.indexOf(a) - near).abs().compareTo((tabs.indexOf(b) - near).abs()));
     return free.first;
   }
 
-  BrowserTab _addHiddenTab(bool secure) {
+  BrowserTab _addHiddenTab(bool secure, {String? pane}) {
     final tab = BrowserTab(id: _newTabId(), secure: secure);
     tabs.add(tab);
+    if (pane != null) _owner[tab.id] = pane;
     return tab;
   }
 
@@ -373,14 +403,8 @@ class BrowserModel extends ChangeNotifier {
     if (panes.length >= 8) return;
     final newPane = _newPaneId();
     final source = tabInPane(paneId);
-    final BrowserTab tab;
-    if (url != null) {
-      tab = BrowserTab(id: _newTabId(), secure: secure ?? source.secure);
-      tabs.add(tab);
-    } else {
-      tab = _unshownTab(near: tabs.indexOf(source)) ??
-          _addHiddenTab(secure ?? source.secure);
-    }
+    // The new pane starts with its own tab strip holding one new tab.
+    final tab = _addHiddenTab(secure ?? source.secure, pane: newPane);
     root = Layouts.split(root, paneId, newPane, axis);
     paneTabs[newPane] = tab.id;
     focusedPane = newPane;
@@ -393,6 +417,10 @@ class BrowserModel extends ChangeNotifier {
     root = Layouts.remove(root, paneId);
     paneTabs.remove(paneId);
     if (focusedPane == paneId) focusedPane = panes.first;
+    // Its tabs join the strip of the pane that's now focused.
+    for (final e in _owner.entries.toList()) {
+      if (e.value == paneId) _owner[e.key] = focusedPane;
+    }
     notifyListeners();
   }
 
@@ -407,12 +435,15 @@ class BrowserModel extends ChangeNotifier {
     }
     for (final id in keep) {
       if (!paneTabs.containsKey(id)) {
-        final tab = _unshownTab() ?? _addHiddenTab(settings.newTabsSecure);
+        final tab = _addHiddenTab(settings.newTabsSecure, pane: id);
         paneTabs[id] = tab.id;
       }
     }
     root = Layouts.build(preset, keep);
     if (!keep.contains(focusedPane)) focusedPane = keep.first;
+    for (final e in _owner.entries.toList()) {
+      if (!keep.contains(e.value)) _owner[e.key] = focusedPane;
+    }
     notifyListeners();
   }
 

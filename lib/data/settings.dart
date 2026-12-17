@@ -14,6 +14,7 @@ class Settings extends ChangeNotifier {
   String? homeBackground;
   double homeDim = 0.25;
   bool restoreTabs = true;
+  bool tabStrip = true; // tablets: a tab strip above every pane
   bool newTabsSecure = false;
   bool history = true;
 
@@ -87,6 +88,7 @@ class Settings extends ChangeNotifier {
     homeBackground = sp.getString('homeBackground');
     homeDim = sp.getDouble('homeDim') ?? homeDim;
     restoreTabs = sp.getBool('restoreTabs') ?? restoreTabs;
+    tabStrip = sp.getBool('tabStrip') ?? tabStrip;
     newTabsSecure = sp.getBool('newTabsSecure') ?? newTabsSecure;
     history = sp.getBool('history') ?? history;
     networkMode = sp.getString('networkMode') ?? networkMode;
@@ -138,6 +140,7 @@ class Settings extends ChangeNotifier {
     }
     sp.setDouble('homeDim', homeDim);
     sp.setBool('restoreTabs', restoreTabs);
+    sp.setBool('tabStrip', tabStrip);
     sp.setBool('newTabsSecure', newTabsSecure);
     sp.setBool('history', history);
     sp.setString('networkMode', networkMode);
