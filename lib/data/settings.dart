@@ -17,6 +17,7 @@ class Settings extends ChangeNotifier {
   bool tabStrip = true; // tablets: a tab strip above every pane
   bool liveResize = true; // false: dragging a divider shows an outline, resizes on release
   bool fastPages = true; // true: texture layer drawing; false: hybrid composition
+  bool highRefresh = true; // ask the screen for its fastest refresh rate (90/120 Hz)
   bool newTabsSecure = false;
   bool history = true;
 
@@ -95,6 +96,7 @@ class Settings extends ChangeNotifier {
     tabStrip = sp.getBool('tabStrip') ?? tabStrip;
     liveResize = sp.getBool('liveResize') ?? liveResize;
     fastPages = sp.getBool('fastPages') ?? fastPages;
+    highRefresh = sp.getBool('highRefresh') ?? highRefresh;
     torPerTab = sp.getBool('torPerTab') ?? torPerTab;
     newTabsSecure = sp.getBool('newTabsSecure') ?? newTabsSecure;
     history = sp.getBool('history') ?? history;
@@ -150,6 +152,7 @@ class Settings extends ChangeNotifier {
     sp.setBool('tabStrip', tabStrip);
     sp.setBool('liveResize', liveResize);
     sp.setBool('fastPages', fastPages);
+    sp.setBool('highRefresh', highRefresh);
     sp.setBool('torPerTab', torPerTab);
     sp.setBool('newTabsSecure', newTabsSecure);
     sp.setBool('history', history);

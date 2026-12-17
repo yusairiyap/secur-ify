@@ -9,6 +9,7 @@ import 'core/scope.dart';
 import 'core/startup_guard.dart';
 import 'core/theme.dart';
 import 'data/library.dart';
+import 'core/display.dart';
 import 'data/settings.dart';
 import 'ui/browser_screen.dart';
 
@@ -28,6 +29,7 @@ Future<void> main() async {
   } catch (e, st) {
     StartupGuard.record(e, st);
   }
+  Display.follow(settings);
   final browser = BrowserModel(
     native: NativeBrowser(),
     settings: settings,

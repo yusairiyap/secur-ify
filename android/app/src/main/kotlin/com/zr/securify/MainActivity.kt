@@ -1,6 +1,7 @@
 package com.zr.securify
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.DragEvent
 import android.view.View
@@ -8,6 +9,7 @@ import com.zr.securify.web.BrowserHost
 import com.zr.securify.web.TabViewFactory
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var host: BrowserHost? = null
@@ -18,6 +20,35 @@ class MainActivity : FlutterActivity() {
         h.setInitialUrl(urlFrom(intent))
         flutterEngine.platformViewsController.registry.registerViewFactory("securify/tab", TabViewFactory(h))
         host = h
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "securify/display").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "highRefresh" -> {
+                    setHighRefresh(call.arguments as? Boolean ?: true)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** Picks the fastest refresh rate at the current resolution, or lets Android choose. */
+    private fun setHighRefresh(on: Boolean) {
+        val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
+            else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        d ?: return
+        val attrs = window.attributes
+        if (on) {
+            val now = d.mode
+            val best = d.supportedModes
+                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+                .maxByOrNull { it.refreshRate } ?: return
+            attrs.preferredDisplayModeId = best.modeId
+            attrs.preferredRefreshRate = best.refreshRate
+        } else {
+            attrs.preferredDisplayModeId = 0
+            attrs.preferredRefreshRate = 0f
+        }
+        window.attributes = attrs
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

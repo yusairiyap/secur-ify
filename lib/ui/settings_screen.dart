@@ -293,6 +293,13 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (v) => s.update((s) => s.fastPages = v),
             ),
             SwitchListTile(
+              secondary: const Icon(Icons.bolt_rounded),
+              title: const Text('High refresh rate'),
+              subtitle: const Text('Use your screen\'s fastest rate, like 90 or 120 Hz. Off saves battery'),
+              value: s.highRefresh,
+              onChanged: (v) => s.update((s) => s.highRefresh = v),
+            ),
+            SwitchListTile(
               secondary: const Icon(Icons.restore_rounded),
               title: const Text('Reopen normal tabs on start'),
               subtitle: const Text('Secure tabs are never reopened'),
