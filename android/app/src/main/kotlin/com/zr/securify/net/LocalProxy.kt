@@ -26,10 +26,10 @@ object LocalProxy {
 
     val port: Int get() = server?.localPort ?: 0
 
-    @Synchronized
     /** The tab name a download thread logs in to this proxy with (Tor per tab). */
     val loginName = ThreadLocal<String?>()
 
+    @Synchronized
     fun start(): Int {
         server?.let { if (!it.isClosed) return it.localPort }
         // Downloads use HttpURLConnection, which asks this when the proxy wants a login.
