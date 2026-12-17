@@ -35,14 +35,14 @@ class HomePage extends StatelessWidget {
       builder: (context, _) {
         final photo = settings.homeBackground;
         final hasPhoto = photo != null && File(photo).existsSync();
-        final onBg = hasPhoto || tab.secure ? Colors.white : context.colors.onSurface;
+        final onBg = hasPhoto ? Colors.white : context.colors.onSurface;
         return LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 420 || constraints.maxWidth < 300;
             return Stack(
               fit: StackFit.expand,
               children: [
-                _Background(photo: hasPhoto ? photo : null, secure: tab.secure, dim: settings.homeDim),
+                _Background(photo: hasPhoto ? photo : null, dim: settings.homeDim),
                 SingleChildScrollView(
                   padding: EdgeInsets.symmetric(
                     horizontal: 20,
@@ -97,10 +97,9 @@ class HomePage extends StatelessWidget {
 }
 
 class _Background extends StatelessWidget {
-  const _Background({required this.photo, required this.secure, required this.dim});
+  const _Background({required this.photo, required this.dim});
 
   final String? photo;
-  final bool secure;
   final double dim;
 
   @override
@@ -112,19 +111,8 @@ class _Background extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Image.file(File(path), fit: BoxFit.cover, cacheWidth: width, gaplessPlayback: true),
-          ColoredBox(color: (secure ? AppTheme.indigo : Colors.black).withValues(alpha: secure ? dim + 0.25 : dim)),
+          ColoredBox(color: Colors.black.withValues(alpha: dim)),
         ],
-      );
-    }
-    if (secure) {
-      return const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF1E2063), Color(0xFF1F5C7A), Color(0xFF13806F)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
       );
     }
     final dark = context.isDark;
@@ -206,9 +194,9 @@ class _SecureCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
+        color: onBg.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+        border: Border.all(color: onBg.withValues(alpha: 0.14)),
       ),
       child: Column(
         children: [
@@ -227,15 +215,15 @@ class _SecureCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.14),
+                    color: onBg.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(icon, size: 14, color: Colors.white),
+                      Icon(icon, size: 14, color: onBg),
                       const SizedBox(width: 5),
-                      Text(label, style: const TextStyle(color: Colors.white, fontSize: 12)),
+                      Text(label, style: TextStyle(color: onBg, fontSize: 12)),
                     ],
                   ),
                 ),

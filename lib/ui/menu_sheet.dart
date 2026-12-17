@@ -22,6 +22,7 @@ class MenuSheet extends StatelessWidget {
     final library = scope.library;
     final tab = browser.tabInPane(paneId);
     final hasPage = tab.created && !tab.showHome && tab.url.startsWith('http');
+    final canBookmark = !tab.showHome && tab.url.startsWith('http');
     final tablet = Breakpoints.isTablet(context);
 
     void run(void Function() action) {
@@ -55,7 +56,12 @@ class MenuSheet extends StatelessWidget {
                 ),
                 IconButton(
                   tooltip: 'Bookmark',
-                  onPressed: hasPage ? () => run(() => library.toggleBookmark(tab.title, tab.url)) : null,
+                  onPressed: canBookmark
+                      ? () => run(() {
+                            final added = library.toggleBookmark(tab.title, tab.url);
+                            parent.toast(added ? 'Added to bookmarks' : 'Removed from bookmarks');
+                          })
+                      : null,
                   icon: Icon(library.isBookmarked(tab.url) ? Icons.star_rounded : Icons.star_outline_rounded),
                 ),
                 IconButton(

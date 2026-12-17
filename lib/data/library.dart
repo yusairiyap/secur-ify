@@ -73,14 +73,17 @@ class Library extends ChangeNotifier {
 
   bool isBookmarked(String url) => bookmarks.any((b) => b.url == url);
 
-  void toggleBookmark(String title, String url) {
-    if (isBookmarked(url)) {
+  /// Adds or removes a bookmark. Returns true when it was added.
+  bool toggleBookmark(String title, String url) {
+    final adding = !isBookmarked(url);
+    if (!adding) {
       bookmarks.removeWhere((b) => b.url == url);
     } else {
       bookmarks.insert(0, SiteLink(title.isEmpty ? url : title, url));
     }
     _write('bookmarks', bookmarks);
     notifyListeners();
+    return adding;
   }
 
   void removeBookmark(SiteLink link) {
@@ -122,13 +125,14 @@ class Library extends ChangeNotifier {
     _sp?.setStringList('openTabs', urls);
   }
 
-  /// Bookmarks first, then history, that match what you typed.
-  List<SiteLink> suggest(String text, {int max = 8}) {
+  /// Bookmarks first, then history, that match what you typed. Secure tabs
+  /// get bookmarks only: they never read history.
+  List<SiteLink> suggest(String text, {int max = 8, bool bookmarksOnly = false}) {
     final q = text.trim().toLowerCase();
     if (q.isEmpty) return bookmarks.take(max).toList();
     final seen = <String>{};
     final out = <SiteLink>[];
-    for (final link in [...bookmarks, ...history]) {
+    for (final link in [...bookmarks, if (!bookmarksOnly) ...history]) {
       if (out.length >= max) break;
       if (seen.contains(link.url)) continue;
       if (link.url.toLowerCase().contains(q) ||

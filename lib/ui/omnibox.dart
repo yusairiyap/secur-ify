@@ -51,7 +51,7 @@ class _OmniboxPageState extends State<OmniboxPage> {
   Widget build(BuildContext context) {
     final scope = Scope.of(context);
     final input = _text.text.trim();
-    final suggestions = widget.secure ? const <SiteLink>[] : scope.library.suggest(input);
+    final suggestions = scope.library.suggest(input, bookmarksOnly: widget.secure);
     final isSearch = input.isNotEmpty && UrlUtil.fromInput(input, '\u0000%s').startsWith('\u0000');
     final engineName = UrlUtil.engineName(scope.settings.searchEngine);
 
