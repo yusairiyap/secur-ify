@@ -14,6 +14,7 @@ object Prefs {
     @Volatile var textZoom = 100
     @Volatile var darkPages = false
     @Volatile var blockPopups = true
+    @Volatile var saveToPhone = true
 
     fun update(map: Map<*, *>) {
         (map["javaScript"] as? Boolean)?.let { javaScript = it }
@@ -28,6 +29,7 @@ object Prefs {
         (map["textZoom"] as? Number)?.let { textZoom = it.toInt() }
         (map["darkPages"] as? Boolean)?.let { darkPages = it }
         (map["blockPopups"] as? Boolean)?.let { blockPopups = it }
+        (map["saveToPhone"] as? Boolean)?.let { saveToPhone = it }
     }
 
     private val trackingParams = setOf(

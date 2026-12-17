@@ -1,6 +1,7 @@
 package com.zr.securify.web
 
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,9 +12,11 @@ import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.media.ThumbnailUtils
 import android.net.Uri
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import android.util.Base64
 import android.util.Size
 import android.view.View
@@ -46,10 +49,12 @@ class Downloads(private val host: BrowserHost) {
         var status: String,
     ) {
         @Volatile var cancelled = false
+        var phoneCopy = false
         fun toMap(): Map<String, Any?> = mapOf(
             "id" to id, "name" to file.name, "mime" to mime, "url" to url,
             "total" to total, "received" to received, "status" to status,
             "time" to (file.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()),
+            "phone" to phoneCopy,
         )
     }
 
@@ -150,12 +155,38 @@ class Downloads(private val host: BrowserHost) {
             }
             if (!part.renameTo(item.file)) throw java.io.IOException("could not save")
             item.status = "done"
+            if (Prefs.saveToPhone) item.phoneCopy = copyToPhone(item)
         } catch (e: Exception) {
             part.delete()
             item.status = if (item.cancelled) "cancelled" else "failed"
             if (item.cancelled) items.remove(item.id)
         }
         emit(item)
+    }
+
+    /** Copies a finished download to the phone's Download/secur-ify folder. */
+    private fun copyToPhone(item: Item): Boolean {
+        val resolver = host.activity.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, item.file.name)
+            put(MediaStore.Downloads.MIME_TYPE, item.mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/secur-ify")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = try {
+            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        return try {
+            resolver.openOutputStream(uri)?.use { out -> item.file.inputStream().use { it.copyTo(out) } }
+                ?: throw java.io.IOException("no stream")
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            true
+        } catch (e: Exception) {
+            try { resolver.delete(uri, null, null) } catch (_: Exception) {}
+            false
+        }
     }
 
     private fun emit(item: Item) {

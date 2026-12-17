@@ -40,6 +40,7 @@ class Settings extends ChangeNotifier {
   bool blockThirdPartyCookies = true;
   bool stripTrackingParams = true;
   bool blockPopups = true;
+  bool saveToPhone = true; // also copy finished downloads to the phone's Download/secur-ify folder
   bool darkPages = false;
   int textZoom = 100;
 
@@ -73,6 +74,7 @@ class Settings extends ChangeNotifier {
     'textZoom': textZoom,
     'darkPages': darkPages,
     'blockPopups': blockPopups,
+    'saveToPhone': saveToPhone,
   };
 
   Map<String, Object?> get networkMap => {
@@ -116,6 +118,7 @@ class Settings extends ChangeNotifier {
     stripTrackingParams =
         sp.getBool('stripTrackingParams') ?? stripTrackingParams;
     blockPopups = sp.getBool('blockPopups') ?? blockPopups;
+    saveToPhone = sp.getBool('saveToPhone') ?? saveToPhone;
     darkPages = sp.getBool('darkPages') ?? darkPages;
     textZoom = sp.getInt('textZoom') ?? textZoom;
     fingerprintAllTabs = sp.getBool('fingerprintAllTabs') ?? fingerprintAllTabs;
@@ -170,6 +173,7 @@ class Settings extends ChangeNotifier {
     sp.setBool('blockThirdPartyCookies', blockThirdPartyCookies);
     sp.setBool('stripTrackingParams', stripTrackingParams);
     sp.setBool('blockPopups', blockPopups);
+    sp.setBool('saveToPhone', saveToPhone);
     sp.setBool('darkPages', darkPages);
     sp.setInt('textZoom', textZoom);
     sp.setBool('fingerprintAllTabs', fingerprintAllTabs);

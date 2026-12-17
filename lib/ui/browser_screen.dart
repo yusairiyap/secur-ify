@@ -57,7 +57,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
             ..hideCurrentSnackBar()
             ..showSnackBar(
               SnackBar(
-                content: Text('Downloaded $name'),
+                content: Text(e['phone'] == true ? 'Downloaded $name to Download/secur-ify' : 'Downloaded $name'),
                 action: SnackBarAction(
                   label: 'Open',
                   onPressed: () => _browser.native.call<void>('downloadOpen', {'id': e['id']}),

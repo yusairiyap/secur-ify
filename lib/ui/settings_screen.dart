@@ -214,6 +214,13 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (v) => prefs((s) => s.blockPopups = v),
             ),
             SwitchListTile(
+              secondary: const Icon(Icons.download_done_rounded),
+              title: const Text('Save downloads to your phone'),
+              subtitle: const Text('Also puts them in Download/secur-ify, where your gallery and file apps see them'),
+              value: s.saveToPhone,
+              onChanged: (v) => prefs((s) => s.saveToPhone = v),
+            ),
+            SwitchListTile(
               secondary: const Icon(Icons.javascript_rounded),
               title: const Text('JavaScript'),
               subtitle: const Text('Most sites need it. Applies to new tabs.'),
