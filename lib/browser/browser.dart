@@ -113,7 +113,14 @@ class BrowserModel extends ChangeNotifier {
     final initial = res['initialUrl'] as String?;
     final firstWindow = res['firstWindow'] == true;
     if (firstWindow && settings.restoreTabs && library.openTabs.isNotEmpty) {
-      _restore(library.openTabs);
+      if (library.lastStartUnfinished) {
+        _ui.add({
+          'type': 'toast',
+          'text': "secur-ify didn't finish starting last time, so your tabs weren't reopened. They're in History.",
+        });
+      } else {
+        _restore(library.openTabs);
+      }
     }
     if (initial != null && initial.isNotEmpty) {
       openUrl(initial);
@@ -579,6 +586,13 @@ class BrowserModel extends ChangeNotifier {
       default:
         _ui.add(e);
     }
+  }
+
+  /// Closes every window, ends Tor and the app's process. Secure tabs are
+  /// wiped as they close.
+  Future<void> exitApp() async {
+    _saveOpenTabs();
+    await native.call<void>('exit');
   }
 
   @override

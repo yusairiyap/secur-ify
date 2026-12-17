@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:securify/browser/browser.dart';
@@ -243,6 +244,62 @@ void main() {
         expect(find.byType(PaneToolbar), findsOneWidget);
         expect(find.byType(TabStrip), name == 'tablet' ? findsOneWidget : findsNothing);
         await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    for (final (name, size) in [('tablet', Size(1280, 800)), ('phone', Size(400, 860))]) {
+      testWidgets('reopening with saved tabs still draws on a $name', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'openTabs': ['https://example.com/', 'https://news.example.org/a?b=1&c=%20d', 'https://m.example.net/'],
+          'restoreTabs': true,
+          'starting': false,
+        });
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(const MethodChannel('securify/browser'), (call) async {
+          if (call.method == 'init') {
+            return <String, Object?>{
+              'features': <String, Object?>{'multiProfile': true, 'proxyOverride': true},
+              'tor': <String, Object?>{'status': 'off', 'progress': 0, 'ready': false},
+              'firstWindow': true,
+            };
+          }
+          return null;
+        });
+        messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
+          final args = call.arguments;
+          switch (call.method) {
+            case 'create':
+              return 0;
+            case 'resize':
+              return <String, Object?>{'width': (args as Map)['width'], 'height': args['height']};
+          }
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(const MethodChannel('securify/browser'), null);
+          messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+        });
+        final settings = Settings();
+        final library = Library();
+        await tester.runAsync(() => Future.wait([settings.load(), library.load()]));
+        expect(library.openTabs.length, 3);
+        final browser = BrowserModel(native: NativeBrowser(), settings: settings, library: library);
+        await tester.pumpWidget(
+          Scope(settings: settings, library: library, browser: browser, child: const SecurifyApp()),
+        );
+        await tester.pump();
+        await tester.runAsync(browser.init);
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        expect(tester.takeException(), isNull);
+        expect(browser.tabs.length, 3);
+        expect(find.byType(PaneToolbar), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 1));
       });
     }
   });

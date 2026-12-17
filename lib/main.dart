@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'browser/browser.dart';
 import 'browser/native.dart';
 import 'core/scope.dart';
+import 'core/startup_guard.dart';
 import 'core/theme.dart';
 import 'data/library.dart';
 import 'data/settings.dart';
@@ -11,10 +14,20 @@ import 'ui/browser_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  StartupGuard.install();
+  WidgetsBinding.instance.platformDispatcher.onError = (error, stack) {
+    StartupGuard.record(error, stack);
+    return true;
+  };
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final settings = Settings();
   final library = Library();
-  await Future.wait([settings.load(), library.load()]);
+  // Never let saved data keep the app from drawing.
+  try {
+    await Future.wait([settings.load(), library.load()]).timeout(const Duration(seconds: 6));
+  } catch (e, st) {
+    StartupGuard.record(e, st);
+  }
   final browser = BrowserModel(
     native: NativeBrowser(),
     settings: settings,
@@ -28,7 +41,16 @@ Future<void> main() async {
       child: const SecurifyApp(),
     ),
   );
-  await browser.init();
+  try {
+    await browser.init();
+  } catch (e, st) {
+    StartupGuard.record(e, st);
+  }
+  // A start that ran this long without errors counts as good, so the next
+  // start reopens tabs again. A start that failed skips reopening them once.
+  Timer(const Duration(seconds: 8), () {
+    if (StartupGuard.errors == 0) library.markStarted();
+  });
 }
 
 class SecurifyApp extends StatelessWidget {

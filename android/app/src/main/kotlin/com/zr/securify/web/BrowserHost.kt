@@ -184,6 +184,17 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
                 result.success(null)
             }
             "openExternal" -> result.success(openExternal(call.argument<String>("url") ?: ""))
+            "exit" -> {
+                result.success(null)
+                // Close tabs first so secure tabs wipe their data, then end Tor,
+                // the local proxy and the whole process for a clean next start.
+                tabs.values.forEach { runCatching { it.close() } }
+                tabs.clear()
+                runCatching { TorManager.stop(activity) }
+                runCatching { LocalProxy.stop() }
+                activity.finishAndRemoveTask()
+                main.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 500)
+            }
             "newWindow" -> {
                 val intent = Intent(activity, activity.javaClass)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or

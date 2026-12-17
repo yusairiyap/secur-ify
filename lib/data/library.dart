@@ -45,8 +45,15 @@ class Library extends ChangeNotifier {
     history = _read(sp, 'history');
     shortcuts = sp.containsKey('shortcuts') ? _read(sp, 'shortcuts') : [..._defaults];
     openTabs = sp.getStringList('openTabs') ?? [];
+    lastStartUnfinished = sp.getBool('starting') ?? false;
+    await sp.setBool('starting', true);
     notifyListeners();
   }
+
+  /// True when the last start never reached [markStarted] (it failed or hung).
+  bool lastStartUnfinished = false;
+
+  void markStarted() => _sp?.setBool('starting', false);
 
   List<SiteLink> _read(SharedPreferences sp, String key) {
     final raw = sp.getString(key);

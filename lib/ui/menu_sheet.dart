@@ -176,6 +176,11 @@ class MenuSheet extends StatelessWidget {
                   label: 'Settings',
                   onTap: () => run(() => openSettings(parent)),
                 ),
+                ActionTile(
+                  icon: Icons.power_settings_new_rounded,
+                  label: 'Exit',
+                  onTap: () => run(browser.exitApp),
+                ),
               ],
             ),
           ],
