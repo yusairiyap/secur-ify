@@ -60,6 +60,7 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
     init {
         channel.setMethodCallHandler(this)
         TorManager.listeners.add(torListener)
+        Router.onProblem = { text -> main.post { emitGlobal("toast", mapOf("text" to text)) } }
     }
 
     fun emit(tabId: String, type: String, data: Map<String, Any?> = emptyMap()) {
@@ -224,7 +225,19 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
             else -> Router.Mode.DIRECT
         }
         val doh = (map["doh"] as? String)?.trim().orEmpty()
-        Router.resolver = if (doh.startsWith("https://")) DohResolver(doh) else null
+        Router.resolver = if (doh.startsWith("https://")) {
+            DohResolver(doh).apply {
+                val name = runCatching { java.net.URI(doh).host }.getOrNull() ?: doh
+                onUnreachable = {
+                    Router.report(
+                        "Encrypted DNS ($name) can't be reached on this network, so pages use your " +
+                            "phone's DNS for now. A VPN or ad blocker may be blocking it.",
+                    )
+                }
+            }
+        } else {
+            null
+        }
         Router.upstreamHost = (map["host"] as? String)?.trim().orEmpty()
         Router.upstreamPort = (map["port"] as? Number)?.toInt() ?: 0
         Router.upstreamUser = (map["user"] as? String).orEmpty()
@@ -420,6 +433,7 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
 
     fun dispose() {
         TorManager.listeners.remove(torListener)
+        Router.onProblem = null
         channel.setMethodCallHandler(null)
         tabs.values.forEach { it.close() }
         tabs.clear()

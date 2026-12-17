@@ -22,17 +22,26 @@ class DohResolver(private val endpoint: String) {
 
     private val cache = ConcurrentHashMap<String, Entry>()
 
+    /** Called when the DoH server can't be reached and the phone's DNS is used instead. */
+    @Volatile var onUnreachable: ((Exception) -> Unit)? = null
+
     fun resolve(host: String): List<InetAddress> {
         literal(host)?.let { return listOf(it) }
         val key = host.lowercase()
         val now = System.currentTimeMillis()
         cache[key]?.let { if (it.expiresAt > now) return it.addresses }
 
-        var (addresses, ttl) = query(key, TYPE_A)
-        if (addresses.isEmpty()) {
-            val v6 = query(key, TYPE_AAAA)
-            addresses = v6.first
-            ttl = v6.second
+        val (addresses, ttl) = try {
+            query(key, TYPE_A).let { a ->
+                if (a.first.isNotEmpty()) a else query(key, TYPE_AAAA)
+            }
+        } catch (e: java.io.IOException) {
+            // The DoH server can't be reached (some VPNs and ad blockers block
+            // known DoH servers). Use the phone's DNS so pages still load, and
+            // say so once in a while.
+            onUnreachable?.invoke(e)
+            val system = InetAddress.getAllByName(host).toList()
+            Pair(system, 60)
         }
         if (addresses.isEmpty()) throw java.net.UnknownHostException("DoH: no address for $host")
         val seconds = ttl.coerceIn(30, 600)
@@ -52,7 +61,8 @@ class DohResolver(private val endpoint: String) {
         connection.setRequestProperty("Accept", "application/dns-message")
         connection.useCaches = false
         try {
-            if (connection.responseCode != 200) return Pair(emptyList(), 60)
+            val code = connection.responseCode
+            if (code != 200) throw java.io.IOException("DNS server answered HTTP $code")
             val body = connection.inputStream.use { it.readBytes() }
             return parseAnswer(body, type)
         } finally {

@@ -36,7 +36,7 @@ class PrivacyInfoScreen extends StatelessWidget {
       'Encrypted DNS',
       'In Direct mode, site names are looked up over HTTPS with the provider you pick, so your network can\'t see or change them.',
       'Your network still sees which IP addresses you connect to and, usually, the site name during the encrypted handshake. '
-          'The DNS provider\'s own name is looked up once with your phone\'s DNS.',
+          'The DNS provider\'s own name is looked up once with your phone\'s DNS. If a VPN or ad blocker blocks the provider, pages fall back to your phone\'s DNS and you\'re told.',
     ),
     (
       Icons.vpn_lock_outlined,

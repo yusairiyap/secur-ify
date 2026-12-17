@@ -29,11 +29,52 @@ object Router {
      */
     @Volatile var identityEpoch = System.currentTimeMillis()
 
+    /** Gets a short, readable message when a connection can't be made (shown as a toast). */
+    @Volatile var onProblem: ((String) -> Unit)? = null
+    private val lastReported = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Reports [message] at most once every 20 seconds. */
+    fun report(message: String) {
+        val now = System.currentTimeMillis()
+        val last = lastReported[message] ?: 0L
+        if (now - last < 20_000) return
+        lastReported[message] = now
+        android.util.Log.w("Router", message)
+        onProblem?.invoke(message)
+    }
+
     fun open(host: String, port: Int): Socket {
         if (Blocklist.isBlocked(host)) {
             Blocklist.blockedCount.incrementAndGet()
             throw BlockedException(host)
         }
+        try {
+            return route(host, port)
+        } catch (e: IOException) {
+            report(explain(host, e))
+            throw e
+        }
+    }
+
+    private fun explain(host: String, e: IOException): String {
+        val why = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+        return when (mode) {
+            Mode.TOR -> if (!TorManager.isReady) {
+                "Tor is still connecting (${TorManager.progress}%). Pages load once it's ready."
+            } else {
+                "Tor couldn't reach $host: $why"
+            }
+            Mode.SOCKS -> "Your SOCKS5 proxy at $upstreamHost:$upstreamPort didn't work: $why"
+            Mode.HTTP -> "Your HTTP proxy at $upstreamHost:$upstreamPort didn't work: $why"
+            Mode.DIRECT -> if (e is java.net.UnknownHostException) {
+                "Couldn't find $host. Check the address or your connection."
+            } else {
+                "Couldn't reach $host: $why"
+            }
+        }
+    }
+
+    private fun route(host: String, port: Int): Socket {
         return when (mode) {
             Mode.DIRECT -> direct(host, port)
             Mode.TOR -> {
