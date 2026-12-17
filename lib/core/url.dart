@@ -58,9 +58,9 @@ class SearchEngines {
 class DnsProviders {
   static const Map<String, (String, String)> all = {
     'off': ('Phone default (not encrypted)', ''),
-    'quad9': ('Quad9 (no logs, blocks malware)', 'https://dns.quad9.net/dns-query'),
+    'cloudflare': ('Cloudflare (fast, default)', 'https://cloudflare-dns.com/dns-query'),
     'mullvad': ('Mullvad (no logs)', 'https://dns.mullvad.net/dns-query'),
-    'cloudflare': ('Cloudflare', 'https://cloudflare-dns.com/dns-query'),
+    'quad9': ('Quad9 (blocked on some networks)', 'https://dns.quad9.net/dns-query'),
     'adguard': ('AdGuard (blocks ads)', 'https://dns.adguard-dns.com/dns-query'),
     'google': ('Google', 'https://dns.google/dns-query'),
     'custom': ('Custom address', ''),

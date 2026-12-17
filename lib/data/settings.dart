@@ -19,7 +19,7 @@ class Settings extends ChangeNotifier {
 
   // Network (whole app)
   String networkMode = 'direct'; // direct, tor, socks, http
-  String dns = 'quad9';
+  String dns = 'cloudflare';
   String dnsCustom = '';
   String proxyHost = '';
   int proxyPort = 0;

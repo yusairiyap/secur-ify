@@ -40,6 +40,21 @@ object TorManager {
         status = "starting"
         progress = 0
         notifyChange()
+        try {
+            bind(app)
+        } catch (e: Throwable) {
+            // Never take the whole app down because Tor can't start.
+            Log.e(TAG, "Tor failed to start", e)
+            connection?.let { runCatching { app.unbindService(it) } }
+            connection = null
+            service = null
+            status = "failed"
+            notifyChange()
+            Router.report("Tor couldn't start on this device. Pages stay blocked until you pick another network mode.")
+        }
+    }
+
+    private fun bind(app: Context) {
         // Our own settings win over tor-android's defaults (SOCKS on 9050, HTTP tunnel on 8118).
         TorService.getTorrc(app).writeText(
             """

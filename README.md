@@ -9,10 +9,11 @@ per tab, split panes for tablets, and a home screen with your own photo.
 | Area | What it does |
 | --- | --- |
 | Tabs | Unlimited tabs, a tab grid with live thumbnails, close all, restore open tabs on start. Tabs keep running when you switch away. |
+| Tablet tab strip | Chrome-style tabs always on screen on tablets: tap to switch, x to close, long-press and drag to reorder (or drop on a pane to show it there), and a menu (tap the open tab or hold it) with duplicate, new tab to the right, show in pane, secure mode, close and close others. |
 | Browsing | Back, forward, reload, find in page, desktop site, downloads, file uploads, camera, mic and location prompts, full-screen video, print, share, add to home, bookmarks and history, open links in other apps. |
 | Secure mode | One tap in the toolbar turns a tab secure. A secure tab gets its own private storage, a fake location, a fingerprint shield, HTTPS only, no WebRTC leaks and no history. |
 | Reset (broom) | One tap wipes everything the site stored in that tab and gives it a new identity: new storage, new fingerprint seed, new Tor circuit. |
-| Network | Direct, Tor (built in), or your own SOCKS5 or HTTP proxy. Encrypted DNS (DNS over HTTPS) with Quad9, Mullvad, Cloudflare, AdGuard, Google or your own. Tor identity can change on a timer. |
+| Network | Direct, Tor (built in), or your own SOCKS5 or HTTP proxy. Encrypted DNS (DNS over HTTPS) with Cloudflare (default), Mullvad, Quad9, AdGuard, Google or your own. Tor identity can change on a timer. |
 | Tracker blocking | Built-in list of ad and tracker hosts, plus an optional hosts list you can load from a URL. Tracking parameters (`utm_*`, `fbclid`, `gclid` and others) are stripped from links. |
 | Split panes | 2 side by side, 2 stacked, 3 columns, 1 + 2, 2 x 2 and 3 x 2, or split any pane right or below (up to 8). Drag dividers to resize, double-tap a divider to even it out. |
 | Drag and drop | Drag a tab's icon onto another pane to show it there. Drop links or files from other apps onto a pane. Long-press a download to drag the file into another app. |

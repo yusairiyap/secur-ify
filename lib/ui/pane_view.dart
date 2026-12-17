@@ -178,7 +178,8 @@ class PaneToolbar extends StatelessWidget {
                     onPressed: () => browser.native.tab(tab.loading ? 'stop' : 'reload', tab.id),
                     icon: Icon(tab.loading ? Icons.close_rounded : Icons.refresh_rounded, color: fg),
                   ),
-                _TabsButton(paneId: paneId, fg: fg),
+                // Tablets have the tab strip, so the tab count button is phone-only.
+                if (!Breakpoints.isTablet(context)) _TabsButton(paneId: paneId, fg: fg),
                 IconButton(
                   tooltip: 'Menu',
                   onPressed: () => openMenu(context, paneId),

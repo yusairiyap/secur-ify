@@ -221,6 +221,51 @@ class BrowserModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Moves [tabId] to [toIndex] in the tab order (the tablet tab strip's drag).
+  void moveTab(String tabId, int toIndex) {
+    final tab = tabById(tabId);
+    if (tab == null) return;
+    final from = tabs.indexOf(tab);
+    final to = toIndex.clamp(0, tabs.length - 1);
+    if (from == to) return;
+    tabs
+      ..removeAt(from)
+      ..insert(to, tab);
+    _saveOpenTabs();
+    notifyListeners();
+  }
+
+  /// Opens a copy of [tabId] right after it, in the same mode, and shows it.
+  BrowserTab? duplicateTab(String tabId) {
+    final source = tabById(tabId);
+    if (source == null) return null;
+    final tab = BrowserTab(id: _newTabId(), secure: source.secure)..desktop = source.desktop;
+    tabs.insert(tabs.indexOf(source) + 1, tab);
+    showTab(tab.id, paneOfTab(source.id) ?? focusedPane);
+    if (!source.showHome && source.url.isNotEmpty) navigate(tab, source.url);
+    _saveOpenTabs();
+    notifyListeners();
+    return tab;
+  }
+
+  /// Closes every tab except [tabId].
+  Future<void> closeOtherTabs(String tabId) async {
+    for (final t in tabs.where((t) => t.id != tabId).toList()) {
+      await closeTab(t.id);
+    }
+  }
+
+  /// Tapping a tab in the strip: focus the pane that already shows it,
+  /// otherwise show it in the focused pane.
+  void selectTab(String tabId) {
+    final pane = paneOfTab(tabId);
+    if (pane != null) {
+      focusPane(pane);
+    } else {
+      showTab(tabId, focusedPane);
+    }
+  }
+
   BrowserTab? _unshownTab({int near = 0}) {
     final shown = paneTabs.values.toSet();
     final free = tabs.where((t) => !shown.contains(t.id)).toList();

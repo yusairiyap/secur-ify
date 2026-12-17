@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../core/url.dart';
 import 'pane_view.dart';
 import 'split_view.dart';
+import 'tab_strip.dart';
 
 /// The browser window: panes in their layout, plus the dialogs pages ask for.
 class BrowserScreen extends StatefulWidget {
@@ -240,19 +241,28 @@ class _BrowserScreenState extends State<BrowserScreen> {
           listenable: browser,
           builder: (context, _) {
             _paneKeys.removeWhere((id, _) => !browser.paneTabs.containsKey(id));
-            final secureTop = browser.tabInPane(browser.panes.first).secure;
+            // Tablets get a Chrome-style tab strip across the top.
+            final tablet = Breakpoints.isTablet(context);
+            final secureTop = !tablet && browser.tabInPane(browser.panes.first).secure;
+            final panes = SplitView(
+              node: browser.root,
+              paneKeys: _paneKeys,
+              paneBuilder: (id) => PaneView(paneId: id),
+            );
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: secureTop || context.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
               child: Container(
-                color: secureTop ? AppTheme.indigo : context.bar,
+                color: secureTop
+                    ? AppTheme.indigo
+                    : tablet
+                        ? TabStrip.background(context)
+                        : context.bar,
                 child: SafeArea(
                   child: Container(
                     color: Theme.of(context).scaffoldBackgroundColor,
-                    child: SplitView(
-                      node: browser.root,
-                      paneKeys: _paneKeys,
-                      paneBuilder: (id) => PaneView(paneId: id),
-                    ),
+                    child: tablet
+                        ? Column(children: [const TabStrip(), Expanded(child: panes)])
+                        : panes,
                   ),
                 ),
               ),
