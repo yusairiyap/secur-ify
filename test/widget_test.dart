@@ -7,6 +7,11 @@ import 'package:securify/data/library.dart';
 import 'package:securify/data/settings.dart';
 import 'package:securify/core/url.dart';
 import 'package:securify/ui/split_view.dart';
+import 'package:securify/core/scope.dart';
+import 'package:securify/main.dart';
+import 'package:securify/ui/pane_view.dart';
+import 'package:securify/ui/tab_strip.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   const search = 'https://duckduckgo.com/?q=%s';
@@ -155,5 +160,28 @@ void main() {
       b.closePane(second);
       expect(b.tabsIn('p1').length, b.tabs.length);
     });
+  });
+
+  group('whole app', () {
+    for (final (name, size) in [('tablet', Size(1280, 800)), ('phone', Size(400, 860))]) {
+      testWidgets('first screen draws on a $name', (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final settings = Settings();
+        final library = Library();
+        await tester.runAsync(() => Future.wait([settings.load(), library.load()]));
+        final browser = BrowserModel(native: NativeBrowser(), settings: settings, library: library);
+        await tester.pumpWidget(
+          Scope(settings: settings, library: library, browser: browser, child: const SecurifyApp()),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PaneToolbar), findsOneWidget);
+        expect(find.byType(TabStrip), name == 'tablet' ? findsOneWidget : findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
   });
 }

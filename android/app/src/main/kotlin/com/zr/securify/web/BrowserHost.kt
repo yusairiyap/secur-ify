@@ -33,6 +33,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 /**
  * The bridge between Flutter and the native browser. One per window
@@ -92,8 +93,13 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "init" -> {
-                cleanUpOldProfiles()
-                Blocklist.load(activity)
+                // Keep the first screen fast: nothing slow runs before the app answers.
+                // Old secure profiles are deleted a bit later, one at a time, and the
+                // custom blocklist file is read off the main thread.
+                main.postDelayed({ cleanUpOldProfiles() }, 2000)
+                thread(isDaemon = true, name = "blocklist-load") {
+                    runCatching { Blocklist.load(activity) }
+                }
                 call.argument<Map<*, *>>("prefs")?.let { Prefs.update(it) }
                 LocalProxy.start()
                 call.argument<Map<*, *>>("network")?.let { setNetwork(it) }
@@ -273,19 +279,29 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
     }
 
     /** Leftover secure profiles from the last run (the app was closed or killed). */
+    /**
+     * Deletes the secure profiles left from the last run. Each secure tab and each
+     * "new identity" makes a profile, so there can be hundreds. Deleting them all at
+     * once froze the app on a blank screen, so this deletes one per main-thread turn.
+     */
     private fun cleanUpOldProfiles() {
         if (cleaned || !Features.multiProfile) return
         cleaned = true
-        val store = ProfileStore.getInstance()
-        for (name in store.allProfileNames) {
-            if (name.startsWith(TabHolder.SECURE_PREFIX)) {
-                try {
-                    store.deleteProfile(name)
-                } catch (e: Exception) {
-                    // In use by another window of this run; it gets wiped when its tab closes.
-                }
+        val store = try { ProfileStore.getInstance() } catch (e: Exception) { return }
+        val inUse = tabs.values.mapNotNull { it.profile }.toSet()
+        val old = store.allProfileNames
+            .filter { it.startsWith(TabHolder.SECURE_PREFIX) && it !in inUse }
+            .toMutableList()
+        fun next() {
+            val name = old.removeFirstOrNull() ?: return
+            try {
+                store.deleteProfile(name)
+            } catch (e: Exception) {
+                // In use by another window of this run; it gets wiped when its tab closes.
             }
+            main.postDelayed({ next() }, 30)
         }
+        next()
     }
 
     // ---- Links, files, permissions, fullscreen ------------------------------

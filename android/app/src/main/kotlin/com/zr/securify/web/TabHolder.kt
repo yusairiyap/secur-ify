@@ -52,6 +52,9 @@ class TabHolder(
     var owner: Any? = null
     private var generation = 0
     private var profileName = DEFAULT_PROFILE
+
+    /** This tab's own secure profile, if it has one. */
+    val profile: String? get() = profileName.takeIf { it != DEFAULT_PROFILE }
     private var lastUrl: String? = null
     private var blockedOnPage = 0
     private val main = Handler(Looper.getMainLooper())
