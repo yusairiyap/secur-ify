@@ -174,7 +174,7 @@ class TabHolder(
     }
 
     /** Turns secure mode on or off for this tab: a new WebView in the matching profile. */
-    fun setSecure(value: Boolean) {
+    fun changeSecure(value: Boolean) {
         if (value == secure) return
         val url = currentUrl
         val old = profileName
@@ -188,7 +188,7 @@ class TabHolder(
         host.emit(id, "nav", navState())
     }
 
-    fun setDesktop(value: Boolean) {
+    fun changeDesktop(value: Boolean) {
         desktop = value
         webView?.let { applyUserAgent(it); it.reload() }
     }

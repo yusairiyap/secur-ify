@@ -148,8 +148,8 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
                 val t = tab(call) ?: return result.success(null)
                 t.clearSite(t.currentUrl) { result.success(null) }
             }
-            "setSecure" -> { tab(call)?.setSecure(call.argument<Boolean>("secure") ?: false); result.success(null) }
-            "setDesktop" -> { tab(call)?.setDesktop(call.argument<Boolean>("desktop") ?: false); result.success(null) }
+            "setSecure" -> { tab(call)?.changeSecure(call.argument<Boolean>("secure") ?: false); result.success(null) }
+            "setDesktop" -> { tab(call)?.changeDesktop(call.argument<Boolean>("desktop") ?: false); result.success(null) }
             "find" -> { tab(call)?.webView?.findAllAsync(call.argument<String>("text") ?: ""); result.success(null) }
             "findNext" -> { tab(call)?.webView?.findNext(call.argument<Boolean>("forward") ?: true); result.success(null) }
             "clearFind" -> { tab(call)?.webView?.clearMatches(); result.success(null) }

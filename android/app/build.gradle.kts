@@ -19,7 +19,12 @@ if (hasReleaseSigning) {
 
 android {
     namespace = "com.zr.securify"
-    compileSdk = flutter.compileSdkVersion
+    // tor-android needs Android 37.2 APIs to compile against.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
