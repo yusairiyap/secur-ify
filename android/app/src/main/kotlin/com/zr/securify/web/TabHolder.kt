@@ -1,0 +1,528 @@
+package com.zr.securify.web
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.webkit.ProfileStore
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebStorageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.zr.securify.net.Blocklist
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import kotlin.random.Random
+
+/**
+ * One browser tab: its WebView, kept alive while the tab is hidden or moved
+ * between panes. A secure tab gets its own WebView profile (cookies, storage,
+ * cache, service workers, HSTS) that is wiped on reset and on close.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+class TabHolder(
+    val id: String,
+    private val host: BrowserHost,
+    var secure: Boolean,
+    var desktop: Boolean,
+) {
+    val frame = FrameLayout(host.activity)
+    var webView: WebView? = null
+        private set
+    var owner: Any? = null
+    private var generation = 0
+    private var profileName = DEFAULT_PROFILE
+    private var lastUrl: String? = null
+    private var blockedOnPage = 0
+    private val main = Handler(Looper.getMainLooper())
+
+    init {
+        frame.setBackgroundColor(Color.WHITE)
+        create()
+    }
+
+    val currentUrl: String? get() = webView?.url ?: lastUrl
+
+    private fun create() {
+        val activity = host.activity
+        val wv = WebView(activity)
+        if (secure && Features.multiProfile) {
+            profileName = "$SECURE_PREFIX${id}_$generation"
+            ProfileStore.getInstance().getOrCreateProfile(profileName)
+            WebViewCompat.setProfile(wv, profileName)
+        } else {
+            profileName = DEFAULT_PROFILE
+        }
+
+        wv.settings.apply {
+            javaScriptEnabled = Prefs.javaScript
+            domStorageEnabled = true
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            setSupportZoom(true)
+            mediaPlaybackRequiresUserGesture = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            textZoom = Prefs.textZoom
+            setGeolocationEnabled(true)
+        }
+        applyUserAgent(wv)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
+            // Safe Browsing checks URL hashes with Google; secure tabs skip it.
+            WebSettingsCompat.setSafeBrowsingEnabled(wv.settings, !secure)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            // Don't tell sites which app is browsing (X-Requested-With header).
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet())
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages)
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !(secure || Prefs.blockThirdPartyCookies))
+
+        if (Features.documentStart) {
+            val options = PrivacyScript.Options(
+                seed = Random.nextInt(),
+                fingerprint = secure || Prefs.fingerprintAllTabs,
+                blockWebRtc = secure && Prefs.blockWebRtcSecure,
+                spoofLocation = secure && Prefs.spoofLocationSecure,
+                latitude = Prefs.latitude,
+                longitude = Prefs.longitude,
+                cores = if (Random.nextBoolean()) 4 else 8,
+            )
+            WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScript.build(options), setOf("*"))
+        }
+
+        wv.webViewClient = Client()
+        wv.webChromeClient = Chrome()
+        wv.setFindListener { active, count, done ->
+            host.emit(id, "find", mapOf("active" to active, "count" to count, "done" to done))
+        }
+        wv.setDownloadListener { url, userAgent, disposition, mime, length ->
+            host.downloads.start(id, url, userAgent, disposition, mime, length, cookieFor(url))
+        }
+        wv.setOnCreateContextMenuListener { _, _, _ -> onContextMenu(wv) }
+        frame.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        webView = wv
+    }
+
+    private fun applyUserAgent(wv: WebView) {
+        val ua = UserAgents.build(host.activity, desktop)
+        wv.settings.userAgentString = ua
+        wv.settings.useWideViewPort = true
+        wv.settings.loadWithOverviewMode = true
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            val major = UserAgents.chromeMajor(host.activity)
+            val brands = listOf(
+                UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setMajorVersion(major)
+                    .setFullVersion("$major.0.0.0").build(),
+                UserAgentMetadata.BrandVersion.Builder().setBrand("Not_A Brand").setMajorVersion("24")
+                    .setFullVersion("24.0.0.0").build(),
+            )
+            val meta = UserAgentMetadata.Builder()
+                .setBrandVersionList(brands)
+                .setFullVersion("$major.0.0.0")
+                .setPlatform(if (desktop) "Linux" else "Android")
+                .setPlatformVersion(if (desktop) "" else "10.0.0")
+                .setModel("")
+                .setMobile(!desktop)
+                .setArchitecture("")
+                .build()
+            WebSettingsCompat.setUserAgentMetadata(wv.settings, meta)
+        }
+    }
+
+    fun cookieFor(url: String): String? = try {
+        if (profileName != DEFAULT_PROFILE && Features.multiProfile) {
+            ProfileStore.getInstance().getProfile(profileName)?.cookieManager?.getCookie(url)
+        } else {
+            CookieManager.getInstance().getCookie(url)
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    fun load(url: String) {
+        val clean = if (Prefs.stripTrackingParams) Prefs.stripTracking(url) else url
+        lastUrl = clean
+        webView?.loadUrl(clean)
+    }
+
+    /** Turns secure mode on or off for this tab: a new WebView in the matching profile. */
+    fun setSecure(value: Boolean) {
+        if (value == secure) return
+        val url = currentUrl
+        val old = profileName
+        val wasSecure = secure
+        destroyWebView()
+        if (wasSecure) wipeProfile(old)
+        secure = value
+        generation++
+        create()
+        if (url != null && url.startsWith("http")) load(url)
+        host.emit(id, "nav", navState())
+    }
+
+    fun setDesktop(value: Boolean) {
+        desktop = value
+        webView?.let { applyUserAgent(it); it.reload() }
+    }
+
+    fun attached() {
+        webView?.onResume()
+    }
+
+    fun detached() {
+        webView?.onPause()
+    }
+
+    /** Captures a small JPEG of what the tab shows, for the tab switcher. */
+    fun capture(): ByteArray? {
+        val wv = webView ?: return null
+        if (wv.width <= 0 || wv.height <= 0) return null
+        val scale = 0.3f
+        return try {
+            val bmp = Bitmap.createBitmap((wv.width * scale).toInt().coerceAtLeast(1),
+                (wv.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            canvas.scale(scale, scale)
+            canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+            wv.draw(canvas)
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 60, out)
+            bmp.recycle()
+            out.toByteArray()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Secure tab: throw away the whole identity (profile data, fingerprint
+     * seed, Tor circuits) and start a fresh one. Normal tab: wipe this site's
+     * data. Then reload the page if asked.
+     */
+    fun reset(reload: Boolean, done: () -> Unit) {
+        val url = currentUrl
+        if (secure) {
+            val old = profileName
+            destroyWebView()
+            wipeProfile(old)
+            generation++
+            create()
+            host.newIdentityForReset()
+            if (reload && url != null && url.startsWith("http")) load(url)
+            host.emit(id, "nav", navState())
+            done()
+        } else {
+            clearSite(url) {
+                if (reload) webView?.reload()
+                done()
+            }
+        }
+    }
+
+    fun clearSite(url: String?, done: () -> Unit) {
+        if (url == null || !url.startsWith("http")) return done()
+        val storage = storage()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+            try {
+                WebStorageCompat.deleteBrowsingDataForSite(storage, url) { done() }
+                return
+            } catch (e: Exception) {
+                // Fall through to the older, partial clean-up.
+            }
+        }
+        val origin = Uri.parse(url).let { "${it.scheme}://${it.host}" }
+        storage.deleteOrigin(origin)
+        webView?.clearCache(true)
+        done()
+    }
+
+    private fun storage(): WebStorage = if (profileName != DEFAULT_PROFILE && Features.multiProfile) {
+        ProfileStore.getInstance().getProfile(profileName)?.webStorage ?: WebStorage.getInstance()
+    } else {
+        WebStorage.getInstance()
+    }
+
+    private fun wipeProfile(name: String) {
+        if (name == DEFAULT_PROFILE || !Features.multiProfile) {
+            // No separate profile on this WebView version: wipe the shared data instead.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+                WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) {}
+            } else {
+                WebStorage.getInstance().deleteAllData()
+                CookieManager.getInstance().removeAllCookies(null)
+            }
+            return
+        }
+        val profile = ProfileStore.getInstance().getProfile(name) ?: return
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+            WebStorageCompat.deleteBrowsingData(profile.webStorage) {}
+        } else {
+            profile.webStorage.deleteAllData()
+            profile.cookieManager.removeAllCookies(null)
+        }
+        // The profile folder itself is deleted on the next app start (Android
+        // can't delete a profile that was loaded in this run).
+    }
+
+    fun close() {
+        val old = profileName
+        destroyWebView()
+        if (secure) wipeProfile(old)
+    }
+
+    private fun destroyWebView() {
+        webView?.let {
+            it.stopLoading()
+            frame.removeView(it)
+            it.webChromeClient = null
+            it.destroy()
+        }
+        webView = null
+    }
+
+    fun navState(): Map<String, Any?> {
+        val wv = webView
+        return mapOf(
+            "url" to (wv?.url ?: lastUrl),
+            "title" to wv?.title,
+            "canBack" to (wv?.canGoBack() ?: false),
+            "canForward" to (wv?.canGoForward() ?: false),
+            "secure" to secure,
+        )
+    }
+
+    private fun onContextMenu(wv: WebView) {
+        val hit = wv.hitTestResult
+        when (hit.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE ->
+                host.emit(id, "contextMenu", mapOf("link" to hit.extra))
+            WebView.HitTestResult.IMAGE_TYPE ->
+                host.emit(id, "contextMenu", mapOf("image" to hit.extra))
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                val image = hit.extra
+                val handler = Handler(Looper.getMainLooper()) { msg ->
+                    host.emit(id, "contextMenu", mapOf("link" to msg.data.getString("url"), "image" to image))
+                    true
+                }
+                wv.requestFocusNodeHref(handler.obtainMessage())
+            }
+            else -> {}
+        }
+    }
+
+    private inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url.toString()
+            val scheme = request.url.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") {
+                if (scheme == "about" || scheme == "data" || scheme == "blob" || scheme == "javascript") return false
+                host.emit(id, "external", mapOf("url" to url))
+                return true
+            }
+            if (!request.isForMainFrame) return false
+            if (secure && Prefs.httpsOnlySecure && scheme == "http") {
+                view.loadUrl("https" + url.substring(4))
+                return true
+            }
+            if (Prefs.stripTrackingParams) {
+                val clean = Prefs.stripTracking(url)
+                if (clean != url && !request.isRedirect) {
+                    view.loadUrl(clean)
+                    return true
+                }
+            }
+            return false
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            lastUrl = url
+            blockedOnPage = 0
+            host.emit(id, "pageStarted", mapOf("url" to url))
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            lastUrl = url
+            host.emit(id, "pageFinished", navState())
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            lastUrl = url
+            host.emit(id, "nav", navState())
+        }
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (!request.isForMainFrame && Blocklist.isBlocked(request.url.host)) {
+                blockedOnPage++
+                val count = blockedOnPage
+                main.post { host.emit(id, "blocked", mapOf("count" to count)) }
+                return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(),
+                    ByteArrayInputStream(ByteArray(0)))
+            }
+            return null
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            // The page's process died (often memory). Rebuild the tab instead of crashing the app.
+            val url = currentUrl
+            destroyWebView()
+            create()
+            if (url != null) load(url)
+            host.emit(id, "crashed", mapOf("url" to url))
+            return true
+        }
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            host.emit(id, "progress", mapOf("value" to newProgress))
+        }
+
+        override fun onReceivedTitle(view: WebView, title: String?) {
+            host.emit(id, "title", mapOf("title" to title))
+        }
+
+        override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+            if (icon == null) return
+            val scaled = Bitmap.createScaledBitmap(icon, 48, 48, true)
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+            host.emit(id, "favicon", mapOf("bytes" to out.toByteArray()))
+        }
+
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (Prefs.blockPopups && !isUserGesture) return false
+            // Catch the first URL the new window wants and open it as a new tab.
+            val temp = WebView(host.activity)
+            if (profileName != DEFAULT_PROFILE && Features.multiProfile) {
+                WebViewCompat.setProfile(temp, profileName)
+            }
+            temp.webViewClient = object : WebViewClient() {
+                var sent = false
+                fun send(url: String) {
+                    if (sent) return
+                    sent = true
+                    host.emit(id, "newTab", mapOf("url" to url, "secure" to secure))
+                    main.post { temp.destroy() }
+                }
+
+                override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                    send(request.url.toString())
+                    return true
+                }
+
+                override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+                    if (url.startsWith("http")) {
+                        v.stopLoading()
+                        send(url)
+                    }
+                }
+            }
+            (resultMsg.obj as WebView.WebViewTransport).webView = temp
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            host.showFullscreen(id, view, callback)
+        }
+
+        override fun onHideCustomView() {
+            host.hideFullscreen()
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView,
+            filePathCallback: ValueCallback<Array<Uri>>,
+            fileChooserParams: FileChooserParams,
+        ): Boolean = host.showFileChooser(filePathCallback, fileChooserParams)
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            if (secure) {
+                request.deny()
+                return
+            }
+            host.askPermission(id, request)
+        }
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+            if (secure) {
+                // Secure tabs never share the real location (the page gets the spoofed one).
+                callback.invoke(origin, false, false)
+                return
+            }
+            host.askLocation(id, origin, callback)
+        }
+
+        override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    }
+
+    companion object {
+        const val DEFAULT_PROFILE = "Default"
+        const val SECURE_PREFIX = "sec_"
+    }
+}
+
+/** What the installed WebView supports, checked once. */
+object Features {
+    val multiProfile: Boolean by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
+    val documentStart: Boolean by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) }
+    val proxyOverride: Boolean by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) }
+    val deleteData: Boolean by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA) }
+
+    fun asMap(): Map<String, Any> = mapOf(
+        "multiProfile" to multiProfile,
+        "documentStart" to documentStart,
+        "proxyOverride" to proxyOverride,
+        "deleteData" to deleteData,
+    )
+}
+
+/** A reduced user agent that hides the phone model and the fact that this is a WebView. */
+object UserAgents {
+    private var major: String? = null
+
+    fun chromeMajor(context: android.content.Context): String {
+        major?.let { return it }
+        val def = WebSettings.getDefaultUserAgent(context)
+        val m = Regex("Chrome/(\\d+)").find(def)?.groupValues?.get(1) ?: "130"
+        major = m
+        return m
+    }
+
+    fun build(context: android.content.Context, desktop: Boolean): String {
+        val v = chromeMajor(context)
+        return if (desktop) {
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v.0.0.0 Safari/537.36"
+        } else {
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v.0.0.0 Mobile Safari/537.36"
+        }
+    }
+}

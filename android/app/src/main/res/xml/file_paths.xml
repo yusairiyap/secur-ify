@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Downloads are kept in the app's own downloads folder until saved or shared. -->
+    <files-path name="downloads" path="downloads/" />
+    <cache-path name="shared" path="shared/" />
+</paths>

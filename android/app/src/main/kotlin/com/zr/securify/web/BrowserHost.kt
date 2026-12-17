@@ -1,0 +1,436 @@
+package com.zr.securify.web
+
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.print.PrintManager
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.widget.FrameLayout
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.ProfileStore
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import com.zr.securify.net.Blocklist
+import com.zr.securify.net.DohResolver
+import com.zr.securify.net.LocalProxy
+import com.zr.securify.net.Router
+import com.zr.securify.net.TorManager
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
+
+/**
+ * The bridge between Flutter and the native browser. One per window
+ * (Activity). Owns that window's tabs; the network layer is shared by all.
+ */
+class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodChannel.MethodCallHandler {
+    private val channel = MethodChannel(messenger, "securify/browser")
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    val tabs = HashMap<String, TabHolder>()
+    val downloads = Downloads(this)
+
+    private var nextRequest = 1
+    private val permissionRequests = HashMap<Int, PermissionRequest>()
+    private val locationRequests = HashMap<Int, Pair<String, GeolocationPermissions.Callback>>()
+    private var pendingGrant: (() -> Unit)? = null
+    private var pendingDeny: (() -> Unit)? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var fullscreenView: View? = null
+    private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
+    private var pendingUrl: String? = null
+
+    private val torListener: () -> Unit = { main.post { emitGlobal("tor", torState()) } }
+
+    init {
+        channel.setMethodCallHandler(this)
+        TorManager.listeners.add(torListener)
+    }
+
+    fun emit(tabId: String, type: String, data: Map<String, Any?> = emptyMap()) {
+        val payload = HashMap<String, Any?>(data)
+        payload["tab"] = tabId
+        payload["type"] = type
+        if (Looper.myLooper() == Looper.getMainLooper()) channel.invokeMethod("event", payload)
+        else main.post { channel.invokeMethod("event", payload) }
+    }
+
+    fun emitGlobal(type: String, data: Map<String, Any?> = emptyMap()) = emit("", type, data)
+
+    fun setInitialUrl(url: String?) {
+        pendingUrl = url
+    }
+
+    fun openUrlFromIntent(url: String) = emitGlobal("openUrl", mapOf("url" to url))
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            handle(call, result)
+        } catch (e: Exception) {
+            result.error("native", e.message ?: e.javaClass.simpleName, null)
+        }
+    }
+
+    private fun tab(call: MethodCall): TabHolder? = tabs[call.argument<String>("id")]
+
+    private fun handle(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "init" -> {
+                cleanUpOldProfiles()
+                Blocklist.load(activity)
+                call.argument<Map<*, *>>("prefs")?.let { Prefs.update(it) }
+                LocalProxy.start()
+                call.argument<Map<*, *>>("network")?.let { setNetwork(it) }
+                val url = pendingUrl
+                pendingUrl = null
+                result.success(mapOf(
+                    "features" to Features.asMap(),
+                    "initialUrl" to url,
+                    "tor" to torState(),
+                    "blocklistSize" to Blocklist.extraSize,
+                    "firstWindow" to (windows++ == 0),
+                ))
+            }
+            "setPrefs" -> {
+                call.arguments<Map<*, *>>()?.let { Prefs.update(it) }
+                result.success(null)
+            }
+            "setNetwork" -> {
+                call.arguments<Map<*, *>>()?.let { setNetwork(it) }
+                result.success(torState())
+            }
+            "torState" -> result.success(torState())
+            "newIdentity" -> {
+                TorManager.newIdentity()
+                Router.identityEpoch = System.currentTimeMillis()
+                result.success(null)
+            }
+            "createTab" -> {
+                val id = call.argument<String>("id")!!
+                val t = tabs[id] ?: TabHolder(
+                    id, this,
+                    secure = call.argument<Boolean>("secure") ?: false,
+                    desktop = call.argument<Boolean>("desktop") ?: false,
+                ).also { tabs[id] = it }
+                call.argument<String>("url")?.let { if (it.isNotEmpty()) t.load(it) }
+                result.success(null)
+            }
+            "closeTab" -> {
+                tabs.remove(call.argument<String>("id"))?.close()
+                result.success(null)
+            }
+            "load" -> { tab(call)?.load(call.argument<String>("url")!!); result.success(null) }
+            "back" -> { tab(call)?.webView?.goBack(); result.success(null) }
+            "forward" -> { tab(call)?.webView?.goForward(); result.success(null) }
+            "reload" -> { tab(call)?.webView?.reload(); result.success(null) }
+            "stop" -> { tab(call)?.webView?.stopLoading(); result.success(null) }
+            "navState" -> result.success(tab(call)?.navState())
+            "reset" -> {
+                val t = tab(call) ?: return result.success(null)
+                t.reset(call.argument<Boolean>("reload") ?: true) { result.success(null) }
+            }
+            "clearSite" -> {
+                val t = tab(call) ?: return result.success(null)
+                t.clearSite(t.currentUrl) { result.success(null) }
+            }
+            "setSecure" -> { tab(call)?.setSecure(call.argument<Boolean>("secure") ?: false); result.success(null) }
+            "setDesktop" -> { tab(call)?.setDesktop(call.argument<Boolean>("desktop") ?: false); result.success(null) }
+            "find" -> { tab(call)?.webView?.findAllAsync(call.argument<String>("text") ?: ""); result.success(null) }
+            "findNext" -> { tab(call)?.webView?.findNext(call.argument<Boolean>("forward") ?: true); result.success(null) }
+            "clearFind" -> { tab(call)?.webView?.clearMatches(); result.success(null) }
+            "capture" -> result.success(tab(call)?.capture())
+            "print" -> {
+                val wv = tab(call)?.webView ?: return result.success(null)
+                val pm = activity.getSystemService(PrintManager::class.java)
+                val name = wv.title?.takeIf { it.isNotBlank() } ?: "secur-ify page"
+                pm.print(name, wv.createPrintDocumentAdapter(name), null)
+                result.success(null)
+            }
+            "share" -> {
+                val text = call.argument<String>("text") ?: ""
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                activity.startActivity(Intent.createChooser(send, null))
+                result.success(null)
+            }
+            "openExternal" -> result.success(openExternal(call.argument<String>("url") ?: ""))
+            "newWindow" -> {
+                val intent = Intent(activity, activity.javaClass)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                        Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                call.argument<String>("url")?.let { intent.action = Intent.ACTION_VIEW; intent.data = Uri.parse(it) }
+                activity.startActivity(intent)
+                result.success(null)
+            }
+            "respondPermission" -> {
+                respondPermission(call.argument<Int>("request")!!, call.argument<Boolean>("allow") ?: false)
+                result.success(null)
+            }
+            "respondLocation" -> {
+                respondLocation(call.argument<Int>("request")!!, call.argument<Boolean>("allow") ?: false)
+                result.success(null)
+            }
+            "blocklistUpdate" -> {
+                val url = call.argument<String>("url")!!
+                io.execute {
+                    try {
+                        val n = Blocklist.update(activity, url)
+                        main.post { result.success(n) }
+                    } catch (e: Exception) {
+                        main.post { result.error("blocklist", e.message, null) }
+                    }
+                }
+            }
+            "blocklistClear" -> { Blocklist.clearExtra(activity); result.success(null) }
+            "blockedTotal" -> result.success(Blocklist.blockedCount.get())
+            "download" -> {
+                val t = tab(call)
+                val url = call.argument<String>("url")!!
+                downloads.start(t?.id ?: "", url, t?.webView?.settings?.userAgentString, null, null, -1,
+                    t?.cookieFor(url))
+                result.success(null)
+            }
+            "downloads" -> result.success(downloads.list())
+            "downloadOpen" -> { downloads.open(call.argument<String>("id")!!); result.success(null) }
+            "downloadShare" -> { downloads.share(call.argument<String>("id")!!); result.success(null) }
+            "downloadDelete" -> { downloads.delete(call.argument<String>("id")!!); result.success(null) }
+            "downloadCancel" -> { downloads.cancel(call.argument<String>("id")!!); result.success(null) }
+            "downloadDrag" -> result.success(downloads.startDrag(call.argument<String>("id")!!))
+            else -> result.notImplemented()
+        }
+    }
+
+    // ---- Network ------------------------------------------------------------
+
+    private fun setNetwork(map: Map<*, *>) {
+        val mode = when (map["mode"] as? String) {
+            "tor" -> Router.Mode.TOR
+            "socks" -> Router.Mode.SOCKS
+            "http" -> Router.Mode.HTTP
+            else -> Router.Mode.DIRECT
+        }
+        val doh = (map["doh"] as? String)?.trim().orEmpty()
+        Router.resolver = if (doh.startsWith("https://")) DohResolver(doh) else null
+        Router.upstreamHost = (map["host"] as? String)?.trim().orEmpty()
+        Router.upstreamPort = (map["port"] as? Number)?.toInt() ?: 0
+        Router.upstreamUser = (map["user"] as? String).orEmpty()
+        Router.upstreamPass = (map["pass"] as? String).orEmpty()
+        (map["blocklist"] as? Boolean)?.let { Blocklist.enabled = it }
+        Router.mode = mode
+        if (mode == Router.Mode.TOR) TorManager.start(activity) else TorManager.stop(activity)
+        applyProxy(mode != Router.Mode.DIRECT || Router.resolver != null)
+    }
+
+    private fun applyProxy(on: Boolean) {
+        if (!Features.proxyOverride) return
+        val exec = ContextCompat.getMainExecutor(activity)
+        if (on && LocalProxy.port > 0) {
+            val config = ProxyConfig.Builder()
+                .addProxyRule("http://127.0.0.1:${LocalProxy.port}")
+                .build()
+            ProxyController.getInstance().setProxyOverride(config, exec) {}
+        } else {
+            ProxyController.getInstance().clearProxyOverride(exec) {}
+        }
+    }
+
+    private fun torState(): Map<String, Any?> = mapOf(
+        "status" to TorManager.status,
+        "progress" to TorManager.progress,
+        "ready" to TorManager.isReady,
+    )
+
+    fun newIdentityForReset() {
+        Router.identityEpoch = System.currentTimeMillis()
+        if (Router.mode == Router.Mode.TOR) TorManager.newIdentity()
+    }
+
+    /** Leftover secure profiles from the last run (the app was closed or killed). */
+    private fun cleanUpOldProfiles() {
+        if (cleaned || !Features.multiProfile) return
+        cleaned = true
+        val store = ProfileStore.getInstance()
+        for (name in store.allProfileNames) {
+            if (name.startsWith(TabHolder.SECURE_PREFIX)) {
+                try {
+                    store.deleteProfile(name)
+                } catch (e: Exception) {
+                    // In use by another window of this run; it gets wiped when its tab closes.
+                }
+            }
+        }
+    }
+
+    // ---- Links, files, permissions, fullscreen ------------------------------
+
+    private fun openExternal(url: String): Boolean {
+        return try {
+            val intent = if (url.startsWith("intent:")) {
+                Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    component = null
+                    selector = null
+                }
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+            }
+            activity.startActivity(intent)
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun showFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
+        fileCallback?.onReceiveValue(null)
+        fileCallback = callback
+        val intent = params.createIntent()
+        if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        return try {
+            activity.startActivityForResult(intent, REQ_FILE)
+            true
+        } catch (e: ActivityNotFoundException) {
+            fileCallback = null
+            false
+        }
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != REQ_FILE) return false
+        val cb = fileCallback ?: return true
+        fileCallback = null
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            cb.onReceiveValue(null)
+            return true
+        }
+        val clip: ClipData? = data.clipData
+        val uris = if (clip != null && clip.itemCount > 0) {
+            Array(clip.itemCount) { clip.getItemAt(it).uri }
+        } else {
+            WebChromeClient.FileChooserParams.parseResult(resultCode, data) ?: data.data?.let { arrayOf(it) }
+        }
+        cb.onReceiveValue(uris)
+        return true
+    }
+
+    fun askPermission(tabId: String, request: PermissionRequest) {
+        val id = nextRequest++
+        permissionRequests[id] = request
+        val kinds = request.resources.map {
+            when (it) {
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> "camera"
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> "microphone"
+                PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> "protected media"
+                PermissionRequest.RESOURCE_MIDI_SYSEX -> "MIDI"
+                else -> it
+            }
+        }
+        emit(tabId, "permission", mapOf("request" to id, "origin" to request.origin.toString(), "kinds" to kinds))
+    }
+
+    fun askLocation(tabId: String, origin: String, callback: GeolocationPermissions.Callback) {
+        val id = nextRequest++
+        locationRequests[id] = origin to callback
+        emit(tabId, "permission", mapOf("request" to id, "origin" to origin, "kinds" to listOf("location"), "location" to true))
+    }
+
+    private fun respondPermission(id: Int, allow: Boolean) {
+        val req = permissionRequests.remove(id) ?: return respondLocation(id, allow)
+        if (!allow) return req.deny()
+        val needed = ArrayList<String>()
+        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in req.resources) needed += Manifest.permission.CAMERA
+        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in req.resources) needed += Manifest.permission.RECORD_AUDIO
+        withAndroidPermissions(needed, { req.grant(req.resources) }, { req.deny() })
+    }
+
+    private fun respondLocation(id: Int, allow: Boolean) {
+        val (origin, cb) = locationRequests.remove(id) ?: return
+        if (!allow) return cb.invoke(origin, false, false)
+        withAndroidPermissions(
+            listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION),
+            { cb.invoke(origin, true, false) },
+            { cb.invoke(origin, false, false) },
+        )
+    }
+
+    private fun withAndroidPermissions(perms: List<String>, grant: () -> Unit, deny: () -> Unit) {
+        val missing = perms.filter {
+            ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) return grant()
+        pendingDeny?.invoke()
+        pendingGrant = grant
+        pendingDeny = deny
+        activity.requestPermissions(missing.toTypedArray(), REQ_PERMISSION)
+    }
+
+    fun onRequestPermissionsResult(requestCode: Int, results: IntArray): Boolean {
+        if (requestCode != REQ_PERMISSION) return false
+        val ok = results.isNotEmpty() && results.any { it == PackageManager.PERMISSION_GRANTED }
+        if (ok) pendingGrant?.invoke() else pendingDeny?.invoke()
+        pendingGrant = null
+        pendingDeny = null
+        return true
+    }
+
+    fun showFullscreen(tabId: String, view: View, callback: WebChromeClient.CustomViewCallback) {
+        hideFullscreen()
+        val decor = activity.window.decorView as ViewGroup
+        view.setBackgroundColor(android.graphics.Color.BLACK)
+        decor.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        fullscreenView = view
+        fullscreenCallback = callback
+        val ctl = WindowCompat.getInsetsController(activity.window, decor)
+        ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctl.hide(WindowInsetsCompat.Type.systemBars())
+        emit(tabId, "fullscreen", mapOf("on" to true))
+    }
+
+    fun hideFullscreen(): Boolean {
+        val view = fullscreenView ?: return false
+        val decor = activity.window.decorView as ViewGroup
+        decor.removeView(view)
+        fullscreenView = null
+        WindowCompat.getInsetsController(activity.window, decor).show(WindowInsetsCompat.Type.systemBars())
+        fullscreenCallback?.onCustomViewHidden()
+        fullscreenCallback = null
+        emitGlobal("fullscreen", mapOf("on" to false))
+        return true
+    }
+
+    fun onDrop(data: Map<String, Any?>) = emitGlobal("drop", data)
+
+    fun dispose() {
+        TorManager.listeners.remove(torListener)
+        channel.setMethodCallHandler(null)
+        tabs.values.forEach { it.close() }
+        tabs.clear()
+        downloads.dispose()
+        io.shutdown()
+    }
+
+    companion object {
+        const val REQ_FILE = 4101
+        const val REQ_PERMISSION = 4102
+        @Volatile private var cleaned = false
+        @Volatile private var windows = 0
+    }
+}

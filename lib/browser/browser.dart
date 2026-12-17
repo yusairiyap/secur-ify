@@ -1,0 +1,494 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../core/url.dart';
+import '../data/library.dart';
+import '../data/settings.dart';
+import 'layout.dart';
+import 'native.dart';
+import 'tab.dart';
+
+/// The whole browser window: tabs, which tab each pane shows, the pane
+/// layout, Tor status. Pages themselves live natively; this keeps the plan.
+class BrowserModel extends ChangeNotifier {
+  BrowserModel({
+    required this.native,
+    required this.settings,
+    required this.library,
+  }) {
+    final first = BrowserTab(id: _newTabId(), secure: settings.newTabsSecure);
+    tabs.add(first);
+    paneTabs['p1'] = first.id;
+  }
+
+  final NativeBrowser native;
+  final Settings settings;
+  final Library library;
+
+  final List<BrowserTab> tabs = [];
+
+  /// Which tab each pane shows (pane id -> tab id).
+  final Map<String, String> paneTabs = {};
+  LayoutNode root = PaneNode('p1');
+  String focusedPane = 'p1';
+
+  Map<String, dynamic> features = {};
+  String torStatus = 'off';
+  int torProgress = 0;
+  bool torReady = false;
+
+  final _ui = StreamController<Map<String, dynamic>>.broadcast();
+
+  /// Things the screen shows as dialogs, sheets or messages.
+  Stream<Map<String, dynamic>> get ui => _ui.stream;
+
+  int _paneSeq = 1;
+  int _tabSeq = 0;
+  Timer? _rotate;
+  StreamSubscription<Map<String, dynamic>>? _sub;
+
+  String _newTabId() =>
+      '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_tabSeq++}';
+
+  String _newPaneId() => 'p${++_paneSeq}';
+
+  // ---- Lookups --------------------------------------------------------------
+
+  BrowserTab? tabById(String? id) {
+    if (id == null) return null;
+    for (final t in tabs) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  BrowserTab tabInPane(String paneId) =>
+      tabById(paneTabs[paneId]) ?? tabs.first;
+
+  BrowserTab get focusedTab => tabInPane(focusedPane);
+
+  List<String> get panes => root.panes;
+
+  String? paneOfTab(String tabId) {
+    for (final e in paneTabs.entries) {
+      if (e.value == tabId) return e.key;
+    }
+    return null;
+  }
+
+  bool get multiPane => panes.length > 1;
+
+  bool get hasSecureTabs => tabs.any((t) => t.secure);
+
+  // ---- Start ----------------------------------------------------------------
+
+  Future<void> init() async {
+    _sub = native.events.listen(_onEvent);
+    final res = await native.call<Map<Object?, Object?>>('init', {
+      'prefs': settings.prefsMap,
+      'network': settings.networkMap,
+    });
+    if (res == null) return;
+    features = Map<String, dynamic>.from((res['features'] as Map?) ?? {});
+    _applyTor(res['tor']);
+    final initial = res['initialUrl'] as String?;
+    final firstWindow = res['firstWindow'] == true;
+    if (firstWindow && settings.restoreTabs && library.openTabs.isNotEmpty) {
+      _restore(library.openTabs);
+    }
+    if (initial != null && initial.isNotEmpty) {
+      openUrl(initial);
+    }
+    _setupRotation();
+    notifyListeners();
+  }
+
+  void _restore(List<String> urls) {
+    final first = tabs.first;
+    for (var i = 0; i < urls.length; i++) {
+      final tab = i == 0 ? first : BrowserTab(id: _newTabId());
+      tab
+        ..url = urls[i]
+        ..title = UrlUtil.host(urls[i])
+        ..showHome = false;
+      if (tab.secure) tab.secure = false;
+      if (i > 0) tabs.add(tab);
+    }
+  }
+
+  // ---- Tabs -----------------------------------------------------------------
+
+  /// Creates the native WebView for [tab] if it doesn't have one yet.
+  Future<void> ensureCreated(BrowserTab tab) async {
+    if (tab.created) return;
+    tab.created = true;
+    await native.call<void>('createTab', {
+      'id': tab.id,
+      'secure': tab.secure,
+      'desktop': tab.desktop,
+      'url': tab.url,
+    });
+    tab.changed();
+  }
+
+  Future<void> navigate(BrowserTab tab, String input) async {
+    final url = UrlUtil.fromInput(input, settings.searchTemplate);
+    if (url.isEmpty) return;
+    tab
+      ..showHome = false
+      ..url = url
+      ..progress = 5;
+    if (!tab.created) {
+      await ensureCreated(tab);
+    } else {
+      tab.changed();
+      await native.tab('load', tab.id, {'url': url});
+    }
+  }
+
+  BrowserTab newTab({bool? secure, String? url, String? pane, bool show = true}) {
+    final tab = BrowserTab(id: _newTabId(), secure: secure ?? settings.newTabsSecure);
+    final at = tabs.indexOf(focusedTab);
+    tabs.insert(at < 0 ? tabs.length : at + 1, tab);
+    if (show) showTab(tab.id, pane ?? focusedPane);
+    if (url != null && url.isNotEmpty) navigate(tab, url);
+    notifyListeners();
+    return tab;
+  }
+
+  /// Opens a link that came from outside (another app, a drop, a new window).
+  void openUrl(String url) {
+    final tab = focusedTab;
+    if (tab.showHome && !tab.created) {
+      navigate(tab, url);
+    } else {
+      newTab(url: url);
+    }
+  }
+
+  /// Shows [tabId] in [paneId]. If another pane shows it, the two panes swap tabs.
+  void showTab(String tabId, String paneId) {
+    final other = paneOfTab(tabId);
+    final previous = paneTabs[paneId];
+    if (other != null && other != paneId && previous != null) {
+      paneTabs[other] = previous;
+    }
+    paneTabs[paneId] = tabId;
+    focusedPane = paneId;
+    notifyListeners();
+  }
+
+  void focusPane(String paneId) {
+    if (focusedPane == paneId) return;
+    focusedPane = paneId;
+    notifyListeners();
+  }
+
+  Future<void> closeTab(String tabId) async {
+    final tab = tabById(tabId);
+    if (tab == null) return;
+    if (tab.created) await native.call<void>('closeTab', {'id': tabId});
+    final index = tabs.indexOf(tab);
+    tabs.remove(tab);
+    tab.dispose();
+    if (tabs.isEmpty) {
+      tabs.add(BrowserTab(id: _newTabId(), secure: settings.newTabsSecure));
+    }
+    for (final pane in paneTabs.keys.toList()) {
+      if (paneTabs[pane] == tabId) {
+        paneTabs[pane] = _unshownTab(near: index)?.id ?? _addHiddenTab(tab.secure).id;
+      }
+    }
+    _saveOpenTabs();
+    notifyListeners();
+  }
+
+  Future<void> closeAllTabs() async {
+    for (final t in tabs.toList()) {
+      if (t.created) await native.call<void>('closeTab', {'id': t.id});
+      t.dispose();
+    }
+    tabs.clear();
+    paneTabs.clear();
+    root = PaneNode('p1');
+    focusedPane = 'p1';
+    final fresh = BrowserTab(id: _newTabId(), secure: settings.newTabsSecure);
+    tabs.add(fresh);
+    paneTabs['p1'] = fresh.id;
+    _saveOpenTabs();
+    notifyListeners();
+  }
+
+  BrowserTab? _unshownTab({int near = 0}) {
+    final shown = paneTabs.values.toSet();
+    final free = tabs.where((t) => !shown.contains(t.id)).toList();
+    if (free.isEmpty) return null;
+    free.sort((a, b) => (tabs.indexOf(a) - near).abs().compareTo((tabs.indexOf(b) - near).abs()));
+    return free.first;
+  }
+
+  BrowserTab _addHiddenTab(bool secure) {
+    final tab = BrowserTab(id: _newTabId(), secure: secure);
+    tabs.add(tab);
+    return tab;
+  }
+
+  void goHome(BrowserTab tab) {
+    tab.showHome = true;
+    tab.changed();
+  }
+
+  Future<void> setSecure(BrowserTab tab, bool secure) async {
+    if (tab.secure == secure) return;
+    tab
+      ..secure = secure
+      ..favicon = null
+      ..blocked = 0;
+    if (tab.created) await native.tab('setSecure', tab.id, {'secure': secure});
+    tab.changed();
+    _saveOpenTabs();
+    notifyListeners();
+  }
+
+  /// Secure tab: new identity (all its data gone, new fingerprint, new Tor
+  /// circuit). Normal tab: this site's data gone. Then the page reloads.
+  Future<void> reset(BrowserTab tab) async {
+    if (!tab.created) return;
+    await native.tab('reset', tab.id, {'reload': true});
+    tab
+      ..blocked = 0
+      ..changed();
+  }
+
+  Future<void> clearSite(BrowserTab tab) async {
+    if (!tab.created) return;
+    await native.tab('clearSite', tab.id);
+  }
+
+  Future<void> setDesktop(BrowserTab tab, bool desktop) async {
+    tab.desktop = desktop;
+    if (tab.created) await native.tab('setDesktop', tab.id, {'desktop': desktop});
+    tab.changed();
+  }
+
+  /// Back button: page history first, then the home screen. False when there's nothing to go back to.
+  bool handleBack() {
+    final tab = focusedTab;
+    if (tab.findOpen) {
+      closeFind(tab);
+      return true;
+    }
+    if (tab.showHome) {
+      if (tab.created && tab.url.isNotEmpty) {
+        tab.showHome = false;
+        tab.changed();
+        return true;
+      }
+      return false;
+    }
+    if (tab.canBack) {
+      native.tab('back', tab.id);
+      return true;
+    }
+    goHome(tab);
+    return true;
+  }
+
+  void openFind(BrowserTab tab) {
+    tab
+      ..findOpen = true
+      ..findActive = 0
+      ..findCount = 0
+      ..changed();
+  }
+
+  void closeFind(BrowserTab tab) {
+    tab
+      ..findOpen = false
+      ..changed();
+    native.tab('clearFind', tab.id);
+  }
+
+  /// Small pictures of the open pages for the tab switcher.
+  Future<void> captureThumbnails() async {
+    for (final pane in panes) {
+      final tab = tabInPane(pane);
+      if (!tab.created || tab.showHome) continue;
+      final bytes = await native.call<Uint8List>('capture', {'id': tab.id});
+      if (bytes != null) tab.thumbnail = bytes;
+    }
+  }
+
+  // ---- Panes ----------------------------------------------------------------
+
+  /// Splits [paneId] in two along [axis]; the new pane shows a tab that isn't on screen.
+  void splitPane(String paneId, Axis axis, {String? url, bool? secure}) {
+    if (panes.length >= 8) return;
+    final newPane = _newPaneId();
+    final source = tabInPane(paneId);
+    final BrowserTab tab;
+    if (url != null) {
+      tab = BrowserTab(id: _newTabId(), secure: secure ?? source.secure);
+      tabs.add(tab);
+    } else {
+      tab = _unshownTab(near: tabs.indexOf(source)) ??
+          _addHiddenTab(secure ?? source.secure);
+    }
+    root = Layouts.split(root, paneId, newPane, axis);
+    paneTabs[newPane] = tab.id;
+    focusedPane = newPane;
+    if (url != null) navigate(tab, url);
+    notifyListeners();
+  }
+
+  void closePane(String paneId) {
+    if (!multiPane) return;
+    root = Layouts.remove(root, paneId);
+    paneTabs.remove(paneId);
+    if (focusedPane == paneId) focusedPane = panes.first;
+    notifyListeners();
+  }
+
+  void applyPreset(LayoutPreset preset) {
+    final ids = [...panes];
+    while (ids.length < preset.count) {
+      ids.add(_newPaneId());
+    }
+    final keep = ids.take(preset.count).toList();
+    for (final id in ids.skip(preset.count)) {
+      paneTabs.remove(id);
+    }
+    for (final id in keep) {
+      if (!paneTabs.containsKey(id)) {
+        final tab = _unshownTab() ?? _addHiddenTab(settings.newTabsSecure);
+        paneTabs[id] = tab.id;
+      }
+    }
+    root = Layouts.build(preset, keep);
+    if (!keep.contains(focusedPane)) focusedPane = keep.first;
+    notifyListeners();
+  }
+
+  void evenOutPanes() {
+    Layouts.even(root);
+    notifyListeners();
+  }
+
+  // ---- Settings and network -------------------------------------------------
+
+  Future<void> applyPrefs() => native.call<void>('setPrefs', settings.prefsMap);
+
+  Future<void> applyNetwork() async {
+    final res = await native.call<Object?>('setNetwork', settings.networkMap);
+    _applyTor(res);
+    _setupRotation();
+    notifyListeners();
+  }
+
+  Future<void> newIdentity() => native.call<void>('newIdentity');
+
+  void _setupRotation() {
+    _rotate?.cancel();
+    _rotate = null;
+    final minutes = settings.rotateMinutes;
+    if (settings.networkMode == 'tor' && minutes > 0) {
+      _rotate = Timer.periodic(Duration(minutes: minutes), (_) => newIdentity());
+    }
+  }
+
+  void _applyTor(Object? state) {
+    if (state is! Map) return;
+    torStatus = state['status'] as String? ?? torStatus;
+    torProgress = (state['progress'] as num?)?.toInt() ?? torProgress;
+    torReady = state['ready'] == true;
+  }
+
+  void _saveOpenTabs() {
+    library.saveOpenTabs([
+      for (final t in tabs)
+        if (!t.secure && t.url.startsWith('http')) t.url,
+    ]);
+  }
+
+  // ---- Events from the native side ------------------------------------------
+
+  void _onEvent(Map<String, dynamic> e) {
+    final type = e['type'] as String? ?? '';
+    final tab = tabById(e['tab'] as String?);
+    switch (type) {
+      case 'pageStarted':
+        if (tab == null) return;
+        tab
+          ..url = e['url'] as String? ?? tab.url
+          ..progress = 10
+          ..blocked = 0
+          ..favicon = null
+          ..changed();
+      case 'progress':
+        if (tab == null) return;
+        tab
+          ..progress = (e['value'] as num?)?.toInt() ?? 100
+          ..changed();
+      case 'title':
+        if (tab == null) return;
+        tab
+          ..title = e['title'] as String? ?? ''
+          ..changed();
+      case 'favicon':
+        if (tab == null) return;
+        tab
+          ..favicon = e['bytes'] as Uint8List?
+          ..changed();
+      case 'nav':
+      case 'pageFinished':
+        if (tab == null) return;
+        tab
+          ..url = e['url'] as String? ?? tab.url
+          ..title = (e['title'] as String?) ?? tab.title
+          ..canBack = e['canBack'] == true
+          ..canForward = e['canForward'] == true;
+        if (type == 'pageFinished') {
+          tab.progress = 100;
+          if (!tab.secure && settings.history) library.addHistory(tab.title, tab.url);
+          _saveOpenTabs();
+        }
+        tab.changed();
+      case 'blocked':
+        if (tab == null) return;
+        tab
+          ..blocked = (e['count'] as num?)?.toInt() ?? tab.blocked
+          ..changed();
+      case 'find':
+        if (tab == null) return;
+        tab
+          ..findActive = (e['active'] as num?)?.toInt() ?? 0
+          ..findCount = (e['count'] as num?)?.toInt() ?? 0
+          ..changed();
+      case 'newTab':
+        final pane = tab == null ? null : paneOfTab(tab.id);
+        newTab(
+          url: e['url'] as String?,
+          secure: e['secure'] == true,
+          pane: pane ?? focusedPane,
+        );
+      case 'openUrl':
+        final url = e['url'] as String?;
+        if (url != null) openUrl(url);
+      case 'tor':
+        _applyTor(e);
+        notifyListeners();
+      default:
+        _ui.add(e);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _rotate?.cancel();
+    _ui.close();
+    super.dispose();
+  }
+}

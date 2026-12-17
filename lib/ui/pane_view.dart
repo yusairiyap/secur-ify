@@ -1,0 +1,393 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../browser/tab.dart';
+import '../core/scope.dart';
+import '../core/theme.dart';
+import '../core/url.dart';
+import 'actions.dart';
+import 'home_page.dart';
+import 'web_tab_view.dart';
+import 'widgets.dart';
+
+/// One pane: its own address bar, the page (or the home screen), find bar.
+/// Drop a tab's icon here to show that tab in this pane.
+class PaneView extends StatelessWidget {
+  const PaneView({super.key, required this.paneId});
+
+  final String paneId;
+
+  @override
+  Widget build(BuildContext context) {
+    final browser = Scope.of(context).browser;
+    final tab = browser.tabInPane(paneId);
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (d) => d.data != tab.id,
+      onAcceptWithDetails: (d) {
+        HapticFeedback.mediumImpact();
+        browser.showTab(d.data, paneId);
+      },
+      builder: (context, candidates, _) => Listener(
+        onPointerDown: (_) => browser.focusPane(paneId),
+        child: ListenableBuilder(
+          listenable: tab,
+          builder: (context, _) => Stack(
+            children: [
+              Column(
+                children: [
+                  PaneToolbar(paneId: paneId, tab: tab),
+                  _ProgressLine(tab: tab),
+                  if (tab.findOpen) FindBar(tab: tab),
+                  Expanded(child: _content(context, tab)),
+                ],
+              ),
+              if (candidates.isNotEmpty)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: context.colors.primary.withValues(alpha: 0.12),
+                        border: Border.all(color: context.colors.primary, width: 3),
+                      ),
+                      alignment: Alignment.center,
+                      child: Chip(
+                        avatar: const Icon(Icons.open_in_browser_rounded, size: 18),
+                        label: const Text('Show tab here'),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context, BrowserTab tab) {
+    if (tab.showHome) return HomePage(tab: tab, paneId: paneId);
+    if (!tab.created) {
+      Scope.of(context).browser.ensureCreated(tab);
+      return const SizedBox.expand();
+    }
+    return ColoredBox(
+      color: Colors.white,
+      child: WebTabView(key: ValueKey('web-${tab.id}'), tabId: tab.id),
+    );
+  }
+}
+
+class _ProgressLine extends StatelessWidget {
+  const _ProgressLine({required this.tab});
+
+  final BrowserTab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final show = tab.loading && !tab.showHome;
+    return SizedBox(
+      height: 2,
+      child: AnimatedOpacity(
+        opacity: show ? 1 : 0,
+        duration: const Duration(milliseconds: 250),
+        child: LinearProgressIndicator(
+          value: tab.progress / 100,
+          minHeight: 2,
+          backgroundColor: Colors.transparent,
+          color: tab.secure ? AppTheme.teal : AppTheme.blue,
+        ),
+      ),
+    );
+  }
+}
+
+/// The bar above each pane.
+class PaneToolbar extends StatelessWidget {
+  const PaneToolbar({super.key, required this.paneId, required this.tab});
+
+  final String paneId;
+  final BrowserTab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = Scope.of(context);
+    final browser = scope.browser;
+    final secure = tab.secure;
+    final focused = browser.focusedPane == paneId && browser.multiPane;
+    final fg = secure ? Colors.white : context.colors.onSurface;
+
+    return ListenableBuilder(
+      listenable: browser,
+      builder: (context, _) => LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 360;
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            height: 56,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: secure ? null : context.bar,
+              gradient: secure ? AppTheme.secureGradient : null,
+              border: Border(
+                bottom: BorderSide(
+                  color: focused
+                      ? (secure ? AppTheme.teal : context.colors.primary)
+                      : context.colors.outlineVariant.withValues(alpha: 0.5),
+                  width: focused ? 3 : 1,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                LongPressDraggable<String>(
+                  data: tab.id,
+                  hapticFeedbackOnStart: true,
+                  feedback: Material(
+                    color: Colors.transparent,
+                    child: Chip(
+                      avatar: SiteIcon(url: tab.url, bytes: tab.favicon, title: tab.label),
+                      label: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        child: Text(tab.label, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ),
+                  child: IconButton(
+                    tooltip: 'Site info (long-press to drag this tab to another pane)',
+                    onPressed: () => openSiteSheet(context, tab),
+                    icon: tab.showHome
+                        ? Icon(secure ? Icons.shield_rounded : Icons.home_rounded, color: fg)
+                        : SiteIcon(url: tab.url, bytes: tab.favicon, title: tab.title),
+                  ),
+                ),
+                Expanded(child: _AddressPill(tab: tab, fg: fg)),
+                if (!narrow)
+                  IconButton(
+                    tooltip: secure ? 'Turn off secure mode' : 'Turn on secure mode',
+                    onPressed: () => toggleSecure(context, tab),
+                    icon: Icon(
+                      secure ? Icons.shield_rounded : Icons.shield_outlined,
+                      color: secure ? Colors.white : context.colors.primary,
+                    ),
+                  ),
+                if (secure && tab.created && !tab.showHome)
+                  _ResetButton(tab: tab)
+                else if (!narrow && !tab.showHome)
+                  IconButton(
+                    tooltip: tab.loading ? 'Stop' : 'Reload',
+                    onPressed: () => browser.native.tab(tab.loading ? 'stop' : 'reload', tab.id),
+                    icon: Icon(tab.loading ? Icons.close_rounded : Icons.refresh_rounded, color: fg),
+                  ),
+                _TabsButton(paneId: paneId, fg: fg),
+                IconButton(
+                  tooltip: 'Menu',
+                  onPressed: () => openMenu(context, paneId),
+                  icon: Icon(Icons.more_vert_rounded, color: fg),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _AddressPill extends StatelessWidget {
+  const _AddressPill({required this.tab, required this.fg});
+
+  final BrowserTab tab;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    final secure = tab.secure;
+    final home = tab.showHome || tab.url.isEmpty;
+    final https = UrlUtil.isHttps(tab.url);
+    final text = home
+        ? (secure ? 'Search privately' : 'Search or type address')
+        : UrlUtil.host(tab.url);
+    return Material(
+      color: secure ? Colors.white.withValues(alpha: 0.16) : context.pill,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => openOmnibox(context, tab),
+        child: SizedBox(
+          height: 40,
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Icon(
+                home
+                    ? Icons.search_rounded
+                    : (https ? Icons.lock_rounded : Icons.lock_open_rounded),
+                size: 16,
+                color: home || https ? fg.withValues(alpha: 0.7) : Colors.orange,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: home ? fg.withValues(alpha: 0.6) : fg,
+                    fontSize: 15,
+                    fontWeight: home ? FontWeight.w400 : FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (tab.blocked > 0 && !home)
+                Tooltip(
+                  message: '${tab.blocked} trackers blocked on this page',
+                  child: Container(
+                    margin: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: (secure ? Colors.white : AppTheme.teal).withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${tab.blocked}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: secure ? Colors.white : AppTheme.teal,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(width: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The broom: wipes the secure tab's identity and reloads.
+class _ResetButton extends StatefulWidget {
+  const _ResetButton({required this.tab});
+
+  final BrowserTab tab;
+
+  @override
+  State<_ResetButton> createState() => _ResetButtonState();
+}
+
+class _ResetButtonState extends State<_ResetButton> with SingleTickerProviderStateMixin {
+  late final _spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'New identity: wipe this tab and reload',
+      onPressed: () async {
+        HapticFeedback.mediumImpact();
+        _spin.forward(from: 0);
+        await resetTab(context, widget.tab);
+      },
+      icon: RotationTransition(
+        turns: CurvedAnimation(parent: _spin, curve: Curves.easeOutBack),
+        child: const Icon(Icons.cleaning_services_rounded, color: Colors.white),
+      ),
+    );
+  }
+}
+
+class _TabsButton extends StatelessWidget {
+  const _TabsButton({required this.paneId, required this.fg});
+
+  final String paneId;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = Scope.of(context).browser.tabs.length;
+    return IconButton(
+      tooltip: 'Tabs',
+      onPressed: () => openTabs(context, paneId),
+      icon: Container(
+        width: 24,
+        height: 24,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          border: Border.all(color: fg, width: 2),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Text(
+          count > 99 ? ':)' : '$count',
+          style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700, height: 1),
+        ),
+      ),
+    );
+  }
+}
+
+class FindBar extends StatefulWidget {
+  const FindBar({super.key, required this.tab});
+
+  final BrowserTab tab;
+
+  @override
+  State<FindBar> createState() => _FindBarState();
+}
+
+class _FindBarState extends State<FindBar> {
+  final _text = TextEditingController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final browser = Scope.of(context).browser;
+    final tab = widget.tab;
+    return Container(
+      color: context.bar,
+      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _text,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(hintText: 'Find in page', border: InputBorder.none),
+              onChanged: (v) => browser.native.tab('find', tab.id, {'text': v}),
+              onSubmitted: (_) => browser.native.tab('findNext', tab.id, {'forward': true}),
+            ),
+          ),
+          Text(
+            tab.findCount == 0 ? '0/0' : '${tab.findActive + 1}/${tab.findCount}',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+          IconButton(
+            onPressed: () => browser.native.tab('findNext', tab.id, {'forward': false}),
+            icon: const Icon(Icons.keyboard_arrow_up_rounded),
+          ),
+          IconButton(
+            onPressed: () => browser.native.tab('findNext', tab.id, {'forward': true}),
+            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+          ),
+          IconButton(
+            onPressed: () => browser.closeFind(tab),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+}

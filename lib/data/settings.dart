@@ -1,0 +1,182 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/url.dart';
+
+/// Every setting, saved with shared_preferences. Values that the native
+/// browser needs are sent to it through [prefsMap] and [networkMap].
+class Settings extends ChangeNotifier {
+  SharedPreferences? _sp;
+
+  // Look
+  ThemeMode themeMode = ThemeMode.system;
+  String searchEngine = 'duckduckgo';
+  String? homeBackground;
+  double homeDim = 0.25;
+  bool restoreTabs = true;
+  bool newTabsSecure = false;
+  bool history = true;
+
+  // Network (whole app)
+  String networkMode = 'direct'; // direct, tor, socks, http
+  String dns = 'quad9';
+  String dnsCustom = '';
+  String proxyHost = '';
+  int proxyPort = 0;
+  String proxyUser = '';
+  String proxyPass = '';
+  int rotateMinutes = 10;
+
+  // Content
+  bool blockTrackers = true;
+  String blocklistUrl =
+      'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts';
+  bool javaScript = true;
+  bool blockThirdPartyCookies = true;
+  bool stripTrackingParams = true;
+  bool blockPopups = true;
+  bool darkPages = false;
+  int textZoom = 100;
+
+  // Secure mode
+  bool fingerprintAllTabs = true;
+  bool blockWebRtcSecure = true;
+  bool spoofLocationSecure = true;
+  bool httpsOnlySecure = true;
+  double latitude = 51.5072;
+  double longitude = -0.1276;
+  String locationName = 'London';
+
+  String get searchTemplate =>
+      SearchEngines.all[searchEngine]?.$2 ?? SearchEngines.all['duckduckgo']!.$2;
+
+  String get dohUrl {
+    if (dns == 'custom') return dnsCustom.trim();
+    return DnsProviders.all[dns]?.$2 ?? '';
+  }
+
+  Map<String, Object?> get prefsMap => {
+    'javaScript': javaScript,
+    'fingerprintAllTabs': fingerprintAllTabs,
+    'blockWebRtcSecure': blockWebRtcSecure,
+    'spoofLocationSecure': spoofLocationSecure,
+    'latitude': latitude,
+    'longitude': longitude,
+    'blockThirdPartyCookies': blockThirdPartyCookies,
+    'stripTrackingParams': stripTrackingParams,
+    'httpsOnlySecure': httpsOnlySecure,
+    'textZoom': textZoom,
+    'darkPages': darkPages,
+    'blockPopups': blockPopups,
+  };
+
+  Map<String, Object?> get networkMap => {
+    'mode': networkMode,
+    'doh': dohUrl,
+    'host': proxyHost,
+    'port': proxyPort,
+    'user': proxyUser,
+    'pass': proxyPass,
+    'blocklist': blockTrackers,
+  };
+
+  Future<void> load() async {
+    final sp = _sp = await SharedPreferences.getInstance();
+    themeMode = ThemeMode.values[(sp.getInt('themeMode') ?? 0).clamp(0, 2)];
+    searchEngine = sp.getString('searchEngine') ?? searchEngine;
+    homeBackground = sp.getString('homeBackground');
+    homeDim = sp.getDouble('homeDim') ?? homeDim;
+    restoreTabs = sp.getBool('restoreTabs') ?? restoreTabs;
+    newTabsSecure = sp.getBool('newTabsSecure') ?? newTabsSecure;
+    history = sp.getBool('history') ?? history;
+    networkMode = sp.getString('networkMode') ?? networkMode;
+    dns = sp.getString('dns') ?? dns;
+    dnsCustom = sp.getString('dnsCustom') ?? dnsCustom;
+    proxyHost = sp.getString('proxyHost') ?? proxyHost;
+    proxyPort = sp.getInt('proxyPort') ?? proxyPort;
+    proxyUser = sp.getString('proxyUser') ?? proxyUser;
+    proxyPass = sp.getString('proxyPass') ?? proxyPass;
+    rotateMinutes = sp.getInt('rotateMinutes') ?? rotateMinutes;
+    blockTrackers = sp.getBool('blockTrackers') ?? blockTrackers;
+    blocklistUrl = sp.getString('blocklistUrl') ?? blocklistUrl;
+    javaScript = sp.getBool('javaScript') ?? javaScript;
+    blockThirdPartyCookies =
+        sp.getBool('blockThirdPartyCookies') ?? blockThirdPartyCookies;
+    stripTrackingParams =
+        sp.getBool('stripTrackingParams') ?? stripTrackingParams;
+    blockPopups = sp.getBool('blockPopups') ?? blockPopups;
+    darkPages = sp.getBool('darkPages') ?? darkPages;
+    textZoom = sp.getInt('textZoom') ?? textZoom;
+    fingerprintAllTabs = sp.getBool('fingerprintAllTabs') ?? fingerprintAllTabs;
+    blockWebRtcSecure = sp.getBool('blockWebRtcSecure') ?? blockWebRtcSecure;
+    spoofLocationSecure =
+        sp.getBool('spoofLocationSecure') ?? spoofLocationSecure;
+    httpsOnlySecure = sp.getBool('httpsOnlySecure') ?? httpsOnlySecure;
+    latitude = sp.getDouble('latitude') ?? latitude;
+    longitude = sp.getDouble('longitude') ?? longitude;
+    locationName = sp.getString('locationName') ?? locationName;
+    notifyListeners();
+  }
+
+  /// Changes settings and saves them: `settings.update((s) => s.javaScript = false)`.
+  void update(void Function(Settings s) change) {
+    change(this);
+    _save();
+    notifyListeners();
+  }
+
+  void _save() {
+    final sp = _sp;
+    if (sp == null) return;
+    sp.setInt('themeMode', themeMode.index);
+    sp.setString('searchEngine', searchEngine);
+    final bg = homeBackground;
+    if (bg == null) {
+      sp.remove('homeBackground');
+    } else {
+      sp.setString('homeBackground', bg);
+    }
+    sp.setDouble('homeDim', homeDim);
+    sp.setBool('restoreTabs', restoreTabs);
+    sp.setBool('newTabsSecure', newTabsSecure);
+    sp.setBool('history', history);
+    sp.setString('networkMode', networkMode);
+    sp.setString('dns', dns);
+    sp.setString('dnsCustom', dnsCustom);
+    sp.setString('proxyHost', proxyHost);
+    sp.setInt('proxyPort', proxyPort);
+    sp.setString('proxyUser', proxyUser);
+    sp.setString('proxyPass', proxyPass);
+    sp.setInt('rotateMinutes', rotateMinutes);
+    sp.setBool('blockTrackers', blockTrackers);
+    sp.setString('blocklistUrl', blocklistUrl);
+    sp.setBool('javaScript', javaScript);
+    sp.setBool('blockThirdPartyCookies', blockThirdPartyCookies);
+    sp.setBool('stripTrackingParams', stripTrackingParams);
+    sp.setBool('blockPopups', blockPopups);
+    sp.setBool('darkPages', darkPages);
+    sp.setInt('textZoom', textZoom);
+    sp.setBool('fingerprintAllTabs', fingerprintAllTabs);
+    sp.setBool('blockWebRtcSecure', blockWebRtcSecure);
+    sp.setBool('spoofLocationSecure', spoofLocationSecure);
+    sp.setBool('httpsOnlySecure', httpsOnlySecure);
+    sp.setDouble('latitude', latitude);
+    sp.setDouble('longitude', longitude);
+    sp.setString('locationName', locationName);
+  }
+}
+
+/// Cities you can pretend to be in when a secure tab's site asks for your location.
+class Places {
+  static const List<(String, double, double)> all = [
+    ('London', 51.5072, -0.1276),
+    ('New York', 40.7128, -74.0060),
+    ('Frankfurt', 50.1109, 8.6821),
+    ('Amsterdam', 52.3676, 4.9041),
+    ('Tokyo', 35.6762, 139.6503),
+    ('Singapore', 1.3521, 103.8198),
+    ('Sydney', -33.8688, 151.2093),
+    ('Sao Paulo', -23.5558, -46.6396),
+    ('Toronto', 43.6532, -79.3832),
+  ];
+}

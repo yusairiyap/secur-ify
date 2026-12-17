@@ -1,0 +1,93 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:securify/browser/layout.dart';
+import 'package:securify/core/url.dart';
+import 'package:securify/ui/split_view.dart';
+
+void main() {
+  const search = 'https://duckduckgo.com/?q=%s';
+
+  group('address bar input', () {
+    test('keeps full addresses', () {
+      expect(UrlUtil.fromInput('https://example.com/a?b=1', search), 'https://example.com/a?b=1');
+    });
+
+    test('adds https to bare site names', () {
+      expect(UrlUtil.fromInput('example.com', search), 'https://example.com');
+      expect(UrlUtil.fromInput('news.ycombinator.com/item?id=1', search),
+          'https://news.ycombinator.com/item?id=1');
+    });
+
+    test('uses http for local addresses', () {
+      expect(UrlUtil.fromInput('192.168.1.1', search), 'http://192.168.1.1');
+      expect(UrlUtil.fromInput('localhost:8080', search), 'http://localhost:8080');
+    });
+
+    test('searches everything else', () {
+      expect(UrlUtil.fromInput('flutter split view', search),
+          'https://duckduckgo.com/?q=flutter+split+view');
+      expect(UrlUtil.fromInput('hello', search), 'https://duckduckgo.com/?q=hello');
+    });
+
+    test('host drops www', () {
+      expect(UrlUtil.host('https://www.example.com/x'), 'example.com');
+    });
+  });
+
+  group('pane layout', () {
+    test('2 x 2 has four panes in reading order', () {
+      final root = Layouts.build(LayoutPreset.grid2x2, ['a', 'b', 'c', 'd']);
+      expect(root.panes, ['a', 'b', 'c', 'd']);
+    });
+
+    test('split along the same direction adds a sibling', () {
+      var root = Layouts.build(LayoutPreset.columns2, ['a', 'b']);
+      root = Layouts.split(root, 'a', 'c', Axis.horizontal);
+      expect(root, isA<SplitNode>());
+      expect((root as SplitNode).children.length, 3);
+      expect(root.panes, ['a', 'c', 'b']);
+    });
+
+    test('split across nests a new split', () {
+      var root = Layouts.build(LayoutPreset.columns2, ['a', 'b']);
+      root = Layouts.split(root, 'b', 'c', Axis.vertical);
+      expect(root.panes, ['a', 'b', 'c']);
+      expect(((root as SplitNode).children[1] as SplitNode).axis, Axis.vertical);
+    });
+
+    test('remove collapses a split with one pane left', () {
+      var root = Layouts.build(LayoutPreset.rows2, ['a', 'b']);
+      root = Layouts.remove(root, 'b');
+      expect(root, isA<PaneNode>());
+      expect(root.panes, ['a']);
+    });
+
+    test('resize keeps a minimum size', () {
+      final node = SplitNode(Axis.horizontal, [PaneNode('a'), PaneNode('b')]);
+      Layouts.resize(node, 0, 0.9);
+      final total = node.weights[0] + node.weights[1];
+      expect(node.weights[1] / total, closeTo(0.12, 0.0001));
+    });
+  });
+
+  testWidgets('split view shows every pane of a 3 x 2 layout', (tester) async {
+    final root = Layouts.build(LayoutPreset.grid3x2, ['1', '2', '3', '4', '5', '6']);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SplitView(
+            node: root,
+            paneBuilder: (id) => ColoredBox(
+              key: ValueKey('pane $id'),
+              color: Colors.blue,
+              child: Center(child: Text('Pane $id')),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 1; i <= 6; i++) {
+      expect(find.text('Pane $i'), findsOneWidget);
+    }
+  });
+}
