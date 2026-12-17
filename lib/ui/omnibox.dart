@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/scope.dart';
 import '../core/theme.dart';
 import '../core/url.dart';
-import '../data/library.dart';
 import 'widgets.dart';
 
 /// Full-screen address entry with suggestions from bookmarks and history.
