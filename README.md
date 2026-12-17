@@ -141,7 +141,10 @@ devices. To sign with your own key, add these repository secrets:
 - `ANDROID_KEY_PASSWORD`
 
 An APK signed with one key can't be installed over one signed with another, so
-uninstall the debug build once if you switch.
+uninstall the debug build once if you switch. Keep the `.jks` file and its
+password backed up outside the repository: losing them means users have to
+uninstall before they can update. Key files are listed in `.gitignore` so they
+can't be committed by accident.
 
 ## Building locally
 
