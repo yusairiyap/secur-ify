@@ -201,6 +201,10 @@ class _StripTab extends StatelessWidget {
       items: [
         const PopupMenuItem(value: 'new', child: _MenuRow(Icons.add_rounded, 'New tab to the right')),
         const PopupMenuItem(value: 'duplicate', child: _MenuRow(Icons.copy_all_rounded, 'Duplicate')),
+        if (browser.canSplit) ...[
+          const PopupMenuItem(value: 'right', child: _MenuRow(Icons.vertical_split_outlined, 'Move to new pane on the right')),
+          const PopupMenuItem(value: 'down', child: _MenuRow(Icons.horizontal_split_outlined, 'Move to new pane below')),
+        ],
         if (browser.multiPane)
           for (final (i, pane) in browser.panes.indexed)
             if (pane != paneId)
@@ -226,6 +230,10 @@ class _StripTab extends StatelessWidget {
         browser.showTab(fresh.id, paneId);
       case 'duplicate':
         browser.duplicateTab(tab.id);
+      case 'right':
+        browser.moveTabToNewPane(tab.id, paneId, Axis.horizontal);
+      case 'down':
+        browser.moveTabToNewPane(tab.id, paneId, Axis.vertical);
       case 'secure':
         await toggleSecure(context, tab);
       case 'close':

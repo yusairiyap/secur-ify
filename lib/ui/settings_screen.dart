@@ -286,6 +286,13 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (v) => s.update((s) => s.liveResize = v),
             ),
             SwitchListTile(
+              secondary: const Icon(Icons.speed_rounded),
+              title: const Text('Fast page drawing'),
+              subtitle: const Text('Smoother scrolling and typing. Turn off if a page looks wrong or video flickers'),
+              value: s.fastPages,
+              onChanged: (v) => s.update((s) => s.fastPages = v),
+            ),
+            SwitchListTile(
               secondary: const Icon(Icons.restore_rounded),
               title: const Text('Reopen normal tabs on start'),
               subtitle: const Text('Secure tabs are never reopened'),

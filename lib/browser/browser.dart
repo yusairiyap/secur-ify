@@ -215,6 +215,9 @@ class BrowserModel extends ChangeNotifier {
   Future<void> closeTab(String tabId) async {
     final tab = tabById(tabId);
     if (tab == null) return;
+    // Closing the last tab of a split pane closes the pane too.
+    final ownerPane = ownerOf(tab);
+    final lastInPane = multiPane && tabsIn(ownerPane).length == 1;
     if (tab.created) await native.call<void>('closeTab', {'id': tabId});
     final index = tabs.indexOf(tab);
     tabs.remove(tab);
@@ -223,6 +226,11 @@ class BrowserModel extends ChangeNotifier {
       tabs.add(BrowserTab(id: _newTabId(), secure: settings.newTabsSecure));
     }
     _owner.remove(tabId);
+    if (lastInPane && panes.contains(ownerPane)) {
+      closePane(ownerPane);
+      _saveOpenTabs();
+      return;
+    }
     for (final pane in paneTabs.keys.toList()) {
       if (paneTabs[pane] == tabId) {
         paneTabs[pane] = (_unshownTab(near: index, pane: pane) ?? _addHiddenTab(tab.secure, pane: pane)).id;
@@ -400,7 +408,7 @@ class BrowserModel extends ChangeNotifier {
 
   /// Splits [paneId] in two along [axis]; the new pane shows a tab that isn't on screen.
   void splitPane(String paneId, Axis axis, {String? url, bool? secure}) {
-    if (panes.length >= 8) return;
+    if (panes.length >= maxPanes) return;
     final newPane = _newPaneId();
     final source = tabInPane(paneId);
     // The new pane starts with its own tab strip holding one new tab.
@@ -411,6 +419,19 @@ class BrowserModel extends ChangeNotifier {
     if (url != null) navigate(tab, url);
     notifyListeners();
   }
+
+  /// Moves [tabId] into a new pane beside [fromPane] (right for horizontal,
+  /// below for vertical). [fromPane] shows its next tab instead.
+  void moveTabToNewPane(String tabId, String fromPane, Axis axis) {
+    if (panes.length >= maxPanes || tabById(tabId) == null || !panes.contains(fromPane)) return;
+    final newPane = _newPaneId();
+    root = Layouts.split(root, fromPane, newPane, axis);
+    showTab(tabId, newPane);
+  }
+
+  static const int maxPanes = 8;
+
+  bool get canSplit => panes.length < maxPanes;
 
   void closePane(String paneId) {
     if (!multiPane) return;

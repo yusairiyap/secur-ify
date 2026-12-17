@@ -16,6 +16,7 @@ class Settings extends ChangeNotifier {
   bool restoreTabs = true;
   bool tabStrip = true; // tablets: a tab strip above every pane
   bool liveResize = true; // false: dragging a divider shows an outline, resizes on release
+  bool fastPages = true; // true: texture layer drawing; false: hybrid composition
   bool newTabsSecure = false;
   bool history = true;
 
@@ -93,6 +94,7 @@ class Settings extends ChangeNotifier {
     restoreTabs = sp.getBool('restoreTabs') ?? restoreTabs;
     tabStrip = sp.getBool('tabStrip') ?? tabStrip;
     liveResize = sp.getBool('liveResize') ?? liveResize;
+    fastPages = sp.getBool('fastPages') ?? fastPages;
     torPerTab = sp.getBool('torPerTab') ?? torPerTab;
     newTabsSecure = sp.getBool('newTabsSecure') ?? newTabsSecure;
     history = sp.getBool('history') ?? history;
@@ -147,6 +149,7 @@ class Settings extends ChangeNotifier {
     sp.setBool('restoreTabs', restoreTabs);
     sp.setBool('tabStrip', tabStrip);
     sp.setBool('liveResize', liveResize);
+    sp.setBool('fastPages', fastPages);
     sp.setBool('torPerTab', torPerTab);
     sp.setBool('newTabsSecure', newTabsSecure);
     sp.setBool('history', history);

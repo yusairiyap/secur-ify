@@ -186,6 +186,40 @@ void main() {
       b.closePane(second);
       expect(b.tabsIn('p1').length, b.tabs.length);
     });
+
+    test('closing the only tab of a split pane closes the pane', () async {
+      SharedPreferences.setMockInitialValues({});
+      final b = make();
+      b.splitPane('p1', Axis.horizontal);
+      final second = b.panes.last;
+      expect(b.panes.length, 2);
+      await b.closeTab(b.paneTabs[second]!);
+      expect(b.panes, ['p1']);
+      expect(b.paneTabs.containsKey(second), isFalse);
+    });
+
+    test('closing the last tab of a single pane keeps the pane', () async {
+      SharedPreferences.setMockInitialValues({});
+      final b = make();
+      await b.closeTab(b.tabs.first.id);
+      expect(b.panes, ['p1']);
+      expect(b.tabs, isNotEmpty);
+    });
+
+    test('move to a new pane on the right or below', () {
+      final b = make();
+      final first = b.tabs.first;
+      final other = b.newTab(pane: 'p1');
+      b.moveTabToNewPane(other.id, 'p1', Axis.horizontal);
+      expect(b.panes.length, 2);
+      final right = b.panes.last;
+      expect(b.paneTabs[right], other.id);
+      expect(b.ownerOf(other), right);
+      expect(b.paneTabs['p1'], first.id);
+      b.moveTabToNewPane(first.id, 'p1', Axis.vertical);
+      expect(b.panes.length, 3);
+      expect(b.paneTabs[b.focusedPane], first.id);
+    });
   });
 
   group('whole app', () {

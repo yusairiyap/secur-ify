@@ -120,7 +120,6 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final image = e['image'] as String?;
     final tab = _browser.tabById(e['tab'] as String?) ?? _browser.focusedTab;
     final pane = _browser.paneOfTab(tab.id) ?? _browser.focusedPane;
-    final tablet = Breakpoints.isTablet(context);
     return showModalBottomSheet<void>(
       context: context,
       builder: (sheet) {
@@ -153,16 +152,18 @@ class _BrowserScreenState extends State<BrowserScreen> {
                     title: const Text('Open in secure tab'),
                     onTap: () => run(() => _browser.newTab(url: link, secure: true, pane: pane)),
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.vertical_split_outlined),
-                    title: Text(tablet ? 'Open in a pane beside' : 'Open in a pane below'),
-                    onTap: () => run(() => _browser.splitPane(
-                      pane,
-                      tablet ? Axis.horizontal : Axis.vertical,
-                      url: link,
-                      secure: tab.secure,
-                    )),
-                  ),
+                  if (_browser.canSplit) ...[
+                    ListTile(
+                      leading: const Icon(Icons.vertical_split_outlined),
+                      title: const Text('Open in new pane on the right'),
+                      onTap: () => run(() => _browser.splitPane(pane, Axis.horizontal, url: link, secure: tab.secure)),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.horizontal_split_outlined),
+                      title: const Text('Open in new pane below'),
+                      onTap: () => run(() => _browser.splitPane(pane, Axis.vertical, url: link, secure: tab.secure)),
+                    ),
+                  ],
                   ListTile(
                     leading: const Icon(Icons.open_in_new_rounded),
                     title: const Text('Open in new window'),
@@ -237,7 +238,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
         if (!browser.handleBack()) SystemNavigator.pop();
       },
       child: Scaffold(
-        body: ListenableBuilder(
+        // The keyboard is handled by _KeyboardInset: resizing pages on every
+        // frame of the keyboard's slide is what made typing feel slow.
+        resizeToAvoidBottomInset: false,
+        body: _KeyboardInset(child: ListenableBuilder(
           listenable: Listenable.merge([browser, Scope.of(context).settings]),
           builder: (context, _) {
             _paneKeys.removeWhere((id, _) => !browser.paneTabs.containsKey(id));
@@ -261,9 +265,50 @@ class _BrowserScreenState extends State<BrowserScreen> {
               ),
             );
           },
-        ),
+        )),
       ),
     );
   }
 }
 
+/// Makes room for the keyboard once, after it has finished sliding, instead
+/// of on every frame. Each resize makes every open page lay itself out again,
+/// so this keeps typing smooth. Does nothing while another screen (like the
+/// address bar) is on top.
+class _KeyboardInset extends StatefulWidget {
+  const _KeyboardInset({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeyboardInset> createState() => _KeyboardInsetState();
+}
+
+class _KeyboardInsetState extends State<_KeyboardInset> {
+  double _applied = 0;
+  double _pending = 0;
+  Timer? _settle;
+
+  @override
+  void dispose() {
+    _settle?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = ModalRoute.of(context)?.isCurrent ?? true;
+    final target = current ? MediaQuery.viewInsetsOf(context).bottom : _applied;
+    if (target != _pending) {
+      _pending = target;
+      _settle?.cancel();
+      _settle = Timer(const Duration(milliseconds: 140), () {
+        if (mounted && _applied != _pending) setState(() => _applied = _pending);
+      });
+    }
+    return Padding(
+      padding: EdgeInsets.only(bottom: _applied),
+      child: MediaQuery.removeViewInsets(context: context, removeBottom: true, child: widget.child),
+    );
+  }
+}

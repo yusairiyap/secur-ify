@@ -76,9 +76,10 @@ class PaneView extends StatelessWidget {
       Scope.of(context).browser.ensureCreated(tab);
       return const SizedBox.expand();
     }
+    final fast = Scope.of(context).settings.fastPages;
     return ColoredBox(
       color: Colors.white,
-      child: WebTabView(key: ValueKey('web-${tab.id}'), tabId: tab.id),
+      child: WebTabView(key: ValueKey('web-${tab.id}-$fast'), tabId: tab.id, fast: fast),
     );
   }
 }
