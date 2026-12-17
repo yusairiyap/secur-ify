@@ -2,20 +2,26 @@ package com.zr.securify.web
 
 import android.content.ClipData
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Point
 import android.graphics.RectF
+import android.graphics.pdf.PdfRenderer
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.util.Base64
+import android.util.Size
 import android.view.View
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import androidx.core.content.FileProvider
 import com.zr.securify.net.LocalProxy
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
@@ -43,11 +49,13 @@ class Downloads(private val host: BrowserHost) {
         fun toMap(): Map<String, Any?> = mapOf(
             "id" to id, "name" to file.name, "mime" to mime, "url" to url,
             "total" to total, "received" to received, "status" to status,
+            "time" to (file.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()),
         )
     }
 
     private val items = ConcurrentHashMap<String, Item>()
     private val pool = Executors.newFixedThreadPool(3)
+    private val thumbs = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val dir = File(host.activity.filesDir, "downloads").apply { mkdirs() }
 
@@ -238,9 +246,61 @@ class Downloads(private val host: BrowserHost) {
         )
     }
 
+    /** A small preview of a finished picture, video, song cover or PDF, or null. */
+    fun thumbnail(id: String, sizePx: Int, done: (ByteArray?) -> Unit) {
+        val item = items[id]?.takeIf { it.status == "done" }
+        if (item == null) {
+            done(null)
+            return
+        }
+        thumbs.execute {
+            val bytes = try {
+                makeThumbnail(item, sizePx.coerceIn(64, 1024))
+            } catch (e: Throwable) {
+                null
+            }
+            main.post { done(bytes) }
+        }
+    }
+
+    private fun makeThumbnail(item: Item, px: Int): ByteArray? {
+        val size = Size(px, px)
+        val mime = item.mime
+        val bmp: Bitmap = when {
+            mime.startsWith("image/") -> ThumbnailUtils.createImageThumbnail(item.file, size, null)
+            mime.startsWith("video/") -> ThumbnailUtils.createVideoThumbnail(item.file, size, null)
+            mime.startsWith("audio/") -> ThumbnailUtils.createAudioThumbnail(item.file, size, null)
+            mime == "application/pdf" || item.file.name.endsWith(".pdf", true) -> pdfThumbnail(item.file, px)
+            else -> return null
+        }
+        return ByteArrayOutputStream().use { out ->
+            bmp.compress(if (bmp.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, out)
+            bmp.recycle()
+            out.toByteArray()
+        }
+    }
+
+    private fun pdfThumbnail(file: File, px: Int): Bitmap {
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { renderer ->
+                renderer.openPage(0).use { page ->
+                    val scale = px.toFloat() / maxOf(page.width, page.height)
+                    val bmp = Bitmap.createBitmap(
+                        maxOf(1, (page.width * scale).toInt()), maxOf(1, (page.height * scale).toInt()),
+                        Bitmap.Config.ARGB_8888,
+                    )
+                    bmp.eraseColor(Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    return bmp
+                }
+            }
+        }
+    }
+
     fun dispose() {
         items.values.forEach { if (it.status == "running") it.cancelled = true }
         pool.shutdown()
+        thumbs.shutdown()
     }
 }
 

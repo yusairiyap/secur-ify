@@ -127,6 +127,13 @@ class TabHolder(
                 cores = if (Random.nextBoolean()) 4 else 8,
             )
             WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScript.build(options), setOf("*"))
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                // WebView ignores <a download> and just opens the file; send those links to Files instead.
+                WebViewCompat.addWebMessageListener(wv, DOWNLOAD_BRIDGE, setOf("*")) { view, message, _, _, _ ->
+                    onDownloadLink(view, message.data)
+                }
+                WebViewCompat.addDocumentStartJavaScript(wv, DOWNLOAD_SCRIPT, setOf("*"))
+            }
         }
 
         wv.webViewClient = Client()
@@ -167,6 +174,21 @@ class TabHolder(
                 .setArchitecture("")
                 .build()
             WebSettingsCompat.setUserAgentMetadata(wv.settings, meta)
+        }
+    }
+
+    private fun onDownloadLink(view: WebView, data: String?) {
+        data ?: return
+        try {
+            val o = org.json.JSONObject(data)
+            val url = o.optString("url")
+            if (url.isBlank()) return
+            val name = o.optString("name").replace("\"", "").replace("/", "_").trim().takeIf { it.isNotEmpty() }
+            val disposition = name?.let { "attachment; filename=\"$it\"" }
+            val mime = if (url.startsWith("data:")) url.substring(5).substringBefore(',').substringBefore(';').ifBlank { null } else null
+            val cookie = if (url.startsWith("http")) cookieFor(url) else null
+            host.downloads.start(id, url, view.settings.userAgentString, disposition, mime, -1, cookie)
+        } catch (_: Exception) {
         }
     }
 
@@ -519,6 +541,41 @@ class TabHolder(
         const val SECURE_PREFIX = "sec_"
         const val SHARED_KEY = "shared"
         const val PROXY_REALM = "secur-ify"
+        const val DOWNLOAD_BRIDGE = "__sfdl"
+
+        /** Sends <a download> links (and blob: files made by the page) to Files. */
+        val DOWNLOAD_SCRIPT = """
+            (function(){
+              var bridge = window.__sfdl; if (!bridge) return;
+              try { delete window.__sfdl; } catch (e) {}
+              function send(url, name) { try { bridge.postMessage(JSON.stringify({url: url, name: name || ''})); } catch (e) {} }
+              function want(a) { return a && a.hasAttribute && a.hasAttribute('download') && a.href && /^(https?|blob|data):/i.test(a.href); }
+              function grab(a) {
+                var href = a.href, name = a.getAttribute('download') || '';
+                if (/^blob:/i.test(href)) {
+                  fetch(href).then(function (r) { return r.blob(); }).then(function (b) {
+                    var fr = new FileReader();
+                    fr.onload = function () { send(fr.result, name); };
+                    fr.readAsDataURL(b);
+                  }).catch(function () {});
+                } else {
+                  send(href, name);
+                }
+              }
+              window.addEventListener('click', function (e) {
+                if (e.defaultPrevented || e.button !== 0) return;
+                var a = e.target && e.target.closest ? e.target.closest('a') : null;
+                if (!want(a)) return;
+                e.preventDefault();
+                grab(a);
+              }, false);
+              var click = HTMLAnchorElement.prototype.click;
+              HTMLAnchorElement.prototype.click = function () {
+                if (!this.isConnected && want(this)) { grab(this); return; }
+                return click.apply(this, arguments);
+              };
+            })();
+        """.trimIndent()
     }
 }
 

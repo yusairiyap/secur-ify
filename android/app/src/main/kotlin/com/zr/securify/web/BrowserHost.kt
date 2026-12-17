@@ -232,6 +232,9 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
                 result.success(null)
             }
             "downloads" -> result.success(downloads.list())
+            "downloadThumb" -> downloads.thumbnail(call.argument<String>("id")!!, call.argument<Int>("size") ?: 256) {
+                result.success(it)
+            }
             "downloadOpen" -> { downloads.open(call.argument<String>("id")!!); result.success(null) }
             "downloadShare" -> { downloads.share(call.argument<String>("id")!!); result.success(null) }
             "downloadDelete" -> { downloads.delete(call.argument<String>("id")!!); result.success(null) }

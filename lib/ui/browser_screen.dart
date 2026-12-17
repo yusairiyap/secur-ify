@@ -182,6 +182,12 @@ class _BrowserScreenState extends State<BrowserScreen> {
                     title: const Text('Share link'),
                     onTap: () => run(() => _browser.native.call<void>('share', {'text': link})),
                   ),
+                  if (image == null)
+                    ListTile(
+                      leading: const Icon(Icons.download_rounded),
+                      title: const Text('Download link'),
+                      onTap: () => run(() => _browser.native.tab('download', tab.id, {'url': link})),
+                    ),
                 ],
                 if (image != null) ...[
                   ListTile(
