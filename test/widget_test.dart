@@ -124,6 +124,8 @@ void main() {
     await gesture.up();
     await tester.pump();
     expect(root.weights[0], greaterThan(root.weights[1]));
+    // Let the divider's double-tap timer run out.
+    await tester.pump(const Duration(milliseconds: 500));
   });
 
   group('tab strip per pane', () {
