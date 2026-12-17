@@ -138,6 +138,8 @@ class TabHolder(
             host.downloads.start(id, url, userAgent, disposition, mime, length, cookieFor(url))
         }
         wv.setOnCreateContextMenuListener { _, _, _ -> onContextMenu(wv) }
+        val pageDrop = PageDrop(host, wv)
+        wv.setOnDragListener { _, event -> pageDrop.onDrag(event) }
         frame.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         webView = wv
     }
