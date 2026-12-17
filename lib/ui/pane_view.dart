@@ -393,7 +393,11 @@ class _FindBarState extends State<FindBar> {
             icon: const Icon(Icons.keyboard_arrow_down_rounded),
           ),
           IconButton(
-            onPressed: () => browser.closeFind(tab),
+            onPressed: () {
+              FocusScope.of(context).unfocus();
+              SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+              browser.closeFind(tab);
+            },
             icon: const Icon(Icons.close_rounded),
           ),
         ],

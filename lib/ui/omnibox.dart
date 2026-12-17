@@ -44,7 +44,15 @@ class _OmniboxPageState extends State<OmniboxPage> {
 
   void _go(String value) {
     if (value.trim().isEmpty) return;
-    Navigator.pop(context, value.trim());
+    _close(value.trim());
+  }
+
+  /// Leaves the address page with the keyboard closed. Without this the
+  /// keyboard can stay up over the page underneath.
+  void _close([String? value]) {
+    FocusScope.of(context).unfocus();
+    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+    Navigator.pop(context, value);
   }
 
   @override
@@ -66,7 +74,8 @@ class _OmniboxPageState extends State<OmniboxPage> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => Navigator.pop(context),
+                    tooltip: 'Back',
+                    onPressed: _close,
                     icon: const Icon(Icons.arrow_back_rounded),
                   ),
                   Expanded(
