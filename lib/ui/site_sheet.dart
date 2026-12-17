@@ -1,4 +1,3 @@
-import 'dart:ui' show FontFeature;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';

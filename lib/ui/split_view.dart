@@ -97,11 +97,13 @@ class _SplitViewState extends State<SplitView> {
               }
             }
             final flexBox = Flex(direction: node.axis, children: children);
-            if (_dragNode != node) return flexBox;
+            // The tree keeps the same shape whether or not a drag is under
+            // way, so the divider being dragged keeps its gesture.
             return Stack(
               children: [
                 Positioned.fill(child: flexBox),
-                Positioned.fill(
+                if (_dragNode == node)
+                  Positioned.fill(
                   child: IgnorePointer(
                     child: CustomPaint(
                       painter: _OutlinePainter(
