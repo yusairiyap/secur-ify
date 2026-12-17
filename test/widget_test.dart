@@ -100,6 +100,32 @@ void main() {
     }
   });
 
+  testWidgets('outline resize changes panes only when the finger lifts', (tester) async {
+    tester.view.physicalSize = const Size(810, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final root = Layouts.build(LayoutPreset.columns2, ['a', 'b']) as SplitNode;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SplitView(
+            node: root,
+            live: false,
+            paneBuilder: (id) => ColoredBox(color: Colors.blue, child: Center(child: Text('Pane $id'))),
+          ),
+        ),
+      ),
+    );
+    final gesture = await tester.startGesture(const Offset(405, 300));
+    await gesture.moveBy(const Offset(30, 0));
+    await gesture.moveBy(const Offset(90, 0));
+    await tester.pump();
+    expect(root.weights[0], root.weights[1]);
+    await gesture.up();
+    await tester.pump();
+    expect(root.weights[0], greaterThan(root.weights[1]));
+  });
+
   group('tab strip per pane', () {
     TestWidgetsFlutterBinding.ensureInitialized();
     BrowserModel make() => BrowserModel(native: NativeBrowser(), settings: Settings(), library: Library());

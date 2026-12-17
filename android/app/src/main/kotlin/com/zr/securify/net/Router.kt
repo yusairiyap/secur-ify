@@ -23,6 +23,12 @@ object Router {
     @Volatile var upstreamUser = ""
     @Volatile var upstreamPass = ""
 
+    /** Tor only: give each secure tab its own circuits (the tab is named in proxy login). */
+    @Volatile var perTab = true
+
+    /** Tor + [perTab]: the browser must name its tab before the proxy forwards anything. */
+    val wantsTabLogin: Boolean get() = mode == Mode.TOR && perTab
+
     /**
      * Bumped on every "new identity". With Tor, each value of this, combined
      * with the site, gets its own circuit, so its own exit IP address.
@@ -43,13 +49,14 @@ object Router {
         onProblem?.invoke(message)
     }
 
-    fun open(host: String, port: Int): Socket {
+    /** [tab] is the tab's proxy login name, or null when the browser sent none. */
+    fun open(host: String, port: Int, tab: String? = null): Socket {
         if (Blocklist.isBlocked(host)) {
             Blocklist.blockedCount.incrementAndGet()
             throw BlockedException(host)
         }
         try {
-            return route(host, port)
+            return route(host, port, tab, siteOf(host))
         } catch (e: IOException) {
             report(explain(host, e))
             throw e
@@ -74,17 +81,52 @@ object Router {
         }
     }
 
-    private fun route(host: String, port: Int): Socket {
+    /**
+     * Opens a connection to [host]. With Tor, connections that share the tab
+     * name and [site] share a circuit; any other pair gets its own exit IP.
+     */
+    private fun route(host: String, port: Int, tab: String?, site: String): Socket {
         return when (mode) {
             Mode.DIRECT -> direct(host, port)
             Mode.TOR -> {
                 val torPort = TorManager.socksPort
                 // Kill switch: never fall back to a direct connection.
                 if (!TorManager.isReady || torPort <= 0) throw IOException("Tor is not connected yet")
-                socks5("127.0.0.1", torPort, host, port, "securify-${identityEpoch}-${siteOf(host)}", "x")
+                val who = if (perTab) tab ?: "shared" else "shared"
+                socks5("127.0.0.1", torPort, host, port, "securify-$identityEpoch-$who-$site", "x")
             }
             Mode.SOCKS -> socks5(upstreamHost, upstreamPort, host, port, upstreamUser, upstreamPass)
             Mode.HTTP -> httpConnect(host, port)
+        }
+    }
+
+    /**
+     * GETs a small HTTPS resource the same way [pageHost]'s page in [tab] is
+     * routed (same Tor circuit), so "your IP" matches what that site sees.
+     */
+    fun fetch(url: String, pageHost: String, tab: String?): String {
+        val u = java.net.URI(url)
+        val host = u.host ?: throw IOException("Bad address")
+        val port = if (u.port > 0) u.port else 443
+        val raw = route(host, port, tab, siteOf(pageHost.ifEmpty { host }))
+        raw.soTimeout = 20000
+        val factory = javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory
+        val ssl = factory.createSocket(raw, host, port, true) as javax.net.ssl.SSLSocket
+        ssl.use {
+            it.startHandshake()
+            if (!javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier().verify(host, it.session)) {
+                throw IOException("Certificate doesn't match $host")
+            }
+            val path = (u.rawPath?.ifEmpty { "/" } ?: "/") + (u.rawQuery?.let { q -> "?$q" } ?: "")
+            it.outputStream.write(
+                ("GET $path HTTP/1.0\r\nHost: $host\r\nAccept: application/json, application/dns-json\r\n" +
+                    "User-Agent: secur-ify\r\nConnection: close\r\n\r\n").toByteArray(),
+            )
+            it.outputStream.flush()
+            val text = String(it.inputStream.readBytes(), Charsets.UTF_8)
+            val status = text.substringBefore("\r\n").split(' ').getOrNull(1)
+            if (status != "200") throw IOException("$host answered ${status ?: "nothing"}")
+            return text.substringAfter("\r\n\r\n")
         }
     }
 

@@ -15,6 +15,7 @@ class Settings extends ChangeNotifier {
   double homeDim = 0.25;
   bool restoreTabs = true;
   bool tabStrip = true; // tablets: a tab strip above every pane
+  bool liveResize = true; // false: dragging a divider shows an outline, resizes on release
   bool newTabsSecure = false;
   bool history = true;
 
@@ -27,6 +28,7 @@ class Settings extends ChangeNotifier {
   String proxyUser = '';
   String proxyPass = '';
   int rotateMinutes = 10;
+  bool torPerTab = true; // Tor: each secure tab gets its own circuits
 
   // Content
   bool blockTrackers = true;
@@ -79,6 +81,7 @@ class Settings extends ChangeNotifier {
     'user': proxyUser,
     'pass': proxyPass,
     'blocklist': blockTrackers,
+    'perTab': torPerTab,
   };
 
   Future<void> load() async {
@@ -89,6 +92,8 @@ class Settings extends ChangeNotifier {
     homeDim = sp.getDouble('homeDim') ?? homeDim;
     restoreTabs = sp.getBool('restoreTabs') ?? restoreTabs;
     tabStrip = sp.getBool('tabStrip') ?? tabStrip;
+    liveResize = sp.getBool('liveResize') ?? liveResize;
+    torPerTab = sp.getBool('torPerTab') ?? torPerTab;
     newTabsSecure = sp.getBool('newTabsSecure') ?? newTabsSecure;
     history = sp.getBool('history') ?? history;
     networkMode = sp.getString('networkMode') ?? networkMode;
@@ -141,6 +146,8 @@ class Settings extends ChangeNotifier {
     sp.setDouble('homeDim', homeDim);
     sp.setBool('restoreTabs', restoreTabs);
     sp.setBool('tabStrip', tabStrip);
+    sp.setBool('liveResize', liveResize);
+    sp.setBool('torPerTab', torPerTab);
     sp.setBool('newTabsSecure', newTabsSecure);
     sp.setBool('history', history);
     sp.setString('networkMode', networkMode);

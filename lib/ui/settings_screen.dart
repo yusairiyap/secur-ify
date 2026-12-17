@@ -68,7 +68,7 @@ class SettingsScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
               child: Text(
                 switch (s.networkMode) {
-                  'tor' => 'Every site gets its own Tor circuit, so sites see different IP addresses. '
+                  'tor' => 'Every site gets its own Tor circuit, so sites see different IP addresses, and each secure tab can get its own too. '
                       'The broom in a secure tab and the timer below give new ones. Slower, and some sites ask for captchas.',
                   'socks' => 'Everything goes through your SOCKS5 proxy (for example Orbot, or a VPN provider\'s proxy). '
                       'Site names are looked up by the proxy.',
@@ -105,6 +105,13 @@ class SettingsScreen extends StatelessWidget {
                       : null,
                   child: const Text('New IPs'),
                 ),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.call_split_rounded),
+                title: const Text('Own Tor circuit for each secure tab'),
+                subtitle: const Text('Every secure tab shows sites a different IP. Normal tabs share one per site'),
+                value: s.torPerTab,
+                onChanged: (v) => network((s) => s.torPerTab = v),
               ),
               ListTile(
                 title: const Text('Change IPs automatically'),
@@ -271,6 +278,13 @@ class SettingsScreen extends StatelessWidget {
                 value: s.tabStrip,
                 onChanged: (v) => s.update((s) => s.tabStrip = v),
               ),
+            SwitchListTile(
+              secondary: const Icon(Icons.vertical_split_outlined),
+              title: const Text('Live resize of split panes'),
+              subtitle: const Text('Off: show an outline while you drag a divider, then resize when you let go. Smoother with heavy pages'),
+              value: s.liveResize,
+              onChanged: (v) => s.update((s) => s.liveResize = v),
+            ),
             SwitchListTile(
               secondary: const Icon(Icons.restore_rounded),
               title: const Text('Reopen normal tabs on start'),

@@ -27,8 +27,18 @@ object LocalProxy {
     val port: Int get() = server?.localPort ?: 0
 
     @Synchronized
+    /** The tab name a download thread logs in to this proxy with (Tor per tab). */
+    val loginName = ThreadLocal<String?>()
+
     fun start(): Int {
         server?.let { if (!it.isClosed) return it.localPort }
+        // Downloads use HttpURLConnection, which asks this when the proxy wants a login.
+        java.net.Authenticator.setDefault(object : java.net.Authenticator() {
+            override fun getPasswordAuthentication(): java.net.PasswordAuthentication? {
+                if (requestorType != RequestorType.PROXY || requestingPrompt != "secur-ify") return null
+                return java.net.PasswordAuthentication(loginName.get() ?: "shared", "x".toCharArray())
+            }
+        })
         val s = ServerSocket(0, 256, InetAddress.getByName("127.0.0.1"))
         server = s
         thread(isDaemon = true, name = "proxy-accept") {
@@ -61,10 +71,15 @@ object LocalProxy {
             val target = requestLine[1]
             val version = requestLine[2]
 
+            // Tor per tab: each WebView logs in to this proxy with its tab's name
+            // (see TabHolder), which picks that tab's own Tor circuits.
+            val tab = tabFrom(lines)
+            if (tab == null && Router.wantsTabLogin) return askForLogin(client, out)
+
             val upstream: Socket
             if (method.equals("CONNECT", ignoreCase = true)) {
                 val (host, port) = splitHostPort(target, 443)
-                upstream = try { Router.open(host, port) } catch (e: IOException) {
+                upstream = try { Router.open(host, port, tab) } catch (e: IOException) {
                     return fail(client, out, e)
                 }
                 out.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray())
@@ -73,7 +88,7 @@ object LocalProxy {
                 val uri = try { URI(target) } catch (e: Exception) { return client.close() }
                 val host = uri.host ?: return client.close()
                 val port = if (uri.port > 0) uri.port else 80
-                upstream = try { Router.open(host, port) } catch (e: IOException) {
+                upstream = try { Router.open(host, port, tab) } catch (e: IOException) {
                     return fail(client, out, e)
                 }
                 val path = (uri.rawPath?.ifEmpty { "/" } ?: "/") + (uri.rawQuery?.let { "?$it" } ?: "")
@@ -97,6 +112,35 @@ object LocalProxy {
             Log.d(TAG, "connection ended: $e")
             try { client.close() } catch (_: IOException) {}
         }
+    }
+
+    /** The tab name from a `Proxy-Authorization: Basic` header, if any. */
+    private fun tabFrom(lines: List<String>): String? {
+        for (line in lines.drop(1)) {
+            if (!line.startsWith("proxy-authorization:", ignoreCase = true)) continue
+            val value = line.substringAfter(':').trim()
+            if (!value.startsWith("Basic ", ignoreCase = true)) return null
+            val decoded = try {
+                String(android.util.Base64.decode(value.substring(6).trim(), android.util.Base64.DEFAULT), Charsets.UTF_8)
+            } catch (e: IllegalArgumentException) {
+                return null
+            }
+            return decoded.substringBefore(':').filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+                .take(80).ifEmpty { null }
+        }
+        return null
+    }
+
+    private fun askForLogin(client: Socket, out: OutputStream) {
+        try {
+            out.write(
+                ("HTTP/1.1 407 Proxy Authentication Required\r\n" +
+                    "Proxy-Authenticate: Basic realm=\"secur-ify\"\r\n" +
+                    "Content-Length: 0\r\nConnection: close\r\n\r\n").toByteArray(),
+            )
+            out.flush()
+        } catch (_: IOException) {}
+        client.close()
     }
 
     private fun fail(client: Socket, out: OutputStream, e: IOException) {

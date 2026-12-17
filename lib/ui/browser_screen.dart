@@ -238,7 +238,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       },
       child: Scaffold(
         body: ListenableBuilder(
-          listenable: browser,
+          listenable: Listenable.merge([browser, Scope.of(context).settings]),
           builder: (context, _) {
             _paneKeys.removeWhere((id, _) => !browser.paneTabs.containsKey(id));
             // Each pane draws its own tab strip on tablets (see PaneView).
@@ -253,6 +253,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
                     child: SplitView(
                       node: browser.root,
                       paneKeys: _paneKeys,
+                      live: Scope.of(context).settings.liveResize,
                       paneBuilder: (id) => PaneView(paneId: id),
                     ),
                   ),

@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -55,6 +56,13 @@ class TabHolder(
 
     /** This tab's own secure profile, if it has one. */
     val profile: String? get() = profileName.takeIf { it != DEFAULT_PROFILE }
+
+    /**
+     * The name this tab gives the app's own proxy. Secure tabs each have their
+     * own profile (so their own login cache), which gives them their own Tor
+     * circuits; normal tabs share one.
+     */
+    val proxyKey: String get() = profile ?: SHARED_KEY
     private var lastUrl: String? = null
     private var blockedOnPage = 0
     private val main = Handler(Looper.getMainLooper())
@@ -295,6 +303,15 @@ class TabHolder(
         // can't delete a profile that was loaded in this run).
     }
 
+    /** Logs in to the app's own proxy (Tor per tab). Returns false for any other login. */
+    private fun answerProxyLogin(handler: HttpAuthHandler, authHost: String?, realm: String?): Boolean {
+        val h = authHost.orEmpty()
+        val local = h.startsWith("127.0.0.1") || h.startsWith("localhost")
+        if (!local || realm != PROXY_REALM) return false
+        handler.proceed(proxyKey, "x")
+        return true
+    }
+
     fun close() {
         val old = profileName
         destroyWebView()
@@ -342,6 +359,10 @@ class TabHolder(
     }
 
     private inner class Client : WebViewClient() {
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, authHost: String?, realm: String?) {
+            if (!answerProxyLogin(handler, authHost, realm)) super.onReceivedHttpAuthRequest(view, handler, authHost, realm)
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
             val scheme = request.url.scheme?.lowercase()
@@ -436,6 +457,10 @@ class TabHolder(
                     main.post { temp.destroy() }
                 }
 
+                override fun onReceivedHttpAuthRequest(v: WebView, handler: HttpAuthHandler, authHost: String?, realm: String?) {
+                    if (!answerProxyLogin(handler, authHost, realm)) super.onReceivedHttpAuthRequest(v, handler, authHost, realm)
+                }
+
                 override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
                     send(request.url.toString())
                     return true
@@ -490,6 +515,8 @@ class TabHolder(
     companion object {
         const val DEFAULT_PROFILE = "Default"
         const val SECURE_PREFIX = "sec_"
+        const val SHARED_KEY = "shared"
+        const val PROXY_REALM = "secur-ify"
     }
 }
 

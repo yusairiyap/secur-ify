@@ -74,7 +74,12 @@ class Downloads(private val host: BrowserHost) {
         val item = Item(file.name, file, mime ?: mimeOf(file.name), url, length, 0, "running")
         items[item.id] = item
         emit(item)
-        pool.execute { run(item, userAgent, cookie) }
+        // Same Tor circuits as the tab the download came from.
+        val key = host.tabs[tabId]?.proxyKey ?: TabHolder.SHARED_KEY
+        pool.execute {
+            LocalProxy.loginName.set(key)
+            try { run(item, userAgent, cookie) } finally { LocalProxy.loginName.remove() }
+        }
     }
 
     private fun run(item: Item, userAgent: String?, cookie: String?) {

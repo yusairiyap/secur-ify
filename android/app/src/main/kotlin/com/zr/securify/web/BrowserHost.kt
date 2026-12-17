@@ -122,6 +122,15 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
                 result.success(torState())
             }
             "torState" -> result.success(torState())
+            "connectionInfo" -> {
+                val t = tab(call)
+                val pageUrl = call.argument<String>("url") ?: t?.currentUrl.orEmpty()
+                val key = t?.proxyKey
+                thread(isDaemon = true, name = "connection-info") {
+                    val info = connectionInfo(pageUrl, key)
+                    main.post { result.success(info) }
+                }
+            }
             "newIdentity" -> {
                 TorManager.newIdentity()
                 Router.identityEpoch = System.currentTimeMillis()
@@ -249,6 +258,7 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
         Router.upstreamUser = (map["user"] as? String).orEmpty()
         Router.upstreamPass = (map["pass"] as? String).orEmpty()
         (map["blocklist"] as? Boolean)?.let { Blocklist.enabled = it }
+        (map["perTab"] as? Boolean)?.let { Router.perTab = it }
         Router.mode = mode
         if (mode == Router.Mode.TOR) TorManager.start(activity) else TorManager.stop(activity)
         applyProxy(mode != Router.Mode.DIRECT || Router.resolver != null)
@@ -302,6 +312,84 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
             main.postDelayed({ next() }, 30)
         }
         next()
+    }
+
+    // ---- Connection info (site sheet) --------------------------------------
+
+    /**
+     * Who this tab appears as, and where the site's server is. Asked the same
+     * way the page goes out (same Tor circuit), so "you" is what the site sees.
+     * Uses ipwho.is for places, with Cloudflare's trace page as a backup for
+     * your own address; both only when the site sheet is opened.
+     */
+    private fun connectionInfo(pageUrl: String, key: String?): Map<String, Any?> {
+        val pageHost = runCatching { java.net.URI(pageUrl).host }.getOrNull().orEmpty()
+        val out = HashMap<String, Any?>()
+        out["mode"] = Router.mode.name.lowercase()
+        out["perTab"] = Router.mode == Router.Mode.TOR && Router.perTab &&
+            key != null && key != TabHolder.SHARED_KEY
+        out["you"] = try {
+            place(Router.fetch("https://ipwho.is/", pageHost, key))
+        } catch (e: Exception) {
+            try {
+                traceIp(Router.fetch("https://www.cloudflare.com/cdn-cgi/trace", pageHost, key))
+            } catch (e2: Exception) {
+                mapOf("error" to (e2.message ?: "Couldn't look up your address"))
+            }
+        }
+        if (pageHost.isNotEmpty()) {
+            out["site"] = try {
+                val ip = serverIp(pageHost, key) ?: throw java.io.IOException("No address found for $pageHost")
+                try {
+                    place(Router.fetch("https://ipwho.is/$ip", pageHost, key))
+                } catch (e: Exception) {
+                    mapOf("ip" to ip)
+                }
+            } catch (e: Exception) {
+                mapOf("error" to (e.message ?: "Couldn't look up $pageHost"))
+            }
+        }
+        return out
+    }
+
+    private fun place(json: String): Map<String, Any?> {
+        val o = org.json.JSONObject(json)
+        if (!o.optBoolean("success", true)) throw java.io.IOException(o.optString("message", "Lookup failed"))
+        val conn = o.optJSONObject("connection")
+        return mapOf(
+            "ip" to o.optString("ip"),
+            "country" to o.optString("country"),
+            "code" to o.optString("country_code"),
+            "city" to o.optString("city"),
+            "region" to o.optString("region"),
+            "isp" to (conn?.optString("isp")?.ifEmpty { null } ?: conn?.optString("org")),
+            "asn" to conn?.optInt("asn"),
+        )
+    }
+
+    private fun traceIp(text: String): Map<String, Any?> {
+        val fields = text.lines().mapNotNull { line ->
+            val i = line.indexOf('=')
+            if (i > 0) line.substring(0, i) to line.substring(i + 1) else null
+        }.toMap()
+        return mapOf("ip" to fields["ip"], "code" to fields["loc"])
+    }
+
+    /** The site's server address: through the same route when a proxy or Tor is on. */
+    private fun serverIp(pageHost: String, key: String?): String? {
+        if (pageHost.all { it.isDigit() || it == '.' } || pageHost.contains(':')) return pageHost
+        if (Router.mode == Router.Mode.DIRECT) {
+            val r = Router.resolver
+            val list = if (r != null) r.resolve(pageHost) else java.net.InetAddress.getAllByName(pageHost).toList()
+            return list.firstOrNull { it is java.net.Inet4Address }?.hostAddress ?: list.firstOrNull()?.hostAddress
+        }
+        val json = Router.fetch("https://cloudflare-dns.com/dns-query?name=$pageHost&type=A", pageHost, key)
+        val answers = org.json.JSONObject(json).optJSONArray("Answer") ?: return null
+        for (i in 0 until answers.length()) {
+            val a = answers.getJSONObject(i)
+            if (a.optInt("type") == 1) return a.optString("data")
+        }
+        return null
     }
 
     // ---- Links, files, permissions, fullscreen ------------------------------

@@ -9,8 +9,8 @@ import 'library_screen.dart';
 import 'menu_sheet.dart';
 import 'omnibox.dart';
 import 'settings_screen.dart';
+import 'site_sheet.dart';
 import 'tab_switcher.dart';
-import 'widgets.dart';
 
 /// Things the toolbar, menu and home screen do. Kept together so every
 /// pane behaves the same.
@@ -95,74 +95,10 @@ Future<void> clearSite(BuildContext context, BrowserTab tab) async {
 
 /// What we know about the page, and the privacy switches for it.
 Future<void> openSiteSheet(BuildContext context, BrowserTab tab) {
-  final scope = Scope.of(context);
-  final browser = scope.browser;
-  final s = scope.settings;
-  final https = UrlUtil.isHttps(tab.url);
-  final hasPage = tab.created && !tab.showHome && tab.url.startsWith('http');
-  final route = switch (s.networkMode) {
-    'tor' => browser.torReady ? 'Through Tor, with its own circuit for this site' : 'Tor is connecting (${browser.torProgress}%)',
-    'socks' => 'Through your SOCKS5 proxy',
-    'http' => 'Through your HTTP proxy',
-    _ => s.dohUrl.isEmpty ? 'Direct, with your phone\'s DNS' : 'Direct, with encrypted DNS',
-  };
   return showModalBottomSheet<void>(
     context: context,
-    builder: (sheet) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: tab.showHome
-                  ? BrandMark(size: 36, secure: tab.secure)
-                  : SiteIcon(url: tab.url, bytes: tab.favicon, title: tab.title, size: 36),
-              title: Text(tab.showHome ? tab.label : UrlUtil.host(tab.url)),
-              subtitle: Text(tab.secure ? 'Secure tab' : 'Normal tab'),
-            ),
-            if (hasPage)
-              ListTile(
-                leading: Icon(https ? Icons.lock_rounded : Icons.lock_open_rounded,
-                    color: https ? AppTheme.teal : Colors.orange),
-                title: Text(https ? 'Connection is encrypted' : 'Connection is not encrypted'),
-                subtitle: https ? null : const Text('Others on the network can see this page.'),
-              ),
-            ListTile(
-              leading: const Icon(Icons.alt_route_rounded),
-              title: const Text('Network route'),
-              subtitle: Text(route),
-            ),
-            if (hasPage)
-              ListTile(
-                leading: const Icon(Icons.block_rounded),
-                title: Text('${tab.blocked} trackers blocked on this page'),
-              ),
-            SwitchListTile(
-              secondary: const Icon(Icons.shield_outlined),
-              title: const Text('Secure mode'),
-              subtitle: const Text('Own storage, fingerprint noise, no WebRTC, fake location'),
-              value: tab.secure,
-              onChanged: (_) {
-                Navigator.pop(sheet);
-                toggleSecure(context, tab);
-              },
-            ),
-            if (hasPage)
-              ListTile(
-                leading: Icon(tab.secure ? Icons.cleaning_services_rounded : Icons.delete_sweep_outlined),
-                title: Text(tab.secure ? 'New identity' : 'Clear this site\'s data'),
-                subtitle: Text(tab.secure
-                    ? 'Wipes everything in this tab and reloads as someone new'
-                    : 'Cookies, storage and cache for ${UrlUtil.host(tab.url)}'),
-                onTap: () {
-                  Navigator.pop(sheet);
-                  tab.secure ? resetTab(context, tab) : clearSite(context, tab);
-                },
-              ),
-          ],
-        ),
-      ),
-    ),
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => SiteSheet(tab: tab, outer: context),
   );
 }
