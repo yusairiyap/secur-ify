@@ -20,6 +20,7 @@ import com.zr.securify.ui.openMenu
 import com.zr.securify.ui.openSettings
 import com.zr.securify.ui.openSiteSheet
 import com.zr.securify.ui.openTabs
+import com.zr.securify.ui.prompt
 import com.zr.securify.ui.showBackgroundSheet
 import com.zr.securify.ui.showLayoutSheet
 import com.zr.securify.ui.showViewer
