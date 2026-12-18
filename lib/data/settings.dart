@@ -111,60 +111,61 @@ class Settings extends ChangeNotifier {
 
   Future<void> load() async {
     final sp = _sp = await SharedPreferences.getInstance();
-    themeMode = ThemeMode.values[(sp.getInt('themeMode') ?? 0).clamp(0, 2)];
-    accent = sp.getInt('accent') ?? accent;
-    pullToRefresh = sp.getBool('pullToRefresh') ?? pullToRefresh;
-    searchEngine = sp.getString('searchEngine') ?? searchEngine;
-    homeBackground = sp.getString('homeBackground');
-    homeDim = sp.getDouble('homeDim') ?? homeDim;
-    restoreTabs = sp.getBool('restoreTabs') ?? restoreTabs;
-    tabStrip = sp.getBool('tabStrip') ?? tabStrip;
-    liveResize = sp.getBool('liveResize') ?? liveResize;
-    fastPages = sp.getBool('fastPages') ?? fastPages;
-    highRefresh = sp.getBool('highRefresh') ?? highRefresh;
-    bottomBar = sp.getBool('bottomBar') ?? bottomBar;
-    swipeTabs = sp.getBool('swipeTabs') ?? swipeTabs;
-    homeLayout = sp.getString('homeLayout') ?? homeLayout;
-    siteIcons = sp.getBool('siteIcons') ?? siteIcons;
-    menuOrder = sp.getStringList('menuOrder') ?? menuOrder;
-    menuHidden = (sp.getStringList('menuHidden') ?? const <String>[]).toSet();
+    themeMode = ThemeMode.values[(_getInt(sp, 'themeMode') ?? 0).clamp(0, 2)];
+    accent = _getInt(sp, 'accent') ?? accent;
+    pullToRefresh = _getBool(sp, 'pullToRefresh') ?? pullToRefresh;
+    searchEngine = _getString(sp, 'searchEngine') ?? searchEngine;
+    homeBackground = _getString(sp, 'homeBackground');
+    homeDim = _getDouble(sp, 'homeDim') ?? homeDim;
+    restoreTabs = _getBool(sp, 'restoreTabs') ?? restoreTabs;
+    tabStrip = _getBool(sp, 'tabStrip') ?? tabStrip;
+    liveResize = _getBool(sp, 'liveResize') ?? liveResize;
+    fastPages = _getBool(sp, 'fastPages') ?? fastPages;
+    highRefresh = _getBool(sp, 'highRefresh') ?? highRefresh;
+    bottomBar = _getBool(sp, 'bottomBar') ?? bottomBar;
+    swipeTabs = _getBool(sp, 'swipeTabs') ?? swipeTabs;
+    homeLayout = _getString(sp, 'homeLayout') ?? homeLayout;
+    siteIcons = _getBool(sp, 'siteIcons') ?? siteIcons;
+    menuOrder = _getStringList(sp, 'menuOrder') ?? menuOrder;
+    menuHidden = (_getStringList(sp, 'menuHidden') ?? const <String>[]).toSet();
     try {
-      final raw = sp.getString('menuLabels');
+      final raw = _getString(sp, 'menuLabels');
       if (raw != null) menuLabels = Map<String, String>.from(jsonDecode(raw) as Map);
     } catch (_) {}
-    menuHintSeen = sp.getBool('menuHintSeen') ?? menuHintSeen;
-    downloadSort = sp.getString('downloadSort') ?? downloadSort;
-    downloadGrid = sp.getBool('downloadGrid') ?? downloadGrid;
-    torPerTab = sp.getBool('torPerTab') ?? torPerTab;
-    newTabsSecure = sp.getBool('newTabsSecure') ?? newTabsSecure;
-    history = sp.getBool('history') ?? history;
-    networkMode = sp.getString('networkMode') ?? networkMode;
-    dns = sp.getString('dns') ?? dns;
-    dnsCustom = sp.getString('dnsCustom') ?? dnsCustom;
-    proxyHost = sp.getString('proxyHost') ?? proxyHost;
-    proxyPort = sp.getInt('proxyPort') ?? proxyPort;
-    proxyUser = sp.getString('proxyUser') ?? proxyUser;
-    proxyPass = sp.getString('proxyPass') ?? proxyPass;
-    rotateMinutes = sp.getInt('rotateMinutes') ?? rotateMinutes;
-    blockTrackers = sp.getBool('blockTrackers') ?? blockTrackers;
-    blocklistUrl = sp.getString('blocklistUrl') ?? blocklistUrl;
-    javaScript = sp.getBool('javaScript') ?? javaScript;
+    menuHintSeen = _getBool(sp, 'menuHintSeen') ?? menuHintSeen;
+    downloadSort = _getString(sp, 'downloadSort') ?? downloadSort;
+    downloadGrid = _getBool(sp, 'downloadGrid') ?? downloadGrid;
+    torPerTab = _getBool(sp, 'torPerTab') ?? torPerTab;
+    newTabsSecure = _getBool(sp, 'newTabsSecure') ?? newTabsSecure;
+    // 'history' was also the key of the history list, so this setting moved.
+    history = _getBool(sp, 'keepHistory') ?? _getBool(sp, 'history') ?? history;
+    networkMode = _getString(sp, 'networkMode') ?? networkMode;
+    dns = _getString(sp, 'dns') ?? dns;
+    dnsCustom = _getString(sp, 'dnsCustom') ?? dnsCustom;
+    proxyHost = _getString(sp, 'proxyHost') ?? proxyHost;
+    proxyPort = _getInt(sp, 'proxyPort') ?? proxyPort;
+    proxyUser = _getString(sp, 'proxyUser') ?? proxyUser;
+    proxyPass = _getString(sp, 'proxyPass') ?? proxyPass;
+    rotateMinutes = _getInt(sp, 'rotateMinutes') ?? rotateMinutes;
+    blockTrackers = _getBool(sp, 'blockTrackers') ?? blockTrackers;
+    blocklistUrl = _getString(sp, 'blocklistUrl') ?? blocklistUrl;
+    javaScript = _getBool(sp, 'javaScript') ?? javaScript;
     blockThirdPartyCookies =
-        sp.getBool('blockThirdPartyCookies') ?? blockThirdPartyCookies;
+        _getBool(sp, 'blockThirdPartyCookies') ?? blockThirdPartyCookies;
     stripTrackingParams =
-        sp.getBool('stripTrackingParams') ?? stripTrackingParams;
-    blockPopups = sp.getBool('blockPopups') ?? blockPopups;
-    saveToPhone = sp.getBool('saveToPhone') ?? saveToPhone;
-    darkPages = sp.getBool('darkPages') ?? darkPages;
-    textZoom = sp.getInt('textZoom') ?? textZoom;
-    fingerprintAllTabs = sp.getBool('fingerprintAllTabs') ?? fingerprintAllTabs;
-    blockWebRtcSecure = sp.getBool('blockWebRtcSecure') ?? blockWebRtcSecure;
+        _getBool(sp, 'stripTrackingParams') ?? stripTrackingParams;
+    blockPopups = _getBool(sp, 'blockPopups') ?? blockPopups;
+    saveToPhone = _getBool(sp, 'saveToPhone') ?? saveToPhone;
+    darkPages = _getBool(sp, 'darkPages') ?? darkPages;
+    textZoom = _getInt(sp, 'textZoom') ?? textZoom;
+    fingerprintAllTabs = _getBool(sp, 'fingerprintAllTabs') ?? fingerprintAllTabs;
+    blockWebRtcSecure = _getBool(sp, 'blockWebRtcSecure') ?? blockWebRtcSecure;
     spoofLocationSecure =
-        sp.getBool('spoofLocationSecure') ?? spoofLocationSecure;
-    httpsOnlySecure = sp.getBool('httpsOnlySecure') ?? httpsOnlySecure;
-    latitude = sp.getDouble('latitude') ?? latitude;
-    longitude = sp.getDouble('longitude') ?? longitude;
-    locationName = sp.getString('locationName') ?? locationName;
+        _getBool(sp, 'spoofLocationSecure') ?? spoofLocationSecure;
+    httpsOnlySecure = _getBool(sp, 'httpsOnlySecure') ?? httpsOnlySecure;
+    latitude = _getDouble(sp, 'latitude') ?? latitude;
+    longitude = _getDouble(sp, 'longitude') ?? longitude;
+    locationName = _getString(sp, 'locationName') ?? locationName;
     notifyListeners();
   }
 
@@ -206,7 +207,7 @@ class Settings extends ChangeNotifier {
     sp.setBool('downloadGrid', downloadGrid);
     sp.setBool('torPerTab', torPerTab);
     sp.setBool('newTabsSecure', newTabsSecure);
-    sp.setBool('history', history);
+    sp.setBool('keepHistory', history);
     sp.setString('networkMode', networkMode);
     sp.setString('dns', dns);
     sp.setString('dnsCustom', dnsCustom);
@@ -247,4 +248,26 @@ class Places {
     ('Sao Paulo', -23.5558, -46.6396),
     ('Toronto', 43.6532, -79.3832),
   ];
+}
+
+// Readers that never throw: a value saved under the same key with another
+// type (by an older version, say) is skipped and the default kept.
+bool? _getBool(SharedPreferences sp, String key) => switch (sp.get(key)) { final bool v => v, _ => null };
+
+String? _getString(SharedPreferences sp, String key) => switch (sp.get(key)) { final String v => v, _ => null };
+
+int? _getInt(SharedPreferences sp, String key) => switch (sp.get(key)) { final int v => v, _ => null };
+
+double? _getDouble(SharedPreferences sp, String key) => switch (sp.get(key)) {
+  final double v => v,
+  final int v => v.toDouble(),
+  _ => null,
+};
+
+List<String>? _getStringList(SharedPreferences sp, String key) {
+  try {
+    return sp.getStringList(key);
+  } catch (_) {
+    return null;
+  }
 }

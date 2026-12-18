@@ -42,9 +42,11 @@ object Router {
     /** Reports [message] at most once every 20 seconds. */
     fun report(message: String) {
         val now = System.currentTimeMillis()
-        val last = lastReported[message] ?: 0L
-        if (now - last < 20_000) return
-        lastReported[message] = now
+        // The same problem with a new local port is still the same problem.
+        val key = message.replace(Regex("port \\d+"), "port")
+        val last = lastReported[key] ?: 0L
+        if (now - last < 60_000) return
+        lastReported[key] = now
         android.util.Log.w("Router", message)
         com.zr.securify.Diag.log("warning", "network", message)
         onProblem?.invoke(message)
@@ -77,7 +79,11 @@ object Router {
             Mode.DIRECT -> if (e is java.net.UnknownHostException) {
                 "Couldn't find $host. Check the address or your connection."
             } else {
-                "Couldn't reach $host: $why"
+                when (e) {
+                    is java.net.SocketTimeoutException -> "Couldn't reach $host: it didn't answer in time"
+                    is java.net.ConnectException -> "Couldn't connect to $host"
+                    else -> "Couldn't reach $host: $why"
+                }
             }
         }
     }

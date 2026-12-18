@@ -62,8 +62,9 @@ class Library extends ChangeNotifier {
   void markStarted() => _sp?.setBool('starting', false);
 
   List<SiteLink> _read(SharedPreferences sp, String key) {
-    final raw = sp.getString(key);
-    if (raw == null) return [];
+    // Older versions saved a switch under 'history' too; skip anything that isn't text.
+    final raw = sp.get(key);
+    if (raw is! String) return [];
     try {
       return (jsonDecode(raw) as List)
           .map((e) => SiteLink.fromJson(Map<String, dynamic>.from(e as Map)))

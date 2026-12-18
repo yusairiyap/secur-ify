@@ -79,7 +79,7 @@ object Blocklist {
     }
 
     private const val BUILT_IN = """
-        doubleclick.net googlesyndication.com googleadservices.com google-analytics.com
+        improving.duckduckgo.com doubleclick.net googlesyndication.com googleadservices.com google-analytics.com
         googletagmanager.com googletagservices.com adservice.google.com pagead2.googlesyndication.com
         ssl.google-analytics.com app-measurement.com firebase-settings.crashlytics.com
         connect.facebook.net an.facebook.com pixel.facebook.com
