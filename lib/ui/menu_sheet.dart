@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../browser/layout.dart';
 import '../core/scope.dart';
 import '../core/theme.dart';
-import 'menu_editor.dart';
+import 'menu_edit_grid.dart';
 import 'menu_items.dart';
 import 'widgets.dart';
 
@@ -29,6 +29,7 @@ class _MenuSheetState extends State<MenuSheet> with SingleTickerProviderStateMix
   );
   int _page = 0;
   bool _hinted = false;
+  bool _editing = false;
 
   @override
   void dispose() {
@@ -129,7 +130,15 @@ class _MenuSheetState extends State<MenuSheet> with SingleTickerProviderStateMix
               ),
             ),
             const SizedBox(height: 8),
-            LayoutBuilder(
+            AnimatedSize(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: _editing
+                    ? MenuEditGrid(key: const ValueKey('edit'), onDone: () => setState(() => _editing = false))
+                    : KeyedSubtree(key: const ValueKey('menu'), child: LayoutBuilder(
               builder: (context, box) {
                 final cols = (box.maxWidth / 88).floor().clamp(4, 6);
                 final perPage = cols * 2;
@@ -223,7 +232,7 @@ class _MenuSheetState extends State<MenuSheet> with SingleTickerProviderStateMix
                           ),
                           IconButton(
                             tooltip: 'Edit menu',
-                            onPressed: () => run(() => openMenuEditor(parent)),
+                            onPressed: () => setState(() => _editing = true),
                             icon: const Icon(Icons.edit_outlined),
                           ),
                         ],
@@ -232,6 +241,8 @@ class _MenuSheetState extends State<MenuSheet> with SingleTickerProviderStateMix
                   ],
                 );
               },
+            )),
+              ),
             ),
           ],
         ),

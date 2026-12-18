@@ -125,6 +125,13 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
                 result.success(torState())
             }
             "torState" -> result.success(torState())
+            "siteIcon" -> {
+                val url = call.argument<String>("url") ?: ""
+                thread(isDaemon = true, name = "site-icon") {
+                    val bytes = try { SiteIcons.fetch(url) } catch (_: Exception) { null }
+                    main.post { result.success(bytes) }
+                }
+            }
             "connectionInfo" -> {
                 val t = tab(call)
                 val pageUrl = call.argument<String>("url") ?: t?.currentUrl.orEmpty()

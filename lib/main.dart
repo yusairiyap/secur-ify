@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import 'data/library.dart';
 import 'core/diagnostics.dart';
 import 'core/display.dart';
 import 'data/settings.dart';
+import 'data/site_icons.dart';
 import 'ui/browser_screen.dart';
 
 Future<void> main() async {
@@ -55,6 +57,7 @@ Future<void> main() async {
   );
   try {
     await browser.init();
+  SiteIcons.instance.init((url) => browser.native.call<Uint8List>('siteIcon', {'url': url}));
     diag.step('startup', 'Browser ready after ${diag.sinceStart} ms');
   } catch (e, st) {
     StartupGuard.record(e, st, 'startup');

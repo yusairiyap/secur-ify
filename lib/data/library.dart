@@ -4,21 +4,27 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SiteLink {
-  SiteLink(this.title, this.url, [DateTime? time]) : time = time ?? DateTime.now();
+  SiteLink(this.title, this.url, [DateTime? time, this.icon]) : time = time ?? DateTime.now();
   final String title;
   final String url;
   final DateTime time;
+
+  /// Shortcuts only: null shows the site's own icon, 'letter' its first
+  /// letter, and a file path a photo the user picked.
+  final String? icon;
 
   Map<String, Object> toJson() => {
     't': title,
     'u': url,
     'd': time.millisecondsSinceEpoch,
+    if (icon != null) 'i': icon!,
   };
 
   static SiteLink fromJson(Map<String, dynamic> j) => SiteLink(
     j['t'] as String? ?? '',
     j['u'] as String? ?? '',
     DateTime.fromMillisecondsSinceEpoch((j['d'] as num?)?.toInt() ?? 0),
+    j['i'] as String?,
   );
 }
 
@@ -116,6 +122,32 @@ class Library extends ChangeNotifier {
 
   void removeShortcut(SiteLink link) {
     shortcuts.remove(link);
+    _write('shortcuts', shortcuts);
+    notifyListeners();
+  }
+
+  /// Puts [link] back at [index], for Undo after a remove.
+  void insertShortcut(int index, SiteLink link) {
+    shortcuts.insert(index.clamp(0, shortcuts.length), link);
+    _write('shortcuts', shortcuts);
+    notifyListeners();
+  }
+
+  /// Moves [link] into [target]'s place.
+  void moveShortcut(SiteLink link, SiteLink target) {
+    final from = shortcuts.indexOf(link);
+    final to = shortcuts.indexOf(target);
+    if (from < 0 || to < 0 || from == to) return;
+    shortcuts.removeAt(from);
+    shortcuts.insert(to, link);
+    _write('shortcuts', shortcuts);
+    notifyListeners();
+  }
+
+  void editShortcut(SiteLink link, {required String title, required String url, String? icon}) {
+    final i = shortcuts.indexOf(link);
+    if (i < 0) return;
+    shortcuts[i] = SiteLink(title, url, link.time, icon);
     _write('shortcuts', shortcuts);
     notifyListeners();
   }

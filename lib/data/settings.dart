@@ -24,6 +24,8 @@ class Settings extends ChangeNotifier {
   bool history = true;
   bool bottomBar = false; // phones: Back, Home, New tab, tabs and Menu in a bar at the bottom
   bool swipeTabs = true; // swipe the address bar sideways to change tab
+  String homeLayout = ''; // JSON list of home screen widgets; empty means the default
+  bool siteIcons = true; // load home shortcut icons from the sites
 
   // Menu
   List<String> menuOrder = const []; // ids in the user's order; empty means the default
@@ -115,6 +117,8 @@ class Settings extends ChangeNotifier {
     highRefresh = sp.getBool('highRefresh') ?? highRefresh;
     bottomBar = sp.getBool('bottomBar') ?? bottomBar;
     swipeTabs = sp.getBool('swipeTabs') ?? swipeTabs;
+    homeLayout = sp.getString('homeLayout') ?? homeLayout;
+    siteIcons = sp.getBool('siteIcons') ?? siteIcons;
     menuOrder = sp.getStringList('menuOrder') ?? menuOrder;
     menuHidden = (sp.getStringList('menuHidden') ?? const <String>[]).toSet();
     try {
@@ -183,6 +187,8 @@ class Settings extends ChangeNotifier {
     sp.setBool('highRefresh', highRefresh);
     sp.setBool('bottomBar', bottomBar);
     sp.setBool('swipeTabs', swipeTabs);
+    sp.setString('homeLayout', homeLayout);
+    sp.setBool('siteIcons', siteIcons);
     sp.setStringList('menuOrder', menuOrder);
     sp.setStringList('menuHidden', menuHidden.toList());
     sp.setString('menuLabels', jsonEncode(menuLabels));

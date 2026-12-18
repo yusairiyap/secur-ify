@@ -465,6 +465,22 @@ class SettingsPageScreen extends StatelessWidget {
               subtitle: Text(s.homeBackground == null ? 'Plain' : 'Your photo'),
               onTap: () => showBackgroundSheet(context),
             ),
+            SwitchListTile(
+              secondary: const Icon(Icons.apps_rounded),
+              title: const Text('Site icons on shortcuts'),
+              subtitle: const Text('Loads each home shortcut\'s icon from the site, over your chosen network'),
+              value: s.siteIcons,
+              onChanged: (v) => s.update((s) => s.siteIcons = v),
+            ),
+            ListTile(
+              leading: const Icon(Icons.dashboard_customize_outlined),
+              title: const Text('Home widgets'),
+              subtitle: const Text('Hold an empty spot on the home screen, or tap its edit button, to move, resize and add widgets'),
+              trailing: TextButton(
+                onPressed: s.homeLayout.isEmpty ? null : () => s.update((s) => s.homeLayout = ''),
+                child: const Text('Reset'),
+              ),
+            ),
           ]),
         ];
       case SettingsPage.layout:
@@ -570,6 +586,8 @@ class SettingsPageScreen extends StatelessWidget {
             ),
           ]),
         ];
+      case SettingsPage.diagnostics:
+        return const [];
     }
   }
 
