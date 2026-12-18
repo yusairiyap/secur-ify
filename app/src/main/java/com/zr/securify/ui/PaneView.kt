@@ -178,6 +178,8 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
     val haptics = LocalHapticFeedback.current
     val line by animateColorAsState(if (focused) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), tween(300), label = "line")
     val lineWidth by animateDpAsState(if (focused) 3.dp else 1.dp, tween(300), label = "width")
+    val torLine = torConnectingProgress()
+    val torColor = torPurple()
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -186,6 +188,11 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             .drawBehind {
                 val w = lineWidth.toPx()
                 drawRect(line, Offset(0f, size.height - w), androidx.compose.ui.geometry.Size(size.width, w))
+                // While Tor connects, a purple line fills along the bottom of the bar.
+                if (torLine != null) {
+                    val t = 3.dp.toPx()
+                    drawRect(torColor, Offset(0f, size.height - t), androidx.compose.ui.geometry.Size(size.width * torLine, t))
+                }
             }
             .flings(
                 enabled = swipe,
@@ -207,6 +214,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             ) {
                 if (tab.showHome) Icon(if (secure) Icons.Rounded.Shield else Icons.Rounded.Home, "Site info", tint = fg)
                 else SiteIcon(tab.url, image = tab.favicon, title = tab.title, lookUp = false)
+                TorMark()
             }
             AnimatedContent(
                 tab.id,
@@ -313,7 +321,7 @@ fun FindBar(tab: BrowserTab) {
     var text by remember(tab.id) { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(tab.id) { focus.requestFocus() }
+    LaunchedEffect(tab.id) { focus.focusWhenReady() }
     Row(
         Modifier.fillMaxWidth().background(App.colors.bar).padding(start = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -39,6 +39,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.VectorConverter
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,9 +81,18 @@ fun MenuEditGrid(onDone: () -> Unit) {
     val items = MenuItems.ordered(settings.menuOrder)
     val shown = items.filter { it.id !in settings.menuHidden }
     val hidden = items.filter { it.id in settings.menuHidden }
-    val bounds = remember { HashMap<String, Rect>() }
+    // Each tile's resting place, in screen pixels. Kept as state so a lifted
+    // tile is redrawn the moment its resting place changes.
+    val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
     var dragging by remember { mutableStateOf<String?>(null) }
     var pointer by remember { mutableStateOf(Offset.Zero) }
+    // Where the finger held the tile, from its centre, so it doesn't jump.
+    var grab by remember { mutableStateOf(Offset.Zero) }
+    var lastOver by remember { mutableStateOf<String?>(null) }
+    val gridAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val settle = remember { androidx.compose.animation.core.Animatable(Offset.Zero, Offset.VectorConverter) }
+    var settling by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     fun moveTo(id: String, target: String) {
         val ids = MenuItems.ordered(settings.menuOrder).map { it.id }.toMutableList()
@@ -96,7 +107,55 @@ fun MenuEditGrid(onDone: () -> Unit) {
 
     fun setHidden(id: String, hide: Boolean) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (hide) bounds.remove(id)
         settings.update { menuHidden = if (hide) menuHidden + id else menuHidden - id }
+    }
+
+    fun tileAt(p: Offset): String? =
+        bounds.entries.firstOrNull { (k, r) -> k !in settings.menuHidden && r.contains(p) }?.key
+
+    fun lift(at: Offset) {
+        val root = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: return
+        val id = tileAt(root) ?: return
+        val b = bounds[id] ?: return
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        scope.launch { settle.snapTo(Offset.Zero) }
+        settling = null
+        grab = root - b.center
+        pointer = root
+        lastOver = null
+        dragging = id
+    }
+
+    fun follow(at: Offset) {
+        val id = dragging ?: return
+        val root = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: return
+        pointer = root
+        // Swap with the tile under the finger, once per tile, so a swap can't flip back
+        // before the tiles have moved.
+        val over = tileAt(root)
+        if (over == null || over == id) {
+            lastOver = null
+        } else if (over != lastOver) {
+            lastOver = over
+            moveTo(id, over)
+        }
+    }
+
+    fun drop() {
+        val id = dragging ?: return
+        val b = bounds[id]
+        dragging = null
+        lastOver = null
+        if (b == null) return
+        // Glides from under the finger into its new place.
+        val from = pointer - grab - b.center
+        settling = id
+        scope.launch {
+            settle.snapTo(from)
+            settle.animateTo(Offset.Zero, androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f))
+            if (settling == id) settling = null
+        }
     }
 
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
@@ -110,45 +169,49 @@ fun MenuEditGrid(onDone: () -> Unit) {
                 Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
-            FlowRow(Modifier.fillMaxWidth()) {
+            // The whole grid takes the drag, so the finger is tracked against something
+            // that stays still while the tiles move around under it.
+            FlowRow(
+                Modifier.fillMaxWidth()
+                    .onGloballyPositioned { gridAt[0] = it }
+                    .pointerInput(Unit) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { lift(it) },
+                            onDrag = { change, _ ->
+                                if (dragging != null) {
+                                    change.consume()
+                                    follow(change.position)
+                                }
+                            },
+                            onDragEnd = { drop() },
+                            onDragCancel = { drop() },
+                        )
+                    },
+            ) {
                 shown.forEach { d -> androidx.compose.runtime.key(d.id) {
                     val label = settings.menuLabels[d.id] ?: d.label
                     val lifted = dragging == d.id
-                    val scale by animateFloatAsState(if (lifted) 1.1f else if (dragging != null) 0.96f else 1f, tween(160), label = "s")
+                    val landing = settling == d.id
+                    val scale by animateFloatAsState(if (lifted) 1.12f else 1f, tween(160), label = "s")
                     Box(
                         Modifier
                             .width(w)
-                            .zIndex(if (lifted) 5f else 0f)
+                            .zIndex(if (lifted) 5f else if (landing) 4f else 0f)
                             .onGloballyPositioned { bounds[d.id] = it.boundsInRoot() }
-                            .animatePlacement(enabled = !lifted)
+                            .animatePlacement(enabled = !lifted && !landing)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
                                 if (lifted) {
                                     val b = bounds[d.id]
                                     if (b != null) {
-                                        translationX = pointer.x - b.center.x
-                                        translationY = pointer.y - b.center.y
+                                        translationX = pointer.x - grab.x - b.center.x
+                                        translationY = pointer.y - grab.y - b.center.y
                                     }
+                                } else if (landing) {
+                                    translationX = settle.value.x
+                                    translationY = settle.value.y
                                 }
-                            }
-                            .pointerInput(d.id) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { at ->
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        dragging = d.id
-                                        val b = bounds[d.id]
-                                        pointer = if (b != null) b.topLeft + at else at
-                                    },
-                                    onDrag = { change, amount ->
-                                        change.consume()
-                                        pointer += amount
-                                        val over = bounds.entries.firstOrNull { (k, r) -> k != d.id && k !in settings.menuHidden && r.contains(pointer) }?.key
-                                        if (over != null) moveTo(d.id, over)
-                                    },
-                                    onDragEnd = { dragging = null },
-                                    onDragCancel = { dragging = null },
-                                )
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -221,7 +284,8 @@ private fun EditTile(d: MenuDef, label: String, hiddenItem: Boolean, lifted: Boo
         Spacer(Modifier.size(4.dp))
         Text(
             label,
-            Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onRename).padding(horizontal = 2.dp),
+            // The name fades while the tile is held, so it doesn't sit over the names below.
+            Modifier.graphicsLayer { alpha = if (lifted) 0f else 1f }.clip(RoundedCornerShape(6.dp)).clickable(onClick = onRename).padding(horizontal = 2.dp),
             textAlign = TextAlign.Center, maxLines = 2,
             style = MaterialTheme.typography.labelSmall.copy(textDecoration = TextDecoration.Underline),
             color = if (hiddenItem) cs.outline else cs.onSurface,
@@ -233,7 +297,7 @@ private suspend fun rename(app: AppState, d: MenuDef, current: String) {
     val result = app.ui.dialog<String> {
         var text by remember { mutableStateOf(current) }
         val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.requestFocus() }
+        LaunchedEffect(Unit) { focus.focusWhenReady() }
         AlertDialog(
             onDismissRequest = { close(null) },
             icon = { Icon(d.icon, null) },

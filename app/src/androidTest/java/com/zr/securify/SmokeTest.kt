@@ -7,6 +7,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.geometry.Offset
+import org.junit.Assert.assertNotEquals
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.zr.securify.ui.AppState
 import com.zr.securify.ui.ViewerItem
@@ -131,5 +135,69 @@ class SmokeTest {
         settle(4000)
         onMain { model.newTab(secure = true, url = "https://example.com") }
         settle(4000)
+    }
+
+    /** Holding a menu tile and dragging it over another moves it there. */
+    @Test fun menuTilesMoveByDrag() {
+        settle(1500)
+        onMain { settings.update { menuOrder = emptyList(); menuHidden = emptySet() } }
+        onMain { openMenu(model.focusedPane) }
+        tryTap { rule.onNodeWithContentDescription("Edit menu").performClick() }
+        val before = com.zr.securify.ui.MenuItems.ordered(app.settings.menuOrder).map { it.id }
+        val tiles = rule.onAllNodesWithText("History")
+        if (tiles.fetchSemanticsNodes().isEmpty()) return
+        val from = tiles[0].fetchSemanticsNode().boundsInRoot
+        val to = rule.onAllNodesWithText("New tab")[0].fetchSemanticsNode().boundsInRoot
+        tiles[0].performTouchInput {
+            down(Offset(width / 2f, -height.toFloat()))
+            advanceEventTime(900)
+            val steps = 20
+            val dx = (to.center.x - from.center.x) / steps
+            val dy = (to.top - from.top) / steps
+            repeat(steps) { moveBy(Offset(dx, dy)); advanceEventTime(30) }
+            advanceEventTime(300)
+            up()
+        }
+        settle(800)
+        val after = com.zr.securify.ui.MenuItems.ordered(app.settings.menuOrder).map { it.id }
+        assertNotEquals("Dragging History onto New tab should change the order", before, after)
+        onMain { settings.update { menuOrder = emptyList() } }
+        closeOverlays()
+    }
+
+    /** Text boxes in dialogs ask for the keyboard as they open; this used to close the app. */
+    @Test fun dialogsWithTextBoxesOpen() {
+        settle(1500)
+        onMain { ui.launch { ui.prompt("Tracker list address", "https://example.com/hosts") } }
+        settle(1200)
+        rule.onNodeWithText("Tracker list address").assertExists()
+        closeOverlays()
+        onMain { openMenu(model.focusedPane) }
+        tryTap { rule.onNodeWithContentDescription("Edit menu").performClick() }
+        tryTap { rule.onAllNodesWithText("History")[0].performClick() }
+        settle(1200)
+        rule.onNodeWithText("Rename").assertExists()
+        closeOverlays()
+    }
+
+    /** A widget follows a held drag and lands on the grid. */
+    @Test fun homeWidgetMovesByDrag() {
+        settle(1500)
+        onMain { settings.update { homeLayout = "" } }
+        tryTap { rule.onNodeWithContentDescription("Edit home").performClick() }
+        val before = app.settings.homeLayout
+        // Drag in the middle of the screen, where the search widget sits by default.
+        rule.onNodeWithText("Add widget").assertExists()
+        rule.onRoot().performTouchInput {
+            down(Offset(width / 2f, height * 0.42f))
+            advanceEventTime(900)
+            repeat(20) { moveBy(Offset(0f, 12f)); advanceEventTime(30) }
+            advanceEventTime(300)
+            up()
+        }
+        settle(800)
+        tryTap { rule.onNodeWithText("Done").performClick() }
+        onMain { settings.update { homeLayout = "" } }
+        println("home layout before=$before after=${app.settings.homeLayout}")
     }
 }

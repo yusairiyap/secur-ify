@@ -131,7 +131,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            ./gradlew --no-daemon connectedDebugAndroidTest || echo "TESTS_FAILED" > tests-failed.txt
+            timeout 25m ./gradlew --no-daemon connectedDebugAndroidTest || echo "TESTS_FAILED" > tests-failed.txt
+            adb logcat -d -s TestRunner:* > test-steps.txt || true
+            tail -40 test-steps.txt
             mkdir -p shots && adb pull /data/local/tmp/shots/. shots/ || true
             ls shots | head -100
             if [ -f tests-failed.txt ]; then exit 1; fi
@@ -154,4 +156,5 @@ jobs:
             shots/
             monkey.txt
             crash.txt
+            test-steps.txt
           retention-days: 14

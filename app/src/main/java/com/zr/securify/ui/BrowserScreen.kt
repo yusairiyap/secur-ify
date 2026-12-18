@@ -59,6 +59,7 @@ fun BrowserScreen() {
     val ui = app.ui
 
     LaunchedEffect(Unit) { model.events.collect { app.onPageEvent(it) } }
+    TorWatcher()
 
     // Only hold Back when the browser has a use for it, so leaving the app
     // keeps Android's predictive back animation.

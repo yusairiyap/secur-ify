@@ -76,7 +76,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) {
-        focus.requestFocus()
+        focus.focusWhenReady()
         val cm = app.activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clip = runCatching { cm?.primaryClip?.getItemAt(0)?.coerceToText(app.activity)?.toString()?.trim() }.getOrNull()
         if (!clip.isNullOrEmpty() && clip.length < 2000) clipboard = clip

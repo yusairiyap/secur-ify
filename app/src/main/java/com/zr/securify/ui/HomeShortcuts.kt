@@ -126,6 +126,8 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (link in links) androidx.compose.runtime.key(link.url) {
                 val lifted = drag.link == link
+                val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+                fun screen(p: Offset) = at[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
                 ShortcutTile(
                     onBg, shadow, link.title, { ShortcutIcon(link) },
                     highlight = drag.over == link,
@@ -133,20 +135,19 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                         .alpha(if (lifted) 0.2f else 1f)
                         .onGloballyPositioned { drag.tiles[link] = it.boundsInRoot() }
                         .animatePlacement()
+                        .onGloballyPositioned { at[0] = it }
                         .then(
                             if (editing) Modifier else Modifier.pointerInput(link) {
-                                var origin = Offset.Zero
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { p ->
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        origin = (drag.tiles[link]?.topLeft ?: Offset.Zero)
-                                        drag.start = origin + p
+                                        drag.start = screen(p)
                                         drag.link = link
-                                        drag.update(origin + p)
+                                        drag.update(drag.start)
                                     },
                                     onDrag = { change, _ ->
                                         change.consume()
-                                        drag.update(origin + change.position)
+                                        drag.update(screen(change.position))
                                     },
                                     onDragEnd = {
                                         val moved = (drag.finger - drag.start).getDistance()

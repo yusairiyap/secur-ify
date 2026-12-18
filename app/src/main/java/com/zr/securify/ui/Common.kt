@@ -206,7 +206,7 @@ suspend fun Ui.prompt(title: String, initial: String = "", label: String? = null
     dialog<String> {
         var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
         val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.requestFocus() }
+        LaunchedEffect(Unit) { focus.focusWhenReady() }
         AlertDialog(
             onDismissRequest = { close(null) },
             title = { Text(title) },
@@ -293,4 +293,15 @@ fun Modifier.animatePlacement(enabled: Boolean = true): Modifier = composed {
             }
             a.value - target
         }
+}
+
+/**
+ * Gives [this] the keyboard once its field is on screen. A dialog's field joins the screen a frame
+ * after the dialog itself, and asking too early closes the app, so this waits for it.
+ */
+suspend fun FocusRequester.focusWhenReady() {
+    repeat(40) {
+        if (runCatching { requestFocus() }.isSuccess) return
+        kotlinx.coroutines.delay(25)
+    }
 }

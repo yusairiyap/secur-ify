@@ -96,6 +96,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
 import com.zr.securify.data.HomeItem
@@ -106,7 +107,7 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /** The widget being moved or resized, and where it would land. */
-private class Move(val id: String, val resize: Boolean, val base: List<HomeItem>) {
+private class Move(val id: String, val resize: Boolean, val base: List<HomeItem>, val start: Offset) {
     var delta by mutableStateOf(Offset.Zero)
     var preview by mutableStateOf<List<HomeItem>?>(null)
     var snap by mutableStateOf<List<Int>?>(null)
@@ -154,15 +155,17 @@ fun HomePage(tab: BrowserTab, paneId: String) {
         val rows = HomeLayout.rows(shown) + if (editing) 4 else 0
         val topPad = if (editing) 72.dp else if (compact) 12.dp else maxHeight * 0.08f
 
-        fun begin(item: HomeItem, resize: Boolean) {
+        // Positions are the finger's place on screen, so the widget stays under the
+        // finger however it has moved or grown since the drag began.
+        fun begin(item: HomeItem, resize: Boolean, at: Offset) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            move = Move(item.id, resize, items()).apply { snap = listOf(item.x, item.y, item.w, item.h) }
+            move = Move(item.id, resize, items(), at).apply { snap = listOf(item.x, item.y, item.w, item.h) }
         }
-        fun drag(d: Offset) {
+        fun drag(at: Offset) {
             val mv = move ?: return
-            val item = mv.base.first { it.id == mv.id }
+            val item = mv.base.firstOrNull { it.id == mv.id } ?: return
             val kind = HomeKinds.all.getValue(item.type)
-            mv.delta += d
+            mv.delta = at - mv.start
             var (x, y, w, h) = listOf(item.x, item.y, item.w, item.h)
             if (mv.resize) {
                 w = ((item.w * colPx + mv.delta.x) / colPx).roundToInt().coerceIn(kind.minW, HomeLayout.COLUMNS - item.x)
@@ -250,7 +253,7 @@ fun HomePage(tab: BrowserTab, paneId: String) {
                         val aT by animateDpAsState(top, spec, label = "t")
                         val aW by animateDpAsState(width, spec, label = "w")
                         val aH by animateDpAsState(height, spec, label = "h")
-                        Box(Modifier.offset(aL, aT).size(aW, aH)) {
+                        Box(Modifier.zIndex(if (active) 2f else 0f).offset(aL, aT).size(aW, aH)) {
                             val content = @Composable {
                                 Box(Modifier.fillMaxSize().padding(4.dp)) {
                                     when (item.type) {
@@ -275,8 +278,8 @@ fun HomePage(tab: BrowserTab, paneId: String) {
                                     app.ui.snack("Removed ${kind.label}", "Undo") { s.update { homeLayout = before } }
                                 },
                                 onTap = { app.configureWidget(item, ::change) },
-                                onMoveStart = { begin(item, false) },
-                                onResizeStart = { begin(item, true) },
+                                onMoveStart = { at -> begin(item, false, at) },
+                                onResizeStart = { at -> begin(item, true, at) },
                                 onDrag = ::drag,
                                 onEnd = ::end,
                                 content = content,
@@ -373,8 +376,8 @@ private fun EditChrome(
     lifted: Boolean,
     onRemove: () -> Unit,
     onTap: () -> Unit,
-    onMoveStart: () -> Unit,
-    onResizeStart: () -> Unit,
+    onMoveStart: (Offset) -> Unit,
+    onResizeStart: (Offset) -> Unit,
     onDrag: (Offset) -> Unit,
     onEnd: () -> Unit,
     content: @Composable () -> Unit,
@@ -386,14 +389,19 @@ private fun EditChrome(
     val dragBy by rememberUpdatedState(onDrag)
     val finish by rememberUpdatedState(onEnd)
     val scale by animateFloatAsState(if (lifted) 1.03f else 1f, tween(160), label = "lift")
+    val body = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val handle = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    fun Array<androidx.compose.ui.layout.LayoutCoordinates?>.screen(p: Offset): Offset =
+        this[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize().scale(scale)
+                .onGloballyPositioned { body[0] = it }
                 .pointerInput(Unit) { detectTapGestures(onTap = { tap() }) }
                 .pointerInput(Unit) {
                     detectDragGesturesAfterLongPress(
-                        onDragStart = { moveStart() },
-                        onDrag = { c, d -> c.consume(); dragBy(d) },
+                        onDragStart = { moveStart(body.screen(it)) },
+                        onDrag = { c, _ -> c.consume(); dragBy(body.screen(c.position)) },
                         onDragEnd = { finish() },
                         onDragCancel = { finish() },
                     )
@@ -411,10 +419,10 @@ private fun EditChrome(
         Badge(Icons.Rounded.Close, cs.error, Modifier.align(Alignment.TopStart).offset((-4).dp, (-4).dp).clickable(onClick = onRemove))
         Badge(
             Icons.Rounded.OpenInFull, cs.primary,
-            Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).pointerInput(Unit) {
+            Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).onGloballyPositioned { handle[0] = it }.pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { resizeStart() },
-                    onDrag = { c, d -> c.consume(); dragBy(d) },
+                    onDragStart = { resizeStart(handle.screen(it)) },
+                    onDrag = { c, _ -> c.consume(); dragBy(handle.screen(c.position)) },
                     onDragEnd = { finish() },
                     onDragCancel = { finish() },
                 )

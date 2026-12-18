@@ -65,7 +65,7 @@ class ScreenshotTest {
 
     private fun close() = onMain { ui.closeAll() }
 
-    @Test fun everyScreen() {
+    @Test(timeout = 15 * 60_000) fun everyScreen() {
         settle(2000)
         for ((mode, label) in listOf(2 to "dark", 1 to "light")) {
             theme = label
