@@ -1,0 +1,266 @@
+package com.zr.securify.ui
+
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.zr.securify.core.App
+import com.zr.securify.core.UrlUtil
+import com.zr.securify.data.IconCache
+import com.zr.securify.web.BrowserHost
+import kotlin.math.abs
+
+private val sitePalette = listOf(
+    Color(0xFF3D7BFF), Color(0xFF19C2A0), Color(0xFFFF8A3D), Color(0xFFB45CFF),
+    Color(0xFFFF4F79), Color(0xFF2EA8E6), Color(0xFF6E7BFF),
+)
+
+/** A site's icon, or its first letter on a soft colour when it has none. */
+@Composable
+fun SiteIcon(url: String, size: Dp = 20.dp, image: ImageBitmap? = null, title: String = "", lookUp: Boolean = true) {
+    // Reading the cache's version redraws this once a fetched icon arrives.
+    @Suppress("UNUSED_VARIABLE") val v = IconCache.version.intValue
+    val icon = image ?: if (lookUp && url.startsWith("http")) IconCache.iconFor(url) else null
+    if (icon != null) {
+        Image(
+            icon, null,
+            Modifier.size(size).clip(RoundedCornerShape(size * 0.25f)),
+        )
+        return
+    }
+    val host = UrlUtil.host(url)
+    val color = sitePalette[abs(host.hashCode()) % sitePalette.size]
+    Box(
+        Modifier.size(size).background(color.copy(alpha = 0.16f), RoundedCornerShape(size * 0.3f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            UrlUtil.initial(if (host.isEmpty()) title else url),
+            color = color, fontWeight = FontWeight.Bold,
+            fontSize = (size.value * 0.55f).sp, lineHeight = (size.value * 0.55f).sp,
+        )
+    }
+}
+
+/** The secur-ify mark: a shield in the brand gradient. */
+@Composable
+fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
+    val c = App.colors
+    Box(
+        Modifier
+            .shadow(size * 0.2f, RoundedCornerShape(size * 0.3f), ambientColor = c.primary.copy(alpha = 0.25f), spotColor = c.primary.copy(alpha = 0.25f))
+            .size(size)
+            .background(if (secure) c.secureGradient else c.brandGradient, RoundedCornerShape(size * 0.3f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (secure) Icons.Rounded.Shield else Icons.Outlined.Shield, null, tint = Color.White, modifier = Modifier.size(size * 0.58f))
+    }
+}
+
+/** A rounded tile used in the menu sheet. */
+@Composable
+fun ActionTile(icon: ImageVector, label: String, active: Boolean = false, onTap: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (active) cs.primary else cs.surfaceContainerHighest, label = "tile")
+    Column(
+        Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onTap).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(48.dp).background(bg, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (active) cs.onPrimary else cs.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+/** A section heading in settings. */
+@Composable
+fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(),
+        modifier = Modifier.padding(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        letterSpacing = 1.1.sp,
+        fontWeight = FontWeight.Bold,
+    )
+}
+
+/**
+ * Shows a tab's native WebView. The WebView lives in the tab's holder, so
+ * moving a tab to another pane only moves its frame and the page keeps running.
+ */
+@Composable
+fun WebTabView(host: BrowserHost, tabId: String, modifier: Modifier = Modifier) {
+    AndroidView(
+        factory = { ctx -> FrameLayout(ctx) },
+        modifier = modifier,
+        update = { box -> attachTab(host, box, tabId, 0) },
+        onRelease = { box ->
+            host.tabs.values.filter { it.owner === box }.forEach { it.owner = null; it.detached() }
+            box.removeAllViews()
+        },
+    )
+}
+
+private fun attachTab(host: BrowserHost, box: FrameLayout, tabId: String, tries: Int) {
+    box.tag = tabId
+    val tab = host.tabs[tabId]
+    if (tab == null) {
+        // The tab's page is still being made; look again shortly.
+        if (tries < 20) box.postDelayed({ if (box.tag == tabId) attachTab(host, box, tabId, tries + 1) }, 50)
+        return
+    }
+    if (tab.frame.parent === box) return
+    host.tabs.values.filter { it.owner === box && it !== tab }.forEach { it.owner = null; it.detached() }
+    box.removeAllViews()
+    (tab.frame.parent as? ViewGroup)?.let { old ->
+        old.removeView(tab.frame)
+    }
+    box.addView(tab.frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    tab.owner = box
+    tab.attached()
+}
+
+// ---- Dialog helpers -----------------------------------------------------------
+
+/** Asks a yes or no question; true when they press [yes]. */
+suspend fun Ui.confirm(title: String, text: String? = null, yes: String = "OK", no: String = "Cancel", danger: Boolean = false): Boolean =
+    dialog<Boolean> {
+        AlertDialog(
+            onDismissRequest = { close(false) },
+            title = { Text(title) },
+            text = text?.let { { Text(it) } },
+            confirmButton = {
+                TextButton({ close(true) }) {
+                    Text(yes, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified)
+                }
+            },
+            dismissButton = { TextButton({ close(false) }) { Text(no) } },
+        )
+    } == true
+
+/** Asks for a line of text; null when they cancel. */
+suspend fun Ui.prompt(title: String, initial: String = "", label: String? = null, ok: String = "Save", hint: String? = null): String? =
+    dialog<String> {
+        var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        AlertDialog(
+            onDismissRequest = { close(null) },
+            title = { Text(title) },
+            text = {
+                OutlinedTextField(
+                    value, { value = it },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    singleLine = true,
+                    label = label?.let { { Text(it) } },
+                    placeholder = hint?.let { { Text(it) } },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { close(value.text) }),
+                )
+            },
+            confirmButton = { TextButton({ close(value.text) }) { Text(ok) } },
+            dismissButton = { TextButton({ close(null) }) { Text("Cancel") } },
+        )
+    }
+
+/** Lets them pick one of [options]; returns its index, or null. */
+suspend fun Ui.choose(title: String, options: List<String>, selected: Int = -1): Int? =
+    dialog<Int> {
+        AlertDialog(
+            onDismissRequest = { close(null) },
+            title = { Text(title) },
+            text = {
+                Column {
+                    options.forEachIndexed { i, o ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { close(i) }.padding(horizontal = 8.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            androidx.compose.material3.RadioButton(selected = i == selected, onClick = { close(i) })
+                            Text(o, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ close(null) }) { Text("Cancel") } },
+        )
+    }
+
+/** A row in a sheet: icon, label and an optional trailing hint. */
+@Composable
+fun SheetRow(icon: ImageVector, label: String, hint: String? = null, danger: Boolean = false, enabled: Boolean = true, onTap: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val tint = when {
+        !enabled -> cs.onSurface.copy(alpha = 0.38f)
+        danger -> cs.error
+        else -> cs.onSurfaceVariant
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onTap).padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = tint)
+        Spacer(Modifier.width(20.dp))
+        Text(
+            label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            color = if (!enabled) tint else if (danger) cs.error else cs.onSurface,
+        )
+        if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    }
+}

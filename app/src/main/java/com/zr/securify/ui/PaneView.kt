@@ -1,0 +1,352 @@
+package com.zr.securify.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.zr.securify.browser.BrowserTab
+import com.zr.securify.core.App
+import com.zr.securify.core.UrlUtil
+import kotlinx.coroutines.launch
+
+/**
+ * One pane: its own address bar, the page (or the home screen), find bar.
+ * Drop a dragged tab here to show that tab in this pane.
+ */
+@Composable
+fun PaneView(paneId: String) {
+    val app = LocalApp.current
+    val model = app.model
+    val tab = model.tabInPane(paneId)
+    val dropHere = app.drag.active && app.drag.hoverPane == paneId
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { app.drag.panes[paneId] = it.boundsInRoot() }
+            .pointerInput(paneId) {
+                // Any touch in the pane gives it focus, without taking the touch.
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        if (e.changes.any { it.pressed && !it.previousPressed }) model.focusPane(paneId)
+                    }
+                }
+            },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            if (tabStripShown()) TabStrip(paneId)
+            PaneToolbar(paneId, tab)
+            ProgressLine(tab)
+            if (tab.findOpen) FindBar(tab)
+            Box(Modifier.weight(1f).fillMaxWidth()) { PaneContent(paneId, tab) }
+        }
+        if (dropHere) {
+            val cs = MaterialTheme.colorScheme
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .zIndex(2f)
+                    .background(cs.primary.copy(alpha = 0.12f))
+                    .border(3.dp, cs.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                AssistChip(
+                    onClick = {},
+                    label = { Text("Show tab here") },
+                    leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(18.dp)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaneContent(paneId: String, tab: BrowserTab) {
+    val app = LocalApp.current
+    when {
+        tab.showHome -> HomePage(tab, paneId)
+        !tab.created -> LaunchedEffect(tab.id) { app.model.ensureCreated(tab) }
+        else -> WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))
+    }
+}
+
+@Composable
+private fun ProgressLine(tab: BrowserTab) {
+    val show = tab.loading && !tab.showHome
+    val alpha by animateFloatAsState(if (show) 1f else 0f, tween(250), label = "progress")
+    val value by animateFloatAsState(tab.progress / 100f, label = "value")
+    Box(Modifier.fillMaxWidth().height(2.dp)) {
+        if (alpha > 0f) {
+            LinearProgressIndicator(
+                progress = { value },
+                modifier = Modifier.fillMaxSize(),
+                color = (if (tab.secure) App.colors.secondary else App.colors.primary).copy(alpha = alpha),
+                trackColor = Color.Transparent,
+                drawStopIndicator = {},
+                gapSize = 0.dp,
+            )
+        }
+    }
+}
+
+/** The bar above each pane. */
+@Composable
+fun PaneToolbar(paneId: String, tab: BrowserTab) {
+    val app = LocalApp.current
+    val model = app.model
+    val cs = MaterialTheme.colorScheme
+    val secure = tab.secure
+    val focused = model.focusedPane == paneId && model.multiPane
+    val fg = cs.onSurface
+    val bottomBar = bottomBarShown()
+    val strip = tabStripShown()
+    val swipe = app.settings.swipeTabs
+    val haptics = LocalHapticFeedback.current
+    val line by animateColorAsState(if (focused) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), tween(300), label = "line")
+    val lineWidth by animateDpAsState(if (focused) 3.dp else 1.dp, tween(300), label = "width")
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .background(App.colors.bar)
+            .drawBehind {
+                val w = lineWidth.toPx()
+                drawRect(line, Offset(0f, size.height - w), androidx.compose.ui.geometry.Size(size.width, w))
+            }
+            .flings(
+                enabled = swipe,
+                onHorizontal = { v -> app.swipeTabs(paneId, v, haptics) },
+                onVertical = { v -> if (v > 350) app.openTabs(paneId) },
+            )
+            .padding(horizontal = 6.dp),
+    ) {
+        val narrow = maxWidth < 360.dp
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            // Tap for site info; hold and drag to move the tab to another pane.
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .tabDragSource(tab, paneId)
+                    .clickable(onClickLabel = "Site info") { app.openSiteSheet(tab) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (tab.showHome) Icon(if (secure) Icons.Rounded.Shield else Icons.Rounded.Home, "Site info", tint = fg)
+                else SiteIcon(tab.url, image = tab.favicon, title = tab.title, lookUp = false)
+            }
+            AnimatedContent(
+                tab.id,
+                modifier = Modifier.weight(1f),
+                transitionSpec = { (fadeIn(tween(220)) + scaleIn(tween(220), 0.96f)) togetherWith fadeOut(tween(220)) },
+                label = "pill",
+            ) { id -> model.tabById(id)?.let { AddressPill(it, fg) } }
+            if (!narrow) {
+                IconButton(onClick = { app.toggleSecure(tab) }) {
+                    Icon(
+                        if (secure) Icons.Rounded.Shield else Icons.Outlined.Shield,
+                        if (secure) "Turn off secure mode" else "Turn on secure mode",
+                        tint = if (secure) App.colors.secondary else cs.primary,
+                    )
+                }
+            }
+            if (secure && tab.created && !tab.showHome) {
+                ResetButton(tab)
+            } else if (!narrow && !tab.showHome) {
+                IconButton(onClick = { model.native.tab(if (tab.loading) "stop" else "reload", tab.id) }) {
+                    Icon(if (tab.loading) Icons.Rounded.Close else Icons.Rounded.Refresh, if (tab.loading) "Stop" else "Reload", tint = fg)
+                }
+            }
+            // With the tab strip on screen, the tab count button isn't needed.
+            if (!strip && !bottomBar) TabsButton(paneId, fg)
+            if (!bottomBar) {
+                IconButton(onClick = { app.openMenu(paneId) }) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddressPill(tab: BrowserTab, fg: Color) {
+    val app = LocalApp.current
+    val secure = tab.secure
+    val home = tab.showHome || tab.url.isEmpty()
+    val https = UrlUtil.isHttps(tab.url)
+    val text = if (home) (if (secure) "Search privately" else "Search or type address") else UrlUtil.host(tab.url)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(App.colors.pill)
+            .clickable { app.openOmnibox(tab) }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // A teal shield is the only sign of secure mode, so the bar keeps its normal look.
+        Icon(
+            when {
+                secure -> Icons.Rounded.Shield
+                home -> Icons.Rounded.Search
+                https -> Icons.Rounded.Lock
+                else -> Icons.Rounded.LockOpen
+            },
+            null,
+            Modifier.size(16.dp),
+            tint = when {
+                secure -> App.colors.secondary
+                home || https -> fg.copy(alpha = 0.7f)
+                else -> Color(0xFFFF9800)
+            },
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (home) fg.copy(alpha = 0.6f) else fg,
+            fontSize = 15.sp,
+            fontWeight = if (home) FontWeight.Normal else FontWeight.Medium,
+        )
+    }
+}
+
+/** The broom: wipes the secure tab's identity and reloads. */
+@Composable
+private fun ResetButton(tab: BrowserTab) {
+    val app = LocalApp.current
+    val haptics = LocalHapticFeedback.current
+    val spin = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    IconButton(onClick = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        scope.launch {
+            spin.snapTo(0f)
+            spin.animateTo(360f, tween(700, easing = androidx.compose.animation.core.EaseOutBack))
+        }
+        app.ui.launch { app.resetTab(tab) }
+    }) {
+        Icon(
+            Icons.Rounded.CleaningServices, "New identity: wipe this tab and reload",
+            Modifier.rotate(spin.value), tint = App.colors.secondary,
+        )
+    }
+}
+
+@Composable
+fun FindBar(tab: BrowserTab) {
+    val app = LocalApp.current
+    val native = app.model.native
+    var text by remember(tab.id) { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(tab.id) { focus.requestFocus() }
+    Row(
+        Modifier.fillMaxWidth().background(App.colors.bar).padding(start = 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextField(
+            text,
+            { v ->
+                text = v
+                native.tab("find", tab.id, mapOf("text" to v))
+            },
+            modifier = Modifier.weight(1f).focusRequester(focus),
+            placeholder = { Text("Find in page") },
+            singleLine = true,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { native.tab("findNext", tab.id, mapOf("forward" to true)) }),
+        )
+        Text(
+            if (tab.findCount == 0) "0/0" else "${tab.findActive + 1}/${tab.findCount}",
+            style = MaterialTheme.typography.labelMedium,
+        )
+        IconButton(onClick = { native.tab("findNext", tab.id, mapOf("forward" to false)) }) {
+            Icon(Icons.Rounded.KeyboardArrowUp, "Previous")
+        }
+        IconButton(onClick = { native.tab("findNext", tab.id, mapOf("forward" to true)) }) {
+            Icon(Icons.Rounded.KeyboardArrowDown, "Next")
+        }
+        IconButton(onClick = {
+            focusManager.clearFocus()
+            app.model.closeFind(tab)
+        }) { Icon(Icons.Rounded.Close, "Close find") }
+    }
+}

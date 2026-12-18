@@ -1,0 +1,108 @@
+package com.zr.securify.ui
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AltRoute
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.CloseFullscreen
+import androidx.compose.material.icons.outlined.DashboardCustomize
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.FindInPage
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SplitScreen
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.zr.securify.browser.BrowserTab
+
+/** One entry the page menu can show. [id] is what the saved order uses. */
+data class MenuDef(val id: String, val icon: ImageVector, val label: String, val note: String? = null)
+
+/** A menu entry ready to draw for the current tab. */
+class MenuEntry(val def: MenuDef, val icon: ImageVector, val label: String, val active: Boolean, val onTap: () -> Unit)
+
+object MenuItems {
+    val all = listOf(
+        MenuDef("newTab", Icons.Rounded.Add, "New tab"),
+        MenuDef("secureTab", Icons.Rounded.Shield, "Secure tab"),
+        MenuDef("split", Icons.Rounded.SplitScreen, "Split"),
+        MenuDef("bookmarks", Icons.Outlined.Bookmarks, "Bookmarks"),
+        MenuDef("history", Icons.Rounded.History, "History", "Hidden in secure tabs"),
+        MenuDef("downloads", Icons.Rounded.Download, "Downloads"),
+        MenuDef("find", Icons.Outlined.FindInPage, "Find in page", "When a page is open"),
+        MenuDef("share", Icons.Outlined.Share, "Share", "When a page is open"),
+        MenuDef("desktop", Icons.Outlined.DesktopWindows, "Desktop site"),
+        MenuDef("identity", Icons.Rounded.CleaningServices, "Clear site data", "New identity in secure tabs"),
+        MenuDef("addHome", Icons.Rounded.AddToHomeScreen, "Add to home", "When a page is open"),
+        MenuDef("print", Icons.Outlined.Print, "Print or PDF", "When a page is open"),
+        MenuDef("newWindow", Icons.AutoMirrored.Rounded.OpenInNew, "New window"),
+        MenuDef("layouts", Icons.Outlined.DashboardCustomize, "Pane layouts"),
+        MenuDef("closePane", Icons.Outlined.CloseFullscreen, "Close pane", "With more than one pane"),
+        MenuDef("torCircuits", Icons.AutoMirrored.Outlined.AltRoute, "New Tor circuits", "When Tor is on"),
+        MenuDef("settings", Icons.Outlined.Settings, "Settings"),
+        MenuDef("exit", Icons.Rounded.PowerSettingsNew, "Exit"),
+    )
+
+    fun byId(id: String) = all.firstOrNull { it.id == id }
+
+    /** The saved order, with items added in later versions at the end. */
+    fun ordered(saved: List<String>): List<MenuDef> {
+        val out = ArrayList<MenuDef>()
+        for (id in saved) byId(id)?.let { if (it !in out) out.add(it) }
+        for (d in all) if (d !in out) out.add(d)
+        return out
+    }
+
+    /** The items to show right now for [tab] in [paneId], in the user's order. [run] shuts the menu before an action runs. */
+    fun forTab(app: AppState, paneId: String, tab: BrowserTab, run: (() -> Unit) -> Unit): List<MenuEntry> {
+        val model = app.model
+        val settings = app.settings
+        val hasPage = tab.created && !tab.showHome && tab.url.startsWith("http")
+
+        fun build(d: MenuDef): MenuEntry? {
+            fun e(icon: ImageVector? = null, label: String? = null, active: Boolean = false, action: () -> Unit) =
+                MenuEntry(d, icon ?: d.icon, settings.menuLabels[d.id] ?: label ?: d.label, active) { run(action) }
+            return when (d.id) {
+                "newTab" -> e { model.newTab(secure = false, pane = paneId) }
+                "secureTab" -> e { model.newTab(secure = true, pane = paneId) }
+                "newWindow" -> e { model.native.send("newWindow", if (hasPage) mapOf("url" to tab.url) else emptyMap<String, Any?>()) }
+                "split" -> e { app.showSplitPicker(paneId) }
+                "layouts" -> e { app.showLayoutSheet() }
+                "closePane" -> if (model.multiPane) e { model.closePane(paneId) } else null
+                "find" -> if (hasPage) e { model.openFind(tab) } else null
+                "desktop" -> e(active = tab.desktop) { model.setDesktop(tab, !tab.desktop) }
+                "addHome" -> if (hasPage) e {
+                    app.library.addShortcut(tab.title.ifEmpty { tab.url }, tab.url)
+                    app.ui.toast("Added to your home screen")
+                } else null
+                "share" -> if (hasPage) e { model.native.send("share", mapOf("text" to tab.url)) } else null
+                "print" -> if (hasPage) e { model.native.tab("print", tab.id) } else null
+                "identity" -> when {
+                    !hasPage -> null
+                    tab.secure -> e(label = "New identity") { app.ui.launch { app.resetTab(tab) } }
+                    else -> e(icon = Icons.Outlined.DeleteSweep) { app.ui.launch { app.clearSite(tab) } }
+                }
+                "torCircuits" -> if (settings.networkMode == "tor") e {
+                    model.newIdentity()
+                    app.ui.toast("New Tor circuits for new connections")
+                } else null
+                "bookmarks" -> e { app.openLibrary(tab, 0) }
+                "history" -> if (tab.secure) null else e { app.openLibrary(tab, 1) }
+                "downloads" -> e { app.openDownloads() }
+                "settings" -> e { app.openSettings() }
+                "exit" -> e { model.exitApp() }
+                else -> null
+            }
+        }
+
+        return ordered(settings.menuOrder).filter { it.id !in settings.menuHidden }.mapNotNull { build(it) }
+    }
+}

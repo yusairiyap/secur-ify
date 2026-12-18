@@ -1,8 +1,7 @@
 name: Build APK
 
-# Same cloud-build recipe as pc-ify: commit only our Android customisations,
-# let `flutter create` fill in the generated bits (Gradle wrapper etc.) on the
-# runner, then build a release APK and upload it as a downloadable artifact.
+# Native Kotlin build. Runs the unit tests, then builds one signed release
+# APK with Gradle and uploads it as a downloadable artifact.
 
 on:
   push:
@@ -30,33 +29,9 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-          cache: gradle
+          java-version: '17'
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.50.3
-          cache: true
-
-      - name: Cache pub dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Generate missing Android binary files
-        run: flutter create --org com.zr --project-name securify --platforms=android .
-
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
-
-      - name: Unit and widget tests
-        run: flutter test
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Set up release signing
         env:
@@ -66,32 +41,47 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/keystore.jks || { echo "base64 decode failed"; exit 1; }
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > keystore.jks || { echo "base64 decode failed"; exit 1; }
             {
               echo "storeFile=keystore.jks"
               echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
               echo "keyAlias=$ANDROID_KEY_ALIAS"
               echo "keyPassword=$ANDROID_KEY_PASSWORD"
-            } > android/key.properties
+            } > key.properties
             echo "Release signing configured."
           else
             echo "No keystore secret set, using debug signing."
           fi
 
-      - name: Build APK (split per ABI)
-        run: flutter build apk --release --split-per-abi
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Upload arm64 APK
+      - name: Build release APK
+        env:
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        # The app shows the short commit hash as its version. The version
+        # code is 100000 + run number, above every Flutter build, so this
+        # installs over the Flutter app and each new build over the last.
+        run: |
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+          echo "Version: $SHORT_SHA, build $RUN_NUMBER"
+          ./gradlew --no-daemon assembleRelease \
+            -PgitSha="$SHORT_SHA" -PbuildNumber="$RUN_NUMBER"
+          cp app/build/outputs/apk/release/app-release.apk "securify-$RUN_NUMBER.apk"
+
+      - name: Check signature
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          # Fails the build when the APK is unsigned or the signature is broken.
+          # Newer apksigner versions label signers differently, so match loosely.
+          OUT=$("$APKSIGNER" verify --verbose --print-certs "securify-${{ github.run_number }}.apk")
+          echo "$OUT" | grep -E "Verified using|certificate (DN|SHA-256)" | sort -u
+          echo "$OUT" | grep -q "certificate SHA-256"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: securify-arm64-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          retention-days: 30
-
-      - name: Upload armv7 APK
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: securify-armv7-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          name: securify-${{ github.run_number }}
+          path: securify-${{ github.run_number }}.apk
           retention-days: 30
