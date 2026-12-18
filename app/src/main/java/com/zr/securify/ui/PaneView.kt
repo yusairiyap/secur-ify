@@ -93,6 +93,7 @@ fun PaneView(paneId: String) {
     val model = app.model
     val tab = model.tabInPane(paneId)
     val dropHere = app.drag.active && app.drag.hoverPane == paneId
+    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { app.ui.bars.remove(paneId) } }
     Box(
         Modifier
             .fillMaxSize()
@@ -184,6 +185,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
         Modifier
             .fillMaxWidth()
             .height(56.dp)
+            .onGloballyPositioned { app.ui.bars[paneId] = it.boundsInRoot() }
             .background(App.colors.bar)
             .drawBehind {
                 val w = lineWidth.toPx()

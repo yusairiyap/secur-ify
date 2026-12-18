@@ -88,14 +88,7 @@ fun BrowserScreen() {
         DragBadge()
     }
     OverlayHost(ui)
-    SnackbarHost(
-        ui.snackbar,
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = if (bottomBarShown()) 64.dp else 0.dp),
-    ) { data ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Snackbar(data, Modifier.padding(12.dp).widthIn(max = 560.dp))
-        }
-    }
+    NoticeHost(ui)
 }
 
 /** Keeps the page clear of the gesture or button bar at the bottom. */
@@ -166,13 +159,20 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         }
         "download" -> {
             val name = e["name"] as? String ?: "file"
+            val id = e["id"] as? String ?: ""
             when (e["status"]) {
-                "running" -> if (((e["received"] as? Number)?.toLong() ?: 0L) == 0L) ui.toast("Downloading $name")
-                "done" -> ui.snack(
-                    if (e["phone"] == true) "Downloaded $name to Download/secur-ify" else "Downloaded $name",
-                    "Open",
-                ) { model.native.send("downloadOpen", mapOf("id" to e["id"])) }
-                "failed" -> ui.toast("Download failed: $name")
+                "running" -> if (((e["received"] as? Number)?.toLong() ?: 0L) == 0L && e["resumed"] != true) ui.notify(
+                    "Downloading $name", download = id,
+                    actions = listOf("Downloads" to { openDownloads(); Unit }),
+                )
+                "done" -> ui.notify(
+                    "Downloaded $name", tone = NoticeTone.GOOD, long = true,
+                    actions = listOf("Open" to { openDownload(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
+                )
+                "failed" -> ui.notify(
+                    "Download failed: $name", tone = NoticeTone.BAD,
+                    actions = listOf("Downloads" to { openDownloads(); Unit }),
+                )
             }
         }
         "downloadFailed" -> ui.toast("This file is made by the page itself and can't be saved yet")

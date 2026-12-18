@@ -35,6 +35,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
@@ -112,7 +114,13 @@ fun OverlayScope.MenuSheet(paneId: String) {
                 onClick = {
                     run {
                         val added = library.toggleBookmark(tab.title, tab.url)
-                        app.ui.toast(if (added) "Added to bookmarks" else "Removed from bookmarks")
+                        if (added) app.ui.notify(
+                            "Added to bookmarks", Icons.Rounded.Bookmark, tone = NoticeTone.GOOD,
+                            actions = listOf("Bookmarks" to { app.openLibrary(tab, 0); Unit }),
+                        ) else app.ui.notify(
+                            "Removed from bookmarks", Icons.Rounded.BookmarkRemove,
+                            actions = listOf("Undo" to { library.toggleBookmark(tab.title, tab.url); Unit }),
+                        )
                     }
                 },
                 enabled = canBookmark,

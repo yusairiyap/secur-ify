@@ -58,6 +58,10 @@ class Settings(private val sp: SavedPrefs) {
     var stripTrackingParams by mutableStateOf<Boolean>(true)
     var blockPopups by mutableStateOf<Boolean>(true)
     var saveToPhone by mutableStateOf<Boolean>(true)
+    /** How many connections a big download uses at once. */
+    var downloadThreads by mutableStateOf<Int>(4)
+    /** File type (like "application/pdf") to the app that always opens it, as "package/class". */
+    var openWith by mutableStateOf<Map<String, String>>(emptyMap())
     var darkPages by mutableStateOf<Boolean>(false)
     var textZoom by mutableStateOf<Int>(100)
     var fingerprintAllTabs by mutableStateOf<Boolean>(true)
@@ -90,7 +94,8 @@ class Settings(private val sp: SavedPrefs) {
             "textZoom" to textZoom,
             "darkPages" to darkPages,
             "blockPopups" to blockPopups,
-            "saveToPhone" to saveToPhone,
+            "saveToPhone" to true,
+            "downloadThreads" to downloadThreads,
         )
 
     val networkMap: Map<String, Any?>
@@ -149,6 +154,8 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("stripTrackingParams")?.let { stripTrackingParams = it }
         sp.getBool("blockPopups")?.let { blockPopups = it }
         sp.getBool("saveToPhone")?.let { saveToPhone = it }
+        sp.getInt("downloadThreads")?.let { downloadThreads = it }
+        sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("darkPages")?.let { darkPages = it }
         sp.getInt("textZoom")?.let { textZoom = it }
         sp.getBool("fingerprintAllTabs")?.let { fingerprintAllTabs = it }
@@ -209,6 +216,8 @@ class Settings(private val sp: SavedPrefs) {
             putBool("stripTrackingParams", stripTrackingParams)
             putBool("blockPopups", blockPopups)
             putBool("saveToPhone", saveToPhone)
+            putInt("downloadThreads", downloadThreads)
+            putString("openWith", JSONObject(openWith).toString())
             putBool("darkPages", darkPages)
             putInt("textZoom", textZoom)
             putBool("fingerprintAllTabs", fingerprintAllTabs)

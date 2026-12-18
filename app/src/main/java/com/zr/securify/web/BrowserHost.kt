@@ -254,6 +254,19 @@ class BrowserHost(val activity: Activity) {
             "downloadShare" -> { downloads.share(call.argument<String>("id")!!); result.success(null) }
             "downloadDelete" -> { downloads.delete(call.argument<String>("id")!!); result.success(null) }
             "downloadCancel" -> { downloads.cancel(call.argument<String>("id")!!); result.success(null) }
+            "downloadPause" -> { downloads.pause(call.argument<String>("id")!!); result.success(null) }
+            "downloadResume" -> { downloads.resume(call.argument<String>("id")!!); result.success(null) }
+            "downloadRetry" -> { downloads.retry(call.argument<String>("id")!!); result.success(null) }
+            "downloadApps" -> {
+                val id = call.argument<String>("id")!!
+                io.execute {
+                    val list = runCatching { downloads.apps(id) }.getOrDefault(emptyList())
+                    main.post { result.success(list) }
+                }
+            }
+            "downloadOpenWith" -> result.success(
+                downloads.openWith(call.argument<String>("id")!!, call.argument<String>("pkg")!!, call.argument<String>("cls")!!),
+            )
             "downloadDrag" -> result.success(downloads.startDrag(call.argument<String>("id")!!))
             "filePick" -> {
                 val cb = fileCallback

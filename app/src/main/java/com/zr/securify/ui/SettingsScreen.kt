@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FormatSize
@@ -173,7 +174,7 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String {
             if (s.restoreTabs) "Tabs reopen" else "Fresh start",
             if (s.history) "history on" else "no history",
         ).joinToString(" · ")
-        SettingsPage.DOWNLOADS -> if (s.saveToPhone) "Also saved to Download/secur-ify" else "Kept inside the app"
+        SettingsPage.DOWNLOADS -> "${s.downloadThreads} ${if (s.downloadThreads == 1) "connection" else "connections"} per file, saved to your phone"
         SettingsPage.DIAGNOSTICS -> when (val n = Diagnostics.errorCount) {
             0 -> if (Diagnostics.enabled) "No errors logged" else "Log is off"
             1 -> "1 error logged"
@@ -616,11 +617,52 @@ private fun PageGroups(page: SettingsPage) {
             }
             SwitchRow(Icons.Rounded.History, "Save history of normal tabs", null, s.history) { v -> s.update { history = v } }
         }
-        SettingsPage.DOWNLOADS -> SettingsGroup {
-            SwitchRow(
-                Icons.Rounded.DownloadDone, "Save downloads to your phone",
-                "Also puts them in Download/secur-ify, where your gallery and file apps see them", s.saveToPhone,
-            ) { v -> prefs { saveToPhone = v } }
+        SettingsPage.DOWNLOADS -> {
+            SettingsGroup {
+                SettingRow(
+                    Icons.Rounded.DownloadDone, "Saved to your phone",
+                    "Every file also lands in Download/secur-ify, where your gallery and file apps see it",
+                )
+                SettingRow(
+                    Icons.Rounded.Speed, "Connections per download",
+                    "Big files come down in several parts at once when the site allows it. More is usually faster",
+                    below = {
+                        androidx.compose.foundation.layout.Row(
+                            Modifier.padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            for (n in listOf(1, 2, 4, 8)) {
+                                androidx.compose.material3.FilterChip(
+                                    s.downloadThreads == n, { prefs { downloadThreads = n } },
+                                    { Text(if (n == 1) "1" else "$n") },
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+            SettingsGroup("Apps that open your files") {
+                if (s.openWith.isEmpty()) {
+                    SettingRow(
+                        Icons.Rounded.Apps, "No default apps yet",
+                        "When you open a file, pick an app and turn on Always to open that kind of file with it",
+                    )
+                }
+                for ((kind, target) in s.openWith) {
+                    val pkg = target.substringBefore('/')
+                    val label = remember(pkg) {
+                        runCatching {
+                            val pm = app.activity.packageManager
+                            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                        }.getOrDefault(pkg)
+                    }
+                    SettingRow(
+                        Icons.Rounded.Apps, fileKindLabel(kind), "Opens in $label",
+                    ) {
+                        IconButton({ s.update { openWith = openWith - kind } }) { Icon(Icons.Rounded.Close, "Stop using $label for these") }
+                    }
+                }
+            }
         }
         SettingsPage.DIAGNOSTICS -> Unit
     }

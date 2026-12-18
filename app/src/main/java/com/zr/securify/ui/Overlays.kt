@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.zr.securify.core.App
@@ -44,6 +42,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class OverlayKind { SCREEN, SHEET, DIALOG }
@@ -81,8 +80,7 @@ class OverlayScope(private val ui: Ui, private val overlay: Overlay) {
 @Stable
 class Ui(val scope: CoroutineScope) {
     val overlays = mutableStateListOf<Overlay>()
-    val snackbar = SnackbarHostState()
-    private var snackJob: Job? = null
+    private var noticeJob: Job? = null
 
     suspend fun <T> open(
         kind: OverlayKind,
@@ -127,26 +125,64 @@ class Ui(val scope: CoroutineScope) {
 
     val topIsScreen get() = overlays.lastOrNull()?.kind == OverlayKind.SCREEN
 
-    fun toast(text: String) {
+    /** The message card under the address bar, or null. */
+    var notice by mutableStateOf<Notice?>(null)
+        private set
+
+    /** Where each pane's address bar sits, so notices land just below the one in use. */
+    val bars = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>()
+
+    /**
+     * Shows a short message under the address bar. [download] links it to a
+     * download so it shows live progress. Replaces whatever was showing.
+     */
+    fun notify(
+        text: String,
+        icon: ImageVector? = null,
+        actions: List<Pair<String, () -> Unit>> = emptyList(),
+        download: String? = null,
+        long: Boolean = false,
+        tone: NoticeTone = NoticeTone.NORMAL,
+    ) {
         if (text.isBlank()) return
-        snackJob?.cancel()
-        snackJob = scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(text, duration = SnackbarDuration.Short)
+        noticeJob?.cancel()
+        val n = Notice(text, icon, actions, download, tone)
+        notice = n
+        noticeJob = scope.launch {
+            delay(if (long || actions.isNotEmpty() || download != null) 5000 else 2800)
+            if (notice === n) notice = null
         }
     }
 
-    fun snack(text: String, action: String, long: Boolean = false, onAction: () -> Unit) {
-        snackJob?.cancel()
-        snackJob = scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val r = snackbar.showSnackbar(
-                text, actionLabel = action,
-                duration = if (long) SnackbarDuration.Long else SnackbarDuration.Short,
-            )
-            if (r == SnackbarResult.ActionPerformed) onAction()
-        }
+    fun dismissNotice() {
+        noticeJob?.cancel()
+        notice = null
     }
+
+    /** Keeps the message up while a finger is on it. */
+    fun holdNotice(hold: Boolean) {
+        val n = notice ?: return
+        noticeJob?.cancel()
+        if (!hold) noticeJob = scope.launch { delay(2500); if (notice === n) notice = null }
+    }
+
+    fun toast(text: String) = notify(text)
+
+    fun snack(text: String, action: String, long: Boolean = false, onAction: () -> Unit) =
+        notify(text, actions = listOf(action to onAction), long = long)
+}
+
+enum class NoticeTone { NORMAL, GOOD, BAD }
+
+/** One message for [NoticeHost]. */
+class Notice(
+    val text: String,
+    val icon: ImageVector?,
+    val actions: List<Pair<String, () -> Unit>>,
+    val download: String?,
+    val tone: NoticeTone,
+) {
+    val key = System.nanoTime()
 }
 
 val LocalUi = staticCompositionLocalOf<Ui> { error("No Ui") }
