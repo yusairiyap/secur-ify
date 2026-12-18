@@ -16,12 +16,15 @@ data class SiteLink(
     val time: Long = System.currentTimeMillis(),
     /** Shortcuts only: null shows the site's own icon, "letter" its first letter, and a file path a photo. */
     val icon: String? = null,
+    /** Bookmarks only: the folder it's in, or "" for the top level. */
+    val folder: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("t", title)
         put("u", url)
         put("d", time)
         if (icon != null) put("i", icon)
+        if (folder.isNotEmpty()) put("f", folder)
     }
 
     companion object {
@@ -30,6 +33,7 @@ data class SiteLink(
             url = o.optString("u", ""),
             time = o.optLong("d", 0),
             icon = if (o.has("i") && !o.isNull("i")) o.optString("i") else null,
+            folder = o.optString("f", ""),
         )
 
         fun listFromJson(raw: String): List<SiteLink> = try {
@@ -43,9 +47,26 @@ data class SiteLink(
     }
 }
 
+/** A bookmark folder. [parent] is "" for the top level. */
+@Immutable
+data class BookmarkFolder(val id: String, val name: String, val parent: String = "") {
+    fun toJson(): JSONObject = JSONObject().apply { put("id", id); put("n", name); if (parent.isNotEmpty()) put("p", parent) }
+
+    companion object {
+        fun listFromJson(raw: String): List<BookmarkFolder> = try {
+            val arr = JSONArray(raw)
+            List(arr.length()) { arr.getJSONObject(it).let { o -> BookmarkFolder(o.optString("id"), o.optString("n"), o.optString("p", "")) } }
+                .filter { it.id.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+}
+
 /** Bookmarks, history (normal tabs only) and the home screen shortcuts. */
 class Library(private val sp: SavedPrefs) {
     val bookmarks = mutableStateListOf<SiteLink>()
+    val folders = mutableStateListOf<BookmarkFolder>()
     val history = mutableStateListOf<SiteLink>()
     val shortcuts = mutableStateListOf<SiteLink>()
     var openTabs: List<String> = emptyList()
@@ -57,6 +78,12 @@ class Library(private val sp: SavedPrefs) {
 
     fun load() {
         bookmarks.clear(); bookmarks.addAll(read("bookmarks"))
+        folders.clear(); folders.addAll(sp.getString("bookmarkFolders")?.let { BookmarkFolder.listFromJson(it) } ?: emptyList())
+        // A bookmark whose folder is gone goes back to the top level.
+        val ids = folders.map { it.id }.toSet()
+        if (bookmarks.any { it.folder.isNotEmpty() && it.folder !in ids }) {
+            bookmarks.replaceAll { if (it.folder.isNotEmpty() && it.folder !in ids) it.copy(folder = "") else it }
+        }
         history.clear(); history.addAll(read("history"))
         shortcuts.clear()
         shortcuts.addAll(if (sp.contains("shortcuts")) read("shortcuts") else defaults)
@@ -86,6 +113,134 @@ class Library(private val sp: SavedPrefs) {
     fun removeBookmark(link: SiteLink) {
         bookmarks.remove(link)
         write("bookmarks", bookmarks)
+    }
+
+    /** Puts [link] back where it was, for Undo after a remove. */
+    fun restoreBookmark(index: Int, link: SiteLink) {
+        if (isBookmarked(link.url)) return
+        bookmarks.add(index.coerceIn(0, bookmarks.size), link)
+        saveBookmarks()
+    }
+
+    private fun saveBookmarks() = write("bookmarks", bookmarks)
+    private fun saveFolders() = sp.edit { putString("bookmarkFolders", JSONArray().apply { folders.forEach { put(it.toJson()) } }.toString()) }
+
+    fun bookmarksIn(folder: String) = bookmarks.filter { it.folder == folder }
+    fun foldersIn(parent: String) = folders.filter { it.parent == parent }
+    fun folder(id: String) = folders.firstOrNull { it.id == id }
+
+    /** The folders from the top level down to [id], for the path shown above the list. */
+    fun pathTo(id: String): List<BookmarkFolder> {
+        val out = ArrayList<BookmarkFolder>()
+        var f = folder(id)
+        while (f != null && out.size < 32) { out.add(0, f); f = folder(f.parent) }
+        return out
+    }
+
+    /** How many bookmarks are in [id] and every folder inside it. */
+    fun countIn(id: String): Int = bookmarks.count { it.folder == id } + foldersIn(id).sumOf { countIn(it.id) }
+
+    fun addFolder(name: String, parent: String = ""): BookmarkFolder {
+        val f = BookmarkFolder("f" + System.nanoTime().toString(36), name.trim().ifEmpty { "New folder" }, parent)
+        folders.add(f)
+        saveFolders()
+        return f
+    }
+
+    fun renameFolder(id: String, name: String) {
+        val i = folders.indexOfFirst { it.id == id }
+        if (i < 0 || name.isBlank()) return
+        folders[i] = folders[i].copy(name = name.trim())
+        saveFolders()
+    }
+
+    /** Deletes [id], the folders inside it and their bookmarks. */
+    fun deleteFolder(id: String) {
+        val gone = HashSet<String>()
+        fun collect(f: String) { gone += f; foldersIn(f).forEach { collect(it.id) } }
+        collect(id)
+        folders.removeAll { it.id in gone }
+        bookmarks.removeAll { it.folder in gone }
+        saveFolders(); saveBookmarks()
+    }
+
+    /** True when [id] is [ancestor] or inside it. */
+    fun isInside(id: String, ancestor: String): Boolean {
+        var f: String? = id
+        var n = 0
+        while (!f.isNullOrEmpty() && n++ < 64) {
+            if (f == ancestor) return true
+            f = folder(f)?.parent
+        }
+        return false
+    }
+
+    fun moveBookmark(link: SiteLink, folder: String) {
+        val i = bookmarks.indexOfFirst { it.url == link.url }
+        if (i < 0 || bookmarks[i].folder == folder) return
+        val moved = bookmarks.removeAt(i).copy(folder = folder)
+        // It goes to the top of the folder it lands in.
+        val first = bookmarks.indexOfFirst { it.folder == folder }
+        bookmarks.add(if (first < 0) bookmarks.size else first, moved)
+        saveBookmarks()
+    }
+
+    fun moveFolder(id: String, parent: String) {
+        val i = folders.indexOfFirst { it.id == id }
+        if (i < 0 || folders[i].parent == parent) return
+        if (parent.isNotEmpty() && isInside(parent, id)) return
+        folders[i] = folders[i].copy(parent = parent)
+        saveFolders()
+    }
+
+    /**
+     * Saves a new order for what's inside [folder]: its folders, then its
+     * bookmarks, given by id (folder id or bookmark address).
+     */
+    fun reorderIn(folder: String, order: List<String>) {
+        val fs = foldersIn(folder).associateBy { it.id }
+        val bs = bookmarksIn(folder).associateBy { it.url }
+        val newFolders = order.mapNotNull { fs[it] } + fs.values.filter { it.id !in order }
+        val newMarks = order.mapNotNull { bs[it] } + bs.values.filter { it.url !in order }
+        val folderSlots = folders.indices.filter { folders[it].parent == folder }
+        folderSlots.forEachIndexed { k, i -> folders[i] = newFolders[k] }
+        val markSlots = bookmarks.indices.filter { bookmarks[it].folder == folder }
+        markSlots.forEachIndexed { k, i -> bookmarks[i] = newMarks[k] }
+        saveFolders(); saveBookmarks()
+    }
+
+    /**
+     * Adds bookmarks read from a file. Folders with the same name in the same
+     * place are merged, and addresses already saved are skipped.
+     * Returns how many bookmarks were added.
+     */
+    fun importBookmarks(parsed: BookmarkFile.Node.Folder): Int {
+        var added = 0
+        fun walk(node: BookmarkFile.Node.Folder, into: String) {
+            for (child in node.children) when (child) {
+                is BookmarkFile.Node.Link -> if (!isBookmarked(child.url) && child.url.isNotBlank()) {
+                    bookmarks.add(SiteLink(child.title.ifEmpty { child.url }, child.url, child.time ?: System.currentTimeMillis(), folder = into))
+                    added++
+                }
+                is BookmarkFile.Node.Folder -> {
+                    val existing = foldersIn(into).firstOrNull { it.name.equals(child.name, true) }
+                    val f = existing ?: BookmarkFolder("f" + System.nanoTime().toString(36), child.name.ifEmpty { "Imported" }, into).also { folders.add(it) }
+                    walk(child, f.id)
+                }
+            }
+        }
+        walk(parsed, "")
+        saveFolders(); saveBookmarks()
+        return added
+    }
+
+    /** Every bookmark, in folders, as a tree for [BookmarkFile.write]. */
+    fun bookmarkTree(): BookmarkFile.Node.Folder {
+        fun build(id: String, name: String): BookmarkFile.Node.Folder = BookmarkFile.Node.Folder(
+            name,
+            foldersIn(id).map { build(it.id, it.name) } + bookmarksIn(id).map { BookmarkFile.Node.Link(it.title, it.url, it.time) },
+        )
+        return build("", "Bookmarks")
     }
 
     fun addHistory(title: String, url: String) {

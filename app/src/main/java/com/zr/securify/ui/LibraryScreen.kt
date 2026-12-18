@@ -97,6 +97,10 @@ fun OverlayScope.LibraryScreen(page: Int) {
     var tab by remember { mutableStateOf(page) }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
+    var folder by remember { mutableStateOf("") }
+    if (folder.isNotEmpty() && library.folder(folder) == null) folder = ""
+    // Back goes up one folder before it closes the sheet.
+    androidx.activity.compose.BackHandler(tab == 0 && folder.isNotEmpty()) { folder = library.folder(folder)?.parent ?: "" }
     val grid = s.libraryGrid
     val all = if (tab == 0) library.bookmarks.toList() else library.history.toList()
     val shown = if (query.isBlank()) all else all.filter {
@@ -111,10 +115,12 @@ fun OverlayScope.LibraryScreen(page: Int) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (tab == 0) "Bookmarks" else "History", style = MaterialTheme.typography.titleLarge)
+                val folders = library.folders.size
                 Text(
                     when {
-                        all.isEmpty() -> if (tab == 0) "Pages you save show up here" else "Pages you visit in normal tabs"
-                        tab == 0 -> "${all.size} saved"
+                        tab == 0 && all.isEmpty() && folders == 0 -> "Pages you save show up here"
+                        all.isEmpty() && tab == 1 -> "Pages you visit in normal tabs"
+                        tab == 0 -> "${all.size} saved" + if (folders > 0) " · $folders ${if (folders == 1) "folder" else "folders"}" else ""
                         else -> "${all.size} pages"
                     },
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
@@ -124,6 +130,7 @@ fun OverlayScope.LibraryScreen(page: Int) {
             IconButton({ s.update { libraryGrid = !libraryGrid } }) {
                 Icon(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Show as list" else "Show as pictures")
             }
+            if (tab == 0) BookmarkActions(folder)
             if (tab == 1 && all.isNotEmpty()) IconButton({
                 app.ui.launch {
                     if (app.ui.confirm("Clear all history?", "Bookmarks stay.", yes = "Clear")) library.clearHistory()
@@ -157,12 +164,15 @@ fun OverlayScope.LibraryScreen(page: Int) {
             )
         }
         AnimatedContent(
-            Triple(tab, grid, shown.isEmpty()),
+            Triple(tab, grid, if (tab == 0) "b:$folder" else shown.isEmpty().toString()),
             Modifier.weight(1f),
             transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
             label = "library",
-        ) { (t, g, empty) ->
-            if (empty) {
+        ) { (t, g, key) ->
+            val empty = key == "true"
+            if (t == 0) {
+                BookmarksPane(key.removePrefix("b:"), { folder = it }, g, query)
+            } else if (empty) {
                 Column(Modifier.fillMaxSize().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(if (t == 0) Icons.Outlined.BookmarkBorder else Icons.Outlined.History, null, Modifier.size(56.dp), tint = cs.outline)
                     Spacer(Modifier.height(12.dp))
@@ -253,7 +263,7 @@ private fun siteTint(url: String): Color {
 }
 
 @Composable
-private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit, icon: @Composable () -> Unit) {
+private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit, onMove: (() -> Unit)? = null, icon: @Composable () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val clip = LocalClipboardManager.current
     val app = LocalApp.current
@@ -266,6 +276,7 @@ private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit,
                 clip.setText(AnnotatedString(link.url))
                 app.ui.toast("Link copied")
             })
+            if (onMove != null) DropdownMenuItem({ Text("Move to folder") }, { open = false; onMove() })
             DropdownMenuItem({ Text("Remove") }, { open = false; onRemove() })
         }
     }
@@ -273,13 +284,16 @@ private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit,
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PageCard(link: SiteLink, showTime: Boolean, onOpen: () -> Unit, onNewTab: () -> Unit, onRemove: () -> Unit) {
+internal fun PageCard(
+    link: SiteLink, showTime: Boolean, onOpen: () -> Unit, onNewTab: () -> Unit, onRemove: () -> Unit,
+    onMove: (() -> Unit)? = null, holdOpensTab: Boolean = true,
+) {
     val cs = MaterialTheme.colorScheme
     val shot = pageShot(link.url)
     val shown by animateFloatAsState(if (shot != null) 1f else 0f, tween(220), label = "shot")
     val tint = siteTint(link.url)
     Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.combinedClickable(onClick = onOpen, onLongClick = onNewTab)) {
+        Column(Modifier.combinedClickable(onClick = onOpen, onLongClick = if (holdOpensTab) onNewTab else null)) {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(1.25f)
                     .background(Brush.linearGradient(listOf(tint.copy(alpha = 0.85f), tint.copy(alpha = 0.45f)))),
@@ -297,7 +311,7 @@ private fun PageCard(link: SiteLink, showTime: Boolean, onOpen: () -> Unit, onNe
                     contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
                 )
                 Box(Modifier.align(Alignment.TopEnd)) {
-                    LinkMenu(link, onNewTab, onRemove) {
+                    LinkMenu(link, onNewTab, onRemove, onMove) {
                         Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.MoreHoriz, "More", Modifier.size(18.dp), tint = Color.White)
                         }
@@ -324,13 +338,16 @@ private fun PageCard(link: SiteLink, showTime: Boolean, onOpen: () -> Unit, onNe
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PageRow(link: SiteLink, showTime: Boolean, onOpen: () -> Unit, onNewTab: () -> Unit, onRemove: () -> Unit) {
+internal fun PageRow(
+    link: SiteLink, showTime: Boolean, onOpen: () -> Unit, onNewTab: () -> Unit, onRemove: () -> Unit,
+    onMove: (() -> Unit)? = null, holdOpensTab: Boolean = true,
+) {
     val cs = MaterialTheme.colorScheme
     val shot = pageShot(link.url)
     val tint = siteTint(link.url)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .combinedClickable(onClick = onOpen, onLongClick = onNewTab)
+            .combinedClickable(onClick = onOpen, onLongClick = if (holdOpensTab) onNewTab else null)
             .padding(start = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -350,6 +367,6 @@ private fun PageRow(link: SiteLink, showTime: Boolean, onOpen: () -> Unit, onNew
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
         }
-        LinkMenu(link, onNewTab, onRemove) { Icon(Icons.Rounded.MoreVert, "More") }
+        LinkMenu(link, onNewTab, onRemove, onMove) { Icon(Icons.Rounded.MoreVert, "More") }
     }
 }

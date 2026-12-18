@@ -194,7 +194,12 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
             val snap = listOf(x, y, w, h)
             if (snap != mv.snap) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                val moved = mv.base.map { if (it.id == mv.id) it.clone().apply { this.x = x; this.y = y; this.w = w; this.h = h } else it }
+                val moved = mv.base.map {
+                    if (it.id == mv.id) it.clone().apply {
+                        this.x = x; this.y = y; this.w = w; this.h = h
+                        if (mv.resize) config["sized"] = true
+                    } else it
+                }
                 mv.preview = HomeLayout.reflow(moved, mv.id)
                 mv.snap = snap
             }
@@ -282,7 +287,8 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
                                         "note" -> NoteView(item) { app.editNote(item, ::change) }
                                         "bookmarks" -> BookmarksView(tab)
                                         "status" -> StatusView(tab) { px ->
-                                            // Grows or shrinks to fit what it shows.
+                                            // Grows or shrinks to fit what it shows, until you size it yourself.
+                                            if (item.flag("sized")) return@StatusView
                                             val need = kotlin.math.ceil((px + with(density) { 32.dp.toPx() }) / rowPx).toInt()
                                                 .coerceAtLeast(kind.minH)
                                             if (move == null && need != item.h) change(item.id) { it.h = need }

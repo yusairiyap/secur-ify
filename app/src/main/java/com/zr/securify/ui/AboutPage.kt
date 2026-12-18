@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -84,16 +86,18 @@ fun AboutPage(onBack: (() -> Unit)?) {
     val blocked by produceState(-1) {
         value = runCatching { (app.model.native.call("blockedTotal") as? Number)?.toInt() }.getOrNull() ?: -1
     }
+    Column(Modifier.fillMaxSize()) {
+    ScreenTopBar("About", onBack)
     LazyVerticalGrid(
-        GridCells.Adaptive(170.dp),
+        GridCells.Adaptive(300.dp),
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) { Hero(onBack) }
+        item(span = { GridItemSpan(maxLineSpan) }) { Hero() }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Stat(Modifier.weight(1f), if (blocked >= 0) "%,d".format(blocked) else "...", "trackers stopped", Color(0xFFE5533D))
                 Stat(Modifier.weight(1f), "${app.model.tabs.size}", if (app.model.tabs.size == 1) "tab open" else "tabs open", Color(0xFF3D7BFF))
                 Stat(
@@ -104,7 +108,7 @@ fun AboutPage(onBack: (() -> Unit)?) {
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("What you get", Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.titleMedium)
+            Text("What you get", Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleMedium)
         }
         items(offers) { o -> OfferCard(o) }
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -135,10 +139,11 @@ fun AboutPage(onBack: (() -> Unit)?) {
             )
         }
     }
+    }
 }
 
 @Composable
-private fun Hero(onBack: (() -> Unit)?) {
+private fun Hero() {
     val c = App.colors
     val spin = rememberInfiniteTransition(label = "hero")
     val shift by spin.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Reverse), label = "shift")
@@ -146,8 +151,7 @@ private fun Hero(onBack: (() -> Unit)?) {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp)
-            .clip(RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(
                 Brush.linearGradient(
                     listOf(c.primary, c.secondary, c.primary.copy(alpha = 0.8f)),
@@ -155,7 +159,7 @@ private fun Hero(onBack: (() -> Unit)?) {
                     end = Offset(1200f, 600f * (1 - shift)),
                 ),
             )
-            .height(250.dp),
+            .height(220.dp),
     ) {
         // Rings spreading out from the shield.
         Canvas(Modifier.fillMaxSize()) {
@@ -173,17 +177,14 @@ private fun Hero(onBack: (() -> Unit)?) {
             val dots = listOf(0.12f to 0.2f, 0.85f to 0.15f, 0.2f to 0.75f, 0.9f to 0.7f, 0.6f to 0.88f)
             for ((x, y) in dots) drawCircle(Color.White.copy(alpha = 0.18f), 5.dp.toPx(), Offset(size.width * x, size.height * y))
         }
-        if (onBack != null) IconButton(onBack, Modifier.padding(6.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)
-        }
         Column(Modifier.fillMaxSize().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
             Box(
-                Modifier.size(84.dp).clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = 0.2f)),
+                Modifier.size(76.dp).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Shield, null, Modifier.size(50.dp), tint = Color.White)
+                Icon(Icons.Rounded.Shield, null, Modifier.size(44.dp), tint = Color.White)
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             Text("secur-ify", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(
                 "A private browser that forgets on purpose",
@@ -195,27 +196,39 @@ private fun Hero(onBack: (() -> Unit)?) {
 
 @Composable
 private fun Stat(modifier: Modifier, value: String, label: String, color: Color) {
-    Surface(modifier, shape = RoundedCornerShape(20.dp), color = color.copy(alpha = 0.13f)) {
-        Column(Modifier.padding(vertical = 14.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    Surface(modifier.fillMaxHeight(), shape = RoundedCornerShape(20.dp), color = color.copy(alpha = 0.13f)) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color, maxLines = 1, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, maxLines = 2,
+            )
         }
     }
 }
 
 @Composable
 private fun OfferCard(o: Offer) {
-    Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.fillMaxWidth().height(150.dp).padding(16.dp)) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(42.dp).clip(CircleShape)
+                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
                     .background(Brush.linearGradient(listOf(o.color, o.color.copy(alpha = 0.6f)))),
                 contentAlignment = Alignment.Center,
             ) { Icon(o.icon, null, Modifier.size(22.dp), tint = Color.White) }
-            Spacer(Modifier.height(10.dp))
-            Text(o.title, style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(2.dp))
-            Text(o.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(o.title, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    o.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    minLines = 2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

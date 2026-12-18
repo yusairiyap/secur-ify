@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -116,11 +117,12 @@ fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
 
 /** A rounded tile used in the menu sheet. */
 @Composable
-fun ActionTile(icon: ImageVector, label: String, active: Boolean = false, onTap: () -> Unit) {
+fun ActionTile(icon: ImageVector, label: String, active: Boolean = false, onTap: () -> Unit, enabled: Boolean = true) {
     val cs = MaterialTheme.colorScheme
     val bg by animateColorAsState(if (active) cs.primary else cs.surfaceContainerHighest, label = "tile")
     Column(
-        Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onTap).padding(vertical = 8.dp),
+        Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onTap).padding(vertical = 8.dp)
+            .alpha(if (enabled) 1f else 0.38f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(48.dp).background(bg, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {

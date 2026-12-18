@@ -384,14 +384,20 @@ fun StatusView(tab: BrowserTab, onNaturalHeight: (Int) -> Unit = {}) {
             Text(label, color = cs.onSurface, fontSize = 12.sp, maxLines = 1, softWrap = false)
         }
     }
-    HomeCard {
+    HomeCard(padding = PaddingValues(0.dp)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             // The height the chips take when they wrap onto several lines. When the
-            // widget is made smaller than that, they go on one line that scrolls sideways.
+            // widget is made smaller than that, they go on one line that scrolls sideways,
+            // centred with even space above and below.
             var fullHeight by remember { mutableIntStateOf(0) }
-            val room = constraints.maxHeight
+            val pad = with(LocalDensity.current) { 24.dp.roundToPx() }
+            val room = constraints.maxHeight - pad
             val oneLine = constraints.hasBoundedHeight && fullHeight > 0 && fullHeight > room
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), enabled = !oneLine)) {
+            Column(
+                Modifier.fillMaxSize().then(if (oneLine) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                    .padding(if (oneLine) PaddingValues(horizontal = 12.dp, vertical = 4.dp) else PaddingValues(12.dp)),
+                verticalArrangement = if (oneLine) Arrangement.Center else Arrangement.Top,
+            ) {
                 Column(Modifier.onSizeChanged { if (!oneLine) { fullHeight = it.height; onNaturalHeight(it.height) } }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (tab.secure) Icons.Rounded.Shield else Icons.Outlined.Shield, null, Modifier.size(20.dp), tint = cs.primary)

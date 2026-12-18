@@ -41,6 +41,9 @@ class MainActivity : ComponentActivity() {
     /** The photo picker has to be set up before the window starts. */
     val photos = com.zr.securify.core.Photos(this)
 
+    /** The file picker for saving and opening bookmark files. */
+    val docFiles = com.zr.securify.core.DocFiles(this)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Diag.init(this)
         enableEdgeToEdge(

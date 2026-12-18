@@ -130,6 +130,16 @@ class Reorder {
     }
 }
 
+/**
+ * Where this sits on screen, whole. Unlike boundsInRoot this isn't cut by a
+ * scrolling parent, so a tile half out of view still gets its real place
+ * (a cut-down box would pull its centre and land drops in the wrong slot).
+ */
+fun androidx.compose.ui.layout.LayoutCoordinates.wholeBoundsInRoot(): Rect {
+    val p = localToRoot(Offset.Zero)
+    return Rect(p, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()))
+}
+
 /** How far a tile is moved aside right now, eased. Reset at the start of each drag. */
 @Composable
 fun rememberShift(reorder: Reorder, id: String): State<Offset> {

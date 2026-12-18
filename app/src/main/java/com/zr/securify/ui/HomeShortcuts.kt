@@ -160,7 +160,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                     modifier = Modifier
                         .onGloballyPositioned {
                             at[0] = it
-                            if (!reorder.busy) drag.tiles[link.url] = it.boundsInRoot()
+                            if (!reorder.busy) drag.tiles[link.url] = it.wholeBoundsInRoot()
                         }
                         .graphicsLayer {
                             alpha = if (lifted) 0f else 1f

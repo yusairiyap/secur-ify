@@ -95,9 +95,8 @@ class SmokeTest {
         onMain { openTabs(model.focusedPane, fromBottom = true) }
         closeOverlays()
         onMain { model.tabs.toList().drop(1).forEach { model.closeTab(it.id) } }
-        assertTrue(app.model.tabs.isNotEmpty())
-        onMain { model.closeTab(model.tabs.first().id) }
-        assertTrue(app.model.tabs.isNotEmpty())
+        // Closing the very last tab closes the app, so one stays open here.
+        assertTrue(app.model.tabs.size == 1)
     }
 
     @Test fun menusAndSheetsOpen() {

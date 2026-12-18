@@ -27,7 +27,8 @@ import com.zr.securify.browser.BrowserTab
 data class MenuDef(val id: String, val icon: ImageVector, val label: String, val note: String? = null)
 
 /** A menu entry ready to draw for the current tab. */
-class MenuEntry(val def: MenuDef, val icon: ImageVector, val label: String, val active: Boolean, val onTap: () -> Unit)
+/** [enabled] is false for an item that can't be used right now; it keeps its place so the menu doesn't shuffle. */
+class MenuEntry(val def: MenuDef, val icon: ImageVector, val label: String, val active: Boolean, val enabled: Boolean = true, val onTap: () -> Unit)
 
 object MenuItems {
     val all = listOf(
@@ -69,31 +70,35 @@ object MenuItems {
         fun build(d: MenuDef): MenuEntry? {
             fun e(icon: ImageVector? = null, label: String? = null, active: Boolean = false, action: () -> Unit) =
                 MenuEntry(d, icon ?: d.icon, settings.menuLabels[d.id] ?: label ?: d.label, active) { run(action) }
+            // Shown dimmed in its place, so items never move around as pages open and close.
+            fun off(why: String? = null) = MenuEntry(d, d.icon, settings.menuLabels[d.id] ?: d.label, false, enabled = false) {
+                app.ui.toast(why ?: d.note ?: "Not available here")
+            }
             return when (d.id) {
                 "newTab" -> e { model.newTab(secure = false, pane = paneId) }
                 "secureTab" -> e { model.newTab(secure = true, pane = paneId) }
                 "split" -> e { app.showSplitPicker(paneId) }
                 "layouts" -> e { app.showLayoutSheet() }
-                "closePane" -> if (model.multiPane) e { model.closePane(paneId) } else null
-                "find" -> if (hasPage) e { model.openFind(tab) } else null
+                "closePane" -> if (model.multiPane) e { model.closePane(paneId) } else off()
+                "find" -> if (hasPage) e { model.openFind(tab) } else off()
                 "desktop" -> e(active = tab.desktop) { model.setDesktop(tab, !tab.desktop) }
                 "addHome" -> if (hasPage) e {
                     app.library.addShortcut(tab.title.ifEmpty { tab.url }, tab.url)
                     app.ui.toast("Added to your home screen")
-                } else null
-                "share" -> if (hasPage) e { model.native.send("share", mapOf("text" to tab.url)) } else null
-                "print" -> if (hasPage) e { model.native.tab("print", tab.id) } else null
+                } else off()
+                "share" -> if (hasPage) e { model.native.send("share", mapOf("text" to tab.url)) } else off()
+                "print" -> if (hasPage) e { model.native.tab("print", tab.id) } else off()
                 "identity" -> when {
-                    !hasPage -> null
+                    !hasPage -> off("When a page is open")
                     tab.secure -> e(label = "New identity") { app.ui.launch { app.resetTab(tab) } }
                     else -> e(icon = Icons.Outlined.DeleteSweep) { app.ui.launch { app.clearSite(tab) } }
                 }
                 "torCircuits" -> if (settings.usesTor) e {
                     model.newIdentity()
                     app.ui.toast("New Tor circuits for new connections")
-                } else null
+                } else off()
                 "bookmarks" -> e { app.openLibrary(tab, 0) }
-                "history" -> if (tab.secure) null else e { app.openLibrary(tab, 1) }
+                "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
                 "downloads" -> e { app.openDownloads() }
                 "settings" -> e { app.openSettings() }
                 "exit" -> e { model.exitApp() }

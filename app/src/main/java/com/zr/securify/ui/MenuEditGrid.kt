@@ -173,7 +173,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                         Modifier
                             .width(w)
                             .zIndex(if (lifted) 5f else 0f)
-                            .onGloballyPositioned { if (!reorder.busy) bounds[d.id] = it.boundsInRoot() }
+                            .onGloballyPositioned { if (!reorder.busy) bounds[d.id] = it.wholeBoundsInRoot() }
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale

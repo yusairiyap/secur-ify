@@ -134,7 +134,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
         else -> {
-            val entry = MenuItems.forTab(app, paneId, tab) { it() }.firstOrNull { it.def.id == id } ?: return
+            val entry = MenuItems.forTab(app, paneId, tab) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
             IconButton(onClick = entry.onTap) {
                 Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
             }
@@ -250,7 +250,7 @@ private fun TopBarEditor() {
                         def, added = true,
                         modifier = Modifier
                             .zIndex(if (lifted) 5f else 0f)
-                            .onGloballyPositioned { if (!reorder.busy) bounds[id] = it.boundsInRoot() }
+                            .onGloballyPositioned { if (!reorder.busy) bounds[id] = it.wholeBoundsInRoot() }
                             .graphicsLayer {
                                 val t = if (lifted) reorder.liftedOffset() else if (reorder.busy) shift else Offset.Zero
                                 translationX = 0f

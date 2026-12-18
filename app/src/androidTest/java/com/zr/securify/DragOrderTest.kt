@@ -51,6 +51,26 @@ class DragOrderTest {
         settle(1200)
     }
 
+    /**
+     * Holds the finger on the tile labelled [fromText] and slides it onto [toText].
+     * Sent through the tile's own node, so it also works inside a sheet's window.
+     */
+    private fun dragText(fromText: String, toText: String) {
+        val src = rule.onAllNodesWithText(fromText)[0]
+        val from = src.fetchSemanticsNode().boundsInRoot
+        val to = centreOf(toText)
+        src.performTouchInput {
+            down(center)
+            advanceEventTime(900)
+            val steps = 24
+            val d = (to - from.center) / steps.toFloat()
+            repeat(steps) { moveBy(d); advanceEventTime(30) }
+            advanceEventTime(400)
+            up()
+        }
+        settle(1200)
+    }
+
     private fun centreOf(text: String): Offset =
         rule.onAllNodesWithText(text)[0].fetchSemanticsNode().boundsInRoot.center
 
@@ -61,16 +81,16 @@ class DragOrderTest {
         rule.onNodeWithContentDescription("Edit menu").performClick()
         settle(800)
         val visible = MenuItems.ordered(emptyList()).map { it.id }
-        // History (index 4) onto Secure tab (index 1), then New tab (0) onto Downloads.
-        drag(centreOf("History"), centreOf("Secure tab"))
+        // History (index 4) onto Secure tab (index 1), then Pane layouts onto Split.
+        dragText("History", "Secure tab")
         var order = MenuItems.ordered(app.settings.menuOrder).map { it.id }
         println("menu after first drag: $order")
         assertEquals("History should take Secure tab's place", 1, order.indexOf("history"))
-        val downloadsAt = order.indexOf("downloads")
-        drag(centreOf("New tab"), centreOf("Downloads"))
+        val splitAt = order.indexOf("split")
+        dragText("Pane layouts", "Split")
         order = MenuItems.ordered(app.settings.menuOrder).map { it.id }
         println("menu after second drag: $order (from $visible)")
-        assertEquals("New tab should take Downloads' place", downloadsAt, order.indexOf("newTab"))
+        assertEquals("Pane layouts should take Split's place", splitAt, order.indexOf("layouts"))
         onMain { settings.update { menuOrder = emptyList() }; ui.closeAll() }
     }
 
