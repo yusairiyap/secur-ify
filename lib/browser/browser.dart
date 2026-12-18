@@ -225,7 +225,9 @@ class BrowserModel extends ChangeNotifier {
     // Closing the last tab of a split pane closes the pane too.
     final ownerPane = ownerOf(tab);
     final lastInPane = multiPane && tabsIn(ownerPane).length == 1;
-    if (tab.created) await native.call<void>('closeTab', {'id': tabId});
+    // The list changes first so a swiped-away card leaves at once; the page
+    // itself closes after.
+    if (tab.created) unawaited(native.call<void>('closeTab', {'id': tabId}));
     final index = tabs.indexOf(tab);
     tabs.remove(tab);
     tab.dispose();
@@ -296,6 +298,22 @@ class BrowserModel extends ChangeNotifier {
     for (final t in tabsIn(paneId).where((t) => t.id != tabId).toList()) {
       await closeTab(t.id);
     }
+  }
+
+  /// Shows the next ([dir] 1) or previous ([dir] -1) tab of [paneId]'s strip,
+  /// skipping tabs other panes show. Returns false at either end.
+  bool swipeTab(String paneId, int dir) {
+    final list = tabsIn(paneId);
+    final i = list.indexWhere((t) => t.id == paneTabs[paneId]);
+    if (i < 0) return false;
+    final shown = paneTabs.values.toSet();
+    for (var j = i + dir; j >= 0 && j < list.length; j += dir) {
+      if (!shown.contains(list[j].id)) {
+        showTab(list[j].id, paneId);
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Tapping a tab in [paneId]'s strip shows it there.

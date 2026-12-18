@@ -23,6 +23,16 @@ class TabSwitcher extends StatelessWidget {
         return Scaffold(
           appBar: AppBar(
             title: Text('${tabs.length} ${tabs.length == 1 ? 'tab' : 'tabs'}'),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(24),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Swipe a tab sideways to close it',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.onSurfaceVariant),
+                ),
+              ),
+            ),
             actions: [
               PopupMenuButton<String>(
                 onSelected: (v) async {
@@ -46,7 +56,11 @@ class TabSwitcher extends StatelessWidget {
               childAspectRatio: 0.72,
             ),
             itemCount: tabs.length,
-            itemBuilder: (context, i) => _TabCard(tab: tabs[i], paneId: paneId),
+            itemBuilder: (context, i) => Dismissible(
+              key: ValueKey('card-${tabs[i].id}'),
+              onDismissed: (_) => browser.closeTab(tabs[i].id),
+              child: _TabCard(tab: tabs[i], paneId: paneId),
+            ),
           ),
           floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
           floatingActionButton: Row(

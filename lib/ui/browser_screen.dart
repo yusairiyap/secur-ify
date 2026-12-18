@@ -7,6 +7,7 @@ import '../browser/browser.dart';
 import '../core/scope.dart';
 import '../core/theme.dart';
 import '../core/url.dart';
+import 'bottom_bar.dart';
 import 'pane_view.dart';
 import 'split_view.dart';
 import 'tab_strip.dart';
@@ -260,11 +261,18 @@ class _BrowserScreenState extends State<BrowserScreen> {
                 child: SafeArea(
                   child: Container(
                     color: Theme.of(context).scaffoldBackgroundColor,
-                    child: SplitView(
-                      node: browser.root,
-                      paneKeys: _paneKeys,
-                      live: Scope.of(context).settings.liveResize,
-                      paneBuilder: (id) => PaneView(paneId: id),
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: SplitView(
+                            node: browser.root,
+                            paneKeys: _paneKeys,
+                            live: Scope.of(context).settings.liveResize,
+                            paneBuilder: (id) => PaneView(paneId: id),
+                          ),
+                        ),
+                        if (BottomToolbar.shown(context)) const BottomToolbar(),
+                      ],
                     ),
                   ),
                 ),

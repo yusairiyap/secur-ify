@@ -6,6 +6,7 @@ import '../core/scope.dart';
 import '../core/theme.dart';
 import '../core/url.dart';
 import 'actions.dart';
+import 'bottom_bar.dart';
 import 'home_page.dart';
 import 'tab_strip.dart';
 import 'web_tab_view.dart';
@@ -123,12 +124,21 @@ class PaneToolbar extends StatelessWidget {
     final focused = browser.focusedPane == paneId && browser.multiPane;
     final fg = context.colors.onSurface;
 
+    final bottomBar = BottomToolbar.shown(context);
+    final swipe = scope.settings.swipeTabs;
     return ListenableBuilder(
       listenable: browser,
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
           final narrow = constraints.maxWidth < 360;
-          return AnimatedContainer(
+          return GestureDetector(
+            onHorizontalDragEnd: swipe ? (d) => swipeTabs(context, paneId, d.primaryVelocity ?? 0) : null,
+            onVerticalDragEnd: swipe && !bottomBar
+                ? (d) {
+                    if ((d.primaryVelocity ?? 0) > 350) openTabs(context, paneId);
+                  }
+                : null,
+            child: AnimatedContainer(
             duration: const Duration(milliseconds: 300),
             height: 56,
             padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -166,7 +176,16 @@ class PaneToolbar extends StatelessWidget {
                         : SiteIcon(url: tab.url, bytes: tab.favicon, title: tab.title),
                   ),
                 ),
-                Expanded(child: _AddressPill(tab: tab, fg: fg)),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: ScaleTransition(scale: Tween(begin: 0.96, end: 1.0).animate(anim), child: child),
+                    ),
+                    child: _AddressPill(key: ValueKey(tab.id), tab: tab, fg: fg),
+                  ),
+                ),
                 if (!narrow)
                   IconButton(
                     tooltip: secure ? 'Turn off secure mode' : 'Turn on secure mode',
@@ -185,14 +204,16 @@ class PaneToolbar extends StatelessWidget {
                     icon: Icon(tab.loading ? Icons.close_rounded : Icons.refresh_rounded, color: fg),
                   ),
                 // With the tab strip on screen, the tab count button isn't needed.
-                if (!TabStrip.shown(context)) _TabsButton(paneId: paneId, fg: fg),
-                IconButton(
-                  tooltip: 'Menu',
-                  onPressed: () => openMenu(context, paneId),
-                  icon: Icon(Icons.more_vert_rounded, color: fg),
-                ),
+                if (!TabStrip.shown(context) && !bottomBar) TabsButton(paneId: paneId, fg: fg),
+                if (!bottomBar)
+                  IconButton(
+                    tooltip: 'Menu',
+                    onPressed: () => openMenu(context, paneId),
+                    icon: Icon(Icons.more_vert_rounded, color: fg),
+                  ),
               ],
             ),
+          ),
           );
         },
       ),
@@ -201,7 +222,7 @@ class PaneToolbar extends StatelessWidget {
 }
 
 class _AddressPill extends StatelessWidget {
-  const _AddressPill({required this.tab, required this.fg});
+  const _AddressPill({super.key, required this.tab, required this.fg});
 
   final BrowserTab tab;
   final Color fg;
@@ -314,8 +335,9 @@ class _ResetButtonState extends State<_ResetButton> with SingleTickerProviderSta
   }
 }
 
-class _TabsButton extends StatelessWidget {
-  const _TabsButton({required this.paneId, required this.fg});
+/// The tab count; opens the tab overview.
+class TabsButton extends StatelessWidget {
+  const TabsButton({super.key, required this.paneId, required this.fg});
 
   final String paneId;
   final Color fg;

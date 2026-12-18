@@ -4,10 +4,51 @@ import '../core/scope.dart';
 import '../core/theme.dart';
 import '../core/url.dart';
 import '../data/settings.dart';
+import '../browser/browser.dart';
 import 'home_page.dart';
+import 'menu_editor.dart';
 import 'privacy_info.dart';
 import 'widgets.dart';
 
+enum SettingsPage { network, privacy, pages, look, layout, speed, tabs, downloads }
+
+typedef _Look = ({String title, IconData icon, Color color});
+
+_Look _lookOf(SettingsPage p) => switch (p) {
+  SettingsPage.network => (title: 'Network', icon: Icons.public_rounded, color: const Color(0xFF3D7BFF)),
+  SettingsPage.privacy => (title: 'Secure tabs', icon: Icons.shield_rounded, color: const Color(0xFF19C2A0)),
+  SettingsPage.pages => (title: 'Pages and sites', icon: Icons.web_rounded, color: const Color(0xFFFF8A3D)),
+  SettingsPage.look => (title: 'Look and search', icon: Icons.palette_rounded, color: const Color(0xFFB45CFF)),
+  SettingsPage.layout => (title: 'Toolbar, menu and panes', icon: Icons.space_dashboard_rounded, color: const Color(0xFF2EA8E6)),
+  SettingsPage.speed => (title: 'Speed and display', icon: Icons.speed_rounded, color: const Color(0xFFFF4F79)),
+  SettingsPage.tabs => (title: 'Tabs and history', icon: Icons.tab_rounded, color: const Color(0xFF6E7BFF)),
+  SettingsPage.downloads => (title: 'Downloads', icon: Icons.download_rounded, color: const Color(0xFF26A65B)),
+};
+
+String _summary(SettingsPage p, Settings s, BrowserModel b) => switch (p) {
+  SettingsPage.network => [
+    switch (s.networkMode) {
+      'tor' => b.torReady ? 'Tor, connected' : 'Tor',
+      'socks' => 'SOCKS5 proxy',
+      'http' => 'HTTP proxy',
+      _ => 'Direct, ${DnsProviders.all[s.dns]?.$1 ?? 'custom'} DNS',
+    },
+    if (s.blockTrackers) 'trackers blocked',
+  ].join(' · '),
+  SettingsPage.privacy => s.spoofLocationSecure ? 'Sites see you in ${s.locationName}' : 'Real location, WebRTC ${s.blockWebRtcSecure ? 'off' : 'on'}',
+  SettingsPage.pages => [
+    if (s.blockPopups) 'Pop-ups blocked',
+    if (!s.javaScript) 'JavaScript off',
+    'text ${s.textZoom}%',
+  ].join(' · '),
+  SettingsPage.look => '${switch (s.themeMode) { ThemeMode.light => 'Light', ThemeMode.dark => 'Dark', _ => 'System' }} theme · ${UrlUtil.engineName(s.searchEngine)}',
+  SettingsPage.layout => s.bottomBar ? 'Toolbar at the bottom' : 'Toolbar at the top',
+  SettingsPage.speed => s.highRefresh ? 'Fastest refresh rate' : 'Standard refresh rate',
+  SettingsPage.tabs => [s.restoreTabs ? 'Tabs reopen' : 'Fresh start', s.history ? 'history on' : 'no history'].join(' · '),
+  SettingsPage.downloads => s.saveToPhone ? 'Also saved to Download/secur-ify' : 'Kept inside the app',
+};
+
+/// The settings home: one row per category.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -16,6 +57,159 @@ class SettingsScreen extends StatelessWidget {
     final scope = Scope.of(context);
     final s = scope.settings;
     final browser = scope.browser;
+    final text = Theme.of(context).textTheme;
+    final c = context.colors;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListenableBuilder(
+        listenable: Listenable.merge([s, browser]),
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.only(bottom: 32),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Material(
+                color: c.primaryContainer,
+                borderRadius: BorderRadius.circular(28),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => const PrivacyInfoScreen()),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        const BrandMark(size: 52),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('secur-ify', style: text.titleLarge?.copyWith(color: c.onPrimaryContainer)),
+                              const SizedBox(height: 2),
+                              Text(
+                                'What each protection does, and what it can\'t do',
+                                style: text.bodyMedium?.copyWith(color: c.onPrimaryContainer.withValues(alpha: 0.8)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, color: c.onPrimaryContainer),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SettingsGroup(
+              children: [
+                for (final page in SettingsPage.values)
+                  _CategoryTile(page: page, summary: _summary(page, s, browser)),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Center(child: Text('secur-ify 1.0', style: text.labelSmall?.copyWith(color: c.outline))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryTile extends StatelessWidget {
+  const _CategoryTile({required this.page, required this.summary});
+
+  final SettingsPage page;
+  final String summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = _lookOf(page);
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(color: look.color, shape: BoxShape.circle),
+        child: Icon(look.icon, color: Colors.white, size: 22),
+      ),
+      title: Text(look.title),
+      subtitle: Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => SettingsPageScreen(page: page)),
+      ),
+    );
+  }
+}
+
+/// Rows in one rounded block, the way Android's own settings group them.
+class SettingsGroup extends StatelessWidget {
+  const SettingsGroup({super.key, required this.children, this.title});
+
+  final List<Widget> children;
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Text(title!, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: c.primary)),
+            ),
+          Material(
+            color: c.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(28),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(children: children),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One settings category.
+class SettingsPageScreen extends StatelessWidget {
+  const SettingsPageScreen({super.key, required this.page});
+
+  final SettingsPage page;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = Scope.of(context);
+    final s = scope.settings;
+    final browser = scope.browser;
+    final look = _lookOf(page);
+    return Scaffold(
+      appBar: AppBar(title: Text(look.title)),
+      body: ListenableBuilder(
+        listenable: Listenable.merge([s, browser]),
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.only(bottom: 32),
+          children: _groups(context),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _groups(BuildContext context) {
+    final scope = Scope.of(context);
+    final s = scope.settings;
+    final browser = scope.browser;
+    final tablet = Breakpoints.isTablet(context);
 
     void prefs(void Function(Settings s) change) {
       s.update(change);
@@ -27,29 +221,11 @@ class SettingsScreen extends StatelessWidget {
       browser.applyNetwork();
     }
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([s, browser]),
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            Card(
-              margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              color: context.colors.primaryContainer,
-              child: ListTile(
-                leading: const Icon(Icons.info_outline_rounded),
-                title: const Text('What each protection does and can\'t do'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(builder: (_) => const PrivacyInfoScreen()),
-                ),
-              ),
-            ),
-
-            // ---------------------------------------------------------------
-            const SectionTitle('Network (whole app)'),
+    switch (page) {
+      case SettingsPage.network:
+        return [
+          SettingsGroup(title: 'Applies to the whole app', children: [
+            const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: SegmentedButton<String>(
@@ -147,9 +323,11 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (v) => network((s) => s.blockTrackers = v),
             ),
             _BlocklistTile(),
-
-            // ---------------------------------------------------------------
-            const SectionTitle('Secure tabs'),
+          ]),
+        ];
+      case SettingsPage.privacy:
+        return [
+          SettingsGroup(title: 'Only in secure tabs, unless it says so', children: [
             SwitchListTile(
               secondary: const Icon(Icons.videocam_off_outlined),
               title: const Text('Turn off WebRTC'),
@@ -191,9 +369,11 @@ class SettingsScreen extends StatelessWidget {
               value: s.newTabsSecure,
               onChanged: (v) => s.update((s) => s.newTabsSecure = v),
             ),
-
-            // ---------------------------------------------------------------
-            const SectionTitle('Pages'),
+          ]),
+        ];
+      case SettingsPage.pages:
+        return [
+          SettingsGroup(children: [
             SwitchListTile(
               secondary: const Icon(Icons.cookie_outlined),
               title: const Text('Block third-party cookies'),
@@ -212,13 +392,6 @@ class SettingsScreen extends StatelessWidget {
               title: const Text('Block pop-ups'),
               value: s.blockPopups,
               onChanged: (v) => prefs((s) => s.blockPopups = v),
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.download_done_rounded),
-              title: const Text('Save downloads to your phone'),
-              subtitle: const Text('Also puts them in Download/secur-ify, where your gallery and file apps see them'),
-              value: s.saveToPhone,
-              onChanged: (v) => prefs((s) => s.saveToPhone = v),
             ),
             SwitchListTile(
               secondary: const Icon(Icons.javascript_rounded),
@@ -245,9 +418,11 @@ class SettingsScreen extends StatelessWidget {
                 onChanged: (v) => prefs((s) => s.textZoom = v.round()),
               ),
             ),
-
-            // ---------------------------------------------------------------
-            const SectionTitle('Look and start'),
+          ]),
+        ];
+      case SettingsPage.look:
+        return [
+          SettingsGroup(children: [
             ListTile(
               leading: const Icon(Icons.palette_outlined),
               title: const Text('Theme'),
@@ -277,6 +452,35 @@ class SettingsScreen extends StatelessWidget {
               subtitle: Text(s.homeBackground == null ? 'Plain' : 'Your photo'),
               onTap: () => showBackgroundSheet(context),
             ),
+          ]),
+        ];
+      case SettingsPage.layout:
+        return [
+          SettingsGroup(title: 'Toolbar', children: [
+            if (!tablet)
+              SwitchListTile(
+                secondary: const Icon(Icons.call_to_action_outlined),
+                title: const Text('Toolbar at the bottom'),
+                subtitle: const Text('Back, Home, New tab, your tabs and the menu sit at the bottom, in thumb reach'),
+                value: s.bottomBar,
+                onChanged: (v) => s.update((s) => s.bottomBar = v),
+              ),
+            SwitchListTile(
+              secondary: const Icon(Icons.swipe_rounded),
+              title: const Text('Swipe the address bar to change tabs'),
+              subtitle: const Text('Swipe left or right for the next tab, down to see them all'),
+              value: s.swipeTabs,
+              onChanged: (v) => s.update((s) => s.swipeTabs = v),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_note_rounded),
+              title: const Text('Edit menu'),
+              subtitle: const Text('Reorder, hide or rename the items in the menu'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => openMenuEditor(context),
+            ),
+          ]),
+          SettingsGroup(title: 'Split panes', children: [
             if (Breakpoints.isTablet(context))
               SwitchListTile(
                 secondary: const Icon(Icons.tab_rounded),
@@ -292,13 +496,11 @@ class SettingsScreen extends StatelessWidget {
               value: s.liveResize,
               onChanged: (v) => s.update((s) => s.liveResize = v),
             ),
-            SwitchListTile(
-              secondary: const Icon(Icons.speed_rounded),
-              title: const Text('Fast page drawing'),
-              subtitle: const Text('Smoother scrolling and typing. Turn off if a page looks wrong or video flickers'),
-              value: s.fastPages,
-              onChanged: (v) => s.update((s) => s.fastPages = v),
-            ),
+          ]),
+        ];
+      case SettingsPage.speed:
+        return [
+          SettingsGroup(children: [
             SwitchListTile(
               secondary: const Icon(Icons.bolt_rounded),
               title: const Text('High refresh rate'),
@@ -306,6 +508,18 @@ class SettingsScreen extends StatelessWidget {
               value: s.highRefresh,
               onChanged: (v) => s.update((s) => s.highRefresh = v),
             ),
+            SwitchListTile(
+              secondary: const Icon(Icons.speed_rounded),
+              title: const Text('Fast page drawing'),
+              subtitle: const Text('Smoother scrolling and typing. Turn off if a page looks wrong or video flickers'),
+              value: s.fastPages,
+              onChanged: (v) => s.update((s) => s.fastPages = v),
+            ),
+          ]),
+        ];
+      case SettingsPage.tabs:
+        return [
+          SettingsGroup(children: [
             SwitchListTile(
               secondary: const Icon(Icons.restore_rounded),
               title: const Text('Reopen normal tabs on start'),
@@ -319,17 +533,21 @@ class SettingsScreen extends StatelessWidget {
               value: s.history,
               onChanged: (v) => s.update((s) => s.history = v),
             ),
-            const SizedBox(height: 12),
-            Center(
-              child: Text(
-                'secur-ify 1.0',
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
+          ]),
+        ];
+      case SettingsPage.downloads:
+        return [
+          SettingsGroup(children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.download_done_rounded),
+              title: const Text('Save downloads to your phone'),
+              subtitle: const Text('Also puts them in Download/secur-ify, where your gallery and file apps see them'),
+              value: s.saveToPhone,
+              onChanged: (v) => prefs((s) => s.saveToPhone = v),
             ),
-          ],
-        ),
-      ),
-    );
+          ]),
+        ];
+    }
   }
 
   Future<void> _pickDns(BuildContext context, void Function(void Function(Settings)) network) async {
