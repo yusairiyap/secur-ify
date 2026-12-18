@@ -256,7 +256,7 @@ private fun SettingsList(selected: Any?, onOpen: (Any) -> Unit) {
     val side = selected != null
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         Surface(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp).fillMaxWidth(),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp).fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
             color = if (selected == ABOUT) cs.primary.copy(alpha = 0.22f) else cs.primaryContainer,
             onClick = { onOpen(ABOUT) },
