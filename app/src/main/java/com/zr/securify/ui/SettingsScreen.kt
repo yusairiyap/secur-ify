@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CallToAction
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Cookie
 import androidx.compose.material.icons.outlined.DarkMode
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Https
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VerticalSplit
 import androidx.compose.material.icons.outlined.VideocamOff
@@ -300,7 +302,7 @@ private fun CategoryTile(page: SettingsPage, summary: String, selected: Boolean,
     val look = lookOf(page)
     val bg by animateColorAsState(if (selected) look.color.copy(alpha = 0.16f) else Color.Transparent, label = "sel")
     Row(
-        Modifier.fillMaxWidth().background(bg).clickable(onClick = onTap).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().background(bg).clickable(onClick = onTap).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(42.dp).clip(CircleShape).background(look.color), contentAlignment = Alignment.Center) {
@@ -329,8 +331,9 @@ fun SettingsGroup(title: String? = null, content: @Composable () -> Unit) {
                 style = MaterialTheme.typography.labelLarge, color = cs.primary,
             )
         }
+        // No inner padding, so a highlighted row reaches the rounded edges.
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerLow) {
-            Column(Modifier.padding(vertical = 6.dp)) { content() }
+            Column { content() }
         }
     }
 }
@@ -349,7 +352,7 @@ fun SettingRow(
     Row(
         Modifier.fillMaxWidth()
             .then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(24.dp)) { if (icon != null) Icon(icon, null, tint = cs.onSurfaceVariant) }
@@ -537,7 +540,7 @@ private fun PageGroups(page: SettingsPage) {
                 }
                 if (s.spoofLocationSecure) {
                     SettingRow(
-                        null, "Pretend to be in",
+                        Icons.Outlined.TravelExplore, "Pretend to be in",
                         "${s.locationName} (${"%.3f".format(Locale.US, s.latitude)}, ${"%.3f".format(Locale.US, s.longitude)})",
                         onTap = { ui.launch { app.pickPlace { prefs(it) } } },
                     )
@@ -803,7 +806,7 @@ private fun BlocklistRow() {
     val app = LocalApp.current
     var busy by remember { mutableStateOf(false) }
     SettingRow(
-        null, "Download a bigger tracker list",
+        Icons.Outlined.CloudDownload, "Download a bigger tracker list",
         "For example the StevenBlack hosts list (free). Kept on your phone.",
         onTap = if (busy) null else ({
             app.ui.launch {

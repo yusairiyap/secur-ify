@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Home
@@ -109,11 +111,26 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
     val cs = MaterialTheme.colorScheme
     when (id) {
         "secureToggle" -> IconButton(onClick = { app.toggleSecure(tab) }) {
-            Icon(
-                if (tab.secure) Icons.Rounded.Shield else Icons.Outlined.Shield,
-                if (tab.secure) "Turn off secure mode" else "Turn on secure mode",
-                tint = if (tab.secure) App.colors.secondary else cs.primary,
-            )
+            Box {
+                Icon(
+                    if (tab.secure) Icons.Rounded.Shield else Icons.Outlined.Shield,
+                    if (tab.secure) "Turn off secure mode" else "Turn on secure mode",
+                    tint = if (tab.secure) App.colors.secondary else cs.primary,
+                )
+                // A small tick shows secure mode is on.
+                androidx.compose.animation.AnimatedVisibility(
+                    tab.secure,
+                    Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 3.dp),
+                    enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+                ) {
+                    Box(
+                        Modifier.size(13.dp).clip(androidx.compose.foundation.shape.CircleShape).background(cs.surface).padding(1.5.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape).background(App.colors.secondary),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.Check, null, Modifier.size(9.dp), tint = cs.surface) }
+                }
+            }
         }
         "reload" -> when {
             tab.secure && tab.created && !tab.showHome -> reset()

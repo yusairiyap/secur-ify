@@ -142,6 +142,7 @@ class Downloads(private val host: BrowserHost) {
             conn.readTimeout = 60_000
             item.userAgent?.let { conn.setRequestProperty("User-Agent", it) }
             item.cookie?.let { conn.setRequestProperty("Cookie", it) }
+            if (LocalProxy.port > 0) conn.setRequestProperty("Proxy-Authorization", LocalProxy.loginHeader(item.proxyKey))
             if (from != null) conn.setRequestProperty("Range", "bytes=$from-${to ?: ""}")
             val code = conn.responseCode
             if (code in 300..399 && hops < 8) {

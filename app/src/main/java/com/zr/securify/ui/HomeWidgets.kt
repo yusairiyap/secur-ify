@@ -143,21 +143,18 @@ fun GreetingView(tab: BrowserTab, onBg: Color, shadow: Boolean) {
         val wide = maxWidth > maxHeight * 2.6f
         val mark = @Composable { BrandMark(min(56f, maxHeight.value * 0.5f).dp, tab.secure) }
         val title = @Composable { Text(if (tab.secure) "Secure tab" else greeting(), style = homeText(onBg, shadow, 24.sp, FontWeight.Bold)) }
-        val sub = @Composable { if (tab.secure) Text("Nothing from this tab is kept", style = homeText(onBg.copy(alpha = 0.8f), shadow, 13.sp)) }
         ScaleDown {
             if (wide && maxHeight < 110.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     mark()
                     Spacer(Modifier.width(12.dp))
-                    Column { title(); sub() }
+                    title()
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     mark()
                     Spacer(Modifier.height(10.dp))
                     title()
-                    if (tab.secure) Spacer(Modifier.height(4.dp))
-                    sub()
                 }
             }
         }
@@ -403,7 +400,7 @@ fun StatusView(tab: BrowserTab, onNaturalHeight: (Int) -> Unit = {}) {
                         Icon(if (tab.secure) Icons.Rounded.Shield else Icons.Outlined.Shield, null, Modifier.size(20.dp), tint = cs.primary)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (tab.secure) "Secure tab: nothing is kept" else "Protection is on",
+                            if (tab.secure) "Secure mode is on" else "Protection is on",
                             style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }

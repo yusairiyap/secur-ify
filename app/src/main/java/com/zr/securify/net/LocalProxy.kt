@@ -62,19 +62,26 @@ object LocalProxy {
             client.soTimeout = 30000
             val input = BufferedInputStream(client.getInputStream(), 16384)
             val out = client.getOutputStream()
-            val headBytes = readHead(input) ?: return client.close()
-            val head = String(headBytes, Charsets.ISO_8859_1)
-            val lines = head.split("\r\n")
+            // Tor per tab: each WebView logs in to this proxy with its tab's name
+            // (see TabHolder), which picks that tab's own Tor circuits. The login
+            // is asked for on the same connection, because Android's own HTTP
+            // client (used for downloads) answers on the socket it already has.
+            var lines: List<String>
+            var tab: String?
+            var asks = 0
+            while (true) {
+                val headBytes = readHead(input) ?: return client.close()
+                lines = String(headBytes, Charsets.ISO_8859_1).split("\r\n")
+                tab = tabFrom(lines)
+                if (tab != null || !Router.wantsTabLogin) break
+                if (++asks > 2) return askForLogin(client, out, keepOpen = false)
+                askForLogin(client, out, keepOpen = true)
+            }
             val requestLine = lines[0].split(' ')
             if (requestLine.size < 3) return client.close()
             val method = requestLine[0]
             val target = requestLine[1]
             val version = requestLine[2]
-
-            // Tor per tab: each WebView logs in to this proxy with its tab's name
-            // (see TabHolder), which picks that tab's own Tor circuits.
-            val tab = tabFrom(lines)
-            if (tab == null && Router.wantsTabLogin) return askForLogin(client, out)
 
             val upstream: Socket
             if (method.equals("CONNECT", ignoreCase = true)) {
@@ -131,17 +138,22 @@ object LocalProxy {
         return null
     }
 
-    private fun askForLogin(client: Socket, out: OutputStream) {
+    private fun askForLogin(client: Socket, out: OutputStream, keepOpen: Boolean) {
         try {
             out.write(
                 ("HTTP/1.1 407 Proxy Authentication Required\r\n" +
                     "Proxy-Authenticate: Basic realm=\"secur-ify\"\r\n" +
-                    "Content-Length: 0\r\nConnection: close\r\n\r\n").toByteArray(),
+                    "Content-Length: 0\r\n" +
+                    (if (keepOpen) "Proxy-Connection: keep-alive\r\n\r\n" else "Connection: close\r\n\r\n")).toByteArray(),
             )
             out.flush()
         } catch (_: IOException) {}
-        client.close()
+        if (!keepOpen) client.close()
     }
+
+    /** The login header a download or icon fetch sends up front, so no 407 round trip is needed. */
+    fun loginHeader(name: String?): String =
+        "Basic " + android.util.Base64.encodeToString("${name ?: "shared"}:x".toByteArray(), android.util.Base64.NO_WRAP)
 
     private fun fail(client: Socket, out: OutputStream, e: IOException) {
         val status = if (e is BlockedException) "403 Blocked" else "502 Bad Gateway"

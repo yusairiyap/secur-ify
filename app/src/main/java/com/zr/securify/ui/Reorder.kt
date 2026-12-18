@@ -18,7 +18,7 @@ import androidx.compose.ui.geometry.Rect
  * Drag to reorder in a grid that doesn't move while you drag.
  *
  * When a tile is lifted, every tile's place is noted. The lifted tile follows
- * the finger, the slot nearest to it becomes the landing place, and the other
+ * the finger, the slot under the finger becomes the landing place, and the other
  * tiles slide aside to leave a gap there. Nothing is reordered until the tile
  * is dropped, so the grid can't shift under the finger and the place you see
  * is the place it lands.
@@ -68,16 +68,30 @@ class Reorder {
         return true
     }
 
-    /** The finger moved to [p]. Outside [area] the landing place stays as it was. */
+    /**
+     * The finger moved to [p]. The landing place is the slot under the finger
+     * itself (not the tile's centre), so it lands where the finger lets go.
+     * Between slots, or outside [area], the landing place stays as it was, so a
+     * small wobble as the finger lifts can't move it to the next slot.
+     */
     fun move(p: Offset, area: Rect? = null): Boolean {
         if (dragging == null || landing) return false
         pointer = p
         if (area != null && !area.inflate(64f).contains(p)) return false
-        val c = p - grab
-        val t = slots.indices.minByOrNull { (slots[it].center - c).getDistanceSquared() } ?: return false
+        val t = slotAt(p) ?: return false
         if (t == target) return false
         target = t
         return true
+    }
+
+    /** The slot under [p]. Past the last tile, the last slot; elsewhere between tiles, none. */
+    private fun slotAt(p: Offset): Int? {
+        slots.indexOfFirst { it.contains(p) }.takeIf { it >= 0 }?.let { return it }
+        val last = slots.lastOrNull() ?: return null
+        // To the right of the last tile on its row, or below every row: the end.
+        val pastRow = p.y >= last.top && p.y <= last.bottom && p.x > last.right
+        val below = p.y > slots.maxOf { it.bottom }
+        return if (pastRow || below) slots.size - 1 else null
     }
 
     /** The resting place of [id], or null when it isn't part of this drag. */
@@ -112,6 +126,8 @@ class Reorder {
      */
     suspend fun drop(commit: (from: Int, to: Int) -> Unit) {
         if (dragging == null || landing) return
+        // Where the finger let go decides, the same rule as the gap shown.
+        slotAt(pointer)?.let { target = it }
         val f = from
         val t = target
         val r = slots.getOrNull(f) ?: return cancel()

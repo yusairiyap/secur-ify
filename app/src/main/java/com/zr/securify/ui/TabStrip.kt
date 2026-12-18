@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -129,9 +130,19 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
     val active = model.paneTabs[paneId]
     val fg = MaterialTheme.colorScheme.onSurfaceVariant
     val state = rememberLazyListState()
-    LaunchedEffect(active) {
+    // Bring the open tab into view only when it's hidden, so adding a tab at the
+    // end doesn't slide the others around.
+    LaunchedEffect(active, list.size) {
+        kotlinx.coroutines.delay(220)
         val i = list.indexOfFirst { it.id == active }
-        if (i >= 0) state.animateScrollToItem(i)
+        if (i < 0) return@LaunchedEffect
+        val info = state.layoutInfo
+        val seen = info.visibleItemsInfo.firstOrNull { it.index == i }
+        when {
+            seen == null -> if (i < state.firstVisibleItemIndex) state.animateScrollToItem(i) else state.animateScrollToItem(i, -(info.viewportEndOffset - info.viewportStartOffset) + (info.visibleItemsInfo.firstOrNull()?.size ?: 0))
+            seen.offset < info.viewportStartOffset -> state.animateScrollBy((seen.offset - info.viewportStartOffset).toFloat())
+            seen.offset + seen.size > info.viewportEndOffset -> state.animateScrollBy((seen.offset + seen.size - info.viewportEndOffset).toFloat())
+        }
     }
     val haptics = LocalHapticFeedback.current
     BoxWithConstraints(
@@ -147,13 +158,20 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
         // The tabs take only the room they need, so the + sits right after the last one.
         val stripWidth by animateDpAsState(
             (width * list.size).coerceAtMost(maxWidth - buttons - 48.dp).coerceAtLeast(0.dp),
-            spring(dampingRatio = 0.9f, stiffness = 500f),
+            androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
             label = "stripWidth",
         )
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             LazyRow(Modifier.width(stripWidth).fillMaxHeight(), state = state) {
                 itemsIndexed(list, key = { _, t -> t.id }) { _, tab ->
-                    StripTab(paneId, tab, width, tab.id == active, Modifier.animateItem())
+                    StripTab(
+                        paneId, tab, width, tab.id == active,
+                        Modifier.animateItem(
+                            fadeInSpec = androidx.compose.animation.core.tween(200),
+                            placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            fadeOutSpec = androidx.compose.animation.core.tween(150),
+                        ),
+                    )
                 }
             }
             IconButton(onClick = { model.newTab(pane = paneId) }) { Icon(Icons.Rounded.Add, "New tab", tint = fg) }

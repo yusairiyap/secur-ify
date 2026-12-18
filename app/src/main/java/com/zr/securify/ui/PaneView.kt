@@ -118,7 +118,7 @@ fun PaneView(paneId: String) {
             PaneToolbar(paneId, tab)
             ProgressLine(tab)
             if (tab.findOpen) FindBar(tab)
-            Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId) { PaneContent(paneId, tab) } }
+            Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { PaneContent(paneId, tab) } }
         }
         if (dropHere) {
             val cs = MaterialTheme.colorScheme
@@ -281,10 +281,9 @@ private fun AddressPill(tab: BrowserTab, fg: Color, siteButton: Boolean = false)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // A teal shield is the only sign of secure mode, so the bar keeps its normal look.
+        // Secure mode shows on its own toolbar button, so the pill keeps its normal icon.
         Icon(
             when {
-                secure -> Icons.Rounded.Shield
                 home -> Icons.Rounded.Search
                 https -> Icons.Rounded.Lock
                 else -> Icons.Rounded.LockOpen
@@ -294,7 +293,6 @@ private fun AddressPill(tab: BrowserTab, fg: Color, siteButton: Boolean = false)
                 if (siteButton && !home) Modifier.clickable { app.openSiteSheet(tab) } else Modifier,
             ),
             tint = when {
-                secure -> App.colors.secondary
                 home || https -> fg.copy(alpha = 0.7f)
                 else -> Color(0xFFFF9800)
             },
@@ -386,17 +384,28 @@ class BackPeek {
         private set
     var fromLeft by mutableStateOf(true)
         private set
+    /** True when this back leaves the page for the home page, which shows behind it. */
+    var toHome by mutableStateOf(false)
+        private set
     val progress = androidx.compose.animation.core.Animatable(0f)
 
-    suspend fun follow(paneId: String, p: Float, left: Boolean) {
+    suspend fun follow(paneId: String, p: Float, left: Boolean, home: Boolean = false) {
         pane = paneId
         fromLeft = left
+        toHome = home
         progress.snapTo(p)
     }
 
     /** Eases the page back into place once the swipe ends either way. */
     suspend fun settle(committed: Boolean) {
         if (pane == null) return
+        if (committed && toHome) {
+            // The home page is already showing behind, so it just takes over.
+            progress.snapTo(0f)
+            pane = null
+            toHome = false
+            return
+        }
         progress.animateTo(0f, if (committed) tween(260, easing = FastOutSlowInEasing) else spring(dampingRatio = 0.85f, stiffness = 500f))
         pane = null
     }
@@ -404,13 +413,18 @@ class BackPeek {
 
 /** The page shrinks and moves aside while a back swipe is held, with a back arrow behind it. */
 @Composable
-private fun BackPeekFrame(paneId: String, content: @Composable () -> Unit) {
+private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable () -> Unit) {
     val app = LocalApp.current
     val peek = app.backPeek
     val mine = peek.pane == paneId
     val cs = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
-        if (mine) {
+        if (mine && peek.toHome && !tab.showHome) {
+            // Going back to the home page: it waits behind the page as it shrinks away.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (0.4f + peek.progress.value * 2f).coerceAtMost(1f) }) {
+                HomePage(tab, paneId)
+            }
+        } else if (mine) {
             Box(Modifier.fillMaxSize().background(cs.surfaceContainer)) {
                 val p = peek.progress.value
                 Box(

@@ -74,11 +74,13 @@ fun BrowserScreen() {
     val backScope = rememberCoroutineScope()
     PredictiveBackHandler(enabled = ui.overlays.isEmpty() && model.canHandleBack) { progress ->
         val tab = model.focusedTab
-        val peek = !model.fullscreen && !tab.findOpen && !tab.showHome && tab.canBack
+        // Back on a page with no history goes to the home page, so the swipe shows it.
+        val peek = !model.fullscreen && !tab.findOpen && !tab.showHome
+        val home = !tab.canBack
         val peekAt = model.focusedPane
         try {
             progress.collect { e ->
-                if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT)
+                if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT, home)
             }
             if (!model.handleBack()) app.activity.moveTaskToBack(true)
             backScope.launch { app.backPeek.settle(committed = true) }
