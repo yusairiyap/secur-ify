@@ -77,6 +77,9 @@ class BrowserModel(
     /** Things the screen shows as dialogs, sheets or messages. */
     val events: Flow<Map<String, Any?>> = ui.receiveAsFlow()
 
+    /** Each download's latest state, by id, for the downloads sheet. */
+    val downloadUpdates = mutableStateMapOf<String, Map<String, Any?>>()
+
     private var paneSeq = 1
     private var tabSeq = 0
     private var rotate: Job? = null
@@ -648,7 +651,10 @@ class BrowserModel(
             }
             "openUrl" -> (e["url"] as? String)?.let { openUrl(it) }
             "tor" -> applyTor(e)
-            else -> ui.trySend(e + mapOf("type" to type, "tab" to tabId))
+            else -> {
+                if (type == "download") (e["id"] as? String)?.let { downloadUpdates[it] = e }
+                ui.trySend(e + mapOf("type" to type, "tab" to tabId))
+            }
         }
     }
 
