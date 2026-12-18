@@ -152,13 +152,13 @@ object Diagnostics {
         rewrite()
     }
 
-    fun setEnabled(on: Boolean) {
+    fun turnOn(on: Boolean) {
         enabled = on
         prefs?.edit { putBool("diagEnabled", on) }
         com.zr.securify.Diag.enabled = on
     }
 
-    fun setDetailed(on: Boolean) {
+    fun showDetail(on: Boolean) {
         detailed = on
         prefs?.edit { putBool("diagDetailed", on) }
     }
