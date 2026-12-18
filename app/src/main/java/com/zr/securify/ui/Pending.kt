@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import com.zr.securify.browser.BrowserTab
 
 // Placeholders while the rest of the screens are ported.
-@Composable fun OverlayScope.TabSwitcher(paneId: String) { Text("Tabs $paneId") }
 @Composable fun OverlayScope.LibraryScreen(page: Int) { Text("Library $page") }
 @Composable fun OverlayScope.DownloadsSheet() { Text("Downloads") }
 @Composable fun OverlayScope.SettingsScreen() { Text("Settings") }

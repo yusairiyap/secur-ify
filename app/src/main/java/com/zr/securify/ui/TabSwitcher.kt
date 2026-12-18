@@ -1,0 +1,821 @@
+package com.zr.securify.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Circle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.HorizontalSplit
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Output
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VerticalSplit
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zr.securify.browser.Axis
+import com.zr.securify.browser.BrowserTab
+import com.zr.securify.browser.Layouts
+import com.zr.securify.browser.TabGroup
+import com.zr.securify.core.App
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val Gap = 12.dp
+private val Side = 12.dp
+private val Header = 52.dp
+
+/** A tab being held in the overview, and where the finger is. */
+private class CardDrag {
+    var id by mutableStateOf<String?>(null)
+    var finger by mutableStateOf(Offset.Zero)
+    var grab = Offset.Zero
+    var lastTarget: String? = null
+    val cards = HashMap<String, Rect>()
+    val spots = HashMap<String, Rect>()
+    val headers = HashMap<String, Rect>()
+
+    fun spotUnder(): String? = spots.entries.firstOrNull { it.value.contains(finger) }?.key
+}
+
+/**
+ * All tabs as cards. Tap one to show it in the pane you came from, hold one to
+ * drag it to a new place or into a group, swipe one sideways to close it.
+ */
+@Composable
+fun OverlayScope.TabSwitcher(paneId: String) {
+    val app = LocalApp.current
+    val model = app.model
+    val drag = remember { CardDrag() }
+    val tabs = model.tabs
+    var menuOpen by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+
+    Box(Modifier.fillMaxSize().background(App.colors.surface)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.windowInsetsPadding(WindowInsets.statusBars).fillMaxWidth().height(56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton({ close() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                Text(
+                    "${tabs.size} ${if (tabs.size == 1) "tab" else "tabs"}",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Box {
+                    IconButton({ menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                    DropdownMenu(menuOpen, { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Close all tabs") }, onClick = {
+                            menuOpen = false
+                            model.closeAllTabs()
+                            close()
+                        })
+                    }
+                }
+            }
+            Text(
+                "Hold a tab to drag it into a group. Swipe sideways to close.",
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            TabGrid(paneId, drag, Modifier.weight(1f))
+        }
+
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            AnimatedContent(
+                drag.id,
+                transitionSpec = {
+                    (slideInVertically(tween(180)) { it } + fadeIn(tween(180))) togetherWith
+                        (slideOutVertically(tween(180)) { it } + fadeOut(tween(180)))
+                },
+                label = "bottom",
+            ) { id ->
+                if (id == null) NewTabButtons(paneId) else DropBar(id, drag)
+            }
+        }
+
+        // The held card follows the finger above everything else.
+        val held = model.tabById(drag.id)
+        val heldRect = drag.id?.let { drag.cards[it] }
+        if (held != null && heldRect != null) {
+            val d = LocalDensity.current
+            Box(
+                Modifier
+                    .offset { (drag.finger - drag.grab).let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
+                    .size(with(d) { heldRect.width.toDp() }, with(d) { heldRect.height.toDp() })
+                    .graphicsLayer { scaleX = 1.05f; scaleY = 1.05f },
+            ) {
+                TabCard(held, paneId, null, lifted = true, onClose = {})
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlayScope.NewTabButtons(paneId: String) {
+    val model = LocalApp.current.model
+    val surface = App.colors.surface
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(0f to surface.copy(alpha = 0f), 0.35f to surface.copy(alpha = 0.95f), 1f to surface))
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(Modifier.widthIn(max = 520.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledTonalButton(
+                onClick = { model.newTab(secure = false, pane = paneId); close() },
+                modifier = Modifier.weight(1f).height(52.dp),
+            ) {
+                Icon(Icons.Rounded.Add, null)
+                Spacer(Modifier.width(8.dp))
+                Text("New tab")
+            }
+            Button(
+                onClick = { model.newTab(secure = true, pane = paneId); close() },
+                modifier = Modifier.weight(1f).height(52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = App.colors.deep, contentColor = Color.White),
+            ) {
+                Icon(Icons.Rounded.Shield, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Secure tab")
+            }
+        }
+    }
+}
+
+/** Drop spots shown while a tab is held: start a group, leave a group, close. */
+@Composable
+private fun DropBar(tabId: String, drag: CardDrag) {
+    val model = LocalApp.current.model
+    val grouped = model.tabById(tabId)?.groupId != null
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        DropSpot("group", Icons.Outlined.LibraryAdd, "New group", drag, false, Modifier.weight(1f))
+        if (grouped) DropSpot("leave", Icons.Rounded.Output, "Leave group", drag, false, Modifier.weight(1f))
+        DropSpot("close", Icons.Outlined.DeleteOutline, "Close", drag, true, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun DropSpot(
+    id: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    drag: CardDrag,
+    danger: Boolean,
+    modifier: Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val over = drag.id != null && drag.spotUnder() == id
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(over) { if (over) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    val tint = if (danger) cs.error else cs.primary
+    val fg = if (over) (if (danger) cs.onError else cs.onPrimary) else cs.onSurface
+    val bg by animateColorAsState(if (over) tint else cs.surfaceContainerHighest, tween(140), label = "spot")
+    Row(
+        modifier
+            .height(64.dp)
+            .onGloballyPositioned { drag.spots[id] = it.boundsInRoot() }
+            .shadow(8.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(bg),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (over) fg else tint)
+        Spacer(Modifier.width(8.dp))
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = fg)
+    }
+}
+
+private sealed class Slot {
+    abstract val key: String
+    abstract val rect: Rect
+}
+
+private class CardSlot(val tab: BrowserTab, override val rect: Rect) : Slot() {
+    override val key get() = "slot-${tab.id}"
+}
+
+private class HeaderSlot(val group: TabGroup, val seg: Int, override val rect: Rect) : Slot() {
+    override val key get() = "head-${group.id}-$seg"
+}
+
+private class BandSlot(val group: TabGroup, val seg: Int, override val rect: Rect) : Slot() {
+    override val key get() = "band-${group.id}-$seg"
+}
+
+/**
+ * The cards laid out by hand, so when one closes or moves the others slide
+ * into their new places instead of jumping. Groups get a header and a soft
+ * band in their colour.
+ */
+@Composable
+private fun OverlayScope.TabGrid(paneId: String, drag: CardDrag, modifier: Modifier) {
+    val app = LocalApp.current
+    val model = app.model
+    val closing = remember { mutableStateMapOf<String, Boolean>() }
+    val initial = remember { model.tabs.map { it.id }.toSet() }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val names = if (model.multiPane) Layouts.positionNames(model.root) else emptyMap()
+    @Suppress("UNUSED_VARIABLE") val tick = model.layoutTick
+
+    fun closeCard(id: String) {
+        if (closing[id] == true) return
+        closing[id] = true
+        scope.launch {
+            delay(160)
+            closing.remove(id)
+            model.closeTab(id)
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val cols = (maxWidth.value / 200).toInt().coerceIn(2, 6)
+        val full = maxWidth
+        val cellW = (full - Side * 2 - Gap * (cols - 1)) / cols
+        val cellH = cellW / 0.72f
+
+        val slots = ArrayList<Slot>()
+        var y = 4.dp
+        var col = 0
+        var seg = 0
+        var current: String? = null
+        var bandGroup: TabGroup? = null
+        var bandTop = 0.dp
+        fun newRow() {
+            if (col != 0) { y += cellH + Gap; col = 0 }
+        }
+        fun dpRect(l: Dp, t: Dp, w: Dp, h: Dp) = Rect(l.value, t.value, l.value + w.value, t.value + h.value)
+        fun closeBand() {
+            val g = bandGroup ?: return
+            newRow()
+            slots.add(0, BandSlot(g, seg, dpRect(Side / 2, bandTop, full - Side, y - bandTop - Gap / 2)))
+            y += Gap / 2
+            bandGroup = null
+        }
+        for (tab in model.tabs) {
+            val group = model.groupById(tab.groupId)
+            if (group?.id != current) {
+                closeBand()
+                newRow()
+                current = group?.id
+                if (group != null) {
+                    seg++
+                    bandTop = y
+                    bandGroup = group
+                    slots.add(HeaderSlot(group, seg, dpRect(Side, y + 4.dp, full - Side * 2, Header - 6.dp)))
+                    y += Header
+                }
+            }
+            if (group != null && group.collapsed) continue
+            slots.add(CardSlot(tab, dpRect(Side + (cellW + Gap) * col, y, cellW, cellH)))
+            col++
+            if (col == cols) { col = 0; y += cellH + Gap }
+        }
+        closeBand()
+        newRow()
+        val height = y + 110.dp
+
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxWidth().height(height)) {
+                for (slot in slots) {
+                    key(slot.key) {
+                        Placed(slot.rect) {
+                            when (slot) {
+                                is BandSlot -> Box(
+                                    Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))
+                                        .background(slot.group.value.copy(alpha = if (App.colors.isDark) 0.14f else 0.09f)),
+                                )
+                                is HeaderSlot -> GroupHeader(slot.group, paneId, drag)
+                                is CardSlot -> {
+                                    val tab = slot.tab
+                                    val gone = closing[tab.id] == true
+                                    val scale by animateFloatAsState(if (gone) 0.85f else 1f, tween(160), label = "s")
+                                    val alpha by animateFloatAsState(if (gone) 0f else 1f, tween(160), label = "a")
+                                    val appear = remember { Animatable(if (tab.id in initial) 1f else 0.9f) }
+                                    LaunchedEffect(Unit) { appear.animateTo(1f, tween(220)) }
+                                    val swipe = remember { Animatable(0f) }
+                                    val held = drag.id == tab.id
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .onGloballyPositioned { drag.cards[tab.id] = it.boundsInRoot() }
+                                            .graphicsLayer {
+                                                val s = scale * appear.value
+                                                scaleX = s; scaleY = s
+                                                translationX = swipe.value
+                                                this.alpha = (alpha * ((appear.value - 0.9f) * 10f).coerceIn(0f, 1f)) *
+                                                    (1f - (abs(swipe.value) / (size.width * 1.2f)).coerceIn(0f, 1f)) *
+                                                    (if (held) 0.25f else 1f)
+                                            }
+                                            .pointerInput(tab.id) {
+                                                detectHorizontalDragGestures(
+                                                    onDragEnd = {
+                                                        scope.launch {
+                                                            if (abs(swipe.value) > size.width * 0.4f) {
+                                                                swipe.animateTo(if (swipe.value > 0) size.width * 1.3f else -size.width * 1.3f, tween(140))
+                                                                model.closeTab(tab.id)
+                                                            } else swipe.animateTo(0f)
+                                                        }
+                                                    },
+                                                    onDragCancel = { scope.launch { swipe.animateTo(0f) } },
+                                                ) { change, amount ->
+                                                    change.consume()
+                                                    scope.launch { swipe.snapTo(swipe.value + amount) }
+                                                }
+                                            }
+                                            .cardDrag(tab, drag) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                    ) {
+                                        TabCard(tab, paneId, names[model.paneOfTab(tab.id)], onClose = { closeCard(tab.id) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Puts [content] at [rect] (in dp), sliding to new places when it changes. */
+@Composable
+private fun Placed(rect: Rect, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    val x = remember { Animatable(rect.left) }
+    val y = remember { Animatable(rect.top) }
+    LaunchedEffect(rect.left) { x.animateTo(rect.left, tween(260)) }
+    LaunchedEffect(rect.top) { y.animateTo(rect.top, tween(260)) }
+    Box(
+        Modifier
+            .offset { with(d) { IntOffset(x.value.dp.roundToPx(), y.value.dp.roundToPx()) } }
+            .size(rect.width.dp, rect.height.dp),
+    ) { content() }
+}
+
+/** Hold a card, then drag: passing over another card moves it there and into that card's group. */
+@Composable
+private fun Modifier.cardDrag(tab: BrowserTab, drag: CardDrag, onStart: () -> Unit): Modifier {
+    val model = LocalApp.current.model
+    val haptics = LocalHapticFeedback.current
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    return this
+        .onGloballyPositioned { origin = it.positionInRoot() }
+        .pointerInput(tab.id) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { at ->
+                    drag.id = tab.id
+                    drag.grab = at
+                    drag.finger = origin + at
+                    drag.lastTarget = null
+                    onStart()
+                },
+                onDragEnd = {
+                    when (drag.spotUnder()) {
+                        "group" -> {
+                            val g = model.newGroup(tab.id)
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            model.toast("Added to ${g.name}")
+                        }
+                        "leave" -> model.removeFromGroup(tab.id)
+                        "close" -> model.closeTab(tab.id)
+                        else -> {
+                            val head = drag.headers.entries.firstOrNull { it.value.contains(drag.finger) }?.key
+                            if (head != null && model.tabById(tab.id)?.groupId != head) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                model.addToGroup(tab.id, head)
+                            }
+                        }
+                    }
+                    drag.id = null
+                },
+                onDragCancel = { drag.id = null },
+            ) { change, amount ->
+                change.consume()
+                drag.finger += amount
+                if (drag.spotUnder() != null) return@detectDragGesturesAfterLongPress
+                val over = drag.cards.entries.firstOrNull { (id, r) -> id != tab.id && r.contains(drag.finger) }?.key
+                if (over != null && over != drag.lastTarget) {
+                    drag.lastTarget = over
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    model.moveTabTo(tab.id, over)
+                } else if (over == null) drag.lastTarget = null
+            }
+        }
+}
+
+@Composable
+private fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: String?, lifted: Boolean = false, onClose: () -> Unit) {
+    val app = LocalApp.current
+    val model = app.model
+    val cs = MaterialTheme.colorScheme
+    val here = model.paneOfTab(tab.id) == paneId
+    val group = model.groupById(tab.groupId)
+    val outline = when {
+        here -> if (tab.secure) App.colors.secondary else cs.primary
+        else -> group?.value ?: Color.Transparent
+    }
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        Modifier.fillMaxSize(),
+        shape = shape,
+        color = App.colors.bar,
+        shadowElevation = if (lifted) 12.dp else if (here) 6.dp else 1.dp,
+        border = androidx.compose.foundation.BorderStroke(if (here) 2.5.dp else 1.5.dp, outline),
+    ) {
+        Column(
+            Modifier.clickable(enabled = !lifted) {
+                model.showTab(tab.id, paneId)
+                close()
+            },
+        ) {
+            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(10.dp))
+                SiteIcon(tab.url, 16.dp, tab.favicon, tab.title)
+                if (tab.secure) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.Shield, "Secure", Modifier.size(14.dp), tint = App.colors.secondary)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    tab.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface,
+                )
+                MiniButton(Icons.Rounded.MoreVert, "More", enabled = !lifted) {
+                    app.showTabOptions(tab, paneId, onClose, this@TabCard)
+                }
+                MiniButton(Icons.Rounded.Close, "Close tab", enabled = !lifted, onTap = onClose)
+                Spacer(Modifier.width(4.dp))
+            }
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                val thumb = tab.thumbnail
+                if (thumb != null && !tab.showHome) {
+                    Image(
+                        thumb, null, Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            if (tab.secure) App.colors.secureGradient
+                            else Brush.linearGradient(listOf(cs.primaryContainer.copy(alpha = 0.5f), App.colors.surface)),
+                        ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (tab.showHome || tab.url.isEmpty()) BrandMark(44.dp, tab.secure)
+                        else SiteIcon(tab.url, 44.dp, tab.favicon, tab.title)
+                    }
+                }
+                if (paneName != null) {
+                    Text(
+                        paneName,
+                        Modifier.align(Alignment.BottomStart).padding(8.dp)
+                            .clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.54f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        color = Color.White, fontSize = 11.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A small icon button that fits in a card or group header. */
+@Composable
+private fun MiniButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    size: Dp = 18.dp,
+    turns: Float = 0f,
+    enabled: Boolean = true,
+    onTap: () -> Unit,
+) {
+    val angle by animateFloatAsState(turns * 360f, tween(180), label = "turn")
+    Box(
+        Modifier.size(32.dp, 40.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onTap),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, Modifier.size(size).rotate(angle), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A sheet row with a title, an optional line under it and an optional end icon. */
+@Composable
+fun ListRow(
+    icon: @Composable () -> Unit,
+    title: String,
+    subtitle: String? = null,
+    trailing: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    trailingTint: Color = Color.Unspecified,
+    onTap: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) { icon() }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (trailing != null) {
+            Icon(trailing, null, tint = if (trailingTint == Color.Unspecified) cs.onSurfaceVariant else trailingTint)
+        }
+    }
+}
+
+/** The three-dot menu on a tab card. */
+private fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: () -> Unit, switcher: OverlayScope) = ui.launch {
+    val pick = ui.sheet<String> {
+        val cs = MaterialTheme.colorScheme
+        val group = model.groupById(tab.groupId)
+        val others = model.groups.filter { it.id != tab.groupId }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+            Row(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SiteIcon(tab.url, 20.dp, tab.favicon, tab.title)
+                Spacer(Modifier.width(10.dp))
+                Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            }
+            ListRow(
+                { Icon(Icons.Outlined.ViewQuilt, null, tint = cs.onSurfaceVariant) },
+                "Show in pane",
+                if (model.multiPane) "Top, bottom, left or right" else "Split the screen, right or below",
+                Icons.Rounded.ChevronRight,
+            ) { close("pane") }
+            ListRow({ Icon(Icons.Rounded.ContentCopy, null, tint = cs.onSurfaceVariant) }, "Duplicate tab") {
+                model.duplicateTab(tab.id); close()
+            }
+            if (group != null) {
+                ListRow({ Icon(Icons.Rounded.Output, null, tint = group.value) }, "Remove from ${group.name}") {
+                    model.removeFromGroup(tab.id); close()
+                }
+            }
+            ListRow({ Icon(Icons.Outlined.LibraryAdd, null, tint = cs.onSurfaceVariant) }, "Add to new group") { close("newgroup") }
+            for (g in others) {
+                ListRow({ Icon(Icons.Rounded.Circle, null, Modifier.size(16.dp), tint = g.value) }, "Add to ${g.name}") {
+                    model.addToGroup(tab.id, g.id); close()
+                }
+            }
+            ListRow(
+                { Icon(if (tab.secure) Icons.Outlined.Shield else Icons.Rounded.Shield, null, tint = cs.onSurfaceVariant) },
+                if (tab.secure) "Turn off secure mode" else "Turn on secure mode",
+            ) { model.setSecure(tab, !tab.secure); close() }
+            ListRow({ Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant) }, "Close tab") { close("close") }
+        }
+    }
+    when (pick) {
+        "close" -> onClose()
+        "newgroup" -> renameGroup(model.newGroup(tab.id))
+        "pane" -> {
+            val where = pickPane(tab) ?: return@launch
+            when (where) {
+                NEW_RIGHT, NEW_BELOW -> model.moveTabToNewPane(
+                    tab.id,
+                    model.paneOfTab(tab.id) ?: paneId,
+                    if (where == NEW_RIGHT) Axis.HORIZONTAL else Axis.VERTICAL,
+                )
+                else -> model.showTab(tab.id, where)
+            }
+            switcher.close()
+        }
+    }
+}
+
+private const val NEW_RIGHT = "new:right"
+private const val NEW_BELOW = "new:below"
+
+/**
+ * Asks which pane to show [tab] in. Panes are named by where they are on
+ * screen, with a small map of the layout beside each. Two more rows split the
+ * screen to make a new pane on the right or below.
+ */
+private suspend fun AppState.pickPane(tab: BrowserTab): String? = ui.sheet {
+    val cs = MaterialTheme.colorScheme
+    val names = Layouts.positionNames(model.root)
+    val rects = Layouts.rects(model.root)
+    val shownIn = model.paneOfTab(tab.id)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+        Text("Show in which pane?", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+        for (pane in model.panes) {
+            ListRow(
+                {
+                    Canvas(Modifier.size(44.dp, 32.dp)) {
+                        for ((id, r) in rects) {
+                            val tl = Offset(r.left.toFloat() * size.width + 4.5f, r.top.toFloat() * size.height + 4.5f)
+                            val sz = Size(r.width.toFloat() * size.width - 9f, r.height.toFloat() * size.height - 9f)
+                            if (id == pane) drawRoundRect(cs.primary, tl, sz, CornerRadius(8f))
+                            else drawRoundRect(cs.outline, tl, sz, CornerRadius(8f), style = Stroke(4f))
+                        }
+                    }
+                },
+                names[pane] ?: "Pane",
+                if (pane == shownIn) "Showing this tab now" else "Now showing ${model.tabInPane(pane).label}",
+                if (pane == shownIn) Icons.Rounded.Check else null,
+                cs.primary,
+            ) { close(pane) }
+        }
+        if (model.canSplit) {
+            HorizontalDivider(Modifier.padding(horizontal = 20.dp))
+            ListRow({ Icon(Icons.Rounded.VerticalSplit, null) }, "New pane on the right") { close(NEW_RIGHT) }
+            ListRow({ Icon(Icons.Rounded.HorizontalSplit, null) }, "New pane below") { close(NEW_BELOW) }
+        }
+    }
+}
+
+/**
+ * A group's title row: colour, name, count, collapse and a menu. Drop a tab on
+ * it to add the tab to the group.
+ */
+@Composable
+private fun OverlayScope.GroupHeader(group: TabGroup, paneId: String, drag: CardDrag) {
+    val app = LocalApp.current
+    val model = app.model
+    val cs = MaterialTheme.colorScheme
+    val members = model.tabsInGroup(group.id)
+    val over = drag.id != null && model.tabById(drag.id)?.groupId != group.id &&
+        drag.headers[group.id]?.contains(drag.finger) == true
+    val bg by animateColorAsState(if (over) group.value.copy(alpha = 0.25f) else Color.Transparent, tween(140), label = "head")
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { drag.headers[group.id] = it.boundsInRoot() }
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable { model.updateGroup(group.id, collapsed = !group.collapsed) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(14.dp).clip(CircleShape).background(group.value))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            group.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Bold, fontSize = 15.sp, color = cs.onSurface,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "${members.size}",
+            Modifier.clip(RoundedCornerShape(10.dp)).background(group.value.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp),
+            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface,
+        )
+        if (group.collapsed) {
+            Spacer(Modifier.width(8.dp))
+            for (t in members.take(4)) {
+                Box(Modifier.padding(end = 4.dp)) { SiteIcon(t.url, 16.dp, t.favicon, t.title) }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        MiniButton(Icons.Rounded.Add, "New tab in this group", 20.dp) {
+            model.newTabInGroup(group.id, paneId)
+            close()
+        }
+        MiniButton(
+            Icons.Rounded.ExpandMore, if (group.collapsed) "Show tabs" else "Hide tabs", 22.dp,
+            turns = if (group.collapsed) -0.25f else 0f,
+        ) { model.updateGroup(group.id, collapsed = !group.collapsed) }
+        Box {
+            MiniButton(Icons.Rounded.MoreVert, "Group options", 20.dp) { menu = true }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; app.ui.launch { app.renameGroup(group) } })
+                DropdownMenuItem(text = { Text("Change colour") }, onClick = { menu = false; app.pickGroupColour(group) })
+                DropdownMenuItem(text = { Text("Ungroup") }, onClick = { menu = false; model.ungroup(group.id) })
+                DropdownMenuItem(text = { Text("Close group") }, onClick = { menu = false; model.closeGroup(group.id) })
+            }
+        }
+    }
+}
+
+suspend fun AppState.renameGroup(group: TabGroup) {
+    val name = ui.prompt("Name this group", group.name) ?: return
+    model.updateGroup(group.id, name = name.take(24))
+}
+
+fun AppState.pickGroupColour(group: TabGroup) = ui.launch {
+    ui.sheet<Unit> {
+        FlowRow(
+            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            TabGroup.colors.forEachIndexed { i, colour ->
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(colour)
+                        .clickable { model.updateGroup(group.id, color = i); close() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (group.color == i) Icon(Icons.Rounded.Check, TabGroup.colorNames[i], tint = Color.White)
+                }
+            }
+        }
+    }
+}

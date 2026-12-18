@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -155,7 +156,7 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
         LaunchedEffect(hint) {
             if (!hint) return@LaunchedEffect
             delay(450)
-            pager.animateScrollBy(72f * app.activity.resources.displayMetrics.density, tween(320))
+            pager.animateScrollBy(72f * app.activity.resources.displayMetrics.density, tween<Float>(320))
             pager.animateScrollToPage(0, animationSpec = tween(380))
         }
         LaunchedEffect(pager) {

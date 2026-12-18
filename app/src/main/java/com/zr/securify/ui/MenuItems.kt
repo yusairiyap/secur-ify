@@ -19,7 +19,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SplitScreen
+import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.zr.securify.browser.BrowserTab
 
@@ -33,7 +33,7 @@ object MenuItems {
     val all = listOf(
         MenuDef("newTab", Icons.Rounded.Add, "New tab"),
         MenuDef("secureTab", Icons.Rounded.Shield, "Secure tab"),
-        MenuDef("split", Icons.Rounded.SplitScreen, "Split"),
+        MenuDef("split", Icons.Rounded.VerticalSplit, "Split"),
         MenuDef("bookmarks", Icons.Outlined.Bookmarks, "Bookmarks"),
         MenuDef("history", Icons.Rounded.History, "History", "Hidden in secure tabs"),
         MenuDef("downloads", Icons.Rounded.Download, "Downloads"),

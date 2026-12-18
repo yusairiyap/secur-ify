@@ -26,7 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.East
 import androidx.compose.material.icons.rounded.North
 import androidx.compose.material.icons.rounded.South
-import androidx.compose.material.icons.rounded.SplitScreen
+import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.West
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -107,7 +107,7 @@ private fun OverlayScope.SplitPicker() {
                 Modifier.align(Alignment.Center).padding(horizontal = side + gap),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(Icons.Rounded.SplitScreen, null, Modifier.size(36.dp), tint = Color.White.copy(alpha = 0.9f))
+                Icon(Icons.Rounded.VerticalSplit, null, Modifier.size(36.dp), tint = Color.White.copy(alpha = 0.9f))
                 Spacer(Modifier.height(10.dp))
                 Text("Where should the new pane go?", textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Spacer(Modifier.height(4.dp))
