@@ -7,6 +7,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
       build_note:
@@ -93,10 +94,11 @@ jobs:
 
   # Opens every screen on an Android emulator, and taps around the shrunk
   # release build at random, so crashes show up here before anyone installs.
-  # Slow, so it only runs when started by hand with "emulator tests" ticked.
+  # Slow, so it only runs when started by hand with "emulator tests" ticked,
+  # or on a pull request that has the emulator-tests label.
   smoke-test:
     name: Smoke test on ${{ matrix.device }}
-    if: github.event_name == 'workflow_dispatch' && inputs.emulator_tests
+    if: (github.event_name == 'workflow_dispatch' && inputs.emulator_tests) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'emulator-tests'))
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
