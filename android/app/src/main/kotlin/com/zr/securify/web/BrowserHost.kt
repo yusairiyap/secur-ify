@@ -45,6 +45,8 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
     private val io = Executors.newSingleThreadExecutor()
     val tabs = HashMap<String, TabHolder>()
     val downloads = Downloads(this)
+    private val media = MediaLibrary(activity)
+    private var chooserIntent: Intent? = null
 
     private var nextRequest = 1
     private val permissionRequests = HashMap<Int, PermissionRequest>()
@@ -240,6 +242,47 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
             "downloadDelete" -> { downloads.delete(call.argument<String>("id")!!); result.success(null) }
             "downloadCancel" -> { downloads.cancel(call.argument<String>("id")!!); result.success(null) }
             "downloadDrag" -> result.success(downloads.startDrag(call.argument<String>("id")!!))
+            "filePick" -> {
+                val cb = fileCallback
+                if (call.argument<Boolean>("system") == true) {
+                    val intent = chooserIntent
+                    chooserIntent = null
+                    try {
+                        if (intent == null) throw ActivityNotFoundException()
+                        activity.startActivityForResult(intent, REQ_FILE)
+                    } catch (e: ActivityNotFoundException) {
+                        fileCallback = null
+                        cb?.onReceiveValue(null)
+                    }
+                } else {
+                    val picked = (call.argument<List<String>>("uris") ?: emptyList()).map { Uri.parse(it) } +
+                        (call.argument<List<String>>("downloads") ?: emptyList()).mapNotNull { downloads.contentUri(it) }
+                    fileCallback = null
+                    chooserIntent = null
+                    cb?.onReceiveValue(if (picked.isEmpty()) null else picked.toTypedArray())
+                }
+                result.success(null)
+            }
+            "mediaAccess" -> result.success(media.access())
+            "mediaRequest" -> withAndroidPermissions(
+                media.permissions(),
+                { result.success(media.access()) },
+                { result.success(media.access()) },
+            )
+            "mediaAlbums" -> media.albums(
+                call.argument<Boolean>("images") ?: true,
+                call.argument<Boolean>("videos") ?: false,
+            ) { result.success(it) }
+            "mediaItems" -> media.items(
+                call.argument<Boolean>("images") ?: true,
+                call.argument<Boolean>("videos") ?: false,
+                call.argument<String>("album"),
+                call.argument<Int>("offset") ?: 0,
+                call.argument<Int>("limit") ?: 120,
+            ) { result.success(it) }
+            "mediaThumb" -> media.thumbnail(call.argument<String>("uri")!!, call.argument<Int>("size") ?: 256) {
+                result.success(it)
+            }
             else -> result.notImplemented()
         }
     }
@@ -432,9 +475,30 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
         fileCallback?.onReceiveValue(null)
         fileCallback = callback
         val intent = params.createIntent()
-        if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+        val multiple = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+        if (multiple) {
             intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }
+        // Pages that only want pictures or videos get secur-ify's own picker,
+        // which can still hand over to Android's.
+        val accept = params.acceptTypes.orEmpty()
+            .flatMap { it.split(',') }
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+        val imageExt = setOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp", ".avif")
+        val videoExt = setOf(".mp4", ".webm", ".mov", ".mkv", ".3gp", ".m4v")
+        fun isImage(a: String) = a.startsWith("image/") || a in imageExt
+        fun isVideo(a: String) = a.startsWith("video/") || a in videoExt
+        if (accept.isNotEmpty() && accept.all { isImage(it) || isVideo(it) } && !params.isCaptureEnabled) {
+            chooserIntent = intent
+            emitGlobal("filePicker", mapOf(
+                "images" to accept.any { isImage(it) },
+                "videos" to accept.any { isVideo(it) },
+                "multiple" to multiple,
+            ))
+            return true
+        }
+        chooserIntent = null
         return try {
             activity.startActivityForResult(intent, REQ_FILE)
             true

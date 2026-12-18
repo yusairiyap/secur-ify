@@ -8,6 +8,8 @@ import '../core/scope.dart';
 import '../core/theme.dart';
 import '../core/url.dart';
 import 'bottom_bar.dart';
+import 'context_menu.dart';
+import 'media_picker.dart';
 import 'pane_view.dart';
 import 'split_view.dart';
 import 'tab_strip.dart';
@@ -76,6 +78,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
         context.toast(e['text'] as String? ?? '');
       case 'drop':
         _drop(e);
+      case 'filePicker':
+        unawaited(runFilePicker(context, e));
     }
   }
 
@@ -117,96 +121,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _contextMenu(Map<String, dynamic> e) {
-    final link = e['link'] as String?;
-    final image = e['image'] as String?;
     final tab = _browser.tabById(e['tab'] as String?) ?? _browser.focusedTab;
-    final pane = _browser.paneOfTab(tab.id) ?? _browser.focusedPane;
-    return showModalBottomSheet<void>(
-      context: context,
-      builder: (sheet) {
-        void run(void Function() f) {
-          Navigator.pop(sheet);
-          f();
-        }
-
-        return SafeArea(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  title: Text(
-                    link ?? image ?? '',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(sheet).textTheme.bodySmall,
-                  ),
-                ),
-                if (link != null) ...[
-                  ListTile(
-                    leading: const Icon(Icons.tab_rounded),
-                    title: const Text('Open in new tab'),
-                    onTap: () => run(() => _browser.newTab(url: link, secure: tab.secure, pane: pane)),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.shield_rounded),
-                    title: const Text('Open in secure tab'),
-                    onTap: () => run(() => _browser.newTab(url: link, secure: true, pane: pane)),
-                  ),
-                  if (_browser.canSplit) ...[
-                    ListTile(
-                      leading: const Icon(Icons.vertical_split_outlined),
-                      title: const Text('Open in new pane on the right'),
-                      onTap: () => run(() => _browser.splitPane(pane, Axis.horizontal, url: link, secure: tab.secure)),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.horizontal_split_outlined),
-                      title: const Text('Open in new pane below'),
-                      onTap: () => run(() => _browser.splitPane(pane, Axis.vertical, url: link, secure: tab.secure)),
-                    ),
-                  ],
-                  ListTile(
-                    leading: const Icon(Icons.open_in_new_rounded),
-                    title: const Text('Open in new window'),
-                    onTap: () => run(() => _browser.native.call<void>('newWindow', {'url': link})),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.copy_rounded),
-                    title: const Text('Copy link'),
-                    onTap: () => run(() {
-                      Clipboard.setData(ClipboardData(text: link));
-                      context.toast('Link copied');
-                    }),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.share_outlined),
-                    title: const Text('Share link'),
-                    onTap: () => run(() => _browser.native.call<void>('share', {'text': link})),
-                  ),
-                  if (image == null)
-                    ListTile(
-                      leading: const Icon(Icons.download_rounded),
-                      title: const Text('Download link'),
-                      onTap: () => run(() => _browser.native.tab('download', tab.id, {'url': link})),
-                    ),
-                ],
-                if (image != null) ...[
-                  ListTile(
-                    leading: const Icon(Icons.image_outlined),
-                    title: const Text('Open image in new tab'),
-                    onTap: () => run(() => _browser.newTab(url: image, secure: tab.secure, pane: pane)),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.download_rounded),
-                    title: const Text('Download image'),
-                    onTap: () => run(() => _browser.native.tab('download', tab.id, {'url': image})),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+    return showPageMenu(
+      context,
+      link: e['link'] as String?,
+      image: e['image'] as String?,
+      tab: tab,
+      pane: _browser.paneOfTab(tab.id) ?? _browser.focusedPane,
     );
   }
 

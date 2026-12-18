@@ -214,6 +214,9 @@ class Downloads(private val host: BrowserHost) {
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             ?: "application/octet-stream"
 
+    /** A content address a page can read, for a finished download. */
+    fun contentUri(id: String): Uri? = items[id]?.takeIf { it.status == "done" }?.let { uriOf(it) }
+
     private fun uriOf(item: Item): Uri =
         FileProvider.getUriForFile(host.activity, host.activity.packageName + ".files", item.file)
 

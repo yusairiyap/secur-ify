@@ -1,13 +1,20 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
 class ViewerItem {
-  const ViewerItem({required this.id, required this.name, required this.file});
+  const ViewerItem({required this.id, required this.name, this.file, this.load, this.video = false});
 
   final String id;
   final String name;
-  final File file;
+
+  /// A file on disk, or [load] for pictures that come as bytes.
+  final File? file;
+  final Future<Uint8List?> Function()? load;
+
+  /// Videos show their first frame with a play badge.
+  final bool video;
 }
 
 /// Full-screen pictures: swipe between them, pinch or double-tap to zoom,
@@ -94,7 +101,7 @@ class _ImageViewerState extends State<ImageViewer> {
                 onPageChanged: (i) => setState(() => _index = i),
                 itemBuilder: (context, i) => _ZoomImage(
                   key: ValueKey(_items[i].id),
-                  file: _items[i].file,
+                  item: _items[i],
                   onZoomed: (z) {
                     if (z != _zoomed) setState(() => _zoomed = z);
                   },
@@ -195,9 +202,9 @@ class _ImageViewerState extends State<ImageViewer> {
 
 /// One picture you can pinch, double-tap and pan.
 class _ZoomImage extends StatefulWidget {
-  const _ZoomImage({super.key, required this.file, required this.onZoomed});
+  const _ZoomImage({super.key, required this.item, required this.onZoomed});
 
-  final File file;
+  final ViewerItem item;
   final void Function(bool zoomed) onZoomed;
 
   @override
@@ -207,6 +214,7 @@ class _ZoomImage extends StatefulWidget {
 class _ZoomImageState extends State<_ZoomImage> with SingleTickerProviderStateMixin {
   final _transform = TransformationController();
   late final AnimationController _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 240));
+  late final Future<Uint8List?>? _bytes = widget.item.file == null ? widget.item.load?.call() : null;
   Animation<Matrix4>? _tween;
   Offset _tap = Offset.zero;
 
@@ -243,6 +251,43 @@ class _ZoomImageState extends State<_ZoomImage> with SingleTickerProviderStateMi
     _anim.forward(from: 0);
   }
 
+  Widget _picture() {
+    Widget broken(BuildContext context, Object e, StackTrace? s) => const Center(
+      child: Icon(Icons.broken_image_outlined, color: Colors.white54, size: 56),
+    );
+    final file = widget.item.file;
+    final Widget image;
+    if (file != null) {
+      image = Image.file(file, fit: BoxFit.contain, filterQuality: FilterQuality.medium, errorBuilder: broken);
+    } else {
+      image = FutureBuilder<Uint8List?>(
+        future: _bytes,
+        builder: (context, snap) {
+          final bytes = snap.data;
+          if (bytes != null) {
+            return Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: broken);
+          }
+          if (snap.connectionState == ConnectionState.done) return broken(context, 'none', null);
+          return const Center(child: CircularProgressIndicator());
+        },
+      );
+    }
+    if (!widget.item.video) return image;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        image,
+        const Center(
+          child: CircleAvatar(
+            radius: 30,
+            backgroundColor: Color(0x99000000),
+            child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -252,16 +297,7 @@ class _ZoomImageState extends State<_ZoomImage> with SingleTickerProviderStateMi
         transformationController: _transform,
         minScale: 1,
         maxScale: 8,
-        child: SizedBox.expand(
-          child: Image.file(
-            widget.file,
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.medium,
-            errorBuilder: (context, e, s) => const Center(
-              child: Icon(Icons.broken_image_outlined, color: Colors.white54, size: 56),
-            ),
-          ),
-        ),
+        child: SizedBox.expand(child: _picture()),
       ),
     );
   }

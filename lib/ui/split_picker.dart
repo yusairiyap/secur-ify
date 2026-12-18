@@ -26,8 +26,8 @@ extension on SplitSide {
 }
 
 /// Covers the screen with four zones. Tapping one opens a new pane on that
-/// side of [paneId].
-Future<void> showSplitPicker(BuildContext context, String paneId) {
+/// side of [paneId], showing [url] if given.
+Future<void> showSplitPicker(BuildContext context, String paneId, {String? url, bool? secure}) {
   final browser = Scope.of(context).browser;
   if (!browser.canSplit) {
     context.toast('You already have the most panes this screen can hold');
@@ -49,7 +49,7 @@ Future<void> showSplitPicker(BuildContext context, String paneId) {
     pageBuilder: (dialog, a1, a2) => _SplitPicker(
       onPick: (side) {
         Navigator.pop(dialog);
-        browser.splitPane(paneId, side.axis, before: side.before);
+        browser.splitPane(paneId, side.axis, before: side.before, url: url, secure: secure);
       },
     ),
   );
