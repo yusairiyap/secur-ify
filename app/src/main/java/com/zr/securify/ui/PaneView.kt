@@ -208,6 +208,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             )
             .padding(horizontal = 6.dp),
     ) {
+        val barWidth = maxWidth
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             // The first button: site info, home or back, as chosen in the top bar
             // settings. Hold and drag it to move the tab to another pane.
@@ -247,7 +248,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             ) { id -> model.tabById(id)?.let { AddressPill(it, fg, siteButton = lead != "site") } }
             // The user's own buttons, as many as fit, sliding in and out as they change.
             val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
-            val room = ((maxWidth - 48.dp - 150.dp - 48.dp * fixed) / 48.dp).toInt().coerceAtLeast(0)
+            val room = ((barWidth - 48.dp - 150.dp - 48.dp * fixed) / 48.dp).toInt().coerceAtLeast(0)
             val buttons = app.settings.barButtons.filter { BarButtons.byId(it) != null }.take(room)
             Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
                 for (id in buttons) androidx.compose.runtime.key(id) {
