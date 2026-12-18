@@ -414,13 +414,13 @@ class BrowserModel extends ChangeNotifier {
   // ---- Panes ----------------------------------------------------------------
 
   /// Splits [paneId] in two along [axis]; the new pane shows a tab that isn't on screen.
-  void splitPane(String paneId, Axis axis, {String? url, bool? secure}) {
+  void splitPane(String paneId, Axis axis, {String? url, bool? secure, bool before = false}) {
     if (panes.length >= maxPanes) return;
     final newPane = _newPaneId();
     final source = tabInPane(paneId);
     // The new pane starts with its own tab strip holding one new tab.
     final tab = _addHiddenTab(secure ?? source.secure, pane: newPane);
-    root = Layouts.split(root, paneId, newPane, axis);
+    root = Layouts.split(root, paneId, newPane, axis, before: before);
     paneTabs[newPane] = tab.id;
     focusedPane = newPane;
     if (url != null) navigate(tab, url);

@@ -7,6 +7,7 @@ import 'package:securify/browser/native.dart';
 import 'package:securify/data/library.dart';
 import 'package:securify/data/settings.dart';
 import 'package:securify/core/url.dart';
+import 'package:securify/ui/menu_items.dart';
 import 'package:securify/ui/split_view.dart';
 import 'package:securify/core/scope.dart';
 import 'package:securify/main.dart';
@@ -63,6 +64,25 @@ void main() {
       root = Layouts.split(root, 'b', 'c', Axis.vertical);
       expect(root.panes, ['a', 'b', 'c']);
       expect(((root as SplitNode).children[1] as SplitNode).axis, Axis.vertical);
+    });
+
+    test('split on the left or top puts the new pane first', () {
+      var root = Layouts.build(LayoutPreset.columns2, ['a', 'b']);
+      root = Layouts.split(root, 'a', 'c', Axis.horizontal, before: true);
+      expect(root.panes, ['c', 'a', 'b']);
+      root = Layouts.split(root, 'b', 'd', Axis.vertical, before: true);
+      expect(root.panes, ['c', 'a', 'd', 'b']);
+      final single = Layouts.split(PaneNode('x'), 'x', 'y', Axis.vertical, before: true);
+      expect(single.panes, ['y', 'x']);
+    });
+
+    test('menu order keeps saved items and adds new ones at the end', () {
+      final ids = [for (final d in MenuItems.ordered(['exit', 'gone', 'newTab', 'exit'])) d.id];
+      expect(ids.first, 'exit');
+      expect(ids[1], 'newTab');
+      expect(ids.toSet().length, ids.length);
+      expect(ids.length, MenuItems.all.length);
+      expect(ids.contains('gone'), isFalse);
     });
 
     test('remove collapses a split with one pane left', () {

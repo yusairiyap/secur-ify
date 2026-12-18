@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,11 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import '../browser/native.dart';
 import '../core/scope.dart';
 import '../core/theme.dart';
+import '../data/settings.dart';
+import 'image_viewer.dart';
 
 enum _Kind { all, images, videos, docs, other }
 
-/// Downloaded and dropped files, as a grid of previews. Long-press a file to
-/// drag it into another app.
+/// Downloaded and dropped files, as a grid or list of previews, sorted the
+/// way the user picks. Long-press a file to drag it into another app.
 class DownloadsSheet extends StatefulWidget {
   const DownloadsSheet({super.key});
 
@@ -28,6 +31,7 @@ class _DownloadsSheetState extends State<DownloadsSheet> {
     super.didChangeDependencies();
     if (_sub != null) return;
     final browser = Scope.of(context).browser;
+    _settings = Scope.of(context).settings..addListener(_onSettings);
     _sub = browser.ui.listen((e) {
       if (e['type'] != 'download') return;
       setState(() {
@@ -48,8 +52,45 @@ class _DownloadsSheetState extends State<DownloadsSheet> {
     setState(() => _items = [for (final m in list) Map<String, dynamic>.from(m as Map)]);
   }
 
+  Settings? _settings;
+
+  void _onSettings() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _pickSort(String current) async {
+    final settings = Scope.of(context).settings;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('Sort by', style: Theme.of(sheet).textTheme.titleMedium),
+            ),
+            for (final e in _sorts.entries)
+              ListTile(
+                leading: Icon(e.value.$2),
+                title: Text(e.value.$1),
+                trailing: e.key == current ? Icon(Icons.check_rounded, color: sheet.colors.primary) : null,
+                selected: e.key == current,
+                onTap: () => Navigator.pop(sheet, e.key),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) settings.update((s) => s.downloadSort = picked);
+  }
+
   @override
   void dispose() {
+    _settings?.removeListener(_onSettings);
     _sub?.cancel();
     super.dispose();
   }
@@ -73,6 +114,64 @@ class _DownloadsSheetState extends State<DownloadsSheet> {
     _Kind.other => 'Other',
   };
 
+  static const _sorts = {
+    'newest': ('Newest first', Icons.schedule_rounded),
+    'oldest': ('Oldest first', Icons.history_toggle_off_rounded),
+    'name': ('Name', Icons.sort_by_alpha_rounded),
+    'largest': ('Largest first', Icons.trending_down_rounded),
+    'smallest': ('Smallest first', Icons.trending_up_rounded),
+    'type': ('Type', Icons.category_outlined),
+  };
+
+  List<Map<String, dynamic>> _sorted(List<Map<String, dynamic>> list, String sort) {
+    num time(Map<String, dynamic> d) => (d['time'] as num?) ?? 0;
+    num size(Map<String, dynamic> d) => (d['total'] as num?) ?? 0;
+    String name(Map<String, dynamic> d) => (d['name'] as String? ?? '').toLowerCase();
+    final out = [...list];
+    out.sort(switch (sort) {
+      'oldest' => (a, b) => time(a).compareTo(time(b)),
+      'name' => (a, b) => name(a).compareTo(name(b)),
+      'largest' => (a, b) => size(b).compareTo(size(a)),
+      'smallest' => (a, b) => size(a).compareTo(size(b)),
+      'type' => (a, b) {
+        final k = kindOf(a).index.compareTo(kindOf(b).index);
+        return k != 0 ? k : time(b).compareTo(time(a));
+      },
+      _ => (a, b) => time(b).compareTo(time(a)),
+    });
+    return out;
+  }
+
+  /// Pictures open in the built-in viewer; everything else in another app.
+  void _open(Map<String, dynamic> d, List<Map<String, dynamic>> shown) {
+    final mime = d['mime'] as String? ?? '';
+    final pictures = shown
+        .where((x) => x['status'] == 'done' && (x['mime'] as String? ?? '').startsWith('image/') && x['path'] != null)
+        .toList();
+    final i = pictures.indexWhere((x) => x['id'] == d['id']);
+    if (mime.startsWith('image/') && i >= 0) {
+      Navigator.of(context).push(PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (_, a1, a2) => FadeTransition(
+          opacity: a1,
+          child: ImageViewer(
+            items: [
+              for (final p in pictures)
+                ViewerItem(id: p['id'] as String, name: p['name'] as String? ?? '', file: File(p['path'] as String)),
+            ],
+            initial: i,
+            onShare: (id) => _act('downloadShare', id),
+            onOpenElsewhere: (id) => _act('downloadOpen', id),
+            onDelete: (id) => _act('downloadDelete', id),
+          ),
+        ),
+      ));
+    } else {
+      _act('downloadOpen', d['id'] as String);
+    }
+  }
+
   Future<void> _act(String method, String id) async {
     await Scope.of(context).browser.native.call<void>(method, {'id': id});
     if (method == 'downloadDelete' || method == 'downloadCancel') {
@@ -85,7 +184,10 @@ class _DownloadsSheetState extends State<DownloadsSheet> {
   Widget build(BuildContext context) {
     final running = _items.where((d) => d['status'] == 'running').toList();
     final finished = _items.where((d) => d['status'] != 'running').toList();
-    final shown = _kind == _Kind.all ? finished : finished.where((d) => kindOf(d) == _kind).toList();
+    final settings = Scope.of(context).settings;
+    final sort = _sorts.containsKey(settings.downloadSort) ? settings.downloadSort : 'newest';
+    final grid = settings.downloadGrid;
+    final shown = _sorted(_kind == _Kind.all ? finished : finished.where((d) => kindOf(d) == _kind).toList(), sort);
     final totalBytes = finished
         .where((d) => d['status'] == 'done')
         .fold<num>(0, (sum, d) => sum + ((d['total'] as num?) ?? 0));
@@ -108,23 +210,35 @@ class _DownloadsSheetState extends State<DownloadsSheet> {
                     width: 44,
                     height: 44,
                     decoration: const BoxDecoration(gradient: AppTheme.brandGradient, shape: BoxShape.circle),
-                    child: const Icon(Icons.folder_rounded, color: Colors.white),
+                    child: const Icon(Icons.download_rounded, color: Colors.white),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Files', style: text.titleLarge),
+                        Text('Downloads', style: text.titleLarge),
                         Text(
                           finished.isEmpty
-                              ? 'Downloads and files you drop here'
+                              ? 'Saved files and anything you drop here'
                               : '${finished.length} ${finished.length == 1 ? 'file' : 'files'} · ${fileSize(totalBytes)}',
                           style: text.bodySmall?.copyWith(color: context.colors.onSurfaceVariant),
                         ),
                       ],
                     ),
                   ),
+                  if (finished.isNotEmpty) ...[
+                    IconButton(
+                      tooltip: 'Sort',
+                      onPressed: () => _pickSort(sort),
+                      icon: const Icon(Icons.sort_rounded),
+                    ),
+                    IconButton(
+                      tooltip: grid ? 'Show as list' : 'Show as grid',
+                      onPressed: () => settings.update((s) => s.downloadGrid = !s.downloadGrid),
+                      icon: Icon(grid ? Icons.view_list_rounded : Icons.grid_view_rounded),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -137,6 +251,14 @@ class _DownloadsSheetState extends State<DownloadsSheet> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ActionChip(
+                        avatar: Icon(_sorts[sort]!.$2, size: 18),
+                        label: Text(_sorts[sort]!.$1),
+                        onPressed: () => _pickSort(sort),
+                      ),
+                    ),
                     for (final k in _Kind.values)
                       if (k == _Kind.all || counts[k]! > 0)
                         Padding(
@@ -162,13 +284,25 @@ class _DownloadsSheetState extends State<DownloadsSheet> {
                   children: [
                     Icon(Icons.download_for_offline_outlined, size: 56, color: context.colors.outline),
                     const SizedBox(height: 12),
-                    Text('No files yet', style: text.titleMedium),
+                    Text('Nothing downloaded yet', style: text.titleMedium),
                     const SizedBox(height: 4),
                     Text(
-                      'Downloads and pictures you drop on secur-ify show up here',
+                      'Files you download, or drop on secur-ify, land here',
                       style: text.bodySmall?.copyWith(color: context.colors.onSurfaceVariant),
                     ),
                   ],
+                ),
+              ),
+            )
+          else if (!grid)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+              sliver: SliverList.builder(
+                itemCount: shown.length,
+                itemBuilder: (context, i) => _FileRow(
+                  d: shown[i],
+                  onOpen: () => _open(shown[i], shown),
+                  onAction: _act,
                 ),
               ),
             )
@@ -183,7 +317,7 @@ class _DownloadsSheetState extends State<DownloadsSheet> {
                   childAspectRatio: 0.78,
                 ),
                 delegate: SliverChildBuilderDelegate(
-                  (context, i) => _FileCard(d: shown[i], onAction: _act),
+                  (context, i) => _FileCard(d: shown[i], onOpen: () => _open(shown[i], shown), onAction: _act),
                   childCount: shown.length,
                 ),
               ),
@@ -251,9 +385,10 @@ String _ext(String name) {
 }
 
 class _FileCard extends StatelessWidget {
-  const _FileCard({required this.d, required this.onAction});
+  const _FileCard({required this.d, required this.onOpen, required this.onAction});
 
   final Map<String, dynamic> d;
+  final VoidCallback onOpen;
   final Future<void> Function(String method, String id) onAction;
 
   @override
@@ -274,7 +409,7 @@ class _FileCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: done ? () => onAction('downloadOpen', id) : null,
+          onTap: done ? onOpen : null,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -317,7 +452,7 @@ class _FileCard extends StatelessWidget {
                         ),
                         onSelected: (v) => onAction(v, id),
                         itemBuilder: (_) => [
-                          if (done) const PopupMenuItem(value: 'downloadOpen', child: Text('Open')),
+                          if (done) const PopupMenuItem(value: 'downloadOpen', child: Text('Open in another app')),
                           if (done) const PopupMenuItem(value: 'downloadShare', child: Text('Share')),
                           const PopupMenuItem(value: 'downloadDelete', child: Text('Delete')),
                         ],
@@ -346,6 +481,59 @@ class _FileCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One file as a list row: preview, name, size and age, and a menu.
+class _FileRow extends StatelessWidget {
+  const _FileRow({required this.d, required this.onOpen, required this.onAction});
+
+  final Map<String, dynamic> d;
+  final VoidCallback onOpen;
+  final Future<void> Function(String method, String id) onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = d['id'] as String;
+    final name = d['name'] as String? ?? id;
+    final mime = d['mime'] as String? ?? '';
+    final status = d['status'] as String? ?? 'done';
+    final done = status == 'done';
+    final native = Scope.of(context).browser.native;
+    final text = Theme.of(context).textTheme;
+    final info = done
+        ? '${_ext(name)} · ${fileSize((d['total'] as num?) ?? 0)} · ${_ago(d['time'] as num?)}'
+        : (status == 'failed' ? 'Failed' : 'Cancelled');
+    return GestureDetector(
+      onLongPressStart: done ? (_) => native.call<bool>('downloadDrag', {'id': id}) : null,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        onTap: done ? onOpen : null,
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: 52,
+            height: 52,
+            child: FileThumb(native: native, id: id, name: name, mime: mime, enabled: done, total: (d['total'] as num?) ?? 0),
+          ),
+        ),
+        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          info,
+          maxLines: 1,
+          style: text.bodySmall?.copyWith(color: done ? context.colors.onSurfaceVariant : context.colors.error),
+        ),
+        trailing: PopupMenuButton<String>(
+          onSelected: (v) => onAction(v, id),
+          itemBuilder: (_) => [
+            if (done) const PopupMenuItem(value: 'downloadOpen', child: Text('Open in another app')),
+            if (done) const PopupMenuItem(value: 'downloadShare', child: Text('Share')),
+            const PopupMenuItem(value: 'downloadDelete', child: Text('Delete')),
+          ],
         ),
       ),
     );

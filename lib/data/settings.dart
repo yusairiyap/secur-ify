@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,6 +22,18 @@ class Settings extends ChangeNotifier {
   bool highRefresh = true; // ask the screen for its fastest refresh rate (90/120 Hz)
   bool newTabsSecure = false;
   bool history = true;
+  bool bottomBar = false; // phones: Back, Home, New tab, tabs and Menu in a bar at the bottom
+  bool swipeTabs = true; // swipe the address bar sideways to change tab
+
+  // Menu
+  List<String> menuOrder = const []; // ids in the user's order; empty means the default
+  Set<String> menuHidden = const {};
+  Map<String, String> menuLabels = const {};
+  bool menuHintSeen = false;
+
+  // Downloads
+  String downloadSort = 'newest'; // newest, oldest, name, largest, smallest
+  bool downloadGrid = true;
 
   // Network (whole app)
   String networkMode = 'direct'; // direct, tor, socks, http
@@ -99,6 +113,17 @@ class Settings extends ChangeNotifier {
     liveResize = sp.getBool('liveResize') ?? liveResize;
     fastPages = sp.getBool('fastPages') ?? fastPages;
     highRefresh = sp.getBool('highRefresh') ?? highRefresh;
+    bottomBar = sp.getBool('bottomBar') ?? bottomBar;
+    swipeTabs = sp.getBool('swipeTabs') ?? swipeTabs;
+    menuOrder = sp.getStringList('menuOrder') ?? menuOrder;
+    menuHidden = (sp.getStringList('menuHidden') ?? const <String>[]).toSet();
+    try {
+      final raw = sp.getString('menuLabels');
+      if (raw != null) menuLabels = Map<String, String>.from(jsonDecode(raw) as Map);
+    } catch (_) {}
+    menuHintSeen = sp.getBool('menuHintSeen') ?? menuHintSeen;
+    downloadSort = sp.getString('downloadSort') ?? downloadSort;
+    downloadGrid = sp.getBool('downloadGrid') ?? downloadGrid;
     torPerTab = sp.getBool('torPerTab') ?? torPerTab;
     newTabsSecure = sp.getBool('newTabsSecure') ?? newTabsSecure;
     history = sp.getBool('history') ?? history;
@@ -156,6 +181,14 @@ class Settings extends ChangeNotifier {
     sp.setBool('liveResize', liveResize);
     sp.setBool('fastPages', fastPages);
     sp.setBool('highRefresh', highRefresh);
+    sp.setBool('bottomBar', bottomBar);
+    sp.setBool('swipeTabs', swipeTabs);
+    sp.setStringList('menuOrder', menuOrder);
+    sp.setStringList('menuHidden', menuHidden.toList());
+    sp.setString('menuLabels', jsonEncode(menuLabels));
+    sp.setBool('menuHintSeen', menuHintSeen);
+    sp.setString('downloadSort', downloadSort);
+    sp.setBool('downloadGrid', downloadGrid);
     sp.setBool('torPerTab', torPerTab);
     sp.setBool('newTabsSecure', newTabsSecure);
     sp.setBool('history', history);

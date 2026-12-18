@@ -15,7 +15,7 @@ import kotlin.concurrent.thread
  * Pictures and files dragged in from another app onto a page. The page gets
  * them the way a desktop browser gives them: a drop event with the files in
  * it, or straight into the file box under your finger. If the page takes
- * neither, the files are saved to Files instead. Text and links are left to
+ * neither, the files are saved to Downloads instead. Text and links are left to
  * the WebView itself.
  */
 class PageDrop(private val host: BrowserHost, private val webView: WebView) {
@@ -120,7 +120,7 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
                 if (r == "page" || r == "input") {
                     permissions?.release()
                 } else {
-                    saveToFiles(files, permissions, "This page doesn't take dropped files, so I saved")
+                    saveToFiles(files, permissions, "This page doesn't take dropped files. Saved")
                 }
             }
         }, 150)
@@ -132,7 +132,7 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
             permissions?.release()
             if (names.isEmpty()) return@thread
             val what = if (names.size == 1) names[0] else "${names.size} files"
-            host.emitGlobal("toast", mapOf("text" to "$lead $what to Files"))
+            host.emitGlobal("toast", mapOf("text" to "$lead $what to Downloads"))
         }
     }
 

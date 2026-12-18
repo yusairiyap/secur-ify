@@ -55,6 +55,7 @@ class Downloads(private val host: BrowserHost) {
             "total" to total, "received" to received, "status" to status,
             "time" to (file.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()),
             "phone" to phoneCopy,
+            "path" to file.absolutePath,
         )
     }
 

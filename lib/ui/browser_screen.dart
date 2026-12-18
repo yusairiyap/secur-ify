@@ -230,7 +230,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       _browser.newTab(url: texts.first.trim(), secure: tab.secure, pane: pane);
     }
     if (files.isNotEmpty) {
-      context.toast(files.length == 1 ? 'Saved ${files.first} to Files' : 'Saved ${files.length} files to Files');
+      context.toast(files.length == 1 ? 'Saved ${files.first} to Downloads' : 'Saved ${files.length} files to Downloads');
     }
   }
 

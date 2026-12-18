@@ -74,12 +74,12 @@ class Layouts {
     }
   }
 
-  /// Splits pane [target], putting [newId] after it along [axis]. Returns the new root.
-  static LayoutNode split(LayoutNode root, String target, String newId, Axis axis) {
+  /// Splits pane [target], putting [newId] after it along [axis] (or before
+  /// it, when [before] is true). Returns the new root.
+  static LayoutNode split(LayoutNode root, String target, String newId, Axis axis, {bool before = false}) {
+    List<LayoutNode> pair(LayoutNode a) => before ? [PaneNode(newId), a] : [a, PaneNode(newId)];
     if (root is PaneNode) {
-      return root.id == target
-          ? SplitNode(axis, [root, PaneNode(newId)])
-          : root;
+      return root.id == target ? SplitNode(axis, pair(root)) : root;
     }
     final node = root as SplitNode;
     for (var i = 0; i < node.children.length; i++) {
@@ -88,15 +88,15 @@ class Layouts {
         if (node.axis == axis) {
           final half = node.weights[i] / 2;
           node.weights[i] = half;
-          node.children.insert(i + 1, PaneNode(newId));
-          node.weights.insert(i + 1, half);
+          node.children.insert(before ? i : i + 1, PaneNode(newId));
+          node.weights.insert(before ? i : i + 1, half);
         } else {
-          node.children[i] = SplitNode(axis, [child, PaneNode(newId)]);
+          node.children[i] = SplitNode(axis, pair(child));
         }
         return root;
       }
       if (child.panes.contains(target)) {
-        node.children[i] = split(child, target, newId, axis);
+        node.children[i] = split(child, target, newId, axis, before: before);
         return root;
       }
     }
