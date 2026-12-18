@@ -150,6 +150,8 @@ private fun OverlayScope.SplitPicker(paneId: String, moving: BrowserTab?) {
             .padding(12.dp),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            val fullW = maxWidth
+            val fullH = maxHeight
             val band = (maxHeight * 0.18f).coerceIn(80.dp, 150.dp)
             val side = (maxWidth * 0.2f).coerceIn(76.dp, 180.dp)
             val gap = 10.dp
@@ -181,8 +183,8 @@ private fun OverlayScope.SplitPicker(paneId: String, moving: BrowserTab?) {
                 Modifier.align(Alignment.Center).padding(horizontal = if (canSplit) side + gap else 0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val availW = maxWidth - (if (canSplit) (side + gap) * 2 else 0.dp) - 16.dp
-                val availH = (if (canSplit) middle else maxHeight) * 0.62f
+                val availW = fullW - (if (canSplit) (side + gap) * 2 else 0.dp) - 16.dp
+                val availH = (if (canSplit) middle else fullH) * 0.62f
                 var mapW = availW
                 var mapH = mapW / ratio
                 if (mapH > availH) { mapH = availH; mapW = mapH * ratio }

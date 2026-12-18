@@ -81,29 +81,13 @@ fun MenuEditGrid(onDone: () -> Unit) {
     val items = MenuItems.ordered(settings.menuOrder)
     val shown = items.filter { it.id !in settings.menuHidden }
     val hidden = items.filter { it.id in settings.menuHidden }
-    // Each tile's resting place, in screen pixels. Kept as state so a lifted
-    // tile is redrawn the moment its resting place changes.
+    // Each tile's resting place, in screen pixels.
     val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
-    var dragging by remember { mutableStateOf<String?>(null) }
-    var pointer by remember { mutableStateOf(Offset.Zero) }
-    // Where the finger held the tile, from its centre, so it doesn't jump.
-    var grab by remember { mutableStateOf(Offset.Zero) }
-    var lastOver by remember { mutableStateOf<String?>(null) }
+    val reorder = remember { Reorder() }
+    val dragging = reorder.dragging
+    val pointer = reorder.pointer
     val gridAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
-    val settle = remember { androidx.compose.animation.core.Animatable(Offset.Zero, Offset.VectorConverter) }
-    var settling by remember { mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-
-    fun moveTo(id: String, target: String) {
-        val ids = MenuItems.ordered(settings.menuOrder).map { it.id }.toMutableList()
-        val from = ids.indexOf(id)
-        val to = ids.indexOf(target)
-        if (from < 0 || to < 0 || from == to) return
-        ids.removeAt(from)
-        ids.add(to, id)
-        settings.update { menuOrder = ids }
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    }
 
     fun setHidden(id: String, hide: Boolean) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -114,61 +98,39 @@ fun MenuEditGrid(onDone: () -> Unit) {
     var hideZone by remember { mutableStateOf(Rect.Zero) }
     val overHide = dragging != null && hideZone.contains(pointer)
 
-    // Anywhere over the grid counts, gaps and the empty end of the last row
-    // included: the nearest tile is the one to swap with.
-    fun tileAt(p: Offset): String? {
-        val grid = gridAt[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: return null
-        if (!grid.inflate(24f).contains(p)) return null
-        return bounds.entries.filter { it.key !in settings.menuHidden }
-            .minByOrNull { (it.value.center - p).getDistanceSquared() }?.key
-    }
+    fun gridRect(): Rect? = gridAt[0]?.takeIf { it.isAttached }?.boundsInRoot()
 
     fun lift(at: Offset) {
         val root = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: return
-        val id = tileAt(root) ?: return
-        val b = bounds[id] ?: return
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        scope.launch { settle.snapTo(Offset.Zero) }
-        settling = null
-        grab = root - b.center
-        pointer = root
-        lastOver = null
-        dragging = id
+        val order = MenuItems.ordered(settings.menuOrder).map { it.id }.filter { it !in settings.menuHidden }
+        // The tile under the finger, or failing that the nearest one.
+        val id = order.firstOrNull { bounds[it]?.contains(root) == true }
+            ?: order.minByOrNull { bounds[it]?.let { b -> (b.center - root).getDistanceSquared() } ?: Float.MAX_VALUE }
+            ?: return
+        if (reorder.start(order, bounds, id, root)) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
     fun follow(at: Offset) {
-        val id = dragging ?: return
         val root = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: return
-        pointer = root
-        // Swap with the tile under the finger, once per tile, so a swap can't flip back
-        // before the tiles have moved.
-        val over = tileAt(root)
-        if (over == null || over == id) {
-            lastOver = null
-        } else if (over != lastOver) {
-            lastOver = over
-            moveTo(id, over)
-        }
+        if (reorder.move(root, gridRect())) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
     fun drop() {
-        val id = dragging ?: return
-        val b = bounds[id]
-        val hide = hideZone.contains(pointer)
-        dragging = null
-        lastOver = null
-        if (hide) {
+        val id = reorder.dragging ?: return
+        if (hideZone.contains(reorder.pointer)) {
+            reorder.cancel()
             setHidden(id, true)
             return
         }
-        if (b == null) return
-        // Glides from under the finger into its new place.
-        val from = pointer - grab - b.center
-        settling = id
         scope.launch {
-            settle.snapTo(from)
-            settle.animateTo(Offset.Zero, androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f))
-            if (settling == id) settling = null
+            reorder.drop { _, to ->
+                val all = MenuItems.ordered(settings.menuOrder).map { it.id }
+                val visible = all.filter { it !in settings.menuHidden }.toMutableList()
+                visible.remove(id)
+                visible.add(to.coerceIn(0, visible.size), id)
+                val all2 = visible + all.filter { it in settings.menuHidden }
+                settings.update { menuOrder = all2 }
+            }
         }
     }
 
@@ -192,7 +154,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { lift(it) },
                             onDrag = { change, _ ->
-                                if (dragging != null) {
+                                if (reorder.busy) {
                                     change.consume()
                                     follow(change.position)
                                 }
@@ -205,27 +167,19 @@ fun MenuEditGrid(onDone: () -> Unit) {
                 shown.forEach { d -> androidx.compose.runtime.key(d.id) {
                     val label = settings.menuLabels[d.id] ?: d.label
                     val lifted = dragging == d.id
-                    val landing = settling == d.id
-                    val scale by animateFloatAsState(if (lifted) 1.12f else 1f, tween(160), label = "s")
+                    val shift by rememberShift(reorder, d.id)
+                    val scale by animateFloatAsState(if (lifted && !reorder.landing) 1.12f else 1f, tween(160), label = "s")
                     Box(
                         Modifier
                             .width(w)
-                            .zIndex(if (lifted) 5f else if (landing) 4f else 0f)
-                            .onGloballyPositioned { bounds[d.id] = it.boundsInRoot() }
-                            .animatePlacement(enabled = !lifted && !landing)
+                            .zIndex(if (lifted) 5f else 0f)
+                            .onGloballyPositioned { if (!reorder.busy) bounds[d.id] = it.boundsInRoot() }
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
-                                if (lifted) {
-                                    val b = bounds[d.id]
-                                    if (b != null) {
-                                        translationX = pointer.x - grab.x - b.center.x
-                                        translationY = pointer.y - grab.y - b.center.y
-                                    }
-                                } else if (landing) {
-                                    translationX = settle.value.x
-                                    translationY = settle.value.y
-                                }
+                                val t = if (lifted) reorder.liftedOffset() else if (reorder.busy) shift else Offset.Zero
+                                translationX = t.x
+                                translationY = t.y
                             },
                         contentAlignment = Alignment.Center,
                     ) {

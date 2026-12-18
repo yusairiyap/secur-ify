@@ -175,13 +175,6 @@ fun OverlayScope.TabSwitcher(paneId: String) {
                 }
             }
             if (model.multiPane) PaneChips(view, paneId) { view = it }
-            Text(
-                "Hold a tab to drag it into a group. Swipe sideways to close.",
-                Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
             AnimatedContent(
                 view,
                 transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },

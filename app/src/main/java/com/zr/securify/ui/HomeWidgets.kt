@@ -1,5 +1,12 @@
 package com.zr.securify.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.horizontalScroll
 import android.graphics.BitmapFactory
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
@@ -366,29 +373,68 @@ fun StatusView(tab: BrowserTab, onNaturalHeight: (Int) -> Unit = {}) {
         if (tab.secure && s.blockWebRtcSecure) add(Icons.Outlined.VideocamOff to "WebRTC off")
         if (tab.secure && s.spoofLocationSecure) add(Icons.Outlined.Place to "Location: ${s.locationName}")
     }
+    @Composable
+    fun Chip(icon: ImageVector, label: String) {
+        Row(
+            Modifier.clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, Modifier.size(14.dp), tint = cs.onSurfaceVariant)
+            Spacer(Modifier.width(5.dp))
+            Text(label, color = cs.onSurface, fontSize = 12.sp, maxLines = 1, softWrap = false)
+        }
+    }
     HomeCard {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-          // Measured without a height limit, so the home page can size the widget to fit.
-          Column(Modifier.onSizeChanged { onNaturalHeight(it.height) }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (tab.secure) Icons.Rounded.Shield else Icons.Outlined.Shield, null, Modifier.size(20.dp), tint = cs.primary)
-                Spacer(Modifier.width(8.dp))
-                Text(if (tab.secure) "Secure tab: nothing is kept" else "Protection is on", style = MaterialTheme.typography.titleSmall)
-            }
-            Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((icon, label) in chips) {
-                    Row(
-                        Modifier.clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest).padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(icon, null, Modifier.size(14.dp), tint = cs.onSurfaceVariant)
-                        Spacer(Modifier.width(5.dp))
-                        Text(label, color = cs.onSurface, fontSize = 12.sp)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            // The height the chips take when they wrap onto several lines. When the
+            // widget is made smaller than that, they go on one line that scrolls sideways.
+            var fullHeight by remember { mutableIntStateOf(0) }
+            val room = constraints.maxHeight
+            val oneLine = constraints.hasBoundedHeight && fullHeight > 0 && fullHeight > room
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), enabled = !oneLine)) {
+                Column(Modifier.onSizeChanged { if (!oneLine) { fullHeight = it.height; onNaturalHeight(it.height) } }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (tab.secure) Icons.Rounded.Shield else Icons.Outlined.Shield, null, Modifier.size(20.dp), tint = cs.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (tab.secure) "Secure tab: nothing is kept" else "Protection is on",
+                            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(if (oneLine) 8.dp else 10.dp))
+                    if (oneLine) {
+                        val scroll = rememberScrollState()
+                        val fade = with(LocalDensity.current) { 18.dp.toPx() }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    val w = size.width
+                                    val left = (scroll.value / fade).coerceIn(0f, 1f)
+                                    val right = ((scroll.maxValue - scroll.value) / fade).coerceIn(0f, 1f)
+                                    drawRect(
+                                        Brush.horizontalGradient(
+                                            0f to Color.Black.copy(alpha = 1f - left),
+                                            (fade / w).coerceAtMost(0.5f) to Color.Black,
+                                            (1f - fade / w).coerceAtLeast(0.5f) to Color.Black,
+                                            1f to Color.Black.copy(alpha = 1f - right),
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                                .horizontalScroll(scroll),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            for ((icon, label) in chips) Chip(icon, label)
+                        }
+                    } else {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for ((icon, label) in chips) Chip(icon, label)
+                        }
                     }
                 }
             }
-          }
         }
     }
 }

@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -77,22 +78,41 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * A shortcut being held and moved: where the finger is, which shortcut it is
- * over, and the drop spots at the top of the home page.
+ * A shortcut being held and moved. The grid stays still while the other
+ * shortcuts slide aside to show where it will land, and the order only
+ * changes when it's dropped. The drop spots (Edit, Remove) sit at the top of
+ * the home page.
  */
 class ShortcutDrag {
+    val reorder = Reorder()
     var link by mutableStateOf<SiteLink?>(null)
-    var finger by mutableStateOf(Offset.Zero)
     var start = Offset.Zero
-    var over by mutableStateOf<SiteLink?>(null)
     var spot by mutableStateOf<String?>(null)
-    val tiles = mutableStateMapOf<SiteLink, Rect>()
+    val tiles = HashMap<String, Rect>()
+    var grid: Rect? = null
     val spots = HashMap<String, Rect>()
+    val finger get() = reorder.pointer
 
-    fun update(p: Offset) {
-        finger = p
+    /** Where the held tile's centre is drawn right now. */
+    fun centre(): Offset? {
+        val l = link ?: return null
+        val rest = reorder.restOf(l.url) ?: return null
+        return rest.center + reorder.liftedOffset()
+    }
+
+    fun update(p: Offset): Boolean {
         spot = spots.entries.firstOrNull { it.value.contains(p) }?.key
-        over = if (spot != null) null else tiles.entries.firstOrNull { it.key != link && it.value.contains(p) }?.key
+        if (spot != null) {
+            reorder.move(p, Rect(-1e6f, -1e6f, -1e6f + 1f, -1e6f + 1f))
+            return false
+        }
+        return reorder.move(p, grid)
+    }
+
+    fun clear() {
+        reorder.cancel()
+        link = null
+        spot = null
     }
 }
 
@@ -121,49 +141,71 @@ fun ShortcutIcon(link: SiteLink, size: Dp = 30.dp) {
 fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolean, drag: ShortcutDrag) {
     val app = LocalApp.current
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val links = app.library.shortcuts
+    val reorder = drag.reorder
     Box(Modifier.verticalScroll(rememberScrollState(), enabled = !editing && drag.link == null)) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            Modifier.fillMaxWidth().onGloballyPositioned { if (!reorder.busy) drag.grid = it.boundsInRoot() },
+            horizontalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             for (link in links) androidx.compose.runtime.key(link.url) {
-                val lifted = drag.link == link
+                val lifted = drag.link?.url == link.url
+                val shift by rememberShift(reorder, link.url)
                 val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
                 fun screen(p: Offset) = at[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
                 ShortcutTile(
                     onBg, shadow, link.title, { ShortcutIcon(link) },
-                    highlight = drag.over == link,
                     modifier = Modifier
-                        .alpha(if (lifted) 0.2f else 1f)
-                        .onGloballyPositioned { drag.tiles[link] = it.boundsInRoot() }
-                        .animatePlacement()
-                        .onGloballyPositioned { at[0] = it }
+                        .onGloballyPositioned {
+                            at[0] = it
+                            if (!reorder.busy) drag.tiles[link.url] = it.boundsInRoot()
+                        }
+                        .graphicsLayer {
+                            alpha = if (lifted) 0f else 1f
+                            val t = if (reorder.busy && !lifted) shift else Offset.Zero
+                            translationX = t.x
+                            translationY = t.y
+                        }
                         .then(
-                            if (editing) Modifier else Modifier.pointerInput(link) {
+                            if (editing) Modifier else Modifier.pointerInput(link.url) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { p ->
+                                        if (reorder.busy) return@detectDragGesturesAfterLongPress
+                                        val root = screen(p)
+                                        val order = links.map { it.url }
+                                        if (!reorder.start(order, drag.tiles, link.url, root)) return@detectDragGesturesAfterLongPress
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        drag.start = screen(p)
+                                        drag.start = root
                                         drag.link = link
-                                        drag.update(drag.start)
+                                        drag.spot = null
                                     },
                                     onDrag = { change, _ ->
+                                        if (drag.link?.url != link.url || reorder.landing) return@detectDragGesturesAfterLongPress
                                         change.consume()
-                                        drag.update(screen(change.position))
+                                        if (drag.update(screen(change.position))) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
                                     onDragEnd = {
+                                        if (drag.link?.url != link.url || reorder.landing) return@detectDragGesturesAfterLongPress
                                         val moved = (drag.finger - drag.start).getDistance()
-                                        val target = drag.over
-                                        val spot = drag.spot
-                                        drag.link = null
-                                        drag.over = null
-                                        drag.spot = null
                                         when {
-                                            spot == "edit" -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.editShortcut(link) }
-                                            spot == "remove" -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.removeShortcutWithUndo(link) }
-                                            target != null -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); app.library.moveShortcut(link, target) }
-                                            moved < 14f * density -> app.showShortcutOptions(link)
+                                            drag.spot == "edit" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.editShortcut(link) }
+                                            drag.spot == "remove" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.removeShortcutWithUndo(link) }
+                                            moved < 14f * density && reorder.target == reorder.from -> { drag.clear(); app.showShortcutOptions(link) }
+                                            else -> scope.launch {
+                                                reorder.drop { f, t ->
+                                                    val list = app.library.shortcuts
+                                                    val a = list.getOrNull(f)
+                                                    val b = list.getOrNull(t)
+                                                    if (a != null && b != null) app.library.moveShortcut(a, b)
+                                                }
+                                                drag.link = null
+                                                drag.spot = null
+                                            }
                                         }
                                     },
-                                    onDragCancel = { drag.link = null; drag.over = null; drag.spot = null },
+                                    onDragCancel = { if (drag.link?.url == link.url) drag.clear() },
                                 )
                             },
                         ),
@@ -173,6 +215,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
             ShortcutTile(
                 onBg, shadow, "Add",
                 { Icon(Icons.Rounded.Add, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary) },
+                modifier = Modifier.graphicsLayer { alpha = if (reorder.busy) 0.35f else 1f },
                 onTap = if (editing) null else ({ app.editShortcut(null) }),
             )
         }
