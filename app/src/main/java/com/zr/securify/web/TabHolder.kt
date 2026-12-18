@@ -51,7 +51,9 @@ class TabHolder(
     val frame = FrameLayout(host.activity)
 
     /** Pull down at the top of a page to reload it. */
-    private val refresh = SwipeRefreshLayout(host.activity).apply {
+    private var refresh = newRefresh()
+
+    private fun newRefresh() = SwipeRefreshLayout(host.activity).apply {
         setOnRefreshListener { webView?.reload() ?: run { isRefreshing = false } }
         // Only pull when the page itself is at its top; a page that scrolls
         // gets the gesture for its own scrolling.
@@ -371,6 +373,12 @@ class TabHolder(
             it.destroy()
         }
         webView = null
+        // The pull-to-refresh layout remembers its first page for good, so a new
+        // page put in the old one never gets a size and shows white. Start a new one.
+        frame.removeView(refresh)
+        refresh = newRefresh()
+        frame.addView(refresh, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        applyLivePrefs()
     }
 
     fun navState(): Map<String, Any?> {
@@ -573,7 +581,20 @@ class TabHolder(
               var bridge = window.__sfdl; if (!bridge) return;
               try { delete window.__sfdl; } catch (e) {}
               function send(url, name) { try { bridge.postMessage(JSON.stringify({url: url, name: name || ''})); } catch (e) {} }
-              function want(a) { return a && a.hasAttribute && a.hasAttribute('download') && a.href && /^(https?|blob|data):/i.test(a.href); }
+              var FILE = /\.(jpe?g|png|gif|webp|avif|bmp|heic|svg|mp4|webm|mov|mkv|mp3|m4a|ogg|wav|flac|pdf|zip|rar|7z|apk|docx?|xlsx?|pptx?|csv|txt)([?#]|$)/i;
+              function says(el) {
+                for (var i = 0; el && i < 4; i++, el = el.parentElement) {
+                  var t = ((el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || (el.childElementCount < 6 ? el.textContent : '') || '');
+                  if (/download/i.test(t.slice(0, 80))) return true;
+                }
+                return false;
+              }
+              // A link with a download attribute, or a "Download" button that points straight at a file.
+              function want(a) {
+                if (!a || !a.href || !/^(https?|blob|data):/i.test(a.href)) return false;
+                if (a.hasAttribute && a.hasAttribute('download')) return true;
+                return /^https?:/i.test(a.href) && FILE.test(a.href) && says(a);
+              }
               function grab(a) {
                 var href = a.href, name = a.getAttribute('download') || '';
                 if (/^blob:/i.test(href)) {
@@ -586,13 +607,27 @@ class TabHolder(
                   send(href, name);
                 }
               }
+              // Caught before the page's own handlers, so a site can't turn it into a new tab.
+              var lastPress = 0, lastSays = false;
               window.addEventListener('click', function (e) {
-                if (e.defaultPrevented || e.button !== 0) return;
+                if (e.button !== 0) return;
+                lastPress = Date.now();
+                lastSays = says(e.target);
                 var a = e.target && e.target.closest ? e.target.closest('a') : null;
                 if (!want(a)) return;
                 e.preventDefault();
+                e.stopImmediatePropagation();
                 grab(a);
-              }, false);
+              }, true);
+              // A "Download" button that opens the file in a new window: download it instead.
+              var open = window.open;
+              window.open = function (url) {
+                try {
+                  var abs = url ? new URL(url, location.href).href : '';
+                  if (abs && lastSays && Date.now() - lastPress < 1500 && FILE.test(abs)) { send(abs, ''); return null; }
+                } catch (e) {}
+                return open.apply(window, arguments);
+              };
               var click = HTMLAnchorElement.prototype.click;
               HTMLAnchorElement.prototype.click = function () {
                 if (!this.isConnected && want(this)) { grab(this); return; }

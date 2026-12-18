@@ -229,6 +229,8 @@ fun OverlayScope.DownloadsSheet() {
     fun open(d: Dl, shown: List<Dl>) {
         val pictures = shown.filter { it.status == "done" && it.mime.startsWith("image/") && it["path"] != null }
         val i = pictures.indexOfFirst { it.id == d.id }
+        // Opening a file puts the downloads panel away, so the file is in front.
+        close()
         if (d.mime.startsWith("image/") && i >= 0) {
             app.ui.launch {
                 app.showViewer(
