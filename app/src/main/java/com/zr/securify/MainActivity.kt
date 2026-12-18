@@ -37,6 +37,9 @@ class MainActivity : ComponentActivity() {
     private var host: BrowserHost? = null
     private var app: AppState? = null
 
+    /** The photo picker has to be set up before the window starts. */
+    val photos = com.zr.securify.core.Photos(this)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Diag.init(this)
         enableEdgeToEdge(

@@ -27,6 +27,9 @@ class AppState(
     val ui: Ui,
 ) {
     val drag = TabDrag(this)
+
+    /** Android's photo picker. */
+    val photos get() = (activity as com.zr.securify.MainActivity).photos
 }
 
 val LocalApp = staticCompositionLocalOf<AppState> { error("No app state") }
