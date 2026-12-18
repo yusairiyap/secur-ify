@@ -35,7 +35,8 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : ComponentActivity() {
     private var host: BrowserHost? = null
-    private var app: AppState? = null
+    internal var app: AppState? = null
+        private set
 
     /** The photo picker has to be set up before the window starts. */
     val photos = com.zr.securify.core.Photos(this)

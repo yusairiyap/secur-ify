@@ -85,3 +85,60 @@ jobs:
           name: securify-${{ github.run_number }}
           path: securify-${{ github.run_number }}.apk
           retention-days: 30
+
+  # Opens every screen on an Android emulator, and taps around the shrunk
+  # release build at random, so crashes show up here before anyone installs.
+  smoke-test:
+    name: Smoke test on an emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Release build signed with the debug key: same R8 shrinking as the real APK.
+      - name: Build test APKs
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest assembleRelease
+
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            ./gradlew --no-daemon connectedDebugAndroidTest
+            adb uninstall com.zr.securify || true
+            adb install -r app/build/outputs/apk/release/app-release.apk
+            adb logcat -c
+            adb shell monkey -p com.zr.securify --pct-syskeys 0 --pct-appswitch 0 --throttle 150 -s 42 -v 1500 > monkey.txt 2>&1 || true
+            tail -5 monkey.txt
+            adb logcat -d -b crash > crash.txt || true
+            cat crash.txt
+            if grep -q "// CRASH" monkey.txt || grep -q "com.zr.securify" crash.txt; then echo "The release build crashed during random taps"; exit 1; fi
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-${{ github.run_number }}
+          path: |
+            app/build/reports/androidTests/
+            monkey.txt
+            crash.txt
+          retention-days: 14

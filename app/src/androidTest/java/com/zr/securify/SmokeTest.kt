@@ -1,0 +1,135 @@
+package com.zr.securify
+
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.zr.securify.ui.AppState
+import com.zr.securify.ui.ViewerItem
+import com.zr.securify.ui.openDownloads
+import com.zr.securify.ui.openLibrary
+import com.zr.securify.ui.openMenu
+import com.zr.securify.ui.openSettings
+import com.zr.securify.ui.openSiteSheet
+import com.zr.securify.ui.openTabs
+import com.zr.securify.ui.showBackgroundSheet
+import com.zr.securify.ui.showLayoutSheet
+import com.zr.securify.ui.showViewer
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Opens every screen and flips every switch on a real Android system, so a
+ * crash shows up in the cloud build before anyone installs the APK.
+ */
+@RunWith(AndroidJUnit4::class)
+class SmokeTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private val app: AppState get() = rule.activity.app!!
+
+    private fun onMain(block: AppState.() -> Unit) {
+        rule.runOnUiThread { app.block() }
+        settle()
+    }
+
+    private fun settle(ms: Long = 600) {
+        rule.waitForIdle()
+        Thread.sleep(ms)
+        rule.waitForIdle()
+    }
+
+    private fun closeOverlays() = onMain { ui.closeAll() }
+
+    /** A tap that may miss (a dialog in the way, a row that moved) without failing the test. */
+    private fun tryTap(block: () -> Unit) {
+        try { block() } catch (_: AssertionError) { } catch (_: SecurityException) { }
+        settle(250)
+    }
+
+    @Test fun startsOnTheHomePage() {
+        settle(1500)
+        rule.onNodeWithContentDescription("Edit home").assertExists()
+    }
+
+    @Test fun everySettingsSwitchFlips() {
+        settle(1500)
+        val pages = listOf(
+            "Security", "Network", "Pages", "Look and search", "Toolbar, menu and panes",
+            "Speed and display", "Tabs and history", "Downloads", "Diagnostics",
+        )
+        for (page in pages) {
+            onMain { openSettings() }
+            tryTap { rule.onAllNodesWithText(page)[0].performScrollTo().performClick() }
+            val count = rule.onAllNodes(isToggleable()).fetchSemanticsNodes().size
+            for (i in 0 until count) {
+                repeat(2) {
+                    tryTap { rule.onAllNodes(isToggleable())[i].performScrollTo().performClick() }
+                }
+            }
+            closeOverlays()
+        }
+        closeOverlays()
+        onMain { openSettings() }
+        tryTap { rule.onNodeWithText("What each protection does", substring = true).performScrollTo().performClick() }
+        closeOverlays()
+    }
+
+    @Test fun tabsOpenSwitchAndClose() {
+        settle(1500)
+        onMain { repeat(3) { model.newTab() } }
+        onMain { model.newTab(secure = true) }
+        onMain { openTabs(model.focusedPane) }
+        closeOverlays()
+        onMain { openTabs(model.focusedPane, fromBottom = true) }
+        closeOverlays()
+        onMain { model.tabs.toList().drop(1).forEach { model.closeTab(it.id) } }
+        assertTrue(app.model.tabs.isNotEmpty())
+        onMain { model.closeTab(model.tabs.first().id) }
+        assertTrue(app.model.tabs.isNotEmpty())
+    }
+
+    @Test fun menusAndSheetsOpen() {
+        settle(1500)
+        val sheets: List<AppState.() -> Unit> = listOf(
+            { openMenu(model.focusedPane) },
+            { openLibrary(model.focusedTab, 0) },
+            { openLibrary(model.focusedTab, 1) },
+            { openDownloads() },
+            { openSiteSheet(model.focusedTab) },
+            { showLayoutSheet() },
+            { showBackgroundSheet() },
+            { ui.launch { showViewer(listOf(ViewerItem("x", "missing.jpg", path = "/nothing/here.jpg")), 0, {}, {}, null) } },
+        )
+        for (open in sheets) {
+            onMain(open)
+            closeOverlays()
+        }
+    }
+
+    @Test fun homeEditingAddsWidgets() {
+        settle(1500)
+        tryTap { rule.onNodeWithContentDescription("Edit home").performClick() }
+        for (widget in listOf("Clock", "Note", "Bookmarks")) {
+            tryTap { rule.onNodeWithText("Add widget").performClick() }
+            tryTap { rule.onAllNodesWithText(widget)[0].performScrollTo().performClick() }
+            closeOverlays()
+        }
+        tryTap { rule.onNodeWithText("Done").performClick() }
+        onMain { settings.update { homeLayout = "" } }
+    }
+
+    @Test fun pageLoads() {
+        settle(1500)
+        onMain { model.navigate(model.focusedTab, "example.com") }
+        settle(4000)
+        onMain { model.newTab(secure = true, url = "https://example.com") }
+        settle(4000)
+    }
+}
