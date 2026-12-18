@@ -241,8 +241,8 @@ private fun OverlayScope.LinkGrid(links: List<SiteLink>, grid: Boolean, byDay: B
                 val open = { close(link.url) }
                 val newTab = { close(); app.model.newTab(url = link.url); Unit }
                 Box(Modifier.animateItem()) {
-                    if (grid) PageCard(link, byDay, open, newTab) { onRemove(link) }
-                    else PageRow(link, byDay, open, newTab) { onRemove(link) }
+                    if (grid) PageCard(link, byDay, open, newTab, onRemove = { onRemove(link) })
+                    else PageRow(link, byDay, open, newTab, onRemove = { onRemove(link) })
                 }
             }
         }
