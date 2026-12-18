@@ -58,9 +58,82 @@ String _summary(SettingsPage p, Settings s, BrowserModel b) => switch (p) {
   },
 };
 
-/// The settings home: one row per category.
-class SettingsScreen extends StatelessWidget {
+/// What the settings home can open: a category, or the privacy guide.
+const _about = 'about';
+
+Widget _screenFor(Object target) => switch (target) {
+  SettingsPage.diagnostics => const DiagnosticsScreen(),
+  final SettingsPage page => SettingsPageScreen(page: page),
+  _ => const PrivacyInfoScreen(),
+};
+
+/// The settings home: one row per category. On a wide screen the list stays
+/// on the left and the chosen category opens beside it.
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  /// Wide enough for the list and a category side by side.
+  static bool twoPane(BuildContext context) => MediaQuery.sizeOf(context).width >= 720;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  Object _open = SettingsPage.values.first;
+
+  void _show(Object target) {
+    if (SettingsScreen.twoPane(context)) {
+      if (target != _open) setState(() => _open = target);
+      return;
+    }
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _screenFor(target)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!SettingsScreen.twoPane(context)) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Settings')),
+        body: _SettingsList(selected: null, onOpen: _show),
+      );
+    }
+    final width = MediaQuery.sizeOf(context).width;
+    final c = context.colors;
+    return Scaffold(
+      body: Row(
+        children: [
+          SizedBox(
+            width: (width * 0.38).clamp(300.0, 400.0),
+            child: Scaffold(
+              appBar: AppBar(title: const Text('Settings')),
+              body: _SettingsList(selected: _open, onOpen: _show),
+            ),
+          ),
+          VerticalDivider(width: 1, thickness: 1, color: c.outlineVariant),
+          Expanded(
+            child: ClipRect(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: Navigator(
+                  key: ValueKey(_open),
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => _screenFor(_open)),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsList extends StatelessWidget {
+  const _SettingsList({required this.selected, required this.onOpen});
+
+  /// The open category when it shows beside the list, otherwise null.
+  final Object? selected;
+  final void Function(Object target) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -69,75 +142,89 @@ class SettingsScreen extends StatelessWidget {
     final browser = scope.browser;
     final text = Theme.of(context).textTheme;
     final c = context.colors;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([s, browser, Diagnostics.instance]),
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Material(
-                color: c.primaryContainer,
-                borderRadius: BorderRadius.circular(28),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(builder: (_) => const PrivacyInfoScreen()),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Row(
-                      children: [
-                        const BrandMark(size: 52),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('secur-ify', style: text.titleLarge?.copyWith(color: c.onPrimaryContainer)),
-                              const SizedBox(height: 2),
-                              Text(
-                                'What each protection does, and what it can\'t do',
-                                style: text.bodyMedium?.copyWith(color: c.onPrimaryContainer.withValues(alpha: 0.8)),
-                              ),
-                            ],
-                          ),
+    final side = selected != null;
+    return ListenableBuilder(
+      listenable: Listenable.merge([s, browser, Diagnostics.instance]),
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Material(
+              color: selected == _about ? c.primary.withValues(alpha: 0.22) : c.primaryContainer,
+              borderRadius: BorderRadius.circular(28),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => onOpen(_about),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
+                    children: [
+                      BrandMark(size: side ? 44 : 52),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('secur-ify', style: text.titleLarge?.copyWith(color: c.onPrimaryContainer)),
+                            const SizedBox(height: 2),
+                            Text(
+                              'What each protection does, and what it can\'t do',
+                              style: text.bodyMedium?.copyWith(color: c.onPrimaryContainer.withValues(alpha: 0.8)),
+                            ),
+                          ],
                         ),
-                        Icon(Icons.chevron_right_rounded, color: c.onPrimaryContainer),
-                      ],
-                    ),
+                      ),
+                      if (!side) Icon(Icons.chevron_right_rounded, color: c.onPrimaryContainer),
+                    ],
                   ),
                 ),
               ),
             ),
-            SettingsGroup(
-              children: [
-                for (final page in SettingsPage.values)
-                  _CategoryTile(page: page, summary: _summary(page, s, browser)),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Center(child: Text('secur-ify 1.0', style: text.labelSmall?.copyWith(color: c.outline))),
-          ],
-        ),
+          ),
+          SettingsGroup(
+            children: [
+              for (final page in SettingsPage.values)
+                _CategoryTile(
+                  page: page,
+                  summary: _summary(page, s, browser),
+                  selected: selected == page,
+                  showArrow: !side,
+                  onTap: () => onOpen(page),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Center(child: Text('secur-ify 1.0', style: text.labelSmall?.copyWith(color: c.outline))),
+        ],
       ),
     );
   }
 }
 
 class _CategoryTile extends StatelessWidget {
-  const _CategoryTile({required this.page, required this.summary});
+  const _CategoryTile({
+    required this.page,
+    required this.summary,
+    required this.selected,
+    required this.showArrow,
+    required this.onTap,
+  });
 
   final SettingsPage page;
   final String summary;
+  final bool selected;
+  final bool showArrow;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final look = _lookOf(page);
+    final c = context.colors;
     return ListTile(
+      selected: selected,
+      selectedColor: c.onSurface,
+      selectedTileColor: look.color.withValues(alpha: 0.16),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       leading: Container(
         width: 42,
@@ -145,15 +232,10 @@ class _CategoryTile extends StatelessWidget {
         decoration: BoxDecoration(color: look.color, shape: BoxShape.circle),
         child: Icon(look.icon, color: Colors.white, size: 22),
       ),
-      title: Text(look.title),
+      title: Text(look.title, style: selected ? const TextStyle(fontWeight: FontWeight.w700) : null),
       subtitle: Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => page == SettingsPage.diagnostics ? const DiagnosticsScreen() : SettingsPageScreen(page: page),
-        ),
-      ),
+      trailing: showArrow ? const Icon(Icons.chevron_right_rounded) : null,
+      onTap: onTap,
     );
   }
 }

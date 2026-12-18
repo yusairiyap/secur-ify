@@ -269,28 +269,7 @@ class _AddressPill extends StatelessWidget {
                   ),
                 ),
               ),
-              if (tab.blocked > 0 && !home)
-                Tooltip(
-                  message: '${tab.blocked} trackers blocked on this page',
-                  child: Container(
-                    margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppTheme.secondary.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '${tab.blocked}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.secondary,
-                      ),
-                    ),
-                  ),
-                )
-              else
-                const SizedBox(width: 8),
+              const SizedBox(width: 8),
             ],
           ),
         ),

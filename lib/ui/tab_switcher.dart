@@ -47,7 +47,7 @@ class _TabSwitcherState extends State<TabSwitcher> {
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  'Hold a tab to move it or group it. Swipe it sideways to close it.',
+                  'Hold a tab to drag it into a group. Swipe sideways to close.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.onSurfaceVariant),
                 ),
               ),
@@ -111,35 +111,88 @@ class _NewTabButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            FloatingActionButton.extended(
-              heroTag: 'newTab',
-              onPressed: () {
-                browser.newTab(secure: false, pane: paneId);
-                Navigator.pop(context);
-              },
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('New tab'),
+    final c = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [c.surface.withValues(alpha: 0), c.surface.withValues(alpha: 0.95), c.surface],
+          stops: const [0, 0.35, 1],
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 28, 16, 12),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                      onPressed: () {
+                        browser.newTab(secure: false, pane: paneId);
+                        Navigator.pop(context);
+                      },
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('New tab'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                        backgroundColor: AppTheme.deep,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () {
+                        browser.newTab(secure: true, pane: paneId);
+                        Navigator.pop(context);
+                      },
+                      icon: const Icon(Icons.shield_rounded),
+                      label: const Text('Secure tab'),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(width: 12),
-            FloatingActionButton.extended(
-              heroTag: 'newSecure',
-              backgroundColor: AppTheme.deep,
-              foregroundColor: Colors.white,
-              onPressed: () {
-                browser.newTab(secure: true, pane: paneId);
-                Navigator.pop(context);
-              },
-              icon: const Icon(Icons.shield_rounded),
-              label: const Text('Secure tab'),
-            ),
-          ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small icon button that fits in a card or group header without taking
+/// the room a full-size button needs.
+class _MiniButton extends StatelessWidget {
+  const _MiniButton({required this.icon, required this.tooltip, required this.onTap, this.size = 18, this.turns = 0});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final double size;
+  final double turns;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 18,
+        child: SizedBox(
+          width: 32,
+          height: 40,
+          child: AnimatedRotation(
+            turns: turns,
+            duration: const Duration(milliseconds: 180),
+            child: Icon(icon, size: size, color: context.colors.onSurfaceVariant),
+          ),
         ),
       ),
     );
@@ -274,7 +327,7 @@ class _TabGridState extends State<_TabGrid> {
 
   static const _gap = 12.0;
   static const _side = 12.0;
-  static const _header = 48.0;
+  static const _header = 52.0;
 
   void _close(String id) {
     if (!_closing.add(id)) return;
@@ -335,7 +388,7 @@ class _TabGridState extends State<_TabGrid> {
               seg++;
               bandTop = y;
               bandGroup = group;
-              headers.add((group, '${group.id}-$seg', Rect.fromLTWH(_side, y + 4, fullW - _side * 2, _header - 8)));
+              headers.add((group, '${group.id}-$seg', Rect.fromLTWH(_side, y + 4, fullW - _side * 2, _header - 6)));
               y += _header;
             }
           }
@@ -572,22 +625,17 @@ class _TabCard extends StatelessWidget {
                           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.onSurface),
                         ),
                       ),
-                      IconButton(
-                        constraints: const BoxConstraints.tightFor(width: 30, height: 36),
-                        padding: EdgeInsets.zero,
-                        iconSize: 18,
+                      _MiniButton(
+                        icon: Icons.more_vert_rounded,
                         tooltip: 'More',
-                        onPressed: lifted ? null : () => showTabOptions(context, tab, paneId, onClose: onClose),
-                        icon: Icon(Icons.more_vert_rounded, color: c.onSurfaceVariant),
+                        onTap: lifted ? null : () => showTabOptions(context, tab, paneId, onClose: onClose),
                       ),
-                      IconButton(
-                        constraints: const BoxConstraints.tightFor(width: 34, height: 36),
-                        padding: EdgeInsets.zero,
-                        iconSize: 18,
+                      _MiniButton(
+                        icon: Icons.close_rounded,
                         tooltip: 'Close tab',
-                        onPressed: lifted ? null : onClose,
-                        icon: Icon(Icons.close_rounded, color: c.onSurfaceVariant),
+                        onTap: lifted ? null : onClose,
                       ),
+                      const SizedBox(width: 4),
                     ],
                   ),
                 ),
@@ -673,20 +721,36 @@ Future<void> showTabOptions(BuildContext context, BrowserTab tab, String paneId,
                 ],
               ),
             ),
-            if (browser.multiPane)
-              ListTile(
-                leading: const Icon(Icons.view_quilt_outlined),
-                title: const Text('Show in pane'),
-                subtitle: const Text('Top, bottom, left or right'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () async {
-                  Navigator.pop(sheet);
-                  final pane = await pickPane(context, tab);
-                  if (pane == null) return;
-                  browser.showTab(tab.id, pane);
-                  if (context.mounted) Navigator.pop(context);
-                },
-              ),
+            ListTile(
+              leading: const Icon(Icons.view_quilt_outlined),
+              title: const Text('Show in pane'),
+              subtitle: Text(browser.multiPane ? 'Top, bottom, left or right' : 'Split the screen, right or below'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () async {
+                Navigator.pop(sheet);
+                final pick = await pickPane(context, tab);
+                if (pick == null) return;
+                switch (pick) {
+                  case _newRight || _newBelow:
+                    browser.moveTabToNewPane(
+                      tab.id,
+                      browser.paneOfTab(tab.id) ?? paneId,
+                      pick == _newRight ? Axis.horizontal : Axis.vertical,
+                    );
+                  default:
+                    browser.showTab(tab.id, pick);
+                }
+                if (context.mounted) Navigator.pop(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.content_copy_rounded),
+              title: const Text('Duplicate tab'),
+              onTap: () {
+                browser.duplicateTab(tab.id);
+                Navigator.pop(sheet);
+              },
+            ),
             if (group != null)
               ListTile(
                 leading: Icon(Icons.output_rounded, color: group.value),
@@ -715,23 +779,6 @@ Future<void> showTabOptions(BuildContext context, BrowserTab tab, String paneId,
                 },
               ),
             ListTile(
-              leading: const Icon(Icons.content_copy_rounded),
-              title: const Text('Duplicate tab'),
-              onTap: () {
-                browser.duplicateTab(tab.id);
-                Navigator.pop(sheet);
-              },
-            ),
-            if (tab.url.startsWith('http'))
-              ListTile(
-                leading: const Icon(Icons.open_in_new_rounded),
-                title: const Text('Open in a new window'),
-                onTap: () {
-                  browser.native.call<void>('newWindow', {'url': tab.url});
-                  Navigator.pop(sheet);
-                },
-              ),
-            ListTile(
               leading: Icon(tab.secure ? Icons.shield_outlined : Icons.shield_rounded),
               title: Text(tab.secure ? 'Turn off secure mode' : 'Turn on secure mode'),
               onTap: () {
@@ -754,8 +801,12 @@ Future<void> showTabOptions(BuildContext context, BrowserTab tab, String paneId,
   );
 }
 
+const _newRight = 'new:right';
+const _newBelow = 'new:below';
+
 /// Asks which pane to show [tab] in. Panes are named by where they are on
-/// screen, with a small map of the layout beside each.
+/// screen, with a small map of the layout beside each. Two more rows split
+/// the screen to make a new pane on the right or below.
 Future<String?> pickPane(BuildContext context, BrowserTab tab) {
   final browser = Scope.of(context).browser;
   final names = Layouts.positionNames(browser.root);
@@ -792,6 +843,19 @@ Future<String?> pickPane(BuildContext context, BrowserTab tab) {
                   trailing: pane == shownIn ? Icon(Icons.check_rounded, color: c.primary) : null,
                   onTap: () => Navigator.pop(sheet, pane),
                 ),
+              if (browser.canSplit) ...[
+                const Divider(indent: 20, endIndent: 20),
+                ListTile(
+                  leading: const SizedBox(width: 44, child: Icon(Icons.vertical_split_rounded)),
+                  title: const Text('New pane on the right'),
+                  onTap: () => Navigator.pop(sheet, _newRight),
+                ),
+                ListTile(
+                  leading: const SizedBox(width: 44, child: Icon(Icons.horizontal_split_rounded)),
+                  title: const Text('New pane below'),
+                  onTap: () => Navigator.pop(sheet, _newBelow),
+                ),
+              ],
             ],
           ),
         ),
@@ -903,21 +967,31 @@ class _GroupHeader extends StatelessWidget {
                   ),
               ],
               const Spacer(),
-              IconButton(
-                visualDensity: VisualDensity.compact,
+              _MiniButton(
+                icon: Icons.add_rounded,
+                size: 20,
                 tooltip: 'New tab in this group',
-                icon: const Icon(Icons.add_rounded, size: 20),
-                onPressed: () {
+                onTap: () {
                   browser.newTabInGroup(group.id, paneId);
                   Navigator.pop(context);
                 },
               ),
-              AnimatedRotation(
+              _MiniButton(
+                icon: Icons.expand_more_rounded,
+                size: 22,
                 turns: group.collapsed ? -0.25 : 0,
-                duration: const Duration(milliseconds: 180),
-                child: Icon(Icons.expand_more_rounded, color: c.onSurfaceVariant),
+                tooltip: group.collapsed ? 'Show tabs' : 'Hide tabs',
+                onTap: () => browser.updateGroup(group.id, collapsed: !group.collapsed),
               ),
               PopupMenuButton<String>(
+                tooltip: 'Group options',
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(36, 40),
+                  fixedSize: const Size(36, 40),
+                  padding: EdgeInsets.zero,
+                ),
                 icon: Icon(Icons.more_vert_rounded, color: c.onSurfaceVariant, size: 20),
                 onSelected: (v) async {
                   switch (v) {
