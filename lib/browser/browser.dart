@@ -29,6 +29,10 @@ class BrowserModel extends ChangeNotifier {
 
   final List<BrowserTab> tabs = [];
 
+  /// Tab groups in the tab overview. Their tabs sit next to each other in [tabs].
+  final List<TabGroup> groups = [];
+  int _groupSeq = 0;
+
   /// Which tab each pane shows (pane id -> tab id).
   final Map<String, String> paneTabs = {};
 
@@ -232,6 +236,7 @@ class BrowserModel extends ChangeNotifier {
     final index = tabs.indexOf(tab);
     tabs.remove(tab);
     tab.dispose();
+    _pruneGroups();
     if (tabs.isEmpty) {
       tabs.add(BrowserTab(id: _newTabId(), secure: settings.newTabsSecure));
     }
@@ -256,6 +261,7 @@ class BrowserModel extends ChangeNotifier {
       t.dispose();
     }
     tabs.clear();
+    groups.clear();
     paneTabs.clear();
     _owner.clear();
     root = PaneNode('p1');
@@ -281,11 +287,119 @@ class BrowserModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Live reorder from the tab overview: [tabId] takes [targetId]'s place and
+  /// joins (or leaves) the group that [targetId] is in.
+  void moveTabTo(String tabId, String targetId) {
+    final tab = tabById(tabId);
+    final target = tabById(targetId);
+    if (tab == null || target == null || tab == target) return;
+    final from = tabs.indexOf(tab);
+    final to = tabs.indexOf(target);
+    final sameGroup = tab.groupId == target.groupId;
+    tabs
+      ..removeAt(from)
+      ..insert(to, tab);
+    tab.groupId = target.groupId;
+    if (!sameGroup) _pruneGroups();
+    _saveOpenTabs();
+    notifyListeners();
+  }
+
+  TabGroup? groupById(String? id) {
+    if (id == null) return null;
+    for (final g in groups) {
+      if (g.id == id) return g;
+    }
+    return null;
+  }
+
+  List<BrowserTab> tabsInGroup(String groupId) => [for (final t in tabs) if (t.groupId == groupId) t];
+
+  /// Starts a new group holding [tabId].
+  TabGroup newGroup(String tabId, {String? name}) {
+    final used = {for (final g in groups) g.color};
+    var color = 0;
+    while (used.contains(color) && color < TabGroup.colors.length - 1) {
+      color++;
+    }
+    final group = TabGroup(id: 'g${++_groupSeq}', name: name ?? 'Group ${groups.length + 1}', color: color);
+    groups.add(group);
+    addToGroup(tabId, group.id);
+    return group;
+  }
+
+  /// Puts [tabId] at the end of [groupId], next to the group's other tabs.
+  void addToGroup(String tabId, String groupId) {
+    final tab = tabById(tabId);
+    if (tab == null || groupById(groupId) == null) return;
+    tab.groupId = groupId;
+    tabs.remove(tab);
+    final last = tabs.lastIndexWhere((t) => t.groupId == groupId);
+    tabs.insert(last < 0 ? tabs.length : last + 1, tab);
+    _pruneGroups();
+    _saveOpenTabs();
+    notifyListeners();
+  }
+
+  /// Takes [tabId] out of its group; it moves just after the group.
+  void removeFromGroup(String tabId) {
+    final tab = tabById(tabId);
+    final groupId = tab?.groupId;
+    if (tab == null || groupId == null) return;
+    tab.groupId = null;
+    tabs.remove(tab);
+    final last = tabs.lastIndexWhere((t) => t.groupId == groupId);
+    tabs.insert(last < 0 ? tabs.length : last + 1, tab);
+    _pruneGroups();
+    _saveOpenTabs();
+    notifyListeners();
+  }
+
+  void updateGroup(String groupId, {String? name, int? color, bool? collapsed}) {
+    final g = groupById(groupId);
+    if (g == null) return;
+    if (name != null && name.trim().isNotEmpty) g.name = name.trim();
+    if (color != null) g.color = color;
+    if (collapsed != null) g.collapsed = collapsed;
+    notifyListeners();
+  }
+
+  /// Keeps the tabs, drops the group.
+  void ungroup(String groupId) {
+    for (final t in tabs) {
+      if (t.groupId == groupId) t.groupId = null;
+    }
+    groups.removeWhere((g) => g.id == groupId);
+    notifyListeners();
+  }
+
+  Future<void> closeGroup(String groupId) async {
+    for (final t in tabsInGroup(groupId)) {
+      await closeTab(t.id);
+    }
+    groups.removeWhere((g) => g.id == groupId);
+    notifyListeners();
+  }
+
+  /// Opens a new tab at the end of [groupId] and shows it in [pane].
+  BrowserTab newTabInGroup(String groupId, String pane) {
+    final tab = newTab(pane: pane);
+    addToGroup(tab.id, groupId);
+    return tab;
+  }
+
+  /// Drops groups with no tabs left.
+  void _pruneGroups() {
+    groups.removeWhere((g) => !tabs.any((t) => t.groupId == g.id));
+  }
+
   /// Opens a copy of [tabId] right after it, in the same mode, and shows it.
   BrowserTab? duplicateTab(String tabId) {
     final source = tabById(tabId);
     if (source == null) return null;
-    final tab = BrowserTab(id: _newTabId(), secure: source.secure)..desktop = source.desktop;
+    final tab = BrowserTab(id: _newTabId(), secure: source.secure)
+      ..desktop = source.desktop
+      ..groupId = source.groupId;
     tabs.insert(tabs.indexOf(source) + 1, tab);
     showTab(tab.id, ownerOf(source));
     if (!source.showHome && source.url.isNotEmpty) navigate(tab, source.url);
@@ -438,14 +552,25 @@ class BrowserModel extends ChangeNotifier {
     native.tab('clearFind', tab.id);
   }
 
-  /// Small pictures of the open pages for the tab switcher.
+  /// Small pictures of the open pages for the tab switcher. They're taken
+  /// side by side and each card updates when its picture arrives, so the
+  /// switcher never waits on a slow page.
   Future<void> captureThumbnails() async {
-    for (final pane in panes) {
-      final tab = tabInPane(pane);
-      if (!tab.created || tab.showHome) continue;
-      final bytes = await native.call<Uint8List>('capture', {'id': tab.id});
-      if (bytes != null) tab.thumbnail = bytes;
-    }
+    await Future.wait([
+      for (final pane in panes)
+        if (tabInPane(pane) case final tab when tab.created && !tab.showHome)
+          native
+              .call<Uint8List>('capture', {'id': tab.id})
+              .timeout(const Duration(milliseconds: 600), onTimeout: () => null)
+              .then((bytes) {
+                if (bytes != null) {
+                  tab
+                    ..thumbnail = bytes
+                    ..changed();
+                }
+              })
+              .catchError((Object _) {}),
+    ]);
   }
 
   // ---- Panes ----------------------------------------------------------------

@@ -15,6 +15,8 @@ object Prefs {
     @Volatile var darkPages = false
     @Volatile var blockPopups = true
     @Volatile var saveToPhone = true
+    @Volatile var pullToRefresh = true
+    @Volatile var accentColor = 0xFF3D7BFF.toInt()
 
     fun update(map: Map<*, *>) {
         (map["javaScript"] as? Boolean)?.let { javaScript = it }
@@ -30,6 +32,8 @@ object Prefs {
         (map["darkPages"] as? Boolean)?.let { darkPages = it }
         (map["blockPopups"] as? Boolean)?.let { blockPopups = it }
         (map["saveToPhone"] as? Boolean)?.let { saveToPhone = it }
+        (map["pullToRefresh"] as? Boolean)?.let { pullToRefresh = it }
+        (map["accentColor"] as? Number)?.let { accentColor = it.toInt() }
     }
 
     private val trackingParams = setOf(

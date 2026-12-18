@@ -309,7 +309,7 @@ class _TabFace extends StatelessWidget {
               ),
               if (tab.secure) ...[
                 const SizedBox(width: 6),
-                const Icon(Icons.shield_rounded, size: 14, color: AppTheme.teal),
+                Icon(Icons.shield_rounded, size: 14, color: AppTheme.secondary),
               ],
               const SizedBox(width: 8),
               Expanded(

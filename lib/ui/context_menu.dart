@@ -45,7 +45,7 @@ Future<void> showPageMenu(
         if (link != null) ...[
           _Quick(Icons.tab_rounded, 'New tab', () => run(() => browser.newTab(url: link, secure: tab.secure, pane: pane))),
           _Quick(Icons.shield_rounded, 'Secure tab', () => run(() => browser.newTab(url: link, secure: true, pane: pane)),
-              tint: AppTheme.teal),
+              tint: AppTheme.secondary),
           _Quick(Icons.copy_rounded, 'Copy', () => copy(link, 'Link')),
           _Quick(Icons.share_outlined, 'Share', () => run(() => browser.native.call<void>('share', {'text': link}))),
         ] else ...[

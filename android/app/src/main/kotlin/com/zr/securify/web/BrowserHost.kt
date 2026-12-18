@@ -118,6 +118,7 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
             }
             "setPrefs" -> {
                 call.arguments<Map<*, *>>()?.let { Prefs.update(it) }
+                tabs.values.forEach { it.applyLivePrefs() }
                 result.success(null)
             }
             "setNetwork" -> {

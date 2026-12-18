@@ -65,6 +65,8 @@ class BrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Reading the theme ties this mark to it, so it repaints in a new accent.
+    Theme.of(context);
     return Container(
       width: size,
       height: size,
@@ -73,7 +75,7 @@ class BrandMark extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 0.3),
         boxShadow: [
           BoxShadow(
-            color: AppTheme.blue.withValues(alpha: 0.25),
+            color: AppTheme.primary.withValues(alpha: 0.25),
             blurRadius: size * 0.4,
             offset: Offset(0, size * 0.1),
           ),

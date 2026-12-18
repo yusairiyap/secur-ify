@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/scope.dart';
@@ -16,15 +17,15 @@ enum SettingsPage { security, network, pages, look, layout, speed, tabs, downloa
 typedef _Look = ({String title, IconData icon, Color color});
 
 _Look _lookOf(SettingsPage p) => switch (p) {
-  SettingsPage.network => (title: 'Network', icon: Icons.public_rounded, color: const Color(0xFF3D7BFF)),
-  SettingsPage.security => (title: 'Security', icon: Icons.shield_rounded, color: const Color(0xFF19C2A0)),
-  SettingsPage.pages => (title: 'Pages', icon: Icons.web_rounded, color: const Color(0xFFFF8A3D)),
-  SettingsPage.look => (title: 'Look and search', icon: Icons.palette_rounded, color: const Color(0xFFB45CFF)),
-  SettingsPage.layout => (title: 'Toolbar, menu and panes', icon: Icons.space_dashboard_rounded, color: const Color(0xFF2EA8E6)),
-  SettingsPage.speed => (title: 'Speed and display', icon: Icons.speed_rounded, color: const Color(0xFFFF4F79)),
-  SettingsPage.tabs => (title: 'Tabs and history', icon: Icons.tab_rounded, color: const Color(0xFF6E7BFF)),
-  SettingsPage.downloads => (title: 'Downloads', icon: Icons.download_rounded, color: const Color(0xFF26A65B)),
-  SettingsPage.diagnostics => (title: 'Diagnostics', icon: Icons.bug_report_rounded, color: const Color(0xFF7A8091)),
+  SettingsPage.network => (title: 'Network', icon: Icons.public_rounded, color: AppTheme.primary),
+  SettingsPage.security => (title: 'Security', icon: Icons.shield_rounded, color: AppTheme.secondary),
+  SettingsPage.pages => (title: 'Pages', icon: Icons.web_rounded, color: AppTheme.tone(1)),
+  SettingsPage.look => (title: 'Look and search', icon: Icons.palette_rounded, color: AppTheme.tone(2)),
+  SettingsPage.layout => (title: 'Toolbar, menu and panes', icon: Icons.space_dashboard_rounded, color: AppTheme.tone(3)),
+  SettingsPage.speed => (title: 'Speed and display', icon: Icons.speed_rounded, color: AppTheme.tone(4)),
+  SettingsPage.tabs => (title: 'Tabs and history', icon: Icons.tab_rounded, color: AppTheme.tone(5)),
+  SettingsPage.downloads => (title: 'Downloads', icon: Icons.download_rounded, color: AppTheme.tone(6)),
+  SettingsPage.diagnostics => (title: 'Diagnostics', icon: Icons.bug_report_rounded, color: AppTheme.tone(7)),
 };
 
 String _summary(SettingsPage p, Settings s, BrowserModel b) => switch (p) {
@@ -45,7 +46,7 @@ String _summary(SettingsPage p, Settings s, BrowserModel b) => switch (p) {
     if (!s.javaScript) 'JavaScript off',
     'text ${s.textZoom}%',
   ].join(' · '),
-  SettingsPage.look => '${switch (s.themeMode) { ThemeMode.light => 'Light', ThemeMode.dark => 'Dark', _ => 'System' }} theme · ${UrlUtil.engineName(s.searchEngine)}',
+  SettingsPage.look => '${switch (s.themeMode) { ThemeMode.light => 'Light', ThemeMode.dark => 'Dark', _ => 'System' }} theme · ${AppTheme.accents[s.accent.clamp(0, AppTheme.accents.length - 1)].name} · ${UrlUtil.engineName(s.searchEngine)}',
   SettingsPage.layout => s.bottomBar ? 'Bottom navigation bar' : 'Toolbar at the top',
   SettingsPage.speed => s.highRefresh ? 'Fastest refresh rate' : 'Standard refresh rate',
   SettingsPage.tabs => [s.restoreTabs ? 'Tabs reopen' : 'Fresh start', s.history ? 'history on' : 'no history'].join(' · '),
@@ -269,7 +270,7 @@ class SettingsPageScreen extends StatelessWidget {
               ListTile(
                 leading: Icon(
                   browser.torReady ? Icons.check_circle_rounded : Icons.sync_rounded,
-                  color: browser.torReady ? AppTheme.teal : null,
+                  color: browser.torReady ? AppTheme.secondary : null,
                 ),
                 title: Text(switch (browser.torStatus) {
                   'on' => 'Connected to Tor',
@@ -407,6 +408,13 @@ class SettingsPageScreen extends StatelessWidget {
               onChanged: (v) => prefs((s) => s.blockPopups = v),
             ),
             SwitchListTile(
+              secondary: const Icon(Icons.refresh_rounded),
+              title: const Text('Pull down to refresh'),
+              subtitle: const Text('Pull down at the top of a page to reload it'),
+              value: s.pullToRefresh,
+              onChanged: (v) => prefs((s) => s.pullToRefresh = v),
+            ),
+            SwitchListTile(
               secondary: const Icon(Icons.javascript_rounded),
               title: const Text('JavaScript'),
               subtitle: const Text('Most sites need it. Applies to new tabs.'),
@@ -450,6 +458,17 @@ class SettingsPageScreen extends StatelessWidget {
                   selected: {s.themeMode},
                   showSelectedIcon: false,
                   onSelectionChanged: (v) => s.update((s) => s.themeMode = v.first),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.color_lens_outlined),
+              title: const Text('Accent colour'),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 4),
+                child: AccentPicker(
+                  selected: s.accent,
+                  onPick: (i) => prefs((s) => s.accent = i),
                 ),
               ),
             ),
@@ -849,6 +868,50 @@ class _BlocklistTileState extends State<_BlocklistTile> {
               },
             ),
       onTap: _busy ? null : _update,
+    );
+  }
+}
+
+/// Round swatches, one per accent. The app recolours as soon as one is picked.
+class AccentPicker extends StatelessWidget {
+  const AccentPicker({super.key, required this.selected, required this.onPick});
+
+  final int selected;
+  final ValueChanged<int> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Wrap(
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        for (final (i, a) in AppTheme.accents.indexed)
+          Tooltip(
+            message: a.name,
+            child: GestureDetector(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onPick(i);
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                width: 42,
+                height: 42,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: i == selected ? c.onSurface : Colors.transparent, width: 2),
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.gradientOf(a)),
+                  child: i == selected ? const Icon(Icons.check_rounded, color: Colors.white, size: 20) : null,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

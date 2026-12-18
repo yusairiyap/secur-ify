@@ -2,29 +2,78 @@ import 'package:material_ui/material_ui.dart';
 
 /// Light, calm themes. Normal tabs use soft neutral surfaces; secure tabs
 /// get a deep indigo-to-teal bar so you always know which mode you're in.
-class AppTheme {
-  static const Color blue = Color(0xFF3D7BFF);
-  static const Color teal = Color(0xFF19C2A0);
-  static const Color indigo = Color(0xFF2B2D7C);
+/// One accent choice: a main colour, a second colour for gradients and the
+/// secure-mode marks, and a deep shade for secure tab bars.
+class Accent {
+  const Accent(this.name, this.primary, this.secondary, [this._deep]);
 
-  static const LinearGradient secureGradient = LinearGradient(
-    colors: [Color(0xFF2B2D7C), Color(0xFF1F6F8B), Color(0xFF169C86)],
+  final String name;
+  final Color primary;
+  final Color secondary;
+  final Color? _deep;
+
+  Color get deep => _deep ?? Color.lerp(primary, const Color(0xFF0B0D2A), 0.6)!;
+}
+
+/// Light, calm themes in the accent the person picked. Normal tabs use soft
+/// neutral surfaces; secure tabs get a deep bar in the same accent.
+class AppTheme {
+  static const accents = <Accent>[
+    Accent('Ocean', Color(0xFF3D7BFF), Color(0xFF19C2A0), Color(0xFF2B2D7C)),
+    Accent('Violet', Color(0xFF7C5CFF), Color(0xFFE05CC4)),
+    Accent('Sunset', Color(0xFFFF6B3D), Color(0xFFFFB02E)),
+    Accent('Forest', Color(0xFF2E9E5B), Color(0xFF9CCB3B)),
+    Accent('Rose', Color(0xFFE5537A), Color(0xFFFF8A65)),
+    Accent('Lagoon', Color(0xFF0FA3B1), Color(0xFF4ADE80)),
+    Accent('Berry', Color(0xFFB4357F), Color(0xFF7C5CFF)),
+    Accent('Gold', Color(0xFFC98A12), Color(0xFFE5537A)),
+    Accent('Graphite', Color(0xFF5B6472), Color(0xFF8FA3BF)),
+  ];
+
+  static Accent _accent = accents.first;
+
+  static Accent get accent => _accent;
+
+  /// Switches the colours every screen reads. The app rebuilds its theme
+  /// right after, so everything picks the new accent up.
+  static void setAccent(int index) => _accent = accents[index.clamp(0, accents.length - 1)];
+
+  static Color get primary => _accent.primary;
+  static Color get secondary => _accent.secondary;
+  static Color get deep => _accent.deep;
+
+  /// A colour in the accent's family, turned [step] steps around the colour
+  /// wheel, for things that need to look different from each other.
+  static Color tone(int step) {
+    final hsl = HSLColor.fromColor(primary);
+    if (hsl.saturation < 0.2) return Color.lerp(primary, secondary, (step % 4) / 4)!;
+    return hsl.withHue((hsl.hue + step * 38) % 360).toColor();
+  }
+
+  static LinearGradient get secureGradient => LinearGradient(
+    colors: [deep, Color.lerp(deep, secondary, 0.5)!, Color.lerp(secondary, Colors.black, 0.12)!],
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
   );
 
-  static const LinearGradient brandGradient = LinearGradient(
-    colors: [blue, teal],
+  static LinearGradient get brandGradient => LinearGradient(
+    colors: [primary, secondary],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static LinearGradient gradientOf(Accent a) => LinearGradient(
+    colors: [a.primary, a.secondary],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static ThemeData light() => _build(
-    ColorScheme.fromSeed(seedColor: blue, brightness: Brightness.light),
+    ColorScheme.fromSeed(seedColor: primary, brightness: Brightness.light),
   );
 
   static ThemeData dark() => _build(
-    ColorScheme.fromSeed(seedColor: blue, brightness: Brightness.dark),
+    ColorScheme.fromSeed(seedColor: primary, brightness: Brightness.dark),
   );
 
   static ThemeData _build(ColorScheme scheme) {

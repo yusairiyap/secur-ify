@@ -381,7 +381,7 @@ class _NoAccess extends StatelessWidget {
             Container(
               width: 88,
               height: 88,
-              decoration: const BoxDecoration(gradient: AppTheme.brandGradient, shape: BoxShape.circle),
+              decoration: BoxDecoration(gradient: AppTheme.brandGradient, shape: BoxShape.circle),
               child: const Icon(Icons.photo_library_rounded, color: Colors.white, size: 40),
             ),
             const SizedBox(height: 20),
@@ -461,7 +461,7 @@ class _AlbumCard extends StatelessWidget {
                   child: cover != null
                       ? _MediaThumb(native: native, uri: cover!)
                       : Container(
-                          decoration: const BoxDecoration(gradient: AppTheme.brandGradient),
+                          decoration: BoxDecoration(gradient: AppTheme.brandGradient),
                           child: Icon(icon ?? Icons.photo_album_rounded, color: Colors.white),
                         ),
                 ),

@@ -98,7 +98,7 @@ class PrivacyInfoScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  _Line(icon: Icons.check_circle_outline_rounded, color: AppTheme.teal, text: does),
+                  _Line(icon: Icons.check_circle_outline_rounded, color: AppTheme.secondary, text: does),
                   const SizedBox(height: 8),
                   _Line(icon: Icons.info_outline_rounded, color: Colors.orange, text: limits),
                 ],

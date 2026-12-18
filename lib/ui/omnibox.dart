@@ -88,7 +88,7 @@ class _OmniboxPageState extends State<OmniboxPage> {
                       child: Row(
                         children: [
                           if (widget.secure) ...[
-                            const Icon(Icons.shield_rounded, size: 18, color: AppTheme.teal),
+                            Icon(Icons.shield_rounded, size: 18, color: AppTheme.secondary),
                             const SizedBox(width: 10),
                           ],
                           Expanded(

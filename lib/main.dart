@@ -85,7 +85,9 @@ class SecurifyApp extends StatelessWidget {
     final settings = Scope.of(context).settings;
     return ListenableBuilder(
       listenable: settings,
-      builder: (context, _) => MaterialApp(
+      builder: (context, _) {
+        AppTheme.setAccent(settings.accent);
+        return MaterialApp(
         title: 'secur-ify',
         debugShowCheckedModeBanner: false,
         themeMode: settings.themeMode,
@@ -104,7 +106,8 @@ class SecurifyApp extends StatelessWidget {
           );
         },
         home: const BrowserScreen(),
-      ),
+      );
+      },
     );
   }
 }

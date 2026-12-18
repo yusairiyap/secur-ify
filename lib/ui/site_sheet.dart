@@ -83,7 +83,7 @@ class _SiteSheetState extends State<SiteSheet> {
                 subtitle: Row(
                   children: [
                     if (tab.secure) ...[
-                      const Icon(Icons.shield_rounded, size: 14, color: AppTheme.teal),
+                      Icon(Icons.shield_rounded, size: 14, color: AppTheme.secondary),
                       const SizedBox(width: 4),
                     ],
                     Text(tab.secure ? 'Secure tab' : 'Normal tab'),
@@ -185,7 +185,7 @@ class _RouteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tor = mode == 'tor';
     final perTab = info?['perTab'] == true;
-    final routeColor = tor ? AppTheme.teal : AppTheme.blue;
+    final routeColor = tor ? AppTheme.secondary : AppTheme.primary;
     final routeLabel = switch (mode) {
       'tor' when !torReady => 'Tor connecting ($torProgress%)',
       'tor' => perTab ? 'Tor · own circuit for this tab' : 'Tor · own circuit for this site',
@@ -242,7 +242,7 @@ class _RouteCard extends StatelessWidget {
           ),
           if (hasPage) ...[
             _Link(
-              color: https ? AppTheme.teal : Colors.orange,
+              color: https ? AppTheme.secondary : Colors.orange,
               label: https ? 'Encrypted (HTTPS)' : 'Not encrypted',
               icon: https ? Icons.lock_rounded : Icons.lock_open_rounded,
             ),

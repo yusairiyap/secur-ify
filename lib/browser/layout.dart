@@ -142,4 +142,53 @@ class Layouts {
       node.children.forEach(even);
     }
   }
+
+  /// Where each pane sits, as a fraction of the whole screen (0 to 1).
+  static Map<String, Rect> rects(LayoutNode node, [Rect area = const Rect.fromLTWH(0, 0, 1, 1)]) {
+    if (node is PaneNode) return {node.id: area};
+    final split = node as SplitNode;
+    final total = split.weights.fold<double>(0, (a, b) => a + b);
+    final out = <String, Rect>{};
+    var start = 0.0;
+    for (var i = 0; i < split.children.length; i++) {
+      final share = split.weights[i] / total;
+      final part = split.axis == Axis.horizontal
+          ? Rect.fromLTWH(area.left + area.width * start, area.top, area.width * share, area.height)
+          : Rect.fromLTWH(area.left, area.top + area.height * start, area.width, area.height * share);
+      out.addAll(rects(split.children[i], part));
+      start += share;
+    }
+    return out;
+  }
+
+  /// Plain names for where each pane is: Top, Bottom left, Right and so on.
+  static Map<String, String> positionNames(LayoutNode root) {
+    final r = rects(root);
+    String axisName(double c, String a, String mid, String b) => c < 0.34 ? a : (c > 0.66 ? b : mid);
+    final names = <String, String>{};
+    for (final e in r.entries) {
+      final c = e.value.center;
+      final fullW = e.value.width > 0.9;
+      final fullH = e.value.height > 0.9;
+      final v = fullH ? '' : axisName(c.dy, 'top', 'middle', 'bottom');
+      final h = fullW ? '' : axisName(c.dx, 'left', 'center', 'right');
+      var name = [v, h].where((x) => x.isNotEmpty).join(' ');
+      if (name.isEmpty) name = 'whole screen';
+      names[e.key] = name[0].toUpperCase() + name.substring(1);
+    }
+    // Two panes can land on the same name in odd layouts; number those.
+    final counts = <String, int>{};
+    for (final n in names.values) {
+      counts[n] = (counts[n] ?? 0) + 1;
+    }
+    final seen = <String, int>{};
+    for (final id in root.panes) {
+      final n = names[id]!;
+      if (counts[n]! > 1) {
+        seen[n] = (seen[n] ?? 0) + 1;
+        names[id] = '$n ${seen[n]}';
+      }
+    }
+    return names;
+  }
 }

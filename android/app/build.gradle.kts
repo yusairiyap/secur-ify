@@ -73,6 +73,7 @@ dependencies {
     // Modern WebView APIs: per-tab profiles, site data wipe, proxy override,
     // document-start scripts, user-agent client hints.
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     // Built-in Tor client (Guardian Project / Tor Project), used by secure mode.
     // It already includes the control-port client (net.freehaven.tor.control).
     implementation("info.guardianproject:tor-android:0.4.9.18.1")

@@ -102,7 +102,7 @@ class _ProgressLine extends StatelessWidget {
           value: tab.progress / 100,
           minHeight: 2,
           backgroundColor: Colors.transparent,
-          color: tab.secure ? AppTheme.teal : AppTheme.blue,
+          color: tab.secure ? AppTheme.secondary : AppTheme.primary,
         ),
       ),
     );
@@ -192,7 +192,7 @@ class PaneToolbar extends StatelessWidget {
                     onPressed: () => toggleSecure(context, tab),
                     icon: Icon(
                       secure ? Icons.shield_rounded : Icons.shield_outlined,
-                      color: secure ? AppTheme.teal : context.colors.primary,
+                      color: secure ? AppTheme.secondary : context.colors.primary,
                     ),
                   ),
                 if (secure && tab.created && !tab.showHome)
@@ -254,7 +254,7 @@ class _AddressPill extends StatelessWidget {
                         ? Icons.search_rounded
                         : (https ? Icons.lock_rounded : Icons.lock_open_rounded),
                 size: 16,
-                color: secure ? AppTheme.teal : (home || https ? fg.withValues(alpha: 0.7) : Colors.orange),
+                color: secure ? AppTheme.secondary : (home || https ? fg.withValues(alpha: 0.7) : Colors.orange),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -276,7 +276,7 @@ class _AddressPill extends StatelessWidget {
                     margin: const EdgeInsets.only(right: 8),
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
-                      color: AppTheme.teal.withValues(alpha: 0.18),
+                      color: AppTheme.secondary.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -284,7 +284,7 @@ class _AddressPill extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.teal,
+                        color: AppTheme.secondary,
                       ),
                     ),
                   ),
@@ -329,7 +329,7 @@ class _ResetButtonState extends State<_ResetButton> with SingleTickerProviderSta
       },
       icon: RotationTransition(
         turns: CurvedAnimation(parent: _spin, curve: Curves.easeOutBack),
-        child: const Icon(Icons.cleaning_services_rounded, color: AppTheme.teal),
+        child: Icon(Icons.cleaning_services_rounded, color: AppTheme.secondary),
       ),
     );
   }

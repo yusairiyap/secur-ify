@@ -209,7 +209,7 @@ class _DownloadsSheetState extends State<DownloadsSheet> {
                   Container(
                     width: 44,
                     height: 44,
-                    decoration: const BoxDecoration(gradient: AppTheme.brandGradient, shape: BoxShape.circle),
+                    decoration: BoxDecoration(gradient: AppTheme.brandGradient, shape: BoxShape.circle),
                     child: const Icon(Icons.download_rounded, color: Colors.white),
                   ),
                   const SizedBox(width: 14),

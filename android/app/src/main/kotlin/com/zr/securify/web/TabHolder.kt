@@ -24,6 +24,7 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.ProfileStore
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
@@ -48,6 +49,17 @@ class TabHolder(
     var desktop: Boolean,
 ) {
     val frame = FrameLayout(host.activity)
+
+    /** Pull down at the top of a page to reload it. */
+    private val refresh = SwipeRefreshLayout(host.activity).apply {
+        setOnRefreshListener { webView?.reload() ?: run { isRefreshing = false } }
+        // Only pull when the page itself is at its top; a page that scrolls
+        // gets the gesture for its own scrolling.
+        setOnChildScrollUpCallback { _, _ ->
+            val wv = webView
+            wv == null || wv.scrollY > 0 || wv.canScrollVertically(-1)
+        }
+    }
     var webView: WebView? = null
         private set
     var owner: Any? = null
@@ -69,6 +81,8 @@ class TabHolder(
 
     init {
         frame.setBackgroundColor(Color.WHITE)
+        frame.addView(refresh, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        applyLivePrefs()
         create()
     }
 
@@ -147,7 +161,7 @@ class TabHolder(
         wv.setOnCreateContextMenuListener { _, _, _ -> onContextMenu(wv) }
         val pageDrop = PageDrop(host, wv)
         wv.setOnDragListener { _, event -> pageDrop.onDrag(event) }
-        frame.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        refresh.addView(wv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         webView = wv
     }
 
@@ -200,6 +214,12 @@ class TabHolder(
         }
     } catch (e: Exception) {
         null
+    }
+
+    /** Settings that change open tabs at once: pull to refresh and its colour. */
+    fun applyLivePrefs() {
+        refresh.isEnabled = Prefs.pullToRefresh
+        refresh.setColorSchemeColors(Prefs.accentColor)
     }
 
     fun load(url: String) {
@@ -345,7 +365,8 @@ class TabHolder(
     private fun destroyWebView() {
         webView?.let {
             it.stopLoading()
-            frame.removeView(it)
+            refresh.removeView(it)
+            refresh.isRefreshing = false
             it.webChromeClient = null
             it.destroy()
         }
@@ -418,6 +439,7 @@ class TabHolder(
 
         override fun onPageFinished(view: WebView, url: String) {
             lastUrl = url
+            refresh.isRefreshing = false
             host.emit(id, "pageFinished", navState())
         }
 
@@ -451,6 +473,7 @@ class TabHolder(
 
     private inner class Chrome : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
+            if (newProgress >= 100) refresh.isRefreshing = false
             host.emit(id, "progress", mapOf("value" to newProgress))
         }
 

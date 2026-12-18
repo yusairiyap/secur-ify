@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/theme.dart';
 import '../core/url.dart';
 
 /// Every setting, saved with shared_preferences. Values that the native
@@ -12,6 +13,8 @@ class Settings extends ChangeNotifier {
 
   // Look
   ThemeMode themeMode = ThemeMode.system;
+  int accent = 0; // index into AppTheme.accents
+  bool pullToRefresh = true;
   String searchEngine = 'duckduckgo';
   String? homeBackground;
   double homeDim = 0.25;
@@ -79,6 +82,8 @@ class Settings extends ChangeNotifier {
 
   Map<String, Object?> get prefsMap => {
     'javaScript': javaScript,
+    'pullToRefresh': pullToRefresh,
+    'accentColor': AppTheme.accents[accent.clamp(0, AppTheme.accents.length - 1)].primary.toARGB32(),
     'fingerprintAllTabs': fingerprintAllTabs,
     'blockWebRtcSecure': blockWebRtcSecure,
     'spoofLocationSecure': spoofLocationSecure,
@@ -107,6 +112,8 @@ class Settings extends ChangeNotifier {
   Future<void> load() async {
     final sp = _sp = await SharedPreferences.getInstance();
     themeMode = ThemeMode.values[(sp.getInt('themeMode') ?? 0).clamp(0, 2)];
+    accent = sp.getInt('accent') ?? accent;
+    pullToRefresh = sp.getBool('pullToRefresh') ?? pullToRefresh;
     searchEngine = sp.getString('searchEngine') ?? searchEngine;
     homeBackground = sp.getString('homeBackground');
     homeDim = sp.getDouble('homeDim') ?? homeDim;
@@ -172,6 +179,8 @@ class Settings extends ChangeNotifier {
     final sp = _sp;
     if (sp == null) return;
     sp.setInt('themeMode', themeMode.index);
+    sp.setInt('accent', accent);
+    sp.setBool('pullToRefresh', pullToRefresh);
     sp.setString('searchEngine', searchEngine);
     final bg = homeBackground;
     if (bg == null) {
