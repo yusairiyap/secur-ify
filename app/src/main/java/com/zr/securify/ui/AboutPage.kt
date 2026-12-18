@@ -98,8 +98,8 @@ fun AboutPage(onBack: (() -> Unit)?) {
                 Stat(Modifier.weight(1f), "${app.model.tabs.size}", if (app.model.tabs.size == 1) "tab open" else "tabs open", Color(0xFF3D7BFF))
                 Stat(
                     Modifier.weight(1f),
-                    when (app.settings.networkMode) { "tor" -> "Tor"; "proxy" -> "Proxy"; else -> "Direct" },
-                    "network", Color(0xFF9C5BFF),
+                    when (app.settings.networkSecure) { "tor" -> "Tor"; "socks", "http" -> "Proxy"; else -> "Direct" },
+                    "secure tabs", Color(0xFF9C5BFF),
                 )
             }
         }

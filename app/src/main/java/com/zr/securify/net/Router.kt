@@ -16,7 +16,14 @@ class BlockedException(host: String) : IOException("Blocked: $host")
 object Router {
     enum class Mode { DIRECT, TOR, SOCKS, HTTP }
 
+    /** How normal tabs (and the app's own requests) go out. */
     @Volatile var mode = Mode.DIRECT
+
+    /** How secure tabs go out; each secure tab logs in with its own profile name. */
+    @Volatile var secureMode = Mode.TOR
+
+    /** False when this WebView can't give secure tabs their own profile, so they can't be told apart. */
+    @Volatile var canTellTabs = true
     @Volatile var resolver: DohResolver? = null
     @Volatile var upstreamHost = ""
     @Volatile var upstreamPort = 0
@@ -27,7 +34,25 @@ object Router {
     @Volatile var perTab = true
 
     /** Tor + [perTab]: the browser must name its tab before the proxy forwards anything. */
-    val wantsTabLogin: Boolean get() = mode == Mode.TOR && perTab
+    val wantsTabLogin: Boolean
+        get() = (secureMode != mode && canTellTabs) || ((mode == Mode.TOR || secureMode == Mode.TOR) && perTab)
+
+    /** Any tab uses Tor. */
+    val usesTor: Boolean get() = mode == Mode.TOR || secureMode == Mode.TOR
+
+    /** Secure tabs log in with their profile name ("sec_..."); everything else is a normal tab. */
+    fun isSecure(tab: String?): Boolean = tab != null && tab.startsWith("sec_")
+
+    /**
+     * The way [tab] goes out. When secure tabs can't be told apart, the stricter
+     * of the two (Tor, then a proxy) is used for everything.
+     */
+    fun modeFor(tab: String?): Mode {
+        if (!canTellTabs) return listOf(mode, secureMode).maxBy { rank(it) }
+        return if (isSecure(tab)) secureMode else mode
+    }
+
+    private fun rank(m: Mode) = when (m) { Mode.TOR -> 3; Mode.SOCKS -> 2; Mode.HTTP -> 1; Mode.DIRECT -> 0 }
 
     /**
      * Bumped on every "new identity". With Tor, each value of this, combined
@@ -61,12 +86,12 @@ object Router {
         try {
             return route(host, port, tab, siteOf(host))
         } catch (e: IOException) {
-            report(explain(host, e))
+            report(explain(host, e, modeFor(tab)))
             throw e
         }
     }
 
-    private fun explain(host: String, e: IOException): String {
+    private fun explain(host: String, e: IOException, mode: Mode): String {
         val why = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
         return when (mode) {
             Mode.TOR -> if (!TorManager.isReady) {
@@ -93,7 +118,7 @@ object Router {
      * name and [site] share a circuit; any other pair gets its own exit IP.
      */
     private fun route(host: String, port: Int, tab: String?, site: String): Socket {
-        return when (mode) {
+        return when (modeFor(tab)) {
             Mode.DIRECT -> direct(host, port)
             Mode.TOR -> {
                 val torPort = TorManager.socksPort

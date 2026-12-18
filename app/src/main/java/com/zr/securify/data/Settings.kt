@@ -46,6 +46,7 @@ class Settings(private val sp: SavedPrefs) {
     var newTabsSecure by mutableStateOf<Boolean>(false)
     var history by mutableStateOf<Boolean>(true)
     var networkMode by mutableStateOf<String>("direct")
+    var networkSecure by mutableStateOf<String>("tor")
     var dns by mutableStateOf<String>("cloudflare")
     var dnsCustom by mutableStateOf<String>("")
     var proxyHost by mutableStateOf<String>("")
@@ -100,9 +101,19 @@ class Settings(private val sp: SavedPrefs) {
             "downloadThreads" to downloadThreads,
         )
 
+    /** The network for normal or secure tabs: "direct", "tor", "socks" or "http". */
+    fun networkFor(secure: Boolean): String = if (secure) networkSecure else networkMode
+
+    /** Some tabs go through Tor. */
+    val usesTor: Boolean get() = networkMode == "tor" || networkSecure == "tor"
+
+    /** Some tabs go through your own proxy. */
+    val usesProxy: Boolean get() = networkMode in setOf("socks", "http") || networkSecure in setOf("socks", "http")
+
     val networkMap: Map<String, Any?>
         get() = mapOf(
             "mode" to networkMode,
+            "secureMode" to networkSecure,
             "doh" to dohUrl,
             "host" to proxyHost,
             "port" to proxyPort,
@@ -144,6 +155,7 @@ class Settings(private val sp: SavedPrefs) {
         // "history" was also the key of the history list, so this setting moved.
         (sp.getBool("keepHistory") ?: sp.getBool("history"))?.let { history = it }
         sp.getString("networkMode")?.let { networkMode = it }
+        sp.getString("networkSecure")?.let { networkSecure = it }
         sp.getString("dns")?.let { dns = it }
         sp.getString("dnsCustom")?.let { dnsCustom = it }
         sp.getString("proxyHost")?.let { proxyHost = it }
@@ -208,6 +220,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("newTabsSecure", newTabsSecure)
             putBool("keepHistory", history)
             putString("networkMode", networkMode)
+            putString("networkSecure", networkSecure)
             putString("dns", dns)
             putString("dnsCustom", dnsCustom)
             putString("proxyHost", proxyHost)

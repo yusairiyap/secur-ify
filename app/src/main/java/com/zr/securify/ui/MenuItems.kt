@@ -88,7 +88,7 @@ object MenuItems {
                     tab.secure -> e(label = "New identity") { app.ui.launch { app.resetTab(tab) } }
                     else -> e(icon = Icons.Outlined.DeleteSweep) { app.ui.launch { app.clearSite(tab) } }
                 }
-                "torCircuits" -> if (settings.networkMode == "tor") e {
+                "torCircuits" -> if (settings.usesTor) e {
                     model.newIdentity()
                     app.ui.toast("New Tor circuits for new connections")
                 } else null

@@ -50,9 +50,10 @@ fun torPurple(): Color = if (App.colors.isDark) Color(0xFFB98BE0) else Color(0xF
 enum class TorLook { CONNECTING, READY, FAILED }
 
 @Composable
-fun torLook(): TorLook? {
+fun torLook(secure: Boolean? = null): TorLook? {
     val app = LocalApp.current
-    if (app.settings.networkMode != "tor") return null
+    val s = app.settings
+    if (if (secure == null) !s.usesTor else s.networkFor(secure) != "tor") return null
     val m = app.model
     return when {
         m.torReady -> TorLook.READY
@@ -66,8 +67,8 @@ fun torLook(): TorLook? {
  * jumping; null once it is connected or when Tor isn't in use.
  */
 @Composable
-fun torConnectingProgress(): Float? {
-    val look = torLook()
+fun torConnectingProgress(secure: Boolean? = null): Float? {
+    val look = torLook(secure)
     val target = LocalApp.current.model.torProgress / 100f
     val progress by animateFloatAsState(target, tween(700), label = "torProgress")
     return if (look == TorLook.CONNECTING) progress.coerceIn(0.04f, 1f) else null
@@ -78,12 +79,12 @@ fun torConnectingProgress(): Float? {
  * up while Tor connects, then a small Tor badge once it is connected.
  */
 @Composable
-fun BoxScope.TorMark() {
-    val look = torLook() ?: return
+fun BoxScope.TorMark(secure: Boolean? = null) {
+    val look = torLook(secure) ?: return
     val purple = torPurple()
     val error = MaterialTheme.colorScheme.error
     val connecting = look == TorLook.CONNECTING
-    val progress = torConnectingProgress() ?: 1f
+    val progress = torConnectingProgress(secure) ?: 1f
     val ringAlpha by animateFloatAsState(if (connecting) 1f else 0f, tween(450), label = "torRing")
     // Pops in when the connection is made.
     val badgeScale by animateFloatAsState(

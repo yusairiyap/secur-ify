@@ -55,7 +55,7 @@ fun AppState.toggleSecure(tab: BrowserTab) {
 suspend fun AppState.resetTab(tab: BrowserTab) {
     model.reset(tab)
     ui.toast(
-        if (settings.networkMode == "tor") "New identity: data wiped, new fingerprint and new Tor exit IP"
+        if (settings.networkFor(tab.secure) == "tor") "New identity: data wiped, new fingerprint and new Tor exit IP"
         else "New identity: data wiped and new fingerprint",
     )
 }

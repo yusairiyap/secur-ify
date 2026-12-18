@@ -179,7 +179,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
     val haptics = LocalHapticFeedback.current
     val line by animateColorAsState(if (focused) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), tween(300), label = "line")
     val lineWidth by animateDpAsState(if (focused) 3.dp else 1.dp, tween(300), label = "width")
-    val torLine = torConnectingProgress()
+    val torLine = torConnectingProgress(secure)
     val torColor = torPurple()
     BoxWithConstraints(
         Modifier
@@ -216,7 +216,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             ) {
                 if (tab.showHome) Icon(if (secure) Icons.Rounded.Shield else Icons.Rounded.Home, "Site info", tint = fg)
                 else SiteIcon(tab.url, image = tab.favicon, title = tab.title, lookUp = false)
-                TorMark()
+                TorMark(secure)
             }
             AnimatedContent(
                 tab.id,

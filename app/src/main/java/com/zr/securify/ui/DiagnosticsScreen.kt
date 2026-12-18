@@ -79,7 +79,7 @@ fun DiagnosticsPage(onBack: (() -> Unit)?) {
     }
 
     fun about() = mapOf(
-        "Network" to app.settings.networkMode,
+        "Network" to "${app.settings.networkMode}, secure tabs ${app.settings.networkSecure}",
         "Tabs open" to "${app.model.tabs.size}",
         "Panes" to "${app.model.panes.size}",
         "Bottom navigation bar" to if (app.settings.bottomBar) "on" else "off",

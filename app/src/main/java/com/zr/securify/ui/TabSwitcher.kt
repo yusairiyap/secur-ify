@@ -11,6 +11,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -141,7 +143,11 @@ fun OverlayScope.TabSwitcher(paneId: String) {
     val app = LocalApp.current
     val model = app.model
     val drag = remember { CardDrag() }
-    val tabs = model.tabs
+    // With panes, each pane lists its own tabs; null shows every tab.
+    var view by remember { mutableStateOf<String?>(if (model.multiPane) paneId else null) }
+    if (view != null && view !in model.panes) view = null
+    val target = view ?: paneId
+    val tabs = if (view == null) model.tabs else model.tabsIn(view!!)
     var menuOpen by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
 
@@ -168,6 +174,7 @@ fun OverlayScope.TabSwitcher(paneId: String) {
                     }
                 }
             }
+            if (model.multiPane) PaneChips(view, paneId) { view = it }
             Text(
                 "Hold a tab to drag it into a group. Swipe sideways to close.",
                 Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -175,7 +182,12 @@ fun OverlayScope.TabSwitcher(paneId: String) {
                 color = cs.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            TabGrid(paneId, drag, Modifier.weight(1f))
+            AnimatedContent(
+                view,
+                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
+                label = "paneTabs",
+                modifier = Modifier.weight(1f),
+            ) { v -> TabGrid(v ?: paneId, v, drag, Modifier.fillMaxSize()) }
         }
 
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -187,7 +199,7 @@ fun OverlayScope.TabSwitcher(paneId: String) {
                 },
                 label = "bottom",
             ) { id ->
-                if (id == null) NewTabButtons(paneId) else DropBar(id, drag)
+                if (id == null) NewTabButtons(target) else DropBar(id, drag)
             }
         }
 
@@ -202,9 +214,42 @@ fun OverlayScope.TabSwitcher(paneId: String) {
                     .size(with(d) { heldRect.width.toDp() }, with(d) { heldRect.height.toDp() })
                     .graphicsLayer { scaleX = 1.05f; scaleY = 1.05f },
             ) {
-                TabCard(held, paneId, null, lifted = true, onClose = {})
+                TabCard(held, target, null, lifted = true, onClose = {})
             }
         }
+    }
+}
+
+/** One chip per pane, named by where it is, and one for every tab. */
+@Composable
+private fun PaneChips(view: String?, from: String, onPick: (String?) -> Unit) {
+    val model = LocalApp.current.model
+    val names = Layouts.positionNames(model.root)
+    val rects = Layouts.rects(model.root)
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (pane in model.panes) {
+            val count = model.tabsIn(pane).size
+            FilterChip(
+                selected = view == pane,
+                onClick = { onPick(pane) },
+                label = { Text("${names[pane] ?: "Pane"} · $count" + if (pane == from) " (here)" else "") },
+                leadingIcon = {
+                    Canvas(Modifier.size(22.dp, 16.dp)) {
+                        for ((id, r) in rects) {
+                            val tl = Offset(r.left.toFloat() * size.width + 1.5f, r.top.toFloat() * size.height + 1.5f)
+                            val sz = Size(r.width.toFloat() * size.width - 3f, r.height.toFloat() * size.height - 3f)
+                            if (id == pane) drawRoundRect(cs.primary, tl, sz, CornerRadius(4f))
+                            else drawRoundRect(cs.outline, tl, sz, CornerRadius(4f), style = Stroke(2f))
+                        }
+                    }
+                },
+            )
+        }
+        FilterChip(selected = view == null, onClick = { onPick(null) }, label = { Text("All · ${model.tabs.size}") })
     }
 }
 
@@ -315,7 +360,7 @@ private class BandSlot(val group: TabGroup, val seg: Int, override val rect: Rec
  * band in their colour.
  */
 @Composable
-private fun OverlayScope.TabGrid(paneId: String, drag: CardDrag, modifier: Modifier) {
+private fun OverlayScope.TabGrid(paneId: String, only: String?, drag: CardDrag, modifier: Modifier) {
     val app = LocalApp.current
     val model = app.model
     val closing = remember { mutableStateMapOf<String, Boolean>() }
@@ -359,7 +404,7 @@ private fun OverlayScope.TabGrid(paneId: String, drag: CardDrag, modifier: Modif
             y += Gap / 2
             bandGroup = null
         }
-        for (tab in model.tabs) {
+        for (tab in (if (only == null) model.tabs else model.tabsIn(only))) {
             val group = model.groupById(tab.groupId)
             if (group?.id != current) {
                 closeBand()
@@ -648,8 +693,8 @@ private fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: ()
             }
             ListRow(
                 { Icon(Icons.Outlined.ViewQuilt, null, tint = cs.onSurfaceVariant) },
-                "Show in pane",
-                if (model.multiPane) "Top, bottom, left or right" else "Split the screen, right or below",
+                "Move to another pane",
+                if (model.multiPane) "Pick a pane, or a side for a new one" else "Split the screen and show it there",
                 Icons.Rounded.ChevronRight,
             ) { close("pane") }
             ListRow({ Icon(Icons.Rounded.ContentCopy, null, tint = cs.onSurfaceVariant) }, "Duplicate tab") {
@@ -677,57 +722,8 @@ private fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: ()
         "close" -> onClose()
         "newgroup" -> renameGroup(model.newGroup(tab.id))
         "pane" -> {
-            val where = pickPane(tab) ?: return@launch
-            when (where) {
-                NEW_RIGHT, NEW_BELOW -> model.moveTabToNewPane(
-                    tab.id,
-                    model.paneOfTab(tab.id) ?: paneId,
-                    if (where == NEW_RIGHT) Axis.HORIZONTAL else Axis.VERTICAL,
-                )
-                else -> model.showTab(tab.id, where)
-            }
             switcher.close()
-        }
-    }
-}
-
-private const val NEW_RIGHT = "new:right"
-private const val NEW_BELOW = "new:below"
-
-/**
- * Asks which pane to show [tab] in. Panes are named by where they are on
- * screen, with a small map of the layout beside each. Two more rows split the
- * screen to make a new pane on the right or below.
- */
-private suspend fun AppState.pickPane(tab: BrowserTab): String? = ui.sheet {
-    val cs = MaterialTheme.colorScheme
-    val names = Layouts.positionNames(model.root)
-    val rects = Layouts.rects(model.root)
-    val shownIn = model.paneOfTab(tab.id)
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-        Text("Show in which pane?", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
-        for (pane in model.panes) {
-            ListRow(
-                {
-                    Canvas(Modifier.size(44.dp, 32.dp)) {
-                        for ((id, r) in rects) {
-                            val tl = Offset(r.left.toFloat() * size.width + 4.5f, r.top.toFloat() * size.height + 4.5f)
-                            val sz = Size(r.width.toFloat() * size.width - 9f, r.height.toFloat() * size.height - 9f)
-                            if (id == pane) drawRoundRect(cs.primary, tl, sz, CornerRadius(8f))
-                            else drawRoundRect(cs.outline, tl, sz, CornerRadius(8f), style = Stroke(4f))
-                        }
-                    }
-                },
-                names[pane] ?: "Pane",
-                if (pane == shownIn) "Showing this tab now" else "Now showing ${model.tabInPane(pane).label}",
-                if (pane == shownIn) Icons.Rounded.Check else null,
-                cs.primary,
-            ) { close(pane) }
-        }
-        if (model.canSplit) {
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp))
-            ListRow({ Icon(Icons.Rounded.VerticalSplit, null) }, "New pane on the right") { close(NEW_RIGHT) }
-            ListRow({ Icon(Icons.Rounded.HorizontalSplit, null) }, "New pane below") { close(NEW_BELOW) }
+            showMovePicker(tab, model.paneOfTab(tab.id) ?: model.ownerOf(tab))
         }
     }
 }

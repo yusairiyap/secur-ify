@@ -315,13 +315,16 @@ class BrowserHost(val activity: Activity) {
 
     // ---- Network ------------------------------------------------------------
 
+    private fun modeOf(v: Any?) = when (v as? String) {
+        "tor" -> Router.Mode.TOR
+        "socks" -> Router.Mode.SOCKS
+        "http" -> Router.Mode.HTTP
+        else -> Router.Mode.DIRECT
+    }
+
     private fun setNetwork(map: Map<*, *>) {
-        val mode = when (map["mode"] as? String) {
-            "tor" -> Router.Mode.TOR
-            "socks" -> Router.Mode.SOCKS
-            "http" -> Router.Mode.HTTP
-            else -> Router.Mode.DIRECT
-        }
+        val mode = modeOf(map["mode"])
+        val secureMode = if (map.containsKey("secureMode")) modeOf(map["secureMode"]) else mode
         val doh = (map["doh"] as? String)?.trim().orEmpty()
         Router.resolver = if (doh.startsWith("https://")) {
             DohResolver(doh).apply {
@@ -342,9 +345,11 @@ class BrowserHost(val activity: Activity) {
         Router.upstreamPass = (map["pass"] as? String).orEmpty()
         (map["blocklist"] as? Boolean)?.let { Blocklist.enabled = it }
         (map["perTab"] as? Boolean)?.let { Router.perTab = it }
+        Router.canTellTabs = Features.multiProfile
+        Router.secureMode = secureMode
         Router.mode = mode
-        if (mode == Router.Mode.TOR) TorManager.start(activity) else TorManager.stop(activity)
-        applyProxy(mode != Router.Mode.DIRECT || Router.resolver != null)
+        if (Router.usesTor) TorManager.start(activity) else TorManager.stop(activity)
+        applyProxy(mode != Router.Mode.DIRECT || secureMode != Router.Mode.DIRECT || Router.resolver != null)
     }
 
     private fun applyProxy(on: Boolean) {
@@ -368,7 +373,7 @@ class BrowserHost(val activity: Activity) {
 
     fun newIdentityForReset() {
         Router.identityEpoch = System.currentTimeMillis()
-        if (Router.mode == Router.Mode.TOR) TorManager.newIdentity()
+        if (Router.usesTor) TorManager.newIdentity()
     }
 
     /** Leftover secure profiles from the last run (the app was closed or killed). */
@@ -408,8 +413,9 @@ class BrowserHost(val activity: Activity) {
     private fun connectionInfo(pageUrl: String, key: String?): Map<String, Any?> {
         val pageHost = runCatching { java.net.URI(pageUrl).host }.getOrNull().orEmpty()
         val out = HashMap<String, Any?>()
-        out["mode"] = Router.mode.name.lowercase()
-        out["perTab"] = Router.mode == Router.Mode.TOR && Router.perTab &&
+        val mode = Router.modeFor(key)
+        out["mode"] = mode.name.lowercase()
+        out["perTab"] = mode == Router.Mode.TOR && Router.perTab &&
             key != null && key != TabHolder.SHARED_KEY
         out["you"] = try {
             place(Router.fetch("https://ipwho.is/", pageHost, key))
@@ -461,7 +467,7 @@ class BrowserHost(val activity: Activity) {
     /** The site's server address: through the same route when a proxy or Tor is on. */
     private fun serverIp(pageHost: String, key: String?): String? {
         if (pageHost.all { it.isDigit() || it == '.' } || pageHost.contains(':')) return pageHost
-        if (Router.mode == Router.Mode.DIRECT) {
+        if (Router.modeFor(key) == Router.Mode.DIRECT) {
             val r = Router.resolver
             val list = if (r != null) r.resolve(pageHost) else java.net.InetAddress.getAllByName(pageHost).toList()
             return list.firstOrNull { it is java.net.Inet4Address }?.hostAddress ?: list.firstOrNull()?.hostAddress

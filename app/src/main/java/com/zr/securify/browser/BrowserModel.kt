@@ -542,10 +542,10 @@ class BrowserModel(
     }
 
     /** Moves [tabId] into a new pane beside [fromPane]; [fromPane] shows its next tab instead. */
-    fun moveTabToNewPane(tabId: String, fromPane: String, axis: Axis) {
+    fun moveTabToNewPane(tabId: String, fromPane: String, axis: Axis, before: Boolean = false) {
         if (panes.size >= MAX_PANES || tabById(tabId) == null || fromPane !in panes) return
         val newPane = newPaneId()
-        root = Layouts.split(root, fromPane, newPane, axis)
+        root = Layouts.split(root, fromPane, newPane, axis, before)
         layoutTick++
         showTab(tabId, newPane)
     }
@@ -609,7 +609,7 @@ class BrowserModel(
         rotate?.cancel()
         rotate = null
         val minutes = settings.rotateMinutes
-        if (settings.networkMode == "tor" && minutes > 0) {
+        if (settings.usesTor && minutes > 0) {
             rotate = scope.launch {
                 while (isActive) {
                     delay(minutes * 60_000L)

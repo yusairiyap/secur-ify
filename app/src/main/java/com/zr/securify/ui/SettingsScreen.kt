@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import com.zr.securify.web.Features
 import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Swipe
@@ -150,11 +151,10 @@ private fun lookOf(p: SettingsPage): Look {
 private fun summary(p: SettingsPage, s: Settings, app: AppState): String {
     val b = app.model
     return when (p) {
-        SettingsPage.NETWORK -> when (s.networkMode) {
-            "tor" -> if (b.torReady) "Tor, connected" else "Tor"
-            "socks" -> "SOCKS5 proxy"
-            "http" -> "HTTP proxy"
-            else -> "Direct, ${DnsProviders.all[s.dns]?.first ?: "custom"} DNS"
+        SettingsPage.NETWORK -> {
+            fun name(m: String) = when (m) { "tor" -> "Tor"; "socks" -> "SOCKS5"; "http" -> "HTTP proxy"; else -> "Direct" }
+            "Normal tabs ${name(s.networkMode)} · secure tabs ${name(s.networkSecure)}" +
+                if (s.usesTor && b.torReady) " · Tor connected" else ""
         }
         SettingsPage.SECURITY -> listOfNotNull(
             if (s.blockTrackers) "Trackers blocked" else null,
@@ -419,28 +419,48 @@ private fun PageGroups(page: SettingsPage) {
     }
 
     when (page) {
-        SettingsPage.NETWORK -> SettingsGroup("Applies to the whole app") {
+        SettingsPage.NETWORK -> SettingsGroup("Each kind of tab has its own way out") {
             Spacer(Modifier.height(8.dp))
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Segments(
-                    listOf("direct" to "Direct", "tor" to "Tor", "socks" to "SOCKS5", "http" to "HTTP"),
-                    s.networkMode,
-                    mapOf("direct" to Icons.Rounded.Bolt, "tor" to Icons.Rounded.AltRoute),
-                ) { v -> network { networkMode = v } }
+            for (secureKind in listOf(false, true)) {
+                val current = s.networkFor(secureKind)
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            if (secureKind) Icons.Outlined.Shield else Icons.Rounded.Public, null,
+                            tint = if (secureKind) App.colors.secondary else App.colors.primary,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(if (secureKind) "Secure tabs" else "Normal tabs", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Segments(
+                        listOf("direct" to "Direct", "tor" to "Tor", "socks" to "SOCKS5", "http" to "HTTP"),
+                        current,
+                        mapOf("direct" to Icons.Rounded.Bolt, "tor" to Icons.Rounded.AltRoute),
+                    ) { v -> network { if (secureKind) networkSecure = v else networkMode = v } }
+                    Text(
+                        when (current) {
+                            "tor" -> if (secureKind) "Every secure tab gets its own Tor circuits, so sites see a different IP address in each."
+                            else "Every site gets its own Tor circuit. Slower, and some sites ask for captchas."
+                            "socks" -> "Goes through your SOCKS5 proxy (for example Orbot). Site names are looked up by the proxy."
+                            "http" -> "Goes through your HTTP proxy."
+                            else -> "Your own IP address. Site names are looked up with the DNS below."
+                        },
+                        Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
             }
-            Text(
-                when (s.networkMode) {
-                    "tor" -> "Every site gets its own Tor circuit, so sites see different IP addresses, and each secure tab can get its own too. " +
-                        "The broom in a secure tab and the timer below give new ones. Slower, and some sites ask for captchas."
-                    "socks" -> "Everything goes through your SOCKS5 proxy (for example Orbot, or a VPN provider's proxy). " +
-                        "Site names are looked up by the proxy."
-                    "http" -> "Everything goes through your HTTP proxy."
-                    else -> "Your own IP address. Site names are looked up with the DNS below."
-                },
-                Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (s.networkMode == "tor") {
+            if (!Features.multiProfile && s.networkMode != s.networkSecure) {
+                Text(
+                    "This phone's WebView can't keep secure tabs apart, so every tab uses the safer of the two.",
+                    Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.error,
+                )
+            }
+            if (s.usesTor) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         if (model.torReady) Icons.Rounded.CheckCircle else Icons.Rounded.Sync, null,
@@ -482,8 +502,8 @@ private fun PageGroups(page: SettingsPage) {
                     }
                 })
             }
-            if (s.networkMode == "socks" || s.networkMode == "http") ProxyForm { network(it) }
-            if (s.networkMode == "direct") {
+            if (s.usesProxy) ProxyForm { network(it) }
+            if (s.networkMode == "direct" || s.networkSecure == "direct") {
                 SettingRow(Icons.Outlined.Dns, "Encrypted DNS", DnsProviders.all[s.dns]?.first ?: s.dns, onTap = {
                     ui.launch { app.pickDns { network(it) } }
                 })

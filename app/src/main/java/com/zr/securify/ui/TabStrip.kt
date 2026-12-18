@@ -143,14 +143,8 @@ private fun StripTab(paneId: String, tab: BrowserTab, width: Dp, active: Boolean
                 }
             }
             MenuRow(Icons.Rounded.CopyAll, "Duplicate") { pick { model.duplicateTab(tab.id) } }
-            if (model.canSplit) {
-                MenuRow(Icons.Outlined.VerticalSplit, "Move to new pane on the right") { pick { model.moveTabToNewPane(tab.id, paneId, Axis.HORIZONTAL) } }
-                MenuRow(Icons.Outlined.HorizontalSplit, "Move to new pane below") { pick { model.moveTabToNewPane(tab.id, paneId, Axis.VERTICAL) } }
-            }
-            if (model.multiPane) {
-                model.panes.forEachIndexed { i, pane ->
-                    if (pane != paneId) MenuRow(Icons.Outlined.ViewQuilt, "Move to pane ${i + 1}") { pick { model.showTab(tab.id, pane) } }
-                }
+            if (model.canSplit || model.multiPane) {
+                MenuRow(Icons.Outlined.ViewQuilt, "Move to another pane") { pick { app.showMovePicker(tab, paneId) } }
             }
             MenuRow(
                 if (tab.secure) Icons.Outlined.Shield else Icons.Rounded.Shield,

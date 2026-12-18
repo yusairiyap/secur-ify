@@ -352,7 +352,7 @@ fun StatusView(tab: BrowserTab, onNaturalHeight: (Int) -> Unit = {}) {
     val s = app.settings
     val model = app.model
     val cs = MaterialTheme.colorScheme
-    val network = when (s.networkMode) {
+    val network = when (s.networkFor(tab.secure)) {
         "tor" -> if (model.torReady) "Tor: new IP per site" else "Tor: connecting ${model.torProgress}%"
         "socks", "http" -> "Your proxy"
         else -> if (s.dohUrl.isEmpty()) "Phone DNS" else "Encrypted DNS"

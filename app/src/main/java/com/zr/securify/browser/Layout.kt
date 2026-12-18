@@ -65,6 +65,12 @@ object Layouts {
         }
     }
 
+    /** A deep copy, so a preview can be split without touching the real layout. */
+    fun copy(node: LayoutNode): LayoutNode = when (node) {
+        is PaneNode -> PaneNode(node.id)
+        is SplitNode -> SplitNode(node.axis, node.children.map { copy(it) }.toMutableList(), node.weights.toMutableList())
+    }
+
     /**
      * Splits pane [target], putting [newId] after it along [axis] (or before
      * it, when [before] is true). Returns the new root.
