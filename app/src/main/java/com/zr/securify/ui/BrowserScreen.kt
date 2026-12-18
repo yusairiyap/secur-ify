@@ -1,7 +1,11 @@
 package com.zr.securify.ui
 
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import android.net.Uri
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,8 +69,23 @@ fun BrowserScreen() {
 
     // Only hold Back when the browser has a use for it, so leaving the app
     // keeps Android's predictive back animation.
-    BackHandler(enabled = ui.overlays.isEmpty() && model.canHandleBack) {
-        if (!model.handleBack()) app.activity.moveTaskToBack(true)
+    // A back swipe that steps back in a page's history shows the page easing
+    // away as the finger moves, like Android's own back animation.
+    val backScope = rememberCoroutineScope()
+    PredictiveBackHandler(enabled = ui.overlays.isEmpty() && model.canHandleBack) { progress ->
+        val tab = model.focusedTab
+        val peek = !model.fullscreen && !tab.findOpen && !tab.showHome && tab.canBack
+        val peekAt = model.focusedPane
+        try {
+            progress.collect { e ->
+                if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT)
+            }
+            if (!model.handleBack()) app.activity.moveTaskToBack(true)
+            backScope.launch { app.backPeek.settle(committed = true) }
+        } catch (c: CancellationException) {
+            backScope.launch { app.backPeek.settle(committed = false) }
+            throw c
+        }
     }
 
     val strip = tabStripShown()

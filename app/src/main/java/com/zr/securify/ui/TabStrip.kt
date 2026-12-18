@@ -1,5 +1,9 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -90,17 +94,34 @@ fun TabStrip(paneId: String) {
         val i = list.indexOfFirst { it.id == active }
         if (i >= 0) state.animateScrollToItem(i)
     }
+    val haptics = LocalHapticFeedback.current
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(44.dp).background(tabStripBackground()).padding(start = 6.dp, top = 6.dp),
     ) {
-        val width: Dp = ((maxWidth - 96.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
+        val buttons = 48.dp * 2
+        val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
+        // The tabs take only the room they need, so the + sits right after the last one.
+        val stripWidth by animateDpAsState(
+            (width * list.size).coerceAtMost(maxWidth - buttons - 48.dp).coerceAtLeast(0.dp),
+            spring(dampingRatio = 0.9f, stiffness = 500f),
+            label = "stripWidth",
+        )
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-            LazyRow(Modifier.weight(1f).fillMaxHeight(), state = state) {
+            LazyRow(Modifier.width(stripWidth).fillMaxHeight(), state = state) {
                 itemsIndexed(list, key = { _, t -> t.id }) { _, tab ->
                     StripTab(paneId, tab, width, tab.id == active, Modifier.animateItem())
                 }
             }
             IconButton(onClick = { model.newTab(pane = paneId) }) { Icon(Icons.Rounded.Add, "New tab", tint = fg) }
+            // Double tap the empty part of the strip for a new tab.
+            Box(
+                Modifier.weight(1f).fillMaxHeight().pointerInput(paneId) {
+                    detectTapGestures(onDoubleTap = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        model.newTab(pane = paneId)
+                    })
+                },
+            )
             IconButton(onClick = { app.openTabs(paneId) }) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
         }
     }

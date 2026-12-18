@@ -28,6 +28,9 @@ class AppState(
 ) {
     val drag = TabDrag(this)
 
+    /** A back swipe in progress that will step back in a page's history. */
+    val backPeek = BackPeek()
+
     /** Android's photo picker. */
     val photos get() = (activity as com.zr.securify.MainActivity).photos
 }

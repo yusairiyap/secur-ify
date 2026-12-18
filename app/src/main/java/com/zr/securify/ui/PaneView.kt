@@ -1,5 +1,9 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -113,7 +117,7 @@ fun PaneView(paneId: String) {
             PaneToolbar(paneId, tab)
             ProgressLine(tab)
             if (tab.findOpen) FindBar(tab)
-            Box(Modifier.weight(1f).fillMaxWidth()) { PaneContent(paneId, tab) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId) { PaneContent(paneId, tab) } }
         }
         if (dropHere) {
             val cs = MaterialTheme.colorScheme
@@ -358,5 +362,78 @@ fun FindBar(tab: BrowserTab) {
             focusManager.clearFocus()
             app.model.closeFind(tab)
         }) { Icon(Icons.Rounded.Close, "Close find") }
+    }
+}
+
+
+/** How far a back swipe that steps back in a page's history has gone. */
+@androidx.compose.runtime.Stable
+class BackPeek {
+    var pane by mutableStateOf<String?>(null)
+        private set
+    var fromLeft by mutableStateOf(true)
+        private set
+    val progress = androidx.compose.animation.core.Animatable(0f)
+
+    suspend fun follow(paneId: String, p: Float, left: Boolean) {
+        pane = paneId
+        fromLeft = left
+        progress.snapTo(p)
+    }
+
+    /** Eases the page back into place once the swipe ends either way. */
+    suspend fun settle(committed: Boolean) {
+        if (pane == null) return
+        progress.animateTo(0f, if (committed) tween(260, easing = FastOutSlowInEasing) else spring(dampingRatio = 0.85f, stiffness = 500f))
+        pane = null
+    }
+}
+
+/** The page shrinks and moves aside while a back swipe is held, with a back arrow behind it. */
+@Composable
+private fun BackPeekFrame(paneId: String, content: @Composable () -> Unit) {
+    val app = LocalApp.current
+    val peek = app.backPeek
+    val mine = peek.pane == paneId
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize()) {
+        if (mine) {
+            Box(Modifier.fillMaxSize().background(cs.surfaceContainer)) {
+                val p = peek.progress.value
+                Box(
+                    Modifier
+                        .align(if (peek.fromLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 14.dp)
+                        .graphicsLayer {
+                            alpha = (p * 2.5f).coerceAtMost(1f)
+                            val k = 0.6f + 0.4f * p
+                            scaleX = k
+                            scaleY = k
+                        }
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(cs.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, null, tint = cs.onPrimaryContainer)
+                }
+            }
+        }
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                val p = if (mine) peek.progress.value else 0f
+                if (p > 0f) {
+                    val k = 1f - 0.08f * p
+                    scaleX = k
+                    scaleY = k
+                    translationX = (if (peek.fromLeft) 1f else -1f) * size.width * 0.05f * p
+                    shape = RoundedCornerShape((28 * p).dp)
+                    clip = true
+                    shadowElevation = 12f * p
+                } else {
+                    scaleX = 1f; scaleY = 1f; translationX = 0f; clip = false; shadowElevation = 0f
+                }
+            },
+        ) { content() }
     }
 }
