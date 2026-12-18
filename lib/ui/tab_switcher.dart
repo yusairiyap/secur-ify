@@ -18,7 +18,7 @@ class TabSwitcher extends StatelessWidget {
       listenable: browser,
       builder: (context, _) {
         final width = MediaQuery.sizeOf(context).width;
-        final columns = (width / 200).floor().clamp(2, 6);
+        final columns = (width / 200).floor().clamp(2, 6).toInt();
         final tabs = browser.tabs;
         return Scaffold(
           appBar: AppBar(
@@ -47,21 +47,7 @@ class TabSwitcher extends StatelessWidget {
               ),
             ],
           ),
-          body: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 100),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.72,
-            ),
-            itemCount: tabs.length,
-            itemBuilder: (context, i) => Dismissible(
-              key: ValueKey('card-${tabs[i].id}'),
-              onDismissed: (_) => browser.closeTab(tabs[i].id),
-              child: _TabCard(tab: tabs[i], paneId: paneId),
-            ),
-          ),
+          body: _TabGrid(tabs: tabs, columns: columns, paneId: paneId),
           floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
           floatingActionButton: Row(
             mainAxisSize: MainAxisSize.min,
@@ -95,11 +81,112 @@ class TabSwitcher extends StatelessWidget {
   }
 }
 
+/// The cards laid out by hand, so when one closes the others slide into
+/// their new places instead of jumping.
+class _TabGrid extends StatefulWidget {
+  const _TabGrid({required this.tabs, required this.columns, required this.paneId});
+
+  final List<BrowserTab> tabs;
+  final int columns;
+  final String paneId;
+
+  @override
+  State<_TabGrid> createState() => _TabGridState();
+}
+
+class _TabGridState extends State<_TabGrid> {
+  final Set<String> _closing = {};
+
+  void _close(String id) {
+    if (!_closing.add(id)) return;
+    setState(() {});
+    Future.delayed(const Duration(milliseconds: 180), () {
+      if (!mounted) return;
+      _closing.remove(id);
+      Scope.of(context).browser.closeTab(id);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const gap = 12.0;
+    const side = 12.0;
+    final browser = Scope.of(context).browser;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = widget.columns;
+        final cellW = (constraints.maxWidth - side * 2 - gap * (cols - 1)) / cols;
+        final cellH = cellW / 0.72;
+        final rows = (widget.tabs.length / cols).ceil();
+        final height = 4 + rows * (cellH + gap) + 100;
+        return SingleChildScrollView(
+          child: SizedBox(
+            height: height,
+            child: Stack(
+              children: [
+                for (final (i, tab) in widget.tabs.indexed)
+                  AnimatedPositioned(
+                    key: ValueKey('slot-${tab.id}'),
+                    duration: const Duration(milliseconds: 340),
+                    curve: Curves.easeOutCubic,
+                    left: side + (i % cols) * (cellW + gap),
+                    top: 4 + (i ~/ cols) * (cellH + gap),
+                    width: cellW,
+                    height: cellH,
+                    child: _Appear(
+                      child: AnimatedScale(
+                        scale: _closing.contains(tab.id) ? 0.85 : 1,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeIn,
+                        child: AnimatedOpacity(
+                          opacity: _closing.contains(tab.id) ? 0 : 1,
+                          duration: const Duration(milliseconds: 180),
+                          child: Dismissible(
+                            key: ValueKey('card-${tab.id}'),
+                            resizeDuration: null,
+                            onDismissed: (_) => browser.closeTab(tab.id),
+                            child: _TabCard(tab: tab, paneId: widget.paneId, onClose: () => _close(tab.id)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Grows a new card in, once.
+class _Appear extends StatelessWidget {
+  const _Appear({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.9, end: 1),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutBack,
+      builder: (context, v, child) => Transform.scale(
+        scale: v,
+        child: Opacity(opacity: ((v - 0.9) * 10).clamp(0.0, 1.0), child: child),
+      ),
+      child: child,
+    );
+  }
+}
+
 class _TabCard extends StatelessWidget {
-  const _TabCard({required this.tab, required this.paneId});
+  const _TabCard({required this.tab, required this.paneId, required this.onClose});
 
   final BrowserTab tab;
   final String paneId;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -158,7 +245,7 @@ class _TabCard extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     iconSize: 18,
                     tooltip: 'Close tab',
-                    onPressed: () => browser.closeTab(tab.id),
+                    onPressed: onClose,
                     icon: Icon(Icons.close_rounded, color: c.onSurfaceVariant),
                   ),
                 ],
@@ -251,8 +338,8 @@ class _TabCard extends StatelessWidget {
               leading: const Icon(Icons.close_rounded),
               title: const Text('Close tab'),
               onTap: () {
-                browser.closeTab(tab.id);
                 Navigator.pop(sheet);
+                onClose();
               },
             ),
           ],

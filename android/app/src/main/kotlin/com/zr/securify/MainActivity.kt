@@ -52,6 +52,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Diag.init(this)
         super.onCreate(savedInstanceState)
         window.decorView.setOnDragListener(::onDrag)
     }

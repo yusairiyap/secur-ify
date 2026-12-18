@@ -440,6 +440,7 @@ class TabHolder(
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             // The page's process died (often memory). Rebuild the tab instead of crashing the app.
             val url = currentUrl
+            com.zr.securify.Diag.log("warning", "page", "A page's process stopped (crashed: ${detail.didCrash()}), so the tab was rebuilt")
             destroyWebView()
             create()
             if (url != null) load(url)

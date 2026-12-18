@@ -9,6 +9,7 @@ import 'core/scope.dart';
 import 'core/startup_guard.dart';
 import 'core/theme.dart';
 import 'data/library.dart';
+import 'core/diagnostics.dart';
 import 'core/display.dart';
 import 'data/settings.dart';
 import 'ui/browser_screen.dart';
@@ -21,13 +22,22 @@ Future<void> main() async {
     return true;
   };
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  final diag = Diagnostics.instance;
   final settings = Settings();
   final library = Library();
   // Never let saved data keep the app from drawing.
   try {
-    await Future.wait([settings.load(), library.load()]).timeout(const Duration(seconds: 6));
+    await Future.wait([settings.load(), library.load(), diag.load()]).timeout(const Duration(seconds: 6));
   } catch (e, st) {
-    StartupGuard.record(e, st);
+    StartupGuard.record(e, st, 'startup');
+  }
+  diag.step('startup', 'Saved data loaded after ${diag.sinceStart} ms');
+  if (library.lastStartUnfinished) {
+    diag.warning(
+      'startup',
+      "The last start didn't finish",
+      'The app was closed, or got stuck, before it was ready. The entries just above this one are from that start.',
+    );
   }
   Display.follow(settings);
   final browser = BrowserModel(
@@ -45,14 +55,23 @@ Future<void> main() async {
   );
   try {
     await browser.init();
+    diag.step('startup', 'Browser ready after ${diag.sinceStart} ms');
   } catch (e, st) {
-    StartupGuard.record(e, st);
+    StartupGuard.record(e, st, 'startup');
   }
-  // A start that ran this long without errors counts as good, so the next
-  // start reopens tabs again. A start that failed skips reopening them once.
-  Timer(const Duration(seconds: 8), () {
-    if (StartupGuard.errors == 0) library.markStarted();
+  // Ready means: the browser answered and a frame is on screen. Errors after
+  // that are logged, but they no longer stop tabs from reopening next time.
+  await WidgetsBinding.instance.endOfFrame;
+  library.markStarted();
+  diag.step('startup', 'First screen drawn after ${diag.sinceStart} ms');
+  var nativeLogging = diag.enabled;
+  unawaited(browser.native.call<void>('diagnosticsEnabled', nativeLogging));
+  diag.addListener(() {
+    if (diag.enabled == nativeLogging) return;
+    nativeLogging = diag.enabled;
+    browser.native.call<void>('diagnosticsEnabled', nativeLogging);
   });
+  await diag.importNative(() => browser.native.call<String>('diagnosticsTake'));
 }
 
 class SecurifyApp extends StatelessWidget {

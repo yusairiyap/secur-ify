@@ -31,13 +31,14 @@ class BottomToolbar extends StatelessWidget {
     final c = context.colors;
 
     return ListenableBuilder(
-      listenable: tab,
+      // The browser too, so the tab count follows new and closed tabs.
+      listenable: Listenable.merge([browser, tab]),
       builder: (context, _) => GestureDetector(
         onHorizontalDragEnd: scope.settings.swipeTabs
             ? (d) => swipeTabs(context, paneId, d.primaryVelocity ?? 0)
             : null,
         onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) < -350) openTabs(context, paneId);
+          if ((d.primaryVelocity ?? 0) < -350) openTabs(context, paneId, fromBottom: true);
         },
         child: Container(
           height: 64,
@@ -79,7 +80,7 @@ class BottomToolbar extends StatelessWidget {
                   ),
                 ),
               ),
-              TabsButton(paneId: paneId, fg: fg),
+              TabsButton(paneId: paneId, fg: fg, fromBottom: true),
               IconButton(
                 tooltip: 'Menu',
                 onPressed: () => openMenu(context, paneId),

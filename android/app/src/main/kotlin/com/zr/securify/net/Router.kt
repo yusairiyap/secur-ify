@@ -46,6 +46,7 @@ object Router {
         if (now - last < 20_000) return
         lastReported[message] = now
         android.util.Log.w("Router", message)
+        com.zr.securify.Diag.log("warning", "network", message)
         onProblem?.invoke(message)
     }
 

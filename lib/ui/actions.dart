@@ -29,11 +29,35 @@ Future<void> openOmnibox(BuildContext context, BrowserTab tab) async {
   if (input != null && input.isNotEmpty) await browser.navigate(tab, input);
 }
 
-Future<void> openTabs(BuildContext context, String paneId) async {
+/// Opens the tab overview. It slides in from the edge the gesture came from:
+/// down from the top bar, up from the bottom navigation bar.
+Future<void> openTabs(BuildContext context, String paneId, {bool fromBottom = false}) async {
   final browser = Scope.of(context).browser;
   final navigator = Navigator.of(context);
   await browser.captureThumbnails();
-  await navigator.push(MaterialPageRoute<void>(builder: (_) => TabSwitcher(paneId: paneId)));
+  await navigator.push(
+    PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 380),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
+      pageBuilder: (_, _, _) => TabSwitcher(paneId: paneId),
+      transitionsBuilder: (context, animation, secondary, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: Tween(begin: 0.0, end: 1.0).animate(
+            CurvedAnimation(parent: animation, curve: const Interval(0, 0.6)),
+          ),
+          child: SlideTransition(
+            position: Tween(begin: Offset(0, fromBottom ? 0.35 : -0.35), end: Offset.zero).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    ),
+  );
 }
 
 Future<void> openMenu(BuildContext context, String paneId) {

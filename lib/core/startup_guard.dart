@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'diagnostics.dart';
+
 /// Makes a failed start visible and recoverable.
 ///
 /// In a release build Flutter draws a widget that fails to build as a plain
@@ -21,8 +23,9 @@ class StartupGuard {
     ErrorWidget.builder = (details) => _ErrorPanel(details: details);
   }
 
-  static void record(Object error, StackTrace? stack) {
+  static void record(Object error, StackTrace? stack, [String source = 'app']) {
     errors++;
+    Diagnostics.instance.error(source, error, stack);
     final lines = (stack?.toString() ?? '').split('\n').where((l) => l.trim().isNotEmpty).take(6);
     lastError = '$error\n${lines.join('\n')}';
   }

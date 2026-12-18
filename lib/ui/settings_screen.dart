@@ -6,23 +6,25 @@ import '../core/url.dart';
 import '../data/settings.dart';
 import '../browser/browser.dart';
 import 'home_page.dart';
-import 'menu_editor.dart';
+import '../core/diagnostics.dart';
+import 'diagnostics_screen.dart';
 import 'privacy_info.dart';
 import 'widgets.dart';
 
-enum SettingsPage { network, privacy, pages, look, layout, speed, tabs, downloads }
+enum SettingsPage { security, network, pages, look, layout, speed, tabs, downloads, diagnostics }
 
 typedef _Look = ({String title, IconData icon, Color color});
 
 _Look _lookOf(SettingsPage p) => switch (p) {
   SettingsPage.network => (title: 'Network', icon: Icons.public_rounded, color: const Color(0xFF3D7BFF)),
-  SettingsPage.privacy => (title: 'Secure tabs', icon: Icons.shield_rounded, color: const Color(0xFF19C2A0)),
-  SettingsPage.pages => (title: 'Pages and sites', icon: Icons.web_rounded, color: const Color(0xFFFF8A3D)),
+  SettingsPage.security => (title: 'Security', icon: Icons.shield_rounded, color: const Color(0xFF19C2A0)),
+  SettingsPage.pages => (title: 'Pages', icon: Icons.web_rounded, color: const Color(0xFFFF8A3D)),
   SettingsPage.look => (title: 'Look and search', icon: Icons.palette_rounded, color: const Color(0xFFB45CFF)),
   SettingsPage.layout => (title: 'Toolbar, menu and panes', icon: Icons.space_dashboard_rounded, color: const Color(0xFF2EA8E6)),
   SettingsPage.speed => (title: 'Speed and display', icon: Icons.speed_rounded, color: const Color(0xFFFF4F79)),
   SettingsPage.tabs => (title: 'Tabs and history', icon: Icons.tab_rounded, color: const Color(0xFF6E7BFF)),
   SettingsPage.downloads => (title: 'Downloads', icon: Icons.download_rounded, color: const Color(0xFF26A65B)),
+  SettingsPage.diagnostics => (title: 'Diagnostics', icon: Icons.bug_report_rounded, color: const Color(0xFF7A8091)),
 };
 
 String _summary(SettingsPage p, Settings s, BrowserModel b) => switch (p) {
@@ -33,19 +35,26 @@ String _summary(SettingsPage p, Settings s, BrowserModel b) => switch (p) {
       'http' => 'HTTP proxy',
       _ => 'Direct, ${DnsProviders.all[s.dns]?.$1 ?? 'custom'} DNS',
     },
-    if (s.blockTrackers) 'trackers blocked',
   ].join(' · '),
-  SettingsPage.privacy => s.spoofLocationSecure ? 'Sites see you in ${s.locationName}' : 'Real location, WebRTC ${s.blockWebRtcSecure ? 'off' : 'on'}',
+  SettingsPage.security => [
+    if (s.blockTrackers) 'Trackers blocked',
+    if (s.spoofLocationSecure) 'secure tabs appear in ${s.locationName}' else 'real location',
+  ].join(' · '),
   SettingsPage.pages => [
     if (s.blockPopups) 'Pop-ups blocked',
     if (!s.javaScript) 'JavaScript off',
     'text ${s.textZoom}%',
   ].join(' · '),
   SettingsPage.look => '${switch (s.themeMode) { ThemeMode.light => 'Light', ThemeMode.dark => 'Dark', _ => 'System' }} theme · ${UrlUtil.engineName(s.searchEngine)}',
-  SettingsPage.layout => s.bottomBar ? 'Toolbar at the bottom' : 'Toolbar at the top',
+  SettingsPage.layout => s.bottomBar ? 'Bottom navigation bar' : 'Toolbar at the top',
   SettingsPage.speed => s.highRefresh ? 'Fastest refresh rate' : 'Standard refresh rate',
   SettingsPage.tabs => [s.restoreTabs ? 'Tabs reopen' : 'Fresh start', s.history ? 'history on' : 'no history'].join(' · '),
   SettingsPage.downloads => s.saveToPhone ? 'Also saved to Download/secur-ify' : 'Kept inside the app',
+  SettingsPage.diagnostics => switch (Diagnostics.instance.errorCount) {
+    0 => Diagnostics.instance.enabled ? 'No errors logged' : 'Log is off',
+    1 => '1 error logged',
+    final n => '$n errors logged',
+  },
 };
 
 /// The settings home: one row per category.
@@ -62,7 +71,7 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListenableBuilder(
-        listenable: Listenable.merge([s, browser]),
+        listenable: Listenable.merge([s, browser, Diagnostics.instance]),
         builder: (context, _) => ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
@@ -140,7 +149,9 @@ class _CategoryTile extends StatelessWidget {
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: () => Navigator.push(
         context,
-        MaterialPageRoute<void>(builder: (_) => SettingsPageScreen(page: page)),
+        MaterialPageRoute<void>(
+          builder: (_) => page == SettingsPage.diagnostics ? const DiagnosticsScreen() : SettingsPageScreen(page: page),
+        ),
       ),
     );
   }
@@ -315,6 +326,11 @@ class SettingsPageScreen extends StatelessWidget {
                 subtitle: Text(DnsProviders.all[s.dns]?.$1 ?? s.dns),
                 onTap: () => _pickDns(context, network),
               ),
+          ]),
+        ];
+      case SettingsPage.security:
+        return [
+          SettingsGroup(title: 'All tabs', children: [
             SwitchListTile(
               secondary: const Icon(Icons.block_rounded),
               title: const Text('Block trackers and ads'),
@@ -323,11 +339,34 @@ class SettingsPageScreen extends StatelessWidget {
               onChanged: (v) => network((s) => s.blockTrackers = v),
             ),
             _BlocklistTile(),
+            SwitchListTile(
+              secondary: const Icon(Icons.cookie_outlined),
+              title: const Text('Block third-party cookies'),
+              value: s.blockThirdPartyCookies,
+              onChanged: (v) => prefs((s) => s.blockThirdPartyCookies = v),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.link_off_rounded),
+              title: const Text('Remove tracking from links'),
+              subtitle: const Text('Strips utm_, fbclid, gclid and similar'),
+              value: s.stripTrackingParams,
+              onChanged: (v) => prefs((s) => s.stripTrackingParams = v),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.fingerprint_rounded),
+              title: const Text('Fingerprint noise in normal tabs too'),
+              subtitle: const Text('Secure tabs always have it'),
+              value: s.fingerprintAllTabs,
+              onChanged: (v) => prefs((s) => s.fingerprintAllTabs = v),
+            ),
           ]),
-        ];
-      case SettingsPage.privacy:
-        return [
-          SettingsGroup(title: 'Only in secure tabs, unless it says so', children: [
+          SettingsGroup(title: 'Secure tabs only', children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.shield_outlined),
+              title: const Text('New tabs start in secure mode'),
+              value: s.newTabsSecure,
+              onChanged: (v) => s.update((s) => s.newTabsSecure = v),
+            ),
             SwitchListTile(
               secondary: const Icon(Icons.videocam_off_outlined),
               title: const Text('Turn off WebRTC'),
@@ -352,41 +391,15 @@ class SettingsPageScreen extends StatelessWidget {
             SwitchListTile(
               secondary: const Icon(Icons.https_outlined),
               title: const Text('HTTPS only'),
-              subtitle: const Text('Upgrades plain http links in secure tabs'),
+              subtitle: const Text('Upgrades plain http links'),
               value: s.httpsOnlySecure,
               onChanged: (v) => prefs((s) => s.httpsOnlySecure = v),
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.fingerprint_rounded),
-              title: const Text('Fingerprint noise in normal tabs too'),
-              subtitle: const Text('Secure tabs always have it'),
-              value: s.fingerprintAllTabs,
-              onChanged: (v) => prefs((s) => s.fingerprintAllTabs = v),
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.shield_outlined),
-              title: const Text('New tabs start in secure mode'),
-              value: s.newTabsSecure,
-              onChanged: (v) => s.update((s) => s.newTabsSecure = v),
             ),
           ]),
         ];
       case SettingsPage.pages:
         return [
           SettingsGroup(children: [
-            SwitchListTile(
-              secondary: const Icon(Icons.cookie_outlined),
-              title: const Text('Block third-party cookies'),
-              value: s.blockThirdPartyCookies,
-              onChanged: (v) => prefs((s) => s.blockThirdPartyCookies = v),
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.link_off_rounded),
-              title: const Text('Remove tracking from links'),
-              subtitle: const Text('Strips utm_, fbclid, gclid and similar'),
-              value: s.stripTrackingParams,
-              onChanged: (v) => prefs((s) => s.stripTrackingParams = v),
-            ),
             SwitchListTile(
               secondary: const Icon(Icons.web_asset_off_outlined),
               title: const Text('Block pop-ups'),
@@ -460,7 +473,7 @@ class SettingsPageScreen extends StatelessWidget {
             if (!tablet)
               SwitchListTile(
                 secondary: const Icon(Icons.call_to_action_outlined),
-                title: const Text('Toolbar at the bottom'),
+                title: const Text('Bottom navigation bar'),
                 subtitle: const Text('Back, Home, New tab, your tabs and the menu sit at the bottom, in thumb reach'),
                 value: s.bottomBar,
                 onChanged: (v) => s.update((s) => s.bottomBar = v),
@@ -474,10 +487,20 @@ class SettingsPageScreen extends StatelessWidget {
             ),
             ListTile(
               leading: const Icon(Icons.edit_note_rounded),
-              title: const Text('Edit menu'),
-              subtitle: const Text('Reorder, hide or rename the items in the menu'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => openMenuEditor(context),
+              title: const Text('Menu'),
+              subtitle: const Text('Tap the pencil in the menu to move, hide or rename items'),
+              trailing: TextButton(
+                onPressed: s.menuOrder.isEmpty && s.menuHidden.isEmpty && s.menuLabels.isEmpty
+                    ? null
+                    : () {
+                        s.update((s) => s
+                          ..menuOrder = []
+                          ..menuHidden = {}
+                          ..menuLabels = {});
+                        context.toast('Menu is back to how it started');
+                      },
+                child: const Text('Reset'),
+              ),
             ),
           ]),
           SettingsGroup(title: 'Split panes', children: [

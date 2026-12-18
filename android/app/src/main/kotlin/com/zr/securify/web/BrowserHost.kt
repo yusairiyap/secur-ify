@@ -86,6 +86,7 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
         try {
             handle(call, result)
         } catch (e: Exception) {
+            com.zr.securify.Diag.error("native", "${call.method} failed", e)
             result.error("native", e.message ?: e.javaClass.simpleName, null)
         }
     }
@@ -177,6 +178,12 @@ class BrowserHost(val activity: Activity, messenger: BinaryMessenger) : MethodCh
                 val pm = activity.getSystemService(PrintManager::class.java)
                 val name = wv.title?.takeIf { it.isNotBlank() } ?: "secur-ify page"
                 pm.print(name, wv.createPrintDocumentAdapter(name), null)
+                result.success(null)
+            }
+            "exitFullscreen" -> result.success(hideFullscreen())
+            "diagnosticsTake" -> result.success(com.zr.securify.Diag.take())
+            "diagnosticsEnabled" -> {
+                com.zr.securify.Diag.enabled = call.arguments as? Boolean ?: true
                 result.success(null)
             }
             "share" -> {

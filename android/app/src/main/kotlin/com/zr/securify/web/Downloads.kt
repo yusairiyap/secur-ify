@@ -159,6 +159,7 @@ class Downloads(private val host: BrowserHost) {
             if (Prefs.saveToPhone) item.phoneCopy = copyToPhone(item)
         } catch (e: Exception) {
             part.delete()
+            if (!item.cancelled) com.zr.securify.Diag.error("download", "Download of ${item.file.name} failed", e)
             item.status = if (item.cancelled) "cancelled" else "failed"
             if (item.cancelled) items.remove(item.id)
         }
@@ -185,6 +186,7 @@ class Downloads(private val host: BrowserHost) {
             resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
             true
         } catch (e: Exception) {
+            com.zr.securify.Diag.error("download", "Copy of ${item.file.name} to the phone failed", e)
             try { resolver.delete(uri, null, null) } catch (_: Exception) {}
             false
         }

@@ -133,7 +133,7 @@ class PaneToolbar extends StatelessWidget {
           final narrow = constraints.maxWidth < 360;
           return GestureDetector(
             onHorizontalDragEnd: swipe ? (d) => swipeTabs(context, paneId, d.primaryVelocity ?? 0) : null,
-            onVerticalDragEnd: swipe && !bottomBar
+            onVerticalDragEnd: swipe
                 ? (d) {
                     if ((d.primaryVelocity ?? 0) > 350) openTabs(context, paneId);
                   }
@@ -337,18 +337,27 @@ class _ResetButtonState extends State<_ResetButton> with SingleTickerProviderSta
 
 /// The tab count; opens the tab overview.
 class TabsButton extends StatelessWidget {
-  const TabsButton({super.key, required this.paneId, required this.fg});
+  const TabsButton({super.key, required this.paneId, required this.fg, this.fromBottom = false});
 
   final String paneId;
   final Color fg;
+  final bool fromBottom;
 
   @override
   Widget build(BuildContext context) {
-    final count = Scope.of(context).browser.tabs.length;
+    final browser = Scope.of(context).browser;
+    return ListenableBuilder(listenable: browser, builder: (context, _) => _button(context, browser.tabs.length));
+  }
+
+  Widget _button(BuildContext context, int count) {
     return IconButton(
       tooltip: 'Tabs',
-      onPressed: () => openTabs(context, paneId),
-      icon: Container(
+      onPressed: () => openTabs(context, paneId, fromBottom: fromBottom),
+      icon: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        transitionBuilder: (child, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: child)),
+        child: Container(
+        key: ValueKey(count),
         width: 24,
         height: 24,
         alignment: Alignment.center,
@@ -360,6 +369,7 @@ class TabsButton extends StatelessWidget {
           count > 99 ? ':)' : '$count',
           style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700, height: 1),
         ),
+      ),
       ),
     );
   }

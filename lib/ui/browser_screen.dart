@@ -159,12 +159,22 @@ class _BrowserScreenState extends State<BrowserScreen> {
   @override
   Widget build(BuildContext context) {
     final browser = Scope.of(context).browser;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (!browser.handleBack()) SystemNavigator.pop();
-      },
+    return ListenableBuilder(
+      listenable: browser,
+      builder: (context, child) => ListenableBuilder(
+        listenable: browser.focusedTab,
+        child: child,
+        builder: (context, child) => PopScope(
+          // Only hold Back when the browser has a use for it, so leaving the
+          // app keeps Android's predictive back animation.
+          canPop: !browser.canHandleBack,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (!browser.handleBack()) SystemNavigator.pop();
+          },
+          child: child!,
+        ),
+      ),
       child: Scaffold(
         // The keyboard is handled by _KeyboardInset: resizing pages on every
         // frame of the keyboard's slide is what made typing feel slow.

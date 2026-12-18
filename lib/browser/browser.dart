@@ -116,7 +116,8 @@ class BrowserModel extends ChangeNotifier {
       if (library.lastStartUnfinished) {
         _ui.add({
           'type': 'toast',
-          'text': "secur-ify didn't finish starting last time, so your tabs weren't reopened. They're in History.",
+          'text': "secur-ify didn't finish starting last time, so your tabs weren't reopened. They're in History, "
+              'and Settings > Diagnostics shows what happened.',
         });
       } else {
         _restore(library.openTabs);
@@ -382,7 +383,25 @@ class BrowserModel extends ChangeNotifier {
   }
 
   /// Back button: page history first, then the home screen. False when there's nothing to go back to.
+  /// Whether Back has something to do inside the browser (close find, go
+  /// back a page, leave the home screen). When it doesn't, Back leaves the
+  /// app with Android's own predictive animation.
+  /// A page's video is filling the screen.
+  bool fullscreen = false;
+
+  bool get canHandleBack {
+    if (fullscreen) return true;
+    final tab = focusedTab;
+    if (tab.findOpen) return true;
+    if (tab.showHome) return tab.created && tab.url.isNotEmpty;
+    return true;
+  }
+
   bool handleBack() {
+    if (fullscreen) {
+      native.call<void>('exitFullscreen');
+      return true;
+    }
     final tab = focusedTab;
     if (tab.findOpen) {
       closeFind(tab);
@@ -540,6 +559,9 @@ class BrowserModel extends ChangeNotifier {
     final type = e['type'] as String? ?? '';
     final tab = tabById(e['tab'] as String?);
     switch (type) {
+      case 'fullscreen':
+        fullscreen = e['on'] == true;
+        notifyListeners();
       case 'pageStarted':
         if (tab == null) return;
         tab

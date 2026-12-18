@@ -45,6 +45,7 @@ object TorManager {
         } catch (e: Throwable) {
             // Never take the whole app down because Tor can't start.
             Log.e(TAG, "Tor failed to start", e)
+            com.zr.securify.Diag.error("tor", "Tor failed to start", e)
             connection?.let { runCatching { app.unbindService(it) } }
             connection = null
             service = null
