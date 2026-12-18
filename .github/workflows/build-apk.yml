@@ -1,19 +1,24 @@
 name: Build APK
 
-# Same cloud-build recipe as pc-ify: commit only our Android customisations,
-# let `flutter create` fill in the generated bits (Gradle wrapper etc.) on the
-# runner, then build a release APK and upload it as a downloadable artifact.
+# Native Kotlin build. Runs the unit tests, then builds one signed release
+# APK with Gradle and uploads it as a downloadable artifact.
 
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
       build_note:
         description: 'Optional build note'
         required: false
         default: ''
+      emulator_tests:
+        description: 'Also run the phone and tablet emulator tests (about 20 minutes)'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -30,33 +35,9 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-          cache: gradle
+          java-version: '17'
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.50.3
-          cache: true
-
-      - name: Cache pub dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Generate missing Android binary files
-        run: flutter create --org com.zr --project-name securify --platforms=android .
-
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
-
-      - name: Unit and widget tests
-        run: flutter test
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Set up release signing
         env:
@@ -66,32 +47,137 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/keystore.jks || { echo "base64 decode failed"; exit 1; }
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > keystore.jks || { echo "base64 decode failed"; exit 1; }
             {
               echo "storeFile=keystore.jks"
               echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
               echo "keyAlias=$ANDROID_KEY_ALIAS"
               echo "keyPassword=$ANDROID_KEY_PASSWORD"
-            } > android/key.properties
+            } > key.properties
             echo "Release signing configured."
           else
             echo "No keystore secret set, using debug signing."
           fi
 
-      - name: Build APK (split per ABI)
-        run: flutter build apk --release --split-per-abi
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Upload arm64 APK
+      - name: Build release APK
+        env:
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        # The app shows the short commit hash as its version. The version
+        # code is 100000 + run number, above every Flutter build, so this
+        # installs over the Flutter app and each new build over the last.
+        run: |
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+          echo "Version: $SHORT_SHA, build $RUN_NUMBER"
+          ./gradlew --no-daemon assembleRelease \
+            -PgitSha="$SHORT_SHA" -PbuildNumber="$RUN_NUMBER"
+          cp app/build/outputs/apk/release/app-release.apk "securify-$RUN_NUMBER.apk"
+
+      - name: Check signature
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          # Fails the build when the APK is unsigned or the signature is broken.
+          # Newer apksigner versions label signers differently, so match loosely.
+          OUT=$("$APKSIGNER" verify --verbose --print-certs "securify-${{ github.run_number }}.apk")
+          echo "$OUT" | grep -E "Verified using|certificate (DN|SHA-256)" | sort -u
+          echo "$OUT" | grep -q "certificate SHA-256"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: securify-arm64-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          name: securify-${{ github.run_number }}
+          path: securify-${{ github.run_number }}.apk
           retention-days: 30
 
-      - name: Upload armv7 APK
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+  # Opens every screen on an Android emulator, and taps around the shrunk
+  # release build at random, so crashes show up here before anyone installs.
+  # Slow, so it only runs when started by hand with "emulator tests" ticked,
+  # or on a pull request that has the emulator-tests label.
+  smoke-test:
+    name: Smoke test on ${{ matrix.device }}
+    if: (github.event_name == 'workflow_dispatch' && inputs.emulator_tests) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'emulator-tests'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: phone
+            profile: pixel_7
+          - device: tablet
+            profile: pixel_tablet
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Release build signed with the debug key: same R8 shrinking as the real APK.
+      - name: Build test APKs
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest assembleRelease
+
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            timeout 25m ./gradlew --no-daemon connectedDebugAndroidTest || echo "TESTS_FAILED" > tests-failed.txt
+            adb logcat -d -s TestRunner:* System.out:* > test-steps.txt || true
+            grep -E 'after|failed|Error' test-steps.txt | tail -40 || true
+            tail -40 test-steps.txt
+            mkdir -p shots && adb pull /data/local/tmp/shots/. shots/ || true
+            ls shots | head -100
+            if [ -f tests-failed.txt ]; then exit 1; fi
+            adb uninstall com.zr.securify || true
+            adb install -r app/build/outputs/apk/release/app-release.apk
+            adb logcat -c
+            adb shell monkey -p com.zr.securify --pct-syskeys 0 --pct-appswitch 0 --throttle 150 -s 42 -v 1500 > monkey.txt 2>&1 || true
+            tail -5 monkey.txt
+            adb logcat -d -b crash > crash.txt || true
+            cat crash.txt
+            if grep -q "// CRASH" monkey.txt || grep -q "com.zr.securify" crash.txt; then echo "The release build crashed during random taps"; exit 1; fi
+
+      # Small copies of the screenshots in the log, so they can be checked without the artifact.
+      - name: Print screenshot thumbnails
+        if: always()
+        run: |
+          command -v convert >/dev/null || sudo apt-get install -y -qq imagemagick >/dev/null
+          for f in shots/*.png; do
+            [ -f "$f" ] || continue
+            echo "SHOT-BEGIN $(basename "$f" .png)"
+            convert "$f" -resize 360x -quality 55 jpg:- | base64 -w 0
+            echo
+            echo "SHOT-END"
+          done
+
+      - name: Upload test reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: securify-armv7-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
-          retention-days: 30
+          name: smoke-test-${{ matrix.device }}-${{ github.run_number }}
+          path: |
+            app/build/reports/androidTests/
+            shots/
+            monkey.txt
+            crash.txt
+            test-steps.txt
+          retention-days: 14

@@ -1,0 +1,274 @@
+package com.zr.securify.data
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import com.zr.securify.core.Accents
+import com.zr.securify.core.DnsProviders
+import com.zr.securify.core.SavedPrefs
+import com.zr.securify.core.SearchEngines
+import org.json.JSONObject
+
+/**
+ * Every setting, saved where the Flutter version kept them (same keys), so an
+ * update keeps them. Values the native browser needs go to it through
+ * [prefsMap] and [networkMap]. Each field is Compose state, so screens redraw
+ * when it changes.
+ */
+class Settings(private val sp: SavedPrefs) {
+    var themeMode by mutableStateOf<Int>(0)
+    var accent by mutableStateOf<Int>(0)
+    var pullToRefresh by mutableStateOf<Boolean>(true)
+    var searchEngine by mutableStateOf<String>("duckduckgo")
+    var homeBackground by mutableStateOf<String?>(null)
+    var homeDim by mutableStateOf<Double>(0.25)
+    var restoreTabs by mutableStateOf<Boolean>(true)
+    var tabStrip by mutableStateOf<Boolean>(true)
+    var liveResize by mutableStateOf<Boolean>(true)
+    var fastPages by mutableStateOf<Boolean>(true)
+    var highRefresh by mutableStateOf<Boolean>(true)
+    var bottomBar by mutableStateOf<Boolean>(false)
+    var swipeTabs by mutableStateOf<Boolean>(true)
+    var homeLayout by mutableStateOf<String>("")
+    /** The home screen on tablets and wide windows, which has more room across. */
+    var homeLayoutWide by mutableStateOf<String>("")
+    var siteIcons by mutableStateOf<Boolean>(true)
+    var menuOrder by mutableStateOf<List<String>>(emptyList())
+    /** The buttons after the address bar, in order. */
+    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload"))
+    /** What the button before the address bar does: site, home or back. */
+    var barLead by mutableStateOf("site")
+    var menuHidden by mutableStateOf<Set<String>>(emptySet())
+    var menuLabels by mutableStateOf<Map<String, String>>(emptyMap())
+    var menuHintSeen by mutableStateOf<Boolean>(false)
+    var downloadSort by mutableStateOf<String>("newest")
+    var downloadGrid by mutableStateOf<Boolean>(true)
+    var libraryGrid by mutableStateOf<Boolean>(true)
+    var searchSuggestions by mutableStateOf<Boolean>(true)
+    var torPerTab by mutableStateOf<Boolean>(true)
+    var newTabsSecure by mutableStateOf<Boolean>(false)
+    var history by mutableStateOf<Boolean>(true)
+    var networkMode by mutableStateOf<String>("direct")
+    var networkSecure by mutableStateOf<String>("tor")
+    var dns by mutableStateOf<String>("cloudflare")
+    var dnsCustom by mutableStateOf<String>("")
+    var proxyHost by mutableStateOf<String>("")
+    var proxyPort by mutableStateOf<Int>(0)
+    var proxyUser by mutableStateOf<String>("")
+    var proxyPass by mutableStateOf<String>("")
+    var rotateMinutes by mutableStateOf<Int>(10)
+    var blockTrackers by mutableStateOf<Boolean>(true)
+    var blocklistUrl by mutableStateOf<String>("https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts")
+    var javaScript by mutableStateOf<Boolean>(true)
+    var blockThirdPartyCookies by mutableStateOf<Boolean>(true)
+    var stripTrackingParams by mutableStateOf<Boolean>(true)
+    var blockPopups by mutableStateOf<Boolean>(true)
+    var saveToPhone by mutableStateOf<Boolean>(true)
+    /** How many connections a big download uses at once. */
+    var downloadThreads by mutableStateOf<Int>(4)
+    /** File type (like "application/pdf") to the app that always opens it, as "package/class". */
+    var openWith by mutableStateOf<Map<String, String>>(emptyMap())
+    var darkPages by mutableStateOf<Boolean>(false)
+    var textZoom by mutableStateOf<Int>(100)
+    var fingerprintAllTabs by mutableStateOf<Boolean>(true)
+    var blockWebRtcSecure by mutableStateOf<Boolean>(true)
+    var spoofLocationSecure by mutableStateOf<Boolean>(true)
+    var httpsOnlySecure by mutableStateOf<Boolean>(true)
+    var latitude by mutableStateOf<Double>(51.5072)
+    var longitude by mutableStateOf<Double>(-0.1276)
+    var locationName by mutableStateOf<String>("London")
+
+    val searchTemplate: String
+        get() = SearchEngines.all[searchEngine]?.second ?: SearchEngines.all.getValue("duckduckgo").second
+
+    val dohUrl: String
+        get() = if (dns == "custom") dnsCustom.trim() else DnsProviders.all[dns]?.second.orEmpty()
+
+    val prefsMap: Map<String, Any?>
+        get() = mapOf(
+            "javaScript" to javaScript,
+            "pullToRefresh" to pullToRefresh,
+            "accentColor" to Accents.of(accent).primary.toArgb(),
+            "fingerprintAllTabs" to fingerprintAllTabs,
+            "blockWebRtcSecure" to blockWebRtcSecure,
+            "spoofLocationSecure" to spoofLocationSecure,
+            "latitude" to latitude,
+            "longitude" to longitude,
+            "blockThirdPartyCookies" to blockThirdPartyCookies,
+            "stripTrackingParams" to stripTrackingParams,
+            "httpsOnlySecure" to httpsOnlySecure,
+            "textZoom" to textZoom,
+            "darkPages" to darkPages,
+            "blockPopups" to blockPopups,
+            "saveToPhone" to true,
+            "downloadThreads" to downloadThreads,
+        )
+
+    /** The network for normal or secure tabs: "direct", "tor", "socks" or "http". */
+    fun networkFor(secure: Boolean): String = if (secure) networkSecure else networkMode
+
+    /** Some tabs go through Tor. */
+    val usesTor: Boolean get() = networkMode == "tor" || networkSecure == "tor"
+
+    /** Some tabs go through your own proxy. */
+    val usesProxy: Boolean get() = networkMode in setOf("socks", "http") || networkSecure in setOf("socks", "http")
+
+    val networkMap: Map<String, Any?>
+        get() = mapOf(
+            "mode" to networkMode,
+            "secureMode" to networkSecure,
+            "doh" to dohUrl,
+            "host" to proxyHost,
+            "port" to proxyPort,
+            "user" to proxyUser,
+            "pass" to proxyPass,
+            "blocklist" to blockTrackers,
+            "perTab" to torPerTab,
+        )
+
+    fun load() {
+        // Every read is type-safe: a value an older version saved with another
+        // type is skipped and the default kept.
+        sp.getInt("themeMode")?.let { themeMode = it }
+        sp.getInt("accent")?.let { accent = it }
+        sp.getBool("pullToRefresh")?.let { pullToRefresh = it }
+        sp.getString("searchEngine")?.let { searchEngine = it }
+        homeBackground = sp.getString("homeBackground")
+        sp.getDouble("homeDim")?.let { homeDim = it }
+        sp.getBool("restoreTabs")?.let { restoreTabs = it }
+        sp.getBool("tabStrip")?.let { tabStrip = it }
+        sp.getBool("liveResize")?.let { liveResize = it }
+        sp.getBool("fastPages")?.let { fastPages = it }
+        sp.getBool("highRefresh")?.let { highRefresh = it }
+        sp.getBool("bottomBar")?.let { bottomBar = it }
+        sp.getBool("swipeTabs")?.let { swipeTabs = it }
+        sp.getString("homeLayout")?.let { homeLayout = it }
+        sp.getString("homeLayoutWide")?.let { homeLayoutWide = it }
+        sp.getBool("siteIcons")?.let { siteIcons = it }
+        sp.getStringList("menuOrder")?.let { menuOrder = it }
+        sp.getStringList("barButtons")?.let { barButtons = it }
+        sp.getString("barLead")?.let { barLead = it }
+        sp.getStringList("menuHidden")?.let { menuHidden = it.toSet() }
+        sp.getString("menuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); menuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
+        sp.getBool("menuHintSeen")?.let { menuHintSeen = it }
+        sp.getString("downloadSort")?.let { downloadSort = it }
+        sp.getBool("downloadGrid")?.let { downloadGrid = it }
+        sp.getBool("libraryGrid")?.let { libraryGrid = it }
+        sp.getBool("searchSuggestions")?.let { searchSuggestions = it }
+        sp.getBool("torPerTab")?.let { torPerTab = it }
+        sp.getBool("newTabsSecure")?.let { newTabsSecure = it }
+        // "history" was also the key of the history list, so this setting moved.
+        (sp.getBool("keepHistory") ?: sp.getBool("history"))?.let { history = it }
+        sp.getString("networkMode")?.let { networkMode = it }
+        sp.getString("networkSecure")?.let { networkSecure = it }
+        sp.getString("dns")?.let { dns = it }
+        sp.getString("dnsCustom")?.let { dnsCustom = it }
+        sp.getString("proxyHost")?.let { proxyHost = it }
+        sp.getInt("proxyPort")?.let { proxyPort = it }
+        sp.getString("proxyUser")?.let { proxyUser = it }
+        sp.getString("proxyPass")?.let { proxyPass = it }
+        sp.getInt("rotateMinutes")?.let { rotateMinutes = it }
+        sp.getBool("blockTrackers")?.let { blockTrackers = it }
+        sp.getString("blocklistUrl")?.let { blocklistUrl = it }
+        sp.getBool("javaScript")?.let { javaScript = it }
+        sp.getBool("blockThirdPartyCookies")?.let { blockThirdPartyCookies = it }
+        sp.getBool("stripTrackingParams")?.let { stripTrackingParams = it }
+        sp.getBool("blockPopups")?.let { blockPopups = it }
+        sp.getBool("saveToPhone")?.let { saveToPhone = it }
+        sp.getInt("downloadThreads")?.let { downloadThreads = it }
+        sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
+        sp.getBool("darkPages")?.let { darkPages = it }
+        sp.getInt("textZoom")?.let { textZoom = it }
+        sp.getBool("fingerprintAllTabs")?.let { fingerprintAllTabs = it }
+        sp.getBool("blockWebRtcSecure")?.let { blockWebRtcSecure = it }
+        sp.getBool("spoofLocationSecure")?.let { spoofLocationSecure = it }
+        sp.getBool("httpsOnlySecure")?.let { httpsOnlySecure = it }
+        sp.getDouble("latitude")?.let { latitude = it }
+        sp.getDouble("longitude")?.let { longitude = it }
+        sp.getString("locationName")?.let { locationName = it }
+        themeMode = themeMode.coerceIn(0, 2)
+    }
+
+    /** Changes settings and saves them: `settings.update { javaScript = false }`. */
+    fun update(change: Settings.() -> Unit) {
+        change()
+        save()
+    }
+
+    fun save() {
+        sp.edit {
+            putInt("themeMode", themeMode)
+            putInt("accent", accent)
+            putBool("pullToRefresh", pullToRefresh)
+            putString("searchEngine", searchEngine)
+            homeBackground.let { if (it == null) remove("homeBackground") else putString("homeBackground", it) }
+            putDouble("homeDim", homeDim)
+            putBool("restoreTabs", restoreTabs)
+            putBool("tabStrip", tabStrip)
+            putBool("liveResize", liveResize)
+            putBool("fastPages", fastPages)
+            putBool("highRefresh", highRefresh)
+            putBool("bottomBar", bottomBar)
+            putBool("swipeTabs", swipeTabs)
+            putString("homeLayout", homeLayout)
+            putString("homeLayoutWide", homeLayoutWide)
+            putBool("siteIcons", siteIcons)
+            putStringList("menuOrder", menuOrder)
+            putStringList("barButtons", barButtons)
+            putString("barLead", barLead)
+            putStringList("menuHidden", menuHidden.toList())
+            putString("menuLabels", JSONObject(menuLabels).toString())
+            putBool("menuHintSeen", menuHintSeen)
+            putString("downloadSort", downloadSort)
+            putBool("downloadGrid", downloadGrid)
+            putBool("libraryGrid", libraryGrid)
+            putBool("searchSuggestions", searchSuggestions)
+            putBool("torPerTab", torPerTab)
+            putBool("newTabsSecure", newTabsSecure)
+            putBool("keepHistory", history)
+            putString("networkMode", networkMode)
+            putString("networkSecure", networkSecure)
+            putString("dns", dns)
+            putString("dnsCustom", dnsCustom)
+            putString("proxyHost", proxyHost)
+            putInt("proxyPort", proxyPort)
+            putString("proxyUser", proxyUser)
+            putString("proxyPass", proxyPass)
+            putInt("rotateMinutes", rotateMinutes)
+            putBool("blockTrackers", blockTrackers)
+            putString("blocklistUrl", blocklistUrl)
+            putBool("javaScript", javaScript)
+            putBool("blockThirdPartyCookies", blockThirdPartyCookies)
+            putBool("stripTrackingParams", stripTrackingParams)
+            putBool("blockPopups", blockPopups)
+            putBool("saveToPhone", saveToPhone)
+            putInt("downloadThreads", downloadThreads)
+            putString("openWith", JSONObject(openWith).toString())
+            putBool("darkPages", darkPages)
+            putInt("textZoom", textZoom)
+            putBool("fingerprintAllTabs", fingerprintAllTabs)
+            putBool("blockWebRtcSecure", blockWebRtcSecure)
+            putBool("spoofLocationSecure", spoofLocationSecure)
+            putBool("httpsOnlySecure", httpsOnlySecure)
+            putDouble("latitude", latitude)
+            putDouble("longitude", longitude)
+            putString("locationName", locationName)
+        }
+    }
+}
+
+/** Cities you can pretend to be in when a secure tab's site asks for your location. */
+object Places {
+    val all = listOf(
+        Triple("London", 51.5072, -0.1276),
+        Triple("New York", 40.7128, -74.0060),
+        Triple("Frankfurt", 50.1109, 8.6821),
+        Triple("Amsterdam", 52.3676, 4.9041),
+        Triple("Tokyo", 35.6762, 139.6503),
+        Triple("Singapore", 1.3521, 103.8198),
+        Triple("Sydney", -33.8688, 151.2093),
+        Triple("Sao Paulo", -23.5558, -46.6396),
+        Triple("Toronto", 43.6532, -79.3832),
+    )
+}

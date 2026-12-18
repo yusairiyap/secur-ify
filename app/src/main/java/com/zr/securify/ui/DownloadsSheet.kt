@@ -1,0 +1,628 @@
+package com.zr.securify.ui
+
+import android.graphics.BitmapFactory
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.HistoryToggleOff
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SortByAlpha
+import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zr.securify.browser.NativeBrowser
+import com.zr.securify.core.App
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Calendar
+
+private enum class Kind(val label: String) { ALL("All"), IMAGES("Pictures"), VIDEOS("Videos"), DOCS("Documents"), OTHER("Other") }
+
+private typealias Dl = Map<String, Any?>
+
+private val Dl.id get() = this["id"] as? String ?: ""
+private val Dl.name get() = this["name"] as? String ?: id
+private val Dl.mime get() = this["mime"] as? String ?: ""
+private val Dl.status get() = this["status"] as? String ?: "done"
+private val Dl.total get() = (this["total"] as? Number)?.toLong() ?: 0L
+private val Dl.time get() = (this["time"] as? Number)?.toLong() ?: 0L
+
+private fun kindOf(d: Dl): Kind {
+    val m = d.mime
+    return when {
+        m.startsWith("image/") -> Kind.IMAGES
+        m.startsWith("video/") -> Kind.VIDEOS
+        m.contains("pdf") || m.startsWith("text/") || m.contains("document") || m.contains("sheet") ||
+            m.contains("presentation") || m.contains("msword") -> Kind.DOCS
+        else -> Kind.OTHER
+    }
+}
+
+private val sorts: Map<String, Pair<String, ImageVector>> = linkedMapOf(
+    "newest" to ("Newest first" to Icons.Rounded.Schedule),
+    "oldest" to ("Oldest first" to Icons.Rounded.HistoryToggleOff),
+    "name" to ("Name" to Icons.Rounded.SortByAlpha),
+    "largest" to ("Largest first" to Icons.Rounded.TrendingDown),
+    "smallest" to ("Smallest first" to Icons.Rounded.TrendingUp),
+    "type" to ("Type" to Icons.Outlined.Category),
+)
+
+private fun sorted(list: List<Dl>, sort: String): List<Dl> = when (sort) {
+    "oldest" -> list.sortedBy { it.time }
+    "name" -> list.sortedBy { it.name.lowercase() }
+    "largest" -> list.sortedByDescending { it.total }
+    "smallest" -> list.sortedBy { it.total }
+    "type" -> list.sortedWith(compareBy<Dl> { kindOf(it).ordinal }.thenByDescending { it.time })
+    else -> list.sortedByDescending { it.time }
+}
+
+fun fileSize(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val units = listOf("B", "KB", "MB", "GB")
+    var v = bytes.toDouble()
+    var u = 0
+    while (v >= 1024 && u < units.size - 1) { v /= 1024; u++ }
+    return if (u == 0) "${v.toLong()} ${units[u]}" else String.format(java.util.Locale.US, "%.1f %s", v, units[u])
+}
+
+private fun ago(ms: Long): String {
+    if (ms <= 0) return ""
+    val d = (System.currentTimeMillis() - ms) / 60000
+    return when {
+        d < 1 -> "just now"
+        d < 60 -> "$d min ago"
+        d < 60 * 24 -> "${d / 60} h ago"
+        d < 60 * 24 * 7 -> "${d / (60 * 24)} d ago"
+        else -> Calendar.getInstance().apply { timeInMillis = ms }.let {
+            "${it.get(Calendar.DAY_OF_MONTH)}/${it.get(Calendar.MONTH) + 1}/${it.get(Calendar.YEAR)}"
+        }
+    }
+}
+
+private fun ext(name: String): String {
+    val dot = name.lastIndexOf('.')
+    if (dot < 0 || dot == name.length - 1) return "FILE"
+    return name.substring(dot + 1).uppercase().take(4)
+}
+
+private fun look(mime: String): Pair<ImageVector, Color> = when {
+    mime.startsWith("image/") -> Icons.Rounded.Image to Color(0xFF3D7BFF)
+    mime.startsWith("video/") -> Icons.Rounded.Movie to Color(0xFFE0457B)
+    mime.startsWith("audio/") -> Icons.Rounded.MusicNote to Color(0xFF9C5BFF)
+    mime.contains("pdf") -> Icons.Rounded.PictureAsPdf to Color(0xFFE5533D)
+    mime.contains("zip") || mime.contains("compressed") || mime.contains("tar") -> Icons.Rounded.FolderZip to Color(0xFFF2A33A)
+    mime.contains("android.package") -> Icons.Rounded.Android to Color(0xFF19C2A0)
+    mime.startsWith("text/") || mime.contains("document") || mime.contains("msword") -> Icons.Rounded.Description to Color(0xFF2F9BD6)
+    else -> Icons.Rounded.InsertDriveFile to Color(0xFF7A8499)
+}
+
+/** Previews from Android, kept while the app runs. */
+object FileThumbs {
+    val cache = mutableStateMapOf<String, ImageBitmap?>()
+    private val asked = HashSet<String>()
+
+    fun forget(id: String) {
+        cache.keys.filter { it.startsWith("$id|") }.forEach { cache.remove(it) }
+        asked.removeAll { it.startsWith("$id|") }
+    }
+
+    suspend fun fetch(native: NativeBrowser, key: String, id: String) {
+        if (!asked.add(key)) return
+        val bytes = runCatching { native.call("downloadThumb", mapOf("id" to id, "size" to 360)) as? ByteArray }.getOrNull()
+        cache[key] = bytes?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }
+    }
+}
+
+/**
+ * Downloaded and dropped files, as a grid or list of previews, sorted the
+ * way the person picks. Hold a file to drag it into another app.
+ */
+@Composable
+fun OverlayScope.DownloadsSheet() {
+    val app = LocalApp.current
+    val model = app.model
+    val s = app.settings
+    val cs = MaterialTheme.colorScheme
+    val items = remember { mutableStateListOf<Dl>() }
+    var kind by remember { mutableStateOf(Kind.ALL) }
+
+    LaunchedEffect(Unit) {
+        val list = runCatching { model.native.call("downloads") as? List<*> }.getOrNull()
+        items.clear()
+        list?.forEach { m -> (m as? Map<*, *>)?.let { items.add(it.entries.associate { e -> e.key.toString() to e.value }) } }
+        // Keep up with downloads that change while the sheet is open.
+        snapshotFlow { model.downloadUpdates.toMap() }.collect { all ->
+            for ((id, e) in all) {
+                val i = items.indexOfFirst { it.id == id }
+                if (i >= 0) { if (items[i] != e) items[i] = items[i] + e } else items.add(0, e)
+            }
+        }
+    }
+
+    suspend fun act(method: String, id: String) {
+        runCatching { model.native.call(method, mapOf("id" to id)) }
+        if (method == "downloadDelete" || method == "downloadCancel") {
+            FileThumbs.forget(id)
+            items.removeAll { it.id == id }
+            model.downloadUpdates.remove(id)
+        }
+    }
+    fun actLater(method: String, id: String) = app.ui.launch { act(method, id) }
+
+    fun open(d: Dl, shown: List<Dl>) {
+        val pictures = shown.filter { it.status == "done" && it.mime.startsWith("image/") && it["path"] != null }
+        val i = pictures.indexOfFirst { it.id == d.id }
+        // Opening a file puts the downloads panel away, so the file is in front.
+        close()
+        if (d.mime.startsWith("image/") && i >= 0) {
+            app.ui.launch {
+                app.showViewer(
+                    pictures.map { ViewerItem(it.id, it.name, it["path"] as String) },
+                    i,
+                    onShare = { actLater("downloadShare", it) },
+                    onOpenElsewhere = { actLater("downloadOpen", it) },
+                    onDelete = { act("downloadDelete", it) },
+                )
+            }
+        } else app.openDownload(d.id, d.name, d.mime)
+    }
+
+    fun source(d: Dl) {
+        val url = d["source"] as? String ?: return
+        if (url.isBlank()) return
+        close()
+        model.newTab(url = url)
+    }
+
+    fun pickSort(current: String) = app.ui.launch {
+        val picked = app.ui.sheet<String> {
+            Column(Modifier.padding(bottom = 16.dp)) {
+                Text("Sort by", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+                for ((key, v) in sorts) {
+                    SheetRow(v.second, v.first, hint = if (key == current) "Chosen" else null) { close(key) }
+                }
+            }
+        }
+        if (picked != null) s.update { downloadSort = picked }
+    }
+
+    val running = items.filter { it.status == "running" || it.status == "paused" }
+    val finished = items.filter { it.status != "running" && it.status != "paused" }
+    val sort = if (sorts.containsKey(s.downloadSort)) s.downloadSort else "newest"
+    val grid = s.downloadGrid
+    val shown = sorted(if (kind == Kind.ALL) finished else finished.filter { kindOf(it) == kind }, sort)
+    val totalBytes = finished.filter { it.status == "done" }.sumOf { it.total }
+    val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) finished.size else finished.count { kindOf(it) == k } }
+
+    LazyVerticalGrid(
+        if (grid) GridCells.Adaptive(150.dp) else GridCells.Fixed(1),
+        Modifier.fillMaxWidth().fillMaxHeight(0.9f),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 4.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.padding(start = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(App.colors.brandGradient), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Download, null, tint = Color.White)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Downloads", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        if (finished.isEmpty()) "Saved files and anything you drop here"
+                        else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    )
+                }
+                if (finished.isNotEmpty()) {
+                    IconButton({ pickSort(sort) }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
+                    IconButton({ s.update { downloadGrid = !downloadGrid } }) {
+                        Icon(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Show as list" else "Show as grid")
+                    }
+                }
+            }
+        }
+        if (finished.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+                    item {
+                        AssistChip(
+                            { pickSort(sort) },
+                            { Text(sorts[sort]!!.first) },
+                            leadingIcon = { Icon(sorts[sort]!!.second, null, Modifier.size(18.dp)) },
+                        )
+                    }
+                    for (k in Kind.entries) {
+                        if (k == Kind.ALL || counts[k]!! > 0) item {
+                            FilterChip(kind == k, { kind = k }, { Text("${k.label} ${counts[k]}") })
+                        }
+                    }
+                }
+            }
+        }
+        if (running.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    "In progress", Modifier.padding(start = 4.dp, top = 4.dp),
+                    style = MaterialTheme.typography.labelLarge, color = cs.primary,
+                )
+            }
+        }
+        items(running, key = { "r" + it.id }, span = { GridItemSpan(maxLineSpan) }) { d ->
+            RunningCard(
+                d,
+                onPause = { actLater("downloadPause", d.id) },
+                onResume = { actLater("downloadResume", d.id) },
+                onCancel = { actLater("downloadCancel", d.id) },
+                onSource = if ((d["source"] as? String).isNullOrBlank()) null else ({ source(d) }),
+            )
+        }
+        if (items.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Outlined.DownloadForOffline, null, Modifier.size(56.dp), tint = cs.outline)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Nothing downloaded yet", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Files you download, or drop on secur-ify, land here", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            }
+        } else {
+            items(shown, key = { it.id }) { d ->
+                val onAction: (String, String) -> Unit = { m, id ->
+                    when (m) {
+                        "openWith" -> app.openDownload(id, d.name, d.mime, choose = true)
+                        "source" -> source(d)
+                        else -> actLater(m, id)
+                    }
+                }
+                if (grid) FileCard(d, model.native, { open(d, shown) }, onAction)
+                else FileRow(d, model.native, { open(d, shown) }, onAction)
+            }
+        }
+        if (finished.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    "Hold a file to drag it into an app beside this one",
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileMenu(d: Dl, onAction: (String, String) -> Unit, icon: @Composable () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val done = d.status == "done"
+    Box {
+        IconButton({ open = true }) { icon() }
+        DropdownMenu(open, { open = false }) {
+            if (done) DropdownMenuItem({ Text("Open with") }, { open = false; onAction("openWith", d.id) })
+            if (done) DropdownMenuItem({ Text("Share") }, { open = false; onAction("downloadShare", d.id) })
+            if (d.status == "failed") DropdownMenuItem({ Text(if (d["resumable"] == true) "Carry on" else "Try again") }, {
+                open = false; onAction(if (d["resumable"] == true) "downloadResume" else "downloadRetry", d.id)
+            })
+            if (!(d["source"] as? String).isNullOrBlank()) DropdownMenuItem({ Text("Go to the page it came from") }, { open = false; onAction("source", d.id) })
+            DropdownMenuItem({ Text("Delete") }, { open = false; onAction("downloadDelete", d.id) })
+        }
+    }
+}
+
+@Composable
+private fun FileCard(d: Dl, native: NativeBrowser, onOpen: () -> Unit, onAction: (String, String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val done = d.status == "done"
+    val info = if (done) "${fileSize(d.total)} · ${ago(d.time)}" else if (d.status == "failed") "Failed" else "Cancelled"
+    Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp)) {
+        Column(
+            Modifier.combinedClickable(
+                enabled = done,
+                onClick = onOpen,
+                onLongClick = { native.send("downloadDrag", mapOf("id" to d.id)) },
+            ),
+        ) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.05f)) {
+                FileThumb(native, d)
+                if (d.mime.startsWith("video/") && done) {
+                    Box(Modifier.align(Alignment.Center).size(36.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White)
+                    }
+                }
+                Text(
+                    ext(d.name),
+                    Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xB3000000)).padding(horizontal = 7.dp, vertical = 3.dp),
+                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp,
+                )
+                Box(Modifier.align(Alignment.TopEnd)) {
+                    FileMenu(d, onAction) {
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.MoreHoriz, "More", Modifier.size(18.dp), tint = Color.White)
+                        }
+                    }
+                }
+            }
+            Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
+                Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(2.dp))
+                Text(info, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (done) cs.onSurfaceVariant else cs.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileRow(d: Dl, native: NativeBrowser, onOpen: () -> Unit, onAction: (String, String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val done = d.status == "done"
+    val info = if (done) "${ext(d.name)} · ${fileSize(d.total)} · ${ago(d.time)}" else if (d.status == "failed") "Failed" else "Cancelled"
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .combinedClickable(enabled = done, onClick = onOpen, onLongClick = { native.send("downloadDrag", mapOf("id" to d.id)) })
+            .padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))) { FileThumb(native, d) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(info, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = if (done) cs.onSurfaceVariant else cs.error)
+        }
+        FileMenu(d, onAction) { Icon(Icons.Rounded.MoreVert, "More") }
+    }
+}
+
+@Composable
+private fun RunningCard(d: Dl, onPause: () -> Unit, onResume: () -> Unit, onCancel: () -> Unit, onSource: (() -> Unit)?) {
+    val cs = MaterialTheme.colorScheme
+    val received = (d["received"] as? Number)?.toLong() ?: 0L
+    val total = d.total
+    val speed = (d["speed"] as? Number)?.toLong() ?: 0L
+    val paused = d.status == "paused"
+    val canPause = d["resumable"] == true
+    val parts = (d["parts"] as? Number)?.toInt() ?: 1
+    val value = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else null
+    val shown by animateFloatAsState(value ?: 0f, tween(350), label = "progress")
+    val (icon, color) = look(d.mime)
+    Surface(color = if (paused) cs.surfaceContainerHigh else cs.primaryContainer.copy(alpha = 0.5f), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 6.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        { if (value == null) 0f else shown }, Modifier.size(44.dp),
+                        color = color, strokeWidth = 3.dp, trackColor = color.copy(alpha = 0.2f),
+                    )
+                    Box(Modifier.size(32.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(18.dp), tint = Color.White)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        downloadInfo(d.status, received, total, speed),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            if (value == null && !paused) LinearProgressIndicator(Modifier.fillMaxWidth().padding(end = 8.dp).height(6.dp).clip(RoundedCornerShape(4.dp)))
+            else LinearProgressIndicator({ shown }, Modifier.fillMaxWidth().padding(end = 8.dp).height(6.dp).clip(RoundedCornerShape(4.dp)))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (parts > 1) "$parts connections" else "",
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+                )
+                if (onSource != null) IconButton(onSource) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Go to the page it came from") }
+                if (paused) IconButton(onResume) { Icon(Icons.Rounded.PlayArrow, "Carry on") }
+                else if (canPause) IconButton(onPause) { Icon(Icons.Rounded.Pause, "Pause") }
+                IconButton(onCancel) { Icon(Icons.Rounded.Stop, "Stop and remove") }
+            }
+        }
+    }
+}
+
+/**
+ * A file's preview (picture, video frame, song cover or first PDF page),
+ * or a coloured tile with its type icon when there is none.
+ */
+@Composable
+internal fun FileThumb(native: NativeBrowser, d: Map<String, Any?>) {
+    val key = "${d.id}|${d.total}"
+    val m = d.mime
+    val done = d.status == "done"
+    val canPreview = done && (m.startsWith("image/") || m.startsWith("video/") || m.startsWith("audio/") ||
+        m.contains("pdf") || d.name.lowercase().endsWith(".pdf"))
+    if (canPreview) LaunchedEffect(key) { FileThumbs.fetch(native, key, d.id) }
+    val img = FileThumbs.cache[key]
+    val shown by animateFloatAsState(if (img != null) 1f else 0f, tween(200), label = "thumb")
+    val (icon, color) = look(m)
+    Box(
+        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(color.copy(alpha = 0.85f), color.copy(alpha = 0.55f)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(44.dp), tint = Color.White)
+        if (img != null) Image(img, null, Modifier.fillMaxSize().graphicsLayer { alpha = shown }, contentScale = ContentScale.Crop)
+    }
+}
+
+/** "PDF files", "pictures" and the like, for a file type key. */
+fun fileKindLabel(key: String): String = when {
+    key.contains("pdf") -> "PDF files"
+    key.startsWith("image/") -> "Pictures (${key.substringAfter('/').uppercase()})"
+    key.startsWith("video/") -> "Videos (${key.substringAfter('/').uppercase()})"
+    key.startsWith("audio/") -> "Music and audio (${key.substringAfter('/').uppercase()})"
+    key.contains("android.package") -> "Android apps (APK)"
+    key.contains("zip") -> "ZIP files"
+    key.startsWith("text/") -> "Text files (${key.substringAfter('/')})"
+    key.contains("word") -> "Word documents"
+    key.contains("sheet") || key.contains("excel") -> "Spreadsheets"
+    key.contains("presentation") || key.contains("powerpoint") -> "Slides"
+    key.contains('/') -> key
+    else -> "${key.uppercase()} files"
+}
+
+/**
+ * Opens a downloaded file in the app picked for its type, or asks which app
+ * to use, with a switch to always use it for files like this.
+ */
+fun AppState.openDownload(id: String, name: String, mime: String, choose: Boolean = false) = ui.launch {
+    val key = mime.ifBlank { name.substringAfterLast('.', "").lowercase() }.ifBlank { "file" }
+    val saved = settings.openWith[key]
+    if (!choose && saved != null) {
+        val ok = runCatching {
+            model.native.call("downloadOpenWith", mapOf("id" to id, "pkg" to saved.substringBefore('/'), "cls" to saved.substringAfter('/')))
+        }.getOrNull() == true
+        if (ok) return@launch
+        settings.update { openWith = openWith - key }
+    }
+    val apps = runCatching { model.native.call("downloadApps", mapOf("id" to id)) as? List<*> }.getOrNull()
+        ?.mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } }
+        ?: emptyList()
+    if (apps.isEmpty()) {
+        ui.notify("No app on this phone can open $name", tone = NoticeTone.BAD)
+        return@launch
+    }
+    val picked = ui.sheet<Pair<Map<String, Any?>, Boolean>> { OpenWithSheet(name, key, apps) } ?: return@launch
+    val (target, always) = picked
+    val pkg = target["pkg"] as String
+    val cls = target["cls"] as String
+    if (always) settings.update { openWith = openWith + (key to "$pkg/$cls") }
+    val ok = runCatching { model.native.call("downloadOpenWith", mapOf("id" to id, "pkg" to pkg, "cls" to cls)) }.getOrNull() == true
+    if (!ok) ui.notify("That app could not open $name", tone = NoticeTone.BAD)
+    else if (always) ui.notify("${fileKindLabel(key)} will open in ${target["label"]}. Change it in Settings, Downloads", tone = NoticeTone.GOOD)
+}
+
+@Composable
+private fun OverlayScope.OpenWithSheet(name: String, key: String, apps: List<Map<String, Any?>>) {
+    val cs = MaterialTheme.colorScheme
+    var always by remember { mutableStateOf(false) }
+    Column(Modifier.padding(bottom = 16.dp)) {
+        Text("Open with", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+        Text(
+            name, Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Surface(
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp), color = cs.surfaceContainerHigh,
+        ) {
+            Row(
+                Modifier.combinedClickable(onClick = { always = !always }).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Always use this app", style = MaterialTheme.typography.bodyLarge)
+                    Text("For ${fileKindLabel(key).replaceFirstChar { it.lowercase() }}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(always, { always = it })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyVerticalGrid(
+            GridCells.Adaptive(88.dp),
+            Modifier.fillMaxWidth().height(((apps.size + 3) / 4 * 104).coerceAtMost(420).dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+        ) {
+            items(apps, key = { "${it["pkg"]}/${it["cls"]}" }) { a ->
+                val img = remember(a) {
+                    (a["icon"] as? ByteArray)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }
+                }
+                Column(
+                    Modifier.clip(RoundedCornerShape(16.dp)).combinedClickable(onClick = { close(a to always) }).padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (img != null) Image(img, null, Modifier.size(48.dp))
+                    else Box(Modifier.size(48.dp).clip(CircleShape).background(cs.primaryContainer))
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        a["label"] as? String ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}

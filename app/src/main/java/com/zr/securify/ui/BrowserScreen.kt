@@ -1,0 +1,267 @@
+package com.zr.securify.ui
+
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import android.net.Uri
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.zr.securify.core.App
+import com.zr.securify.core.UrlUtil
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlin.math.roundToInt
+
+/** The browser window: panes in their layout, plus the dialogs pages ask for. */
+@Composable
+fun BrowserScreen() {
+    val app = LocalApp.current
+    val model = app.model
+    val ui = app.ui
+
+    LaunchedEffect(Unit) { model.events.collect { app.onPageEvent(it) } }
+    TorWatcher()
+    // Closing the only tab closes the app, with a fresh tab ready for next time.
+    LaunchedEffect(Unit) { model.onLastTabClosed = { app.activity.finish() } }
+
+    // Only hold Back when the browser has a use for it, so leaving the app
+    // keeps Android's predictive back animation.
+    // A back swipe that steps back in a page's history shows the page easing
+    // away as the finger moves, like Android's own back animation.
+    val backScope = rememberCoroutineScope()
+    PredictiveBackHandler(enabled = ui.overlays.isEmpty() && model.canHandleBack) { progress ->
+        val tab = model.focusedTab
+        // Back on a page with no history goes to the home page, so the swipe shows it.
+        val peek = !model.fullscreen && !tab.findOpen && !tab.showHome
+        val home = !tab.canBack
+        val peekAt = model.focusedPane
+        try {
+            progress.collect { e ->
+                if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT, home)
+            }
+            if (!model.handleBack()) app.activity.moveTaskToBack(true)
+            backScope.launch { app.backPeek.settle(committed = true) }
+        } catch (c: CancellationException) {
+            backScope.launch { app.backPeek.settle(committed = false) }
+            throw c
+        }
+    }
+
+    val strip = anyTabStrip()
+    val captionTabs = captionTabsShown()
+    // In a desktop window the tabs sit in the title bar, next to the window's own buttons.
+    val dark = App.colors.isDark
+    LaunchedEffect(dark) {
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS
+            app.activity.window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        }
+    }
+    Box(Modifier.fillMaxSize().background(if (strip) tabStripBackground() else App.colors.bar)) {
+    if (captionTabs) TabStrip(model.focusedPane, captionArea())
+    Box(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(if (model.fullscreen) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+    ) {
+        KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
+                }
+                if (bottomBarShown() && !model.fullscreen) BottomToolbar()
+                if (!model.fullscreen) NavigationBarSpace()
+            }
+        }
+        DragBadge()
+    }
+    }
+    OverlayHost(ui)
+    NoticeHost(ui)
+}
+
+/** Keeps the page clear of the gesture or button bar at the bottom. */
+@Composable
+private fun NavigationBarSpace() {
+    Box(Modifier.fillMaxWidth().background(App.colors.bar).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))
+}
+
+/**
+ * Makes room for the keyboard once, after it has finished sliding, instead of
+ * on every frame. Each resize makes every open page lay itself out again, so
+ * this keeps typing smooth. Does nothing while another screen is on top.
+ */
+@OptIn(FlowPreview::class)
+@Composable
+private fun KeyboardInset(modifier: Modifier, content: @Composable () -> Unit) {
+    val app = LocalApp.current
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    var applied by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { if (app.ui.overlays.isEmpty()) ime.getBottom(density) else -1 }
+            .debounce(140)
+            .collect { if (it >= 0) applied = it }
+    }
+    // The bottom inset under the keyboard is the navigation bar, already left out.
+    val nav = with(density) { WindowInsets.navigationBars.getBottom(this) }
+    Box(modifier.padding(bottom = with(density) { (applied - if (applied > 0) nav else 0).coerceAtLeast(0).toDp() })) {
+        content()
+    }
+}
+
+/** The tab being dragged, under the finger. */
+@Composable
+private fun DragBadge() {
+    val app = LocalApp.current
+    val tab = app.drag.tab ?: return
+    val pos = app.drag.position
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .zIndex(10f)
+            .offset { IntOffset(pos.x.roundToInt() - 40, pos.y.roundToInt() - 70) }
+            .widthIn(max = 220.dp),
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SiteIcon(tab.url, image = tab.favicon, title = tab.label, lookUp = false)
+            androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
+            Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+// ---- What pages ask for ---------------------------------------------------------
+
+private fun AppState.onPageEvent(e: Map<String, Any?>) {
+    when (e["type"]) {
+        "permission" -> permission(e)
+        "external" -> external(e["url"] as? String ?: "")
+        "contextMenu" -> {
+            val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
+            showPageMenu(e["link"] as? String, e["image"] as? String, tab, model.paneOfTab(tab.id) ?: model.focusedPane)
+        }
+        "download" -> {
+            val name = e["name"] as? String ?: "file"
+            val id = e["id"] as? String ?: ""
+            when (e["status"]) {
+                "running" -> if (((e["received"] as? Number)?.toLong() ?: 0L) == 0L && e["resumed"] != true) ui.notify(
+                    "Downloading $name", download = id,
+                    actions = listOf("Downloads" to { openDownloads(); Unit }),
+                )
+                "done" -> ui.notify(
+                    "Downloaded $name", tone = NoticeTone.GOOD, long = true,
+                    actions = listOf("Open" to { openDownload(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
+                )
+                "failed" -> ui.notify(
+                    "Download failed: $name", tone = NoticeTone.BAD,
+                    actions = listOf("Downloads" to { openDownloads(); Unit }),
+                )
+            }
+        }
+        "downloadFailed" -> ui.toast("This file is made by the page itself and can't be saved yet")
+        "crashed" -> ui.toast("The page stopped working, so it was reloaded")
+        "toast" -> ui.toast(e["text"] as? String ?: "")
+        "drop" -> drop(e)
+        "filePicker" -> runFilePicker(e)
+    }
+}
+
+private fun AppState.permission(e: Map<String, Any?>) = ui.launch {
+    val kinds = (e["kinds"] as? List<*>)?.map { it.toString() } ?: emptyList()
+    val host = UrlUtil.host(e["origin"] as? String ?: "")
+    val allow = ui.dialog<Boolean> {
+        AlertDialog(
+            onDismissRequest = { close(false) },
+            icon = { Icon(Icons.Outlined.PrivacyTip, null) },
+            title = { Text("$host wants your ${kinds.joinToString(" and ")}") },
+            text = { Text("Only this time, for this page. Secure tabs always say no.") },
+            dismissButton = { TextButton({ close(false) }) { Text("Block") } },
+            confirmButton = { Button({ close(true) }) { Text("Allow") } },
+        )
+    } == true
+    val method = if (e["location"] == true) "respondLocation" else "respondPermission"
+    model.native.call(method, mapOf("request" to e["request"], "allow" to allow))
+}
+
+private fun AppState.external(url: String) = ui.launch {
+    val scheme = runCatching { Uri.parse(url).scheme }.getOrNull() ?: "app"
+    val ok = ui.dialog<Boolean> {
+        AlertDialog(
+            onDismissRequest = { close(false) },
+            title = { Text("Open in another app?") },
+            text = { Text("This page wants to open a $scheme link outside secur-ify.") },
+            dismissButton = { TextButton({ close(false) }) { Text("Stay here") } },
+            confirmButton = { Button({ close(true) }) { Text("Open") } },
+        )
+    } == true
+    if (!ok) return@launch
+    val opened = model.native.call("openExternal", mapOf("url" to url))
+    if (opened != true) ui.toast("No app can open this link")
+}
+
+/** Something was dropped on the window: open links in the pane under the finger. */
+private fun AppState.drop(e: Map<String, Any?>) {
+    val density = activity.resources.displayMetrics.density
+    val x = ((e["x"] as? Number)?.toFloat() ?: 0f) * density
+    val y = ((e["y"] as? Number)?.toFloat() ?: 0f) * density
+    val texts = (e["texts"] as? List<*>)?.map { it.toString() } ?: emptyList()
+    val files = (e["files"] as? List<*>)?.map { it.toString() } ?: emptyList()
+    val pane = drag.panes.entries.firstOrNull { it.value.contains(androidx.compose.ui.geometry.Offset(x, y)) }?.key
+        ?: model.focusedPane
+    if (texts.isNotEmpty()) {
+        val tab = model.tabInPane(pane)
+        model.newTab(url = texts.first().trim(), secure = tab.secure, pane = pane)
+    }
+    if (files.isNotEmpty()) {
+        ui.toast(if (files.size == 1) "Saved ${files.first()} to Downloads" else "Saved ${files.size} files to Downloads")
+    }
+}

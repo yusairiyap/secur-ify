@@ -1,0 +1,615 @@
+package com.zr.securify.web
+
+import android.content.ClipData
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Point
+import android.graphics.RectF
+import android.graphics.pdf.PdfRenderer
+import android.media.ThumbnailUtils
+import android.net.Uri
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.util.Base64
+import android.util.Size
+import android.view.View
+import android.webkit.MimeTypeMap
+import android.webkit.URLUtil
+import androidx.core.content.FileProvider
+import com.zr.securify.net.LocalProxy
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+/**
+ * Downloads go through the app's own proxy, so they follow the same route
+ * (DNS over HTTPS, Tor or your proxy) as the page that started them. Files
+ * stay inside the app until you open, share or drag them out.
+ */
+class Downloads(private val host: BrowserHost) {
+    /** One byte range of a file fetched on its own connection. [end] is inclusive. */
+    private class Seg(val start: Long, val end: Long) {
+        @Volatile var pos = start
+        val done get() = pos > end
+    }
+
+    private class Item(
+        val id: String,
+        val file: File,
+        var mime: String,
+        var url: String,
+        var total: Long,
+        var received: Long,
+        var status: String,
+    ) {
+        @Volatile var cancelled = false
+        @Volatile var paused = false
+        var phoneCopy = false
+        var source = ""
+        var userAgent: String? = null
+        var cookie: String? = null
+        var proxyKey = TabHolder.SHARED_KEY
+        /** True once the server said it can send parts of the file, so it can pause and resume. */
+        var resumable = false
+        var segs: List<Seg>? = null
+        var speed = 0L
+        var resumed = false
+        fun toMap(): Map<String, Any?> = mapOf(
+            "id" to id, "name" to file.name, "mime" to mime, "url" to url,
+            "total" to total, "received" to received, "status" to status,
+            "time" to (file.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()),
+            "phone" to phoneCopy,
+            "path" to file.absolutePath,
+            "source" to source,
+            "speed" to speed,
+            "resumable" to resumable,
+            "parts" to (segs?.size ?: 1),
+            "resumed" to resumed,
+        )
+    }
+
+    private class Stop(val pause: Boolean) : java.io.IOException(if (pause) "paused" else "cancelled")
+
+    private val items = ConcurrentHashMap<String, Item>()
+    private val pool = Executors.newFixedThreadPool(3)
+    private val parts = Executors.newCachedThreadPool()
+    private val thumbs = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val dir = File(host.activity.filesDir, "downloads").apply { mkdirs() }
+
+    init {
+        // Files from earlier runs.
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && !f.name.endsWith(".part")) {
+                items[f.name] = Item(f.name, f, mimeOf(f.name), "", f.length(), f.length(), "done")
+            } else if (f.name.endsWith(".part")) {
+                f.delete()
+            }
+        }
+    }
+
+    fun list(): List<Map<String, Any?>> = items.values.sortedByDescending { it.file.lastModified() }.map { it.toMap() }
+
+    fun start(tabId: String, url: String, userAgent: String?, disposition: String?, mime: String?, length: Long, cookie: String?) {
+        if (url.startsWith("blob:")) {
+            host.emit(tabId, "downloadFailed", mapOf("reason" to "blob"))
+            return
+        }
+        val guessed = URLUtil.guessFileName(url, disposition, mime)
+        val file = uniqueFile(guessed)
+        val item = Item(file.name, file, mime ?: mimeOf(file.name), url, length, 0, "running")
+        val holder = host.tabs[tabId]
+        item.source = holder?.currentUrl?.takeIf { it.startsWith("http") } ?: ""
+        item.userAgent = userAgent
+        item.cookie = cookie
+        // Same Tor circuits as the tab the download came from.
+        item.proxyKey = holder?.proxyKey ?: TabHolder.SHARED_KEY
+        items[item.id] = item
+        emit(item)
+        launch(item)
+    }
+
+    private fun launch(item: Item) {
+        pool.execute {
+            LocalProxy.loginName.set(item.proxyKey)
+            try { run(item) } finally { LocalProxy.loginName.remove() }
+        }
+    }
+
+    private fun proxy(): Proxy =
+        if (LocalProxy.port > 0) Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", LocalProxy.port)) else Proxy.NO_PROXY
+
+    /** Opens the file's address, following redirects, asking for bytes from [from] (to [to]) when given. */
+    private fun connect(item: Item, from: Long?, to: Long? = null): HttpURLConnection {
+        var url = URL(item.url)
+        var hops = 0
+        while (true) {
+            val conn = url.openConnection(proxy()) as HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 30_000
+            conn.readTimeout = 60_000
+            item.userAgent?.let { conn.setRequestProperty("User-Agent", it) }
+            item.cookie?.let { conn.setRequestProperty("Cookie", it) }
+            if (LocalProxy.port > 0) conn.setRequestProperty("Proxy-Authorization", LocalProxy.loginHeader(item.proxyKey))
+            if (from != null) conn.setRequestProperty("Range", "bytes=$from-${to ?: ""}")
+            val code = conn.responseCode
+            if (code in 300..399 && hops < 8) {
+                val loc = conn.getHeaderField("Location")
+                if (loc != null) {
+                    url = URL(url, loc)
+                    conn.disconnect()
+                    hops++
+                    continue
+                }
+            }
+            if (code >= 400) {
+                conn.disconnect()
+                throw java.io.IOException("HTTP $code")
+            }
+            return conn
+        }
+    }
+
+    private fun checkStop(item: Item) {
+        if (item.cancelled) throw Stop(false)
+        if (item.paused) throw Stop(true)
+    }
+
+    private fun run(item: Item) {
+        val part = File(item.file.path + ".part")
+        try {
+            if (item.url.startsWith("data:")) {
+                val comma = item.url.indexOf(',')
+                val meta = item.url.substring(5, comma)
+                val body = item.url.substring(comma + 1)
+                val bytes = if (meta.endsWith(";base64")) Base64.decode(body, Base64.DEFAULT)
+                else Uri.decode(body).toByteArray()
+                part.writeBytes(bytes)
+                item.total = bytes.size.toLong()
+                item.received = item.total
+            } else if (item.segs != null) {
+                runParts(item, part)
+            } else {
+                val from = if (item.resumable && item.received > 0 && part.exists()) item.received else 0L
+                val conn = connect(item, from)
+                val partial = conn.responseCode == 206
+                if (from == 0L) {
+                    item.resumable = partial || conn.getHeaderField("Accept-Ranges")?.contains("bytes") == true
+                    val range = conn.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                    if (range != null && range > 0) item.total = range
+                    else if (item.total <= 0) item.total = conn.contentLengthLong
+                    conn.contentType?.substringBefore(';')?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+                        ?.let { item.mime = it }
+                }
+                val threads = Prefs.downloadThreads.coerceIn(1, 8)
+                if (from == 0L && item.resumable && threads > 1 && item.total >= 2L * 1024 * 1024) {
+                    // Big file from a server that sends parts: fetch several parts at once.
+                    conn.disconnect()
+                    val size = item.total
+                    val step = size / threads
+                    item.segs = List(threads) { i ->
+                        Seg(i * step, if (i == threads - 1) size - 1 else (i + 1) * step - 1)
+                    }
+                    java.io.RandomAccessFile(part, "rw").use { it.setLength(size) }
+                    runParts(item, part)
+                } else {
+                    if (from > 0 && !partial) item.received = 0 // The server sent the whole file again.
+                    streamTo(item, conn, part, append = from > 0 && partial)
+                }
+            }
+            if (!part.renameTo(item.file)) throw java.io.IOException("could not save")
+            item.status = "done"
+            item.speed = 0
+            item.phoneCopy = copyToPhone(item)
+        } catch (e: Exception) {
+            val stop = e as? Stop
+            item.speed = 0
+            when {
+                stop?.pause == true -> item.status = "paused"
+                item.cancelled -> {
+                    part.delete()
+                    item.status = "cancelled"
+                    items.remove(item.id)
+                }
+                else -> {
+                    com.zr.securify.Diag.error("download", "Download of ${item.file.name} failed", e)
+                    // Keep what arrived if it can carry on later.
+                    if (!item.resumable) part.delete()
+                    item.status = "failed"
+                }
+            }
+        }
+        emit(item)
+    }
+
+    /** One connection, start to finish (or from where a pause left off). */
+    private fun streamTo(item: Item, conn: HttpURLConnection, part: File, append: Boolean) {
+        val meter = Meter(item)
+        conn.inputStream.use { input ->
+            java.io.FileOutputStream(part, append).use { out ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    checkStop(item)
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    item.received += n
+                    meter.tick()
+                }
+            }
+        }
+        conn.disconnect()
+    }
+
+    /** Several connections, each filling its own part of the file. */
+    private fun runParts(item: Item, part: File) {
+        val segs = item.segs ?: return
+        val errors = java.util.concurrent.atomic.AtomicReference<Exception?>(null)
+        val latch = java.util.concurrent.CountDownLatch(segs.count { !it.done })
+        for (seg in segs) {
+            if (seg.done) continue
+            parts.execute {
+                LocalProxy.loginName.set(item.proxyKey)
+                try {
+                    var tries = 0
+                    while (!seg.done) {
+                        try {
+                            fetchSeg(item, seg, part)
+                        } catch (e: Stop) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (++tries >= 4 || item.cancelled || item.paused) throw e
+                            Thread.sleep(800L * tries)
+                        }
+                    }
+                } catch (e: Exception) {
+                    errors.compareAndSet(null, e)
+                } finally {
+                    LocalProxy.loginName.remove()
+                    latch.countDown()
+                }
+            }
+        }
+        val meter = Meter(item)
+        while (!latch.await(250, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            item.received = segs.sumOf { it.pos - it.start }
+            meter.tick()
+            // One part failing for good stops the rest, so the file can be tried again.
+            if (errors.get() != null && errors.get() !is Stop) item.paused = true
+        }
+        item.received = segs.sumOf { it.pos - it.start }
+        errors.get()?.let { e ->
+            if (e is Stop) throw e
+            item.paused = false
+            throw e
+        }
+        if (item.paused) throw Stop(true)
+        if (item.cancelled) throw Stop(false)
+    }
+
+    private fun fetchSeg(item: Item, seg: Seg, part: File) {
+        val conn = connect(item, seg.pos, seg.end)
+        if (conn.responseCode != 206) {
+            conn.disconnect()
+            throw java.io.IOException("Server stopped sending parts")
+        }
+        java.io.RandomAccessFile(part, "rw").use { raf ->
+            raf.seek(seg.pos)
+            conn.inputStream.use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (!seg.done) {
+                    checkStop(item)
+                    val want = minOf(buf.size.toLong(), seg.end - seg.pos + 1).toInt()
+                    val n = input.read(buf, 0, want)
+                    if (n < 0) break
+                    raf.write(buf, 0, n)
+                    seg.pos += n
+                }
+            }
+        }
+        conn.disconnect()
+        if (!seg.done) throw java.io.IOException("Connection closed early")
+    }
+
+    /** Works out the speed and sends progress a few times a second. */
+    private inner class Meter(private val item: Item) {
+        private var lastTime = System.currentTimeMillis()
+        private var lastBytes = item.received
+        fun tick() {
+            val now = System.currentTimeMillis()
+            if (now - lastTime < 400) return
+            val rate = (item.received - lastBytes) * 1000 / (now - lastTime)
+            item.speed = if (item.speed == 0L) rate else (item.speed * 6 + rate * 4) / 10
+            lastTime = now
+            lastBytes = item.received
+            emit(item)
+        }
+    }
+
+    fun pause(id: String) {
+        val item = items[id]?.takeIf { it.status == "running" && it.resumable } ?: return
+        item.paused = true
+    }
+
+    fun resume(id: String) {
+        val item = items[id]?.takeIf { it.status == "paused" || (it.status == "failed" && it.resumable) } ?: return
+        if (item.status == "failed" && !File(item.file.path + ".part").exists()) {
+            item.received = 0
+            item.segs = null
+        }
+        item.paused = false
+        item.status = "running"
+        item.resumed = true
+        emit(item)
+        launch(item)
+    }
+
+    /** Starts a failed or stopped download again from the beginning. */
+    fun retry(id: String) {
+        val item = items[id]?.takeIf { it.status == "failed" } ?: return
+        File(item.file.path + ".part").delete()
+        item.received = 0
+        item.segs = null
+        item.paused = false
+        item.status = "running"
+        item.resumed = true
+        emit(item)
+        launch(item)
+    }
+
+    /** Copies a finished download to the phone's Download/secur-ify folder. */
+    private fun copyToPhone(item: Item): Boolean {
+        val resolver = host.activity.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, item.file.name)
+            put(MediaStore.Downloads.MIME_TYPE, item.mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/secur-ify")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = try {
+            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        return try {
+            resolver.openOutputStream(uri)?.use { out -> item.file.inputStream().use { it.copyTo(out) } }
+                ?: throw java.io.IOException("no stream")
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            true
+        } catch (e: Exception) {
+            com.zr.securify.Diag.error("download", "Copy of ${item.file.name} to the phone failed", e)
+            try { resolver.delete(uri, null, null) } catch (_: Exception) {}
+            false
+        }
+    }
+
+    private fun emit(item: Item) {
+        val data = item.toMap()
+        main.post { host.emitGlobal("download", data) }
+    }
+
+    private fun uniqueFile(name: String): File {
+        val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "download" }
+        var f = File(dir, safe)
+        if (!f.exists() && !items.containsKey(f.name)) return f
+        val dot = safe.lastIndexOf('.')
+        val base = if (dot > 0) safe.substring(0, dot) else safe
+        val ext = if (dot > 0) safe.substring(dot) else ""
+        var i = 1
+        while (f.exists() || items.containsKey(f.name)) {
+            f = File(dir, "$base ($i)$ext")
+            i++
+        }
+        return f
+    }
+
+    private fun mimeOf(name: String): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
+
+    /** A content address a page can read, for a finished download. */
+    fun contentUri(id: String): Uri? = items[id]?.takeIf { it.status == "done" }?.let { uriOf(it) }
+
+    private fun uriOf(item: Item): Uri =
+        FileProvider.getUriForFile(host.activity, host.activity.packageName + ".files", item.file)
+
+    /** Copies a file dropped from another app into secur-ify's files. Returns its name. */
+    fun importUri(uri: Uri, mime: String?): String? {
+        val resolver = host.activity.contentResolver
+        var name = uri.lastPathSegment?.substringAfterLast('/') ?: "dropped"
+        resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
+        }
+        val file = uniqueFile(name)
+        return try {
+            resolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: return null
+            val item = Item(file.name, file, mime ?: mimeOf(file.name), "", file.length(), file.length(), "done")
+            items[item.id] = item
+            emit(item)
+            item.file.name
+        } catch (e: Exception) {
+            file.delete()
+            null
+        }
+    }
+
+    fun open(id: String) {
+        val item = items[id]?.takeIf { it.status == "done" } ?: return
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uriOf(item), item.mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            host.activity.startActivity(Intent.createChooser(intent, item.file.name))
+        } catch (e: Exception) {
+            host.emitGlobal("toast", mapOf("text" to "No app can open this file"))
+        }
+    }
+
+    /** Apps that can open this file, with their icons, for the "Open with" sheet. */
+    fun apps(id: String): List<Map<String, Any?>> {
+        val item = items[id]?.takeIf { it.status == "done" } ?: return emptyList()
+        val pm = host.activity.packageManager
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uriOf(item), item.mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val px = (40 * host.activity.resources.displayMetrics.density).toInt()
+        return pm.queryIntentActivities(intent, 0)
+            .filter { it.activityInfo.packageName != host.activity.packageName }
+            .map { r ->
+                val icon = try {
+                    val d = r.loadIcon(pm)
+                    val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+                    val c = Canvas(bmp)
+                    d.setBounds(0, 0, px, px)
+                    d.draw(c)
+                    ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                } catch (e: Exception) { null }
+                mapOf(
+                    "pkg" to r.activityInfo.packageName,
+                    "cls" to r.activityInfo.name,
+                    "label" to r.loadLabel(pm).toString(),
+                    "icon" to icon,
+                )
+            }
+            .distinctBy { "${it["pkg"]}/${it["cls"]}" }
+            .sortedBy { (it["label"] as String).lowercase() }
+    }
+
+    /** Opens the file straight in one app. False when that app is gone. */
+    fun openWith(id: String, pkg: String, cls: String): Boolean {
+        val item = items[id]?.takeIf { it.status == "done" } ?: return false
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uriOf(item), item.mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .setClassName(pkg, cls)
+        return try {
+            host.activity.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun share(id: String) {
+        val item = items[id]?.takeIf { it.status == "done" } ?: return
+        val intent = Intent(Intent.ACTION_SEND).setType(item.mime)
+            .putExtra(Intent.EXTRA_STREAM, uriOf(item))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        host.activity.startActivity(Intent.createChooser(intent, item.file.name))
+    }
+
+    fun delete(id: String) {
+        val item = items.remove(id) ?: return
+        item.cancelled = true
+        item.file.delete()
+        File(item.file.path + ".part").delete()
+    }
+
+    fun cancel(id: String) {
+        val item = items[id] ?: return
+        item.cancelled = true
+        if (item.status == "paused" || item.status == "failed") {
+            File(item.file.path + ".part").delete()
+            items.remove(id)
+        }
+    }
+
+    /** Drags a finished file out of the app, e.g. into another app beside it in split screen. */
+    fun startDrag(id: String): Boolean {
+        val item = items[id]?.takeIf { it.status == "done" } ?: return false
+        val uri = uriOf(item)
+        val clip = ClipData(item.file.name, arrayOf(item.mime), ClipData.Item(uri))
+        val view = host.activity.window.decorView
+        return view.startDragAndDrop(
+            clip, LabelShadow(item.file.name, host.activity.resources.displayMetrics.density), null,
+            View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ,
+        )
+    }
+
+    /** A small preview of a finished picture, video, song cover or PDF, or null. */
+    fun thumbnail(id: String, sizePx: Int, done: (ByteArray?) -> Unit) {
+        val item = items[id]?.takeIf { it.status == "done" }
+        if (item == null) {
+            done(null)
+            return
+        }
+        thumbs.execute {
+            val bytes = try {
+                makeThumbnail(item, sizePx.coerceIn(64, 1024))
+            } catch (e: Throwable) {
+                null
+            }
+            main.post { done(bytes) }
+        }
+    }
+
+    private fun makeThumbnail(item: Item, px: Int): ByteArray? {
+        val size = Size(px, px)
+        val mime = item.mime
+        val bmp: Bitmap = when {
+            mime.startsWith("image/") -> ThumbnailUtils.createImageThumbnail(item.file, size, null)
+            mime.startsWith("video/") -> ThumbnailUtils.createVideoThumbnail(item.file, size, null)
+            mime.startsWith("audio/") -> ThumbnailUtils.createAudioThumbnail(item.file, size, null)
+            mime == "application/pdf" || item.file.name.endsWith(".pdf", true) -> pdfThumbnail(item.file, px)
+            else -> return null
+        }
+        return ByteArrayOutputStream().use { out ->
+            bmp.compress(if (bmp.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, out)
+            bmp.recycle()
+            out.toByteArray()
+        }
+    }
+
+    private fun pdfThumbnail(file: File, px: Int): Bitmap {
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { renderer ->
+                renderer.openPage(0).use { page ->
+                    val scale = px.toFloat() / maxOf(page.width, page.height)
+                    val bmp = Bitmap.createBitmap(
+                        maxOf(1, (page.width * scale).toInt()), maxOf(1, (page.height * scale).toInt()),
+                        Bitmap.Config.ARGB_8888,
+                    )
+                    bmp.eraseColor(Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    return bmp
+                }
+            }
+        }
+    }
+
+    fun dispose() {
+        items.values.forEach { if (it.status == "running") it.cancelled = true }
+        pool.shutdown()
+        parts.shutdown()
+        thumbs.shutdown()
+    }
+}
+
+/** A small pill with the file name, shown under the finger while dragging. */
+private class LabelShadow(label: String, private val density: Float) : View.DragShadowBuilder() {
+    private val text = if (label.length > 28) label.take(25) + "..." else label
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 14 * density }
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E63D7BFF") }
+    private val width = (textPaint.measureText(text) + 32 * density).toInt()
+    private val height = (40 * density).toInt()
+
+    override fun onProvideShadowMetrics(size: Point, touch: Point) {
+        size.set(width, height)
+        touch.set(width / 2, height / 2)
+    }
+
+    override fun onDrawShadow(canvas: Canvas) {
+        val r = height / 2f
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), r, r, bgPaint)
+        canvas.drawText(text, 16 * density, height / 2f - (textPaint.ascent() + textPaint.descent()) / 2, textPaint)
+    }
+}
