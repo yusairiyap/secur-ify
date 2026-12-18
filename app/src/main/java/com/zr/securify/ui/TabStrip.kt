@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.spring
@@ -72,7 +74,44 @@ import com.zr.securify.core.isTablet
 
 /** Whether panes show a tab strip (tablets, unless turned off in settings). */
 @Composable
-fun tabStripShown(): Boolean = isTablet() && LocalApp.current.settings.tabStrip
+fun tabStripShown(): Boolean = isTablet() && LocalApp.current.settings.tabStrip && !captionTabsShown()
+
+/** True when the tabs sit in the window's title bar instead of above the pane. */
+@Composable
+fun captionTabsShown(): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < 35) return false
+    val app = LocalApp.current
+    if (app.model.multiPane || app.model.fullscreen) return false
+    return WindowInsets.captionBar.getTop(androidx.compose.ui.platform.LocalDensity.current) > 0
+}
+
+/** Any row of tabs on screen, so the tab count button can step aside. */
+@Composable
+fun anyTabStrip(): Boolean = tabStripShown() || captionTabsShown()
+
+/** Room the window's own buttons take at each end of the title bar. */
+class CaptionArea(val height: Dp, val start: Dp, val end: Dp)
+
+@Composable
+fun captionArea(): CaptionArea {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val h = WindowInsets.captionBar.getTop(density)
+    val w = view.width
+    return androidx.compose.runtime.remember(h, w) {
+        var l = 0
+        var r = 0
+        var found = false
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val rects = view.rootWindowInsets?.getBoundingRects(android.view.WindowInsets.Type.captionBar()).orEmpty()
+            for (rc in rects) {
+                found = true
+                if (rc.centerX() < w / 2) l = maxOf(l, rc.right) else r = maxOf(r, w - rc.left)
+            }
+        }
+        with(density) { CaptionArea(h.toDp(), l.toDp(), if (found) r.toDp() else 140.dp) }
+    }
+}
 
 @Composable
 fun tabStripBackground(): Color = if (App.colors.isDark) Color(0xFF0D0F13) else Color(0xFFE6E9F0)
@@ -83,7 +122,7 @@ fun tabStripBackground(): Color = if (App.colors.isDark) Color(0xFF0D0F13) else 
  * and drag along the strip to reorder, or onto another pane to move it there.
  */
 @Composable
-fun TabStrip(paneId: String) {
+fun TabStrip(paneId: String, caption: CaptionArea? = null) {
     val app = LocalApp.current
     val model = app.model
     val list = model.tabsIn(paneId)
@@ -96,7 +135,12 @@ fun TabStrip(paneId: String) {
     }
     val haptics = LocalHapticFeedback.current
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(44.dp).background(tabStripBackground()).padding(start = 6.dp, top = 6.dp),
+        if (caption != null) {
+            Modifier.fillMaxWidth().height(caption.height).background(tabStripBackground())
+                .padding(start = caption.start + 6.dp, end = caption.end, top = 4.dp)
+        } else {
+            Modifier.fillMaxWidth().height(44.dp).background(tabStripBackground()).padding(start = 6.dp, top = 6.dp)
+        },
     ) {
         val buttons = 48.dp * 2
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
@@ -113,9 +157,10 @@ fun TabStrip(paneId: String) {
                 }
             }
             IconButton(onClick = { model.newTab(pane = paneId) }) { Icon(Icons.Rounded.Add, "New tab", tint = fg) }
-            // Double tap the empty part of the strip for a new tab.
+            // Double tap the empty part of the strip for a new tab. In the window's
+            // title bar the empty part is left alone, so the window can still be moved.
             Box(
-                Modifier.weight(1f).fillMaxHeight().pointerInput(paneId) {
+                if (caption != null) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight().pointerInput(paneId) {
                     detectTapGestures(onDoubleTap = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         model.newTab(pane = paneId)

@@ -88,11 +88,21 @@ fun BrowserScreen() {
         }
     }
 
-    val strip = tabStripShown()
+    val strip = anyTabStrip()
+    val captionTabs = captionTabsShown()
+    // In a desktop window the tabs sit in the title bar, next to the window's own buttons.
+    val dark = App.colors.isDark
+    LaunchedEffect(dark) {
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS
+            app.activity.window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        }
+    }
+    Box(Modifier.fillMaxSize().background(if (strip) tabStripBackground() else App.colors.bar)) {
+    if (captionTabs) TabStrip(model.focusedPane, captionArea())
     Box(
         Modifier
             .fillMaxSize()
-            .background(if (strip) tabStripBackground() else App.colors.bar)
             .windowInsetsPadding(if (model.fullscreen) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -105,6 +115,7 @@ fun BrowserScreen() {
             }
         }
         DragBadge()
+    }
     }
     OverlayHost(ui)
     NoticeHost(ui)

@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -603,6 +604,11 @@ private fun PageGroups(page: SettingsPage) {
                     Icons.Rounded.Swipe, "Swipe the address bar to change tabs",
                     "Swipe left or right for the next tab, down to see them all", s.swipeTabs,
                 ) { v -> s.update { swipeTabs = v } }
+                SettingRow(
+                    Icons.Rounded.Tune, "Top bar buttons",
+                    s.barButtons.mapNotNull { BarButtons.byId(it)?.label }.ifEmpty { listOf("None") }.joinToString(", "),
+                    onTap = { app.editTopBar() },
+                )
                 SettingRow(
                     Icons.Rounded.EditNote, "Menu", "Tap the pencil in the menu to move, hide or rename items",
                     trailing = {

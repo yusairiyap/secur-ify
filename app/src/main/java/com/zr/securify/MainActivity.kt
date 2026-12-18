@@ -48,6 +48,11 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // In a desktop window, draw the title bar ourselves so the tabs can sit in it.
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val t = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
+            window.insetsController?.setSystemBarsAppearance(t, t)
+        }
 
         val prefs = SavedPrefs(this)
         val settings = Settings(prefs).apply { load() }

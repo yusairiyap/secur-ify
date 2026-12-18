@@ -35,6 +35,10 @@ class Settings(private val sp: SavedPrefs) {
     var homeLayoutWide by mutableStateOf<String>("")
     var siteIcons by mutableStateOf<Boolean>(true)
     var menuOrder by mutableStateOf<List<String>>(emptyList())
+    /** The buttons after the address bar, in order. */
+    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload"))
+    /** What the button before the address bar does: site, home or back. */
+    var barLead by mutableStateOf("site")
     var menuHidden by mutableStateOf<Set<String>>(emptySet())
     var menuLabels by mutableStateOf<Map<String, String>>(emptyMap())
     var menuHintSeen by mutableStateOf<Boolean>(false)
@@ -143,6 +147,8 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("homeLayoutWide")?.let { homeLayoutWide = it }
         sp.getBool("siteIcons")?.let { siteIcons = it }
         sp.getStringList("menuOrder")?.let { menuOrder = it }
+        sp.getStringList("barButtons")?.let { barButtons = it }
+        sp.getString("barLead")?.let { barLead = it }
         sp.getStringList("menuHidden")?.let { menuHidden = it.toSet() }
         sp.getString("menuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); menuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("menuHintSeen")?.let { menuHintSeen = it }
@@ -209,6 +215,8 @@ class Settings(private val sp: SavedPrefs) {
             putString("homeLayoutWide", homeLayoutWide)
             putBool("siteIcons", siteIcons)
             putStringList("menuOrder", menuOrder)
+            putStringList("barButtons", barButtons)
+            putString("barLead", barLead)
             putStringList("menuHidden", menuHidden.toList())
             putString("menuLabels", JSONObject(menuLabels).toString())
             putBool("menuHintSeen", menuHintSeen)

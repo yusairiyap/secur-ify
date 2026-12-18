@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
@@ -178,7 +179,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
     val focused = model.focusedPane == paneId && model.multiPane
     val fg = cs.onSurface
     val bottomBar = bottomBarShown()
-    val strip = tabStripShown()
+    val strip = anyTabStrip()
     val swipe = app.settings.swipeTabs
     val haptics = LocalHapticFeedback.current
     val line by animateColorAsState(if (focused) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), tween(300), label = "line")
@@ -207,19 +208,35 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             )
             .padding(horizontal = 6.dp),
     ) {
-        val narrow = maxWidth < 360.dp
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            // Tap for site info; hold and drag to move the tab to another pane.
+            // The first button: site info, home or back, as chosen in the top bar
+            // settings. Hold and drag it to move the tab to another pane.
+            val lead = app.settings.barLead
             Box(
                 Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .tabDragSource(tab, paneId)
-                    .clickable(onClickLabel = "Site info") { app.openSiteSheet(tab) },
+                    .clickable(
+                        onClickLabel = when (lead) { "home" -> "Home"; "back" -> "Back"; else -> "Site info" },
+                        enabled = when (lead) { "home" -> !tab.showHome; "back" -> tab.canBack && !tab.showHome; else -> true },
+                    ) {
+                        when (lead) {
+                            "home" -> model.goHome(tab)
+                            "back" -> model.native.tab("back", tab.id)
+                            else -> app.openSiteSheet(tab)
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                if (tab.showHome) Icon(if (secure) Icons.Rounded.Shield else Icons.Rounded.Home, "Site info", tint = fg)
-                else SiteIcon(tab.url, image = tab.favicon, title = tab.title, lookUp = false)
+                AnimatedContent(lead, transitionSpec = { (fadeIn(tween(200)) + scaleIn(tween(200), 0.7f)) togetherWith fadeOut(tween(150)) }, label = "lead") { l ->
+                    when (l) {
+                        "home" -> Icon(Icons.Rounded.Home, null, tint = fg.copy(alpha = if (tab.showHome) 0.5f else 1f))
+                        "back" -> Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = fg.copy(alpha = if (tab.canBack && !tab.showHome) 1f else 0.38f))
+                        else -> if (tab.showHome) Icon(if (secure) Icons.Rounded.Shield else Icons.Rounded.Home, "Site info", tint = fg)
+                        else SiteIcon(tab.url, image = tab.favicon, title = tab.title, lookUp = false)
+                    }
+                }
                 TorMark(secure)
             }
             AnimatedContent(
@@ -227,21 +244,14 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                 modifier = Modifier.weight(1f),
                 transitionSpec = { (fadeIn(tween(220)) + scaleIn(tween(220), 0.96f)) togetherWith fadeOut(tween(220)) },
                 label = "pill",
-            ) { id -> model.tabById(id)?.let { AddressPill(it, fg) } }
-            if (!narrow) {
-                IconButton(onClick = { app.toggleSecure(tab) }) {
-                    Icon(
-                        if (secure) Icons.Rounded.Shield else Icons.Outlined.Shield,
-                        if (secure) "Turn off secure mode" else "Turn on secure mode",
-                        tint = if (secure) App.colors.secondary else cs.primary,
-                    )
-                }
-            }
-            if (secure && tab.created && !tab.showHome) {
-                ResetButton(tab)
-            } else if (!narrow && !tab.showHome) {
-                IconButton(onClick = { model.native.tab(if (tab.loading) "stop" else "reload", tab.id) }) {
-                    Icon(if (tab.loading) Icons.Rounded.Close else Icons.Rounded.Refresh, if (tab.loading) "Stop" else "Reload", tint = fg)
+            ) { id -> model.tabById(id)?.let { AddressPill(it, fg, siteButton = lead != "site") } }
+            // The user's own buttons, as many as fit, sliding in and out as they change.
+            val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
+            val room = ((maxWidth - 48.dp - 150.dp - 48.dp * fixed) / 48.dp).toInt().coerceAtLeast(0)
+            val buttons = app.settings.barButtons.filter { BarButtons.byId(it) != null }.take(room)
+            Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
+                for (id in buttons) androidx.compose.runtime.key(id) {
+                    PopIn { BarButton(id, paneId, tab, fg) { ResetButton(tab) } }
                 }
             }
             // With the tab strip on screen, the tab count button isn't needed.
@@ -254,7 +264,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
 }
 
 @Composable
-private fun AddressPill(tab: BrowserTab, fg: Color) {
+private fun AddressPill(tab: BrowserTab, fg: Color, siteButton: Boolean = false) {
     val app = LocalApp.current
     val secure = tab.secure
     val home = tab.showHome || tab.url.isEmpty()
@@ -278,8 +288,10 @@ private fun AddressPill(tab: BrowserTab, fg: Color) {
                 https -> Icons.Rounded.Lock
                 else -> Icons.Rounded.LockOpen
             },
-            null,
-            Modifier.size(16.dp),
+            if (siteButton && !home) "Site info" else null,
+            Modifier.size(16.dp).then(
+                if (siteButton && !home) Modifier.clickable { app.openSiteSheet(tab) } else Modifier,
+            ),
             tint = when {
                 secure -> App.colors.secondary
                 home || https -> fg.copy(alpha = 0.7f)
