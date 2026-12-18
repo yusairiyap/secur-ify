@@ -143,6 +143,7 @@ fun HomePage(tab: BrowserTab, paneId: String) {
     val shown = m?.preview ?: m?.base ?: items()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewH = maxHeight
         val compact = maxHeight < 420.dp || maxWidth < 300.dp
         val gridW = (maxWidth - 24.dp).coerceIn(200.dp, 640.dp)
         val colW = gridW / HomeLayout.COLUMNS
@@ -204,7 +205,7 @@ fun HomePage(tab: BrowserTab, paneId: String) {
                 .padding(top = topPad, bottom = 96.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Box(Modifier.width(gridW).height(maxOf(rowH * rows, maxHeight - topPad - 96.dp))) {
+            Box(Modifier.width(gridW).height(maxOf(rowH * rows, viewH - topPad - 96.dp))) {
                 // Holding an empty spot starts editing.
                 Box(Modifier.matchParentSize().pointerInput(editing) { if (!editing) detectTapGestures(onLongPress = { setEditing(true) }) })
                 if (editing) {
