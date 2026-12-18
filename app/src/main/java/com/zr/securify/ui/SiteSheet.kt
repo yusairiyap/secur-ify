@@ -263,7 +263,7 @@ private fun Node(badge: @Composable () -> Unit, title: String, ip: String? = nul
                         app.ui.toast("Copied $ip")
                     }),
                     fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp,
-                    fontFeatureSettings = "tnum",
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                 )
             }
             for (l in lines) {
