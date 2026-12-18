@@ -222,8 +222,12 @@ class BrowserModel(
         if (focusedPane != paneId) focusedPane = paneId
     }
 
+    /** Called when the only tab is closed, so the app can close too. */
+    var onLastTabClosed: (() -> Unit)? = null
+
     fun closeTab(tabId: String) {
         val tab = tabById(tabId) ?: return
+        val onlyTab = tabs.size == 1 && !multiPane
         // Closing the last tab of a split pane closes the pane too.
         val ownerPane = ownerOf(tab)
         val lastInPane = multiPane && tabsIn(ownerPane).size == 1
@@ -244,6 +248,7 @@ class BrowserModel(
             }
         }
         saveOpenTabs()
+        if (onlyTab) onLastTabClosed?.invoke()
     }
 
     fun closeAllTabs() {

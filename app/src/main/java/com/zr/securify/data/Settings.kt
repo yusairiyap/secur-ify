@@ -31,6 +31,8 @@ class Settings(private val sp: SavedPrefs) {
     var bottomBar by mutableStateOf<Boolean>(false)
     var swipeTabs by mutableStateOf<Boolean>(true)
     var homeLayout by mutableStateOf<String>("")
+    /** The home screen on tablets and wide windows, which has more room across. */
+    var homeLayoutWide by mutableStateOf<String>("")
     var siteIcons by mutableStateOf<Boolean>(true)
     var menuOrder by mutableStateOf<List<String>>(emptyList())
     var menuHidden by mutableStateOf<Set<String>>(emptySet())
@@ -120,6 +122,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("bottomBar")?.let { bottomBar = it }
         sp.getBool("swipeTabs")?.let { swipeTabs = it }
         sp.getString("homeLayout")?.let { homeLayout = it }
+        sp.getString("homeLayoutWide")?.let { homeLayoutWide = it }
         sp.getBool("siteIcons")?.let { siteIcons = it }
         sp.getStringList("menuOrder")?.let { menuOrder = it }
         sp.getStringList("menuHidden")?.let { menuHidden = it.toSet() }
@@ -180,6 +183,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("bottomBar", bottomBar)
             putBool("swipeTabs", swipeTabs)
             putString("homeLayout", homeLayout)
+            putString("homeLayoutWide", homeLayoutWide)
             putBool("siteIcons", siteIcons)
             putStringList("menuOrder", menuOrder)
             putStringList("menuHidden", menuHidden.toList())

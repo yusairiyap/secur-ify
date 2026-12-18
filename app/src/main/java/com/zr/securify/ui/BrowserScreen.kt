@@ -60,6 +60,8 @@ fun BrowserScreen() {
 
     LaunchedEffect(Unit) { model.events.collect { app.onPageEvent(it) } }
     TorWatcher()
+    // Closing the only tab closes the app, with a fresh tab ready for next time.
+    LaunchedEffect(Unit) { model.onLastTabClosed = { app.activity.finish() } }
 
     // Only hold Back when the browser has a use for it, so leaving the app
     // keeps Android's predictive back animation.

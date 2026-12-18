@@ -67,31 +67,36 @@ object HomeKinds {
 }
 
 object HomeLayout {
+    /** Columns on a phone. Tablets and wide windows get [WIDE_COLUMNS] and their own layout. */
     const val COLUMNS = 8
+    const val WIDE_COLUMNS = 16
 
-    fun defaults() = listOf(
-        HomeItem("greeting", "greeting", 0, 0, 8, 3),
-        HomeItem("search", "search", 0, 3, 8, 2),
-        HomeItem("shortcuts", "shortcuts", 0, 5, 8, 5),
-    )
+    fun defaults(cols: Int = COLUMNS): List<HomeItem> {
+        val x = (cols - 8) / 2
+        return listOf(
+            HomeItem("greeting", "greeting", x, 0, 8, 3),
+            HomeItem("search", "search", x, 3, 8, 2),
+            HomeItem("shortcuts", "shortcuts", x, 5, 8, 5),
+        )
+    }
 
-    fun parse(raw: String): List<HomeItem> {
-        if (raw.isEmpty()) return defaults()
+    fun parse(raw: String, cols: Int = COLUMNS): List<HomeItem> {
+        if (raw.isEmpty()) return defaults(cols)
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { HomeItem.fromJson(arr.getJSONObject(it))?.let(::clamp) }
+            (0 until arr.length()).mapNotNull { HomeItem.fromJson(arr.getJSONObject(it))?.let { i -> clamp(i, cols) } }
         } catch (_: Exception) {
-            defaults()
+            defaults(cols)
         }
     }
 
     fun encode(items: List<HomeItem>): String = JSONArray().apply { items.forEach { put(it.toJson()) } }.toString()
 
-    fun clamp(i: HomeItem): HomeItem {
+    fun clamp(i: HomeItem, cols: Int = COLUMNS): HomeItem {
         val kind = HomeKinds.all.getValue(i.type)
-        i.w = i.w.coerceIn(kind.minW, COLUMNS)
+        i.w = i.w.coerceIn(kind.minW, cols)
         i.h = i.h.coerceIn(kind.minH, 24)
-        i.x = i.x.coerceIn(0, COLUMNS - i.w)
+        i.x = i.x.coerceIn(0, cols - i.w)
         i.y = i.y.coerceIn(0, 400)
         return i
     }
@@ -116,10 +121,27 @@ object HomeLayout {
         return out
     }
 
+    /**
+     * Keeps [fixedId] where it was dropped and lets every other widget rise
+     * into the free space above it, top to bottom, so moving a widget below
+     * another swaps them instead of leaving a gap.
+     */
+    fun reflow(items: List<HomeItem>, fixedId: String?): List<HomeItem> {
+        val out = items.map { it.clone() }
+        val placed = ArrayList<HomeItem>()
+        out.firstOrNull { it.id == fixedId }?.let { placed += it }
+        for (o in out.filter { it.id != fixedId }.sortedWith(compareBy({ it.y }, { it.x }))) {
+            o.y = 0
+            while (placed.any { overlaps(it, o) }) o.y++
+            placed += o
+        }
+        return out
+    }
+
     /** The highest free spot for a widget [w] x [h]. */
-    fun freeSpot(items: List<HomeItem>, w: Int, h: Int): Pair<Int, Int> {
+    fun freeSpot(items: List<HomeItem>, w: Int, h: Int, cols: Int = COLUMNS): Pair<Int, Int> {
         for (y in 0 until 400) {
-            for (x in 0..COLUMNS - w) {
+            for (x in 0..cols - w) {
                 val probe = HomeItem("_", "note", x, y, w, h)
                 if (items.none { overlaps(it, probe) }) return x to y
             }

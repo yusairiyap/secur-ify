@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -346,7 +347,7 @@ fun BookmarksView(tab: BrowserTab) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun StatusView(tab: BrowserTab) {
+fun StatusView(tab: BrowserTab, onNaturalHeight: (Int) -> Unit = {}) {
     val app = LocalApp.current
     val s = app.settings
     val model = app.model
@@ -367,6 +368,8 @@ fun StatusView(tab: BrowserTab) {
     }
     HomeCard {
         Column(Modifier.verticalScroll(rememberScrollState())) {
+          // Measured without a height limit, so the home page can size the widget to fit.
+          Column(Modifier.onSizeChanged { onNaturalHeight(it.height) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (tab.secure) Icons.Rounded.Shield else Icons.Outlined.Shield, null, Modifier.size(20.dp), tint = cs.primary)
                 Spacer(Modifier.width(8.dp))
@@ -385,6 +388,7 @@ fun StatusView(tab: BrowserTab) {
                     }
                 }
             }
+          }
         }
     }
 }

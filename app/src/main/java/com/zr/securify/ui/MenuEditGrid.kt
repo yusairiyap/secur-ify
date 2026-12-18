@@ -111,8 +111,17 @@ fun MenuEditGrid(onDone: () -> Unit) {
         settings.update { menuHidden = if (hide) menuHidden + id else menuHidden - id }
     }
 
-    fun tileAt(p: Offset): String? =
-        bounds.entries.firstOrNull { (k, r) -> k !in settings.menuHidden && r.contains(p) }?.key
+    var hideZone by remember { mutableStateOf(Rect.Zero) }
+    val overHide = dragging != null && hideZone.contains(pointer)
+
+    // Anywhere over the grid counts, gaps and the empty end of the last row
+    // included: the nearest tile is the one to swap with.
+    fun tileAt(p: Offset): String? {
+        val grid = gridAt[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: return null
+        if (!grid.inflate(24f).contains(p)) return null
+        return bounds.entries.filter { it.key !in settings.menuHidden }
+            .minByOrNull { (it.value.center - p).getDistanceSquared() }?.key
+    }
 
     fun lift(at: Offset) {
         val root = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: return
@@ -145,8 +154,13 @@ fun MenuEditGrid(onDone: () -> Unit) {
     fun drop() {
         val id = dragging ?: return
         val b = bounds[id]
+        val hide = hideZone.contains(pointer)
         dragging = null
         lastOver = null
+        if (hide) {
+            setHidden(id, true)
+            return
+        }
         if (b == null) return
         // Glides from under the finger into its new place.
         val from = pointer - grab - b.center
@@ -220,6 +234,25 @@ fun MenuEditGrid(onDone: () -> Unit) {
                         }
                     }
                 } }
+            }
+            // While a tile is held, a strip to drop it on to hide it.
+            androidx.compose.animation.AnimatedVisibility(dragging != null) {
+                val bg by androidx.compose.animation.animateColorAsState(
+                    if (overHide) cs.errorContainer else cs.surfaceContainerHighest, label = "hideBg",
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
+                        .onGloballyPositioned { hideZone = it.boundsInRoot() }
+                        .background(bg, RoundedCornerShape(20.dp))
+                        .border(1.5.dp, if (overHide) cs.error else cs.outlineVariant, RoundedCornerShape(20.dp))
+                        .padding(vertical = 14.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.RemoveCircle, null, tint = if (overHide) cs.error else cs.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Drop here to hide", color = if (overHide) cs.onErrorContainer else cs.onSurfaceVariant)
+                }
             }
             if (hidden.isNotEmpty()) {
                 Text(

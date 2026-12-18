@@ -120,6 +120,14 @@ private class Move(val id: String, val resize: Boolean, val base: List<HomeItem>
  */
 @Composable
 fun HomePage(tab: BrowserTab, paneId: String) {
+    // Tablets and wide panes get a wider grid with more columns, and their own layout.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        HomeBody(tab, paneId, wide = maxWidth >= 600.dp)
+    }
+}
+
+@Composable
+private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
     val app = LocalApp.current
     val s = app.settings
     val haptic = LocalHapticFeedback.current
@@ -128,13 +136,21 @@ fun HomePage(tab: BrowserTab, paneId: String) {
     var move by remember { mutableStateOf<Move?>(null) }
     val shortcutDrag = remember { ShortcutDrag() }
 
-    fun items() = HomeLayout.parse(s.homeLayout)
-    fun save(list: List<HomeItem>) { val json = HomeLayout.encode(list); s.update { homeLayout = json } }
+    val cols = if (wide) HomeLayout.WIDE_COLUMNS else HomeLayout.COLUMNS
+    fun items() = HomeLayout.parse(if (wide) s.homeLayoutWide else s.homeLayout, cols)
+    fun save(list: List<HomeItem>) {
+        val json = HomeLayout.encode(HomeLayout.reflow(list, null))
+        s.update { if (wide) homeLayoutWide = json else homeLayout = json }
+    }
+    fun resetLayout() = s.update { if (wide) homeLayoutWide = "" else homeLayout = "" }
     fun change(id: String, f: (HomeItem) -> Unit) = save(items().onEach { if (it.id == id) f(it) })
     fun setEditing(on: Boolean) {
         if (on) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         editing = on
     }
+
+    // Back leaves edit mode instead of leaving the app.
+    androidx.activity.compose.BackHandler(enabled = editing) { setEditing(false) }
 
     val screenW = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     val photo = s.homeBackground?.takeIf { File(it).exists() }
@@ -147,8 +163,8 @@ fun HomePage(tab: BrowserTab, paneId: String) {
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val viewH = maxHeight
         val compact = maxHeight < 420.dp || maxWidth < 300.dp
-        val gridW = (maxWidth - 24.dp).coerceIn(200.dp, 640.dp)
-        val colW = gridW / HomeLayout.COLUMNS
+        val gridW = if (wide) (maxWidth - 32.dp).coerceAtMost(1600.dp) else (maxWidth - 24.dp).coerceIn(200.dp, 640.dp)
+        val colW = gridW / cols
         val rowH = if (compact) 40.dp else 44.dp
         val colPx = with(density) { colW.toPx() }
         val rowPx = with(density) { rowH.toPx() }
@@ -168,17 +184,17 @@ fun HomePage(tab: BrowserTab, paneId: String) {
             mv.delta = at - mv.start
             var (x, y, w, h) = listOf(item.x, item.y, item.w, item.h)
             if (mv.resize) {
-                w = ((item.w * colPx + mv.delta.x) / colPx).roundToInt().coerceIn(kind.minW, HomeLayout.COLUMNS - item.x)
+                w = ((item.w * colPx + mv.delta.x) / colPx).roundToInt().coerceIn(kind.minW, cols - item.x)
                 h = ((item.h * rowPx + mv.delta.y) / rowPx).roundToInt().coerceIn(kind.minH, 24)
             } else {
-                x = ((item.x * colPx + mv.delta.x) / colPx).roundToInt().coerceIn(0, HomeLayout.COLUMNS - item.w)
+                x = ((item.x * colPx + mv.delta.x) / colPx).roundToInt().coerceIn(0, cols - item.w)
                 y = ((item.y * rowPx + mv.delta.y) / rowPx).roundToInt().coerceIn(0, 400)
             }
             val snap = listOf(x, y, w, h)
             if (snap != mv.snap) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val moved = mv.base.map { if (it.id == mv.id) it.clone().apply { this.x = x; this.y = y; this.w = w; this.h = h } else it }
-                mv.preview = HomeLayout.settle(moved, mv.id)
+                mv.preview = HomeLayout.reflow(moved, mv.id)
                 mv.snap = snap
             }
         }
@@ -245,7 +261,7 @@ fun HomePage(tab: BrowserTab, paneId: String) {
                             left += with(density) { m.delta.x.toDp() }
                             top += with(density) { m.delta.y.toDp() }
                         } else if (active) {
-                            width = (width + with(density) { m!!.delta.x.toDp() }).coerceIn(colW * kind.minW, colW * (HomeLayout.COLUMNS - base.x))
+                            width = (width + with(density) { m!!.delta.x.toDp() }).coerceIn(colW * kind.minW, colW * (cols - base.x))
                             height = (height + with(density) { m!!.delta.y.toDp() }).coerceIn(rowH * kind.minH, rowH * 24)
                         }
                         val spec = tween<androidx.compose.ui.unit.Dp>(if (active) 0 else 220)
@@ -264,7 +280,12 @@ fun HomePage(tab: BrowserTab, paneId: String) {
                                         "photo" -> PhotoView(item) { app.pickWidgetPhoto(item.id, item.text("path"), ::change) }
                                         "note" -> NoteView(item) { app.editNote(item, ::change) }
                                         "bookmarks" -> BookmarksView(tab)
-                                        "status" -> StatusView(tab)
+                                        "status" -> StatusView(tab) { px ->
+                                            // Grows or shrinks to fit what it shows.
+                                            val need = kotlin.math.ceil((px + with(density) { 32.dp.toPx() }) / rowPx).toInt()
+                                                .coerceAtLeast(kind.minH)
+                                            if (move == null && need != item.h) change(item.id) { it.h = need }
+                                        }
                                     }
                                 }
                             }
@@ -273,9 +294,9 @@ fun HomePage(tab: BrowserTab, paneId: String) {
                                 active = active,
                                 lifted = active && !m!!.resize,
                                 onRemove = {
-                                    val before = s.homeLayout
+                                    val before = if (wide) s.homeLayoutWide else s.homeLayout
                                     save(items().filter { it.id != item.id })
-                                    app.ui.snack("Removed ${kind.label}", "Undo") { s.update { homeLayout = before } }
+                                    app.ui.snack("Removed ${kind.label}", "Undo") { s.update { if (wide) homeLayoutWide = before else homeLayout = before } }
                                 },
                                 onTap = { app.configureWidget(item, ::change) },
                                 onMoveStart = { at -> begin(item, false, at) },
@@ -298,7 +319,7 @@ fun HomePage(tab: BrowserTab, paneId: String) {
                 shadowElevation = 4.dp,
             ) {
                 Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ app.showAddWidget { kind -> app.addWidget(kind, ::items, ::save, ::change) } }) {
+                    TextButton({ app.showAddWidget { kind -> app.addWidget(kind, cols, ::items, ::save, ::change) } }) {
                         Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Add widget")
@@ -311,7 +332,7 @@ fun HomePage(tab: BrowserTab, paneId: String) {
                                     "Your widgets go back to the greeting, search and shortcuts. Your shortcuts stay.",
                                     yes = "Reset",
                                 )
-                            ) s.update { homeLayout = "" }
+                            ) resetLayout()
                         }
                     }) { Icon(Icons.Rounded.RestartAlt, "Reset") }
                     Spacer(Modifier.weight(1f))
@@ -443,9 +464,9 @@ private fun Badge(icon: ImageVector, color: Color, modifier: Modifier, rotate: F
 
 // Changing widgets
 
-private fun AppState.addWidget(kind: HomeKind, items: () -> List<HomeItem>, save: (List<HomeItem>) -> Unit, change: (String, (HomeItem) -> Unit) -> Unit) {
+private fun AppState.addWidget(kind: HomeKind, cols: Int, items: () -> List<HomeItem>, save: (List<HomeItem>) -> Unit, change: (String, (HomeItem) -> Unit) -> Unit) {
     val list = items()
-    val (x, y) = HomeLayout.freeSpot(list, kind.w, kind.h)
+    val (x, y) = HomeLayout.freeSpot(list, kind.w, kind.h, cols)
     val item = HomeItem("${kind.type}_${System.nanoTime()}", kind.type, x, y, kind.w, kind.h)
     save(list + item)
     if (kind.type == "photo") pickWidgetPhoto(item.id, null, change)
