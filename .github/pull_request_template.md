@@ -22,7 +22,7 @@
 ## Checklist
 
 - [ ] CI (Build APK) is green on the latest commit
-- [ ] `flutter analyze` and `flutter test` pass locally
+- [ ] Unit tests and the emulator smoke tests pass
 - [ ] Checked in both light and dark mode, on phone and tablet widths
 - [ ] New Android permissions are declared in `AndroidManifest.xml` and asked for at runtime
 - [ ] README updated where the feature needs it
