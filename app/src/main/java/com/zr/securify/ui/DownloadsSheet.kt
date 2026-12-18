@@ -448,7 +448,7 @@ private fun RunningCard(d: Dl, onCancel: () -> Unit) {
  * or a coloured tile with its type icon when there is none.
  */
 @Composable
-private fun FileThumb(native: NativeBrowser, d: Dl) {
+internal fun FileThumb(native: NativeBrowser, d: Map<String, Any?>) {
     val key = "${d.id}|${d.total}"
     val m = d.mime
     val done = d.status == "done"
