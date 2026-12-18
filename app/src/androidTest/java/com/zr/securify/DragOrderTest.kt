@@ -1,0 +1,94 @@
+package com.zr.securify
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.zr.securify.ui.AppState
+import com.zr.securify.ui.MenuItems
+import com.zr.securify.ui.openMenu
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * A tile dragged onto another tile's place lands in exactly that place, in the
+ * menu editor and in the home shortcuts.
+ */
+@RunWith(AndroidJUnit4::class)
+class DragOrderTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private val app: AppState get() = rule.activity.app!!
+
+    private fun settle(ms: Long = 600) {
+        rule.waitForIdle()
+        Thread.sleep(ms)
+        rule.waitForIdle()
+    }
+
+    private fun onMain(block: AppState.() -> Unit) {
+        rule.runOnUiThread { app.block() }
+        settle()
+    }
+
+    /** Holds the finger on [from], then slides it to [to], both in root pixels. */
+    private fun drag(from: Offset, to: Offset) {
+        rule.onRoot().performTouchInput {
+            down(from)
+            advanceEventTime(900)
+            val steps = 24
+            val d = (to - from) / steps.toFloat()
+            repeat(steps) { moveBy(d); advanceEventTime(30) }
+            advanceEventTime(400)
+            up()
+        }
+        settle(1200)
+    }
+
+    private fun centreOf(text: String): Offset =
+        rule.onAllNodesWithText(text)[0].fetchSemanticsNode().boundsInRoot.center
+
+    @Test fun menuTileLandsWhereDropped() {
+        settle(1500)
+        onMain { settings.update { menuOrder = emptyList(); menuHidden = emptySet(); menuLabels = emptyMap() } }
+        onMain { openMenu(model.focusedPane) }
+        rule.onNodeWithContentDescription("Edit menu").performClick()
+        settle(800)
+        val visible = MenuItems.ordered(emptyList()).map { it.id }
+        // History (index 4) onto Secure tab (index 1), then New tab (0) onto Downloads.
+        drag(centreOf("History"), centreOf("Secure tab"))
+        var order = MenuItems.ordered(app.settings.menuOrder).map { it.id }
+        println("menu after first drag: $order")
+        assertEquals("History should take Secure tab's place", 1, order.indexOf("history"))
+        val downloadsAt = order.indexOf("downloads")
+        drag(centreOf("New tab"), centreOf("Downloads"))
+        order = MenuItems.ordered(app.settings.menuOrder).map { it.id }
+        println("menu after second drag: $order (from $visible)")
+        assertEquals("New tab should take Downloads' place", downloadsAt, order.indexOf("newTab"))
+        onMain { settings.update { menuOrder = emptyList() }; ui.closeAll() }
+    }
+
+    @Test fun shortcutLandsWhereDropped() {
+        settle(1500)
+        val links = app.library.shortcuts.toList()
+        if (links.size < 5) return
+        val a = links[0]
+        val b = links[3]
+        drag(centreOf(a.title), centreOf(b.title))
+        var order = app.library.shortcuts.map { it.title }
+        println("shortcuts after first drag: $order")
+        assertEquals("${a.title} should take ${b.title}'s place", 3, order.indexOf(a.title))
+        val c = app.library.shortcuts[4]
+        val d = app.library.shortcuts[1]
+        drag(centreOf(c.title), centreOf(d.title))
+        order = app.library.shortcuts.map { it.title }
+        println("shortcuts after second drag: $order")
+        assertEquals("${c.title} should take ${d.title}'s place", 1, order.indexOf(c.title))
+    }
+}

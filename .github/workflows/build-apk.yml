@@ -139,7 +139,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             timeout 25m ./gradlew --no-daemon connectedDebugAndroidTest || echo "TESTS_FAILED" > tests-failed.txt
-            adb logcat -d -s TestRunner:* > test-steps.txt || true
+            adb logcat -d -s TestRunner:* System.out:* > test-steps.txt || true
+            grep -E 'after|failed|Error' test-steps.txt | tail -40 || true
             tail -40 test-steps.txt
             mkdir -p shots && adb pull /data/local/tmp/shots/. shots/ || true
             ls shots | head -100
