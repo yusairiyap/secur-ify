@@ -191,7 +191,7 @@ private fun PageFor(target: Any, onBack: (() -> Unit)?) {
     when (target) {
         SettingsPage.DIAGNOSTICS -> DiagnosticsPage(onBack)
         is SettingsPage -> SettingsPageScreen(target, onBack)
-        else -> PrivacyInfoPage(onBack)
+        else -> AboutPage(onBack)
     }
 }
 
@@ -269,7 +269,7 @@ private fun SettingsList(selected: Any?, onOpen: (Any) -> Unit) {
                     Text("secur-ify", style = MaterialTheme.typography.titleLarge, color = cs.onPrimaryContainer)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "What each protection does, and what it can't do",
+                        "About the app, what it does for you and its limits",
                         style = MaterialTheme.typography.bodyMedium,
                         color = cs.onPrimaryContainer.copy(alpha = 0.8f),
                     )
@@ -551,6 +551,10 @@ private fun PageGroups(page: SettingsPage) {
                 Spacer(Modifier.height(4.dp))
             })
             SettingRow(Icons.Rounded.Search, "Search engine", UrlUtil.engineName(s.searchEngine), onTap = { ui.launch { app.pickEngine() } })
+            SwitchRow(
+                Icons.Rounded.Search, "Search suggestions",
+                "Shows popular searches as you type, from your search engine. Never in secure tabs", s.searchSuggestions,
+            ) { v -> s.update { searchSuggestions = v } }
             SettingRow(
                 Icons.Rounded.Wallpaper, "Home background", if (s.homeBackground == null) "Plain" else "Your photo",
                 onTap = { app.showBackgroundSheet() },

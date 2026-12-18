@@ -43,7 +43,6 @@ object MenuItems {
         MenuDef("identity", Icons.Rounded.CleaningServices, "Clear site data", "New identity in secure tabs"),
         MenuDef("addHome", Icons.Rounded.AddToHomeScreen, "Add to home", "When a page is open"),
         MenuDef("print", Icons.Outlined.Print, "Print or PDF", "When a page is open"),
-        MenuDef("newWindow", Icons.AutoMirrored.Rounded.OpenInNew, "New window"),
         MenuDef("layouts", Icons.Outlined.DashboardCustomize, "Pane layouts"),
         MenuDef("closePane", Icons.Outlined.CloseFullscreen, "Close pane", "With more than one pane"),
         MenuDef("torCircuits", Icons.AutoMirrored.Outlined.AltRoute, "New Tor circuits", "When Tor is on"),
@@ -73,7 +72,6 @@ object MenuItems {
             return when (d.id) {
                 "newTab" -> e { model.newTab(secure = false, pane = paneId) }
                 "secureTab" -> e { model.newTab(secure = true, pane = paneId) }
-                "newWindow" -> e { model.native.send("newWindow", if (hasPage) mapOf("url" to tab.url) else emptyMap<String, Any?>()) }
                 "split" -> e { app.showSplitPicker(paneId) }
                 "layouts" -> e { app.showLayoutSheet() }
                 "closePane" -> if (model.multiPane) e { model.closePane(paneId) } else null

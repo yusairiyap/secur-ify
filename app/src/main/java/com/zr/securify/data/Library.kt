@@ -96,8 +96,14 @@ class Library(private val sp: SavedPrefs) {
         write("history", history)
     }
 
+    fun removeHistory(link: SiteLink) {
+        history.remove(link)
+        write("history", history)
+    }
+
     fun clearHistory() {
         history.clear()
+        PageShots.clear()
         write("history", history)
     }
 

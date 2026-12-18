@@ -505,6 +505,17 @@ class BrowserModel(
      * Small pictures of the open pages for the tab switcher, taken side by
      * side; each card updates when its picture arrives.
      */
+    /** Keeps a small picture of a normal tab's page for bookmarks and history. */
+    fun snapPage(tab: BrowserTab) {
+        val url = tab.url
+        scope.launch {
+            kotlinx.coroutines.delay(1500)
+            if (tab.secure || tab.url != url || tab.showHome || paneOfTab(tab.id) == null) return@launch
+            val bytes = withTimeoutOrNull(800) { native.call("capture", mapOf("id" to tab.id)) } as? ByteArray ?: return@launch
+            com.zr.securify.data.PageShots.save(url, bytes)
+        }
+    }
+
     suspend fun captureThumbnails() {
         val jobs = panes.map { tabInPane(it) }.filter { it.created && !it.showHome }.distinct().map { tab ->
             scope.async {
@@ -641,7 +652,10 @@ class BrowserModel(
                 canForward = e["canForward"] == true
                 if (type == "pageFinished") {
                     progress = 100
-                    if (!secure && settings.history) library.addHistory(title, url)
+                    if (!secure && settings.history) {
+                        library.addHistory(title, url)
+                        snapPage(this)
+                    }
                     saveOpenTabs()
                 }
             }

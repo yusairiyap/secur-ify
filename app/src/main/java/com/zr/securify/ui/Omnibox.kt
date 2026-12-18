@@ -97,6 +97,14 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean) {
     val suggestions = remember(input, secure) { app.library.suggest(input, bookmarksOnly = secure) }
     val isSearch = input.isNotEmpty() && UrlUtil.fromInput(input, "\u0000%s").startsWith("\u0000")
     val engineName = UrlUtil.engineName(app.settings.searchEngine)
+    // What people often search for, from the search engine, as you type. Never in secure tabs.
+    val predicted by androidx.compose.runtime.produceState(emptyList<String>(), input, secure) {
+        value = if (secure || !app.settings.searchSuggestions || input.length < 2 || !isSearch) emptyList()
+        else {
+            kotlinx.coroutines.delay(160)
+            com.zr.securify.core.Suggest.fetch(app.settings.searchEngine, input)
+        }
+    }
     val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
 
     Column(Modifier.fillMaxSize().background(cs.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -146,6 +154,19 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean) {
                     leadingContent = { Icon(if (isSearch) Icons.Rounded.Search else Icons.Rounded.Public, null) },
                     colors = itemColors,
                     modifier = Modifier.clickable { go(input) },
+                )
+            }
+            items(predicted, key = { "p$it" }) { q ->
+                ListItem(
+                    headlineContent = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingContent = { Icon(Icons.Rounded.Search, null, tint = cs.primary) },
+                    trailingContent = {
+                        IconButton(onClick = { text = TextFieldValue("$q ", TextRange(q.length + 1)) }) {
+                            Icon(Icons.Rounded.NorthWest, "Use this and keep typing", Modifier.size(18.dp))
+                        }
+                    },
+                    colors = itemColors,
+                    modifier = Modifier.animateItem().clickable { go(q) },
                 )
             }
             val clip = clipboard

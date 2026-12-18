@@ -109,7 +109,6 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                 val rows = buildList<@Composable () -> Unit> {
                     if (link != null) {
                         if (model.canSplit) add { MenuLine(Icons.Rounded.VerticalSplit, "Open beside this page", "Pick a side for a new pane") { run { app.showSplitPicker(pane, link, tab.secure) } } }
-                        add { MenuLine(Icons.Rounded.OpenInNew, "Open in new window", null) { run { model.native.send("newWindow", mapOf("url" to link)) } } }
                         if (image == null) add { MenuLine(Icons.Rounded.Download, "Download link", "Save what the link points to") { download(link) } }
                     }
                     if (link != null && image != null) {

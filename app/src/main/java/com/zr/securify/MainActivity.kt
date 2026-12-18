@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
         Diagnostics.load(this, prefs)
         Diag.enabled = Diagnostics.enabled
         IconCache.init(this)
+        com.zr.securify.data.PageShots.init(this)
 
         val h = BrowserHost(this)
         h.setInitialUrl(urlFrom(intent))

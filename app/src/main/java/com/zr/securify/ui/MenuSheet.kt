@@ -114,6 +114,7 @@ fun OverlayScope.MenuSheet(paneId: String) {
                 onClick = {
                     run {
                         val added = library.toggleBookmark(tab.title, tab.url)
+                        if (added && !tab.secure) model.snapPage(tab)
                         if (added) app.ui.notify(
                             "Added to bookmarks", Icons.Rounded.Bookmark, tone = NoticeTone.GOOD,
                             actions = listOf("Bookmarks" to { app.openLibrary(tab, 0); Unit }),

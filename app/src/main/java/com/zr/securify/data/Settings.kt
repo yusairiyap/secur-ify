@@ -40,6 +40,8 @@ class Settings(private val sp: SavedPrefs) {
     var menuHintSeen by mutableStateOf<Boolean>(false)
     var downloadSort by mutableStateOf<String>("newest")
     var downloadGrid by mutableStateOf<Boolean>(true)
+    var libraryGrid by mutableStateOf<Boolean>(true)
+    var searchSuggestions by mutableStateOf<Boolean>(true)
     var torPerTab by mutableStateOf<Boolean>(true)
     var newTabsSecure by mutableStateOf<Boolean>(false)
     var history by mutableStateOf<Boolean>(true)
@@ -135,6 +137,8 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("menuHintSeen")?.let { menuHintSeen = it }
         sp.getString("downloadSort")?.let { downloadSort = it }
         sp.getBool("downloadGrid")?.let { downloadGrid = it }
+        sp.getBool("libraryGrid")?.let { libraryGrid = it }
+        sp.getBool("searchSuggestions")?.let { searchSuggestions = it }
         sp.getBool("torPerTab")?.let { torPerTab = it }
         sp.getBool("newTabsSecure")?.let { newTabsSecure = it }
         // "history" was also the key of the history list, so this setting moved.
@@ -198,6 +202,8 @@ class Settings(private val sp: SavedPrefs) {
             putBool("menuHintSeen", menuHintSeen)
             putString("downloadSort", downloadSort)
             putBool("downloadGrid", downloadGrid)
+            putBool("libraryGrid", libraryGrid)
+            putBool("searchSuggestions", searchSuggestions)
             putBool("torPerTab", torPerTab)
             putBool("newTabsSecure", newTabsSecure)
             putBool("keepHistory", history)

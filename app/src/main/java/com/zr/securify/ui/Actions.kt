@@ -35,7 +35,7 @@ fun AppState.openMenu(paneId: String) = ui.launch {
 }
 
 fun AppState.openLibrary(tab: BrowserTab, page: Int) = ui.launch {
-    val url = ui.screen<String> { LibraryScreen(page) }
+    val url = ui.sheet<String> { LibraryScreen(page) }
     if (url != null) model.navigate(tab, url)
 }
 
