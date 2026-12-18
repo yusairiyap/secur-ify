@@ -1,0 +1,28 @@
+name: securify
+description: secur-ify - a light, private multi-tab browser for Android with secure tabs and split panes.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Material widgets (Flutter 3.47+ ships Material as its own package).
+  material_ui: ^1.1.0
+
+  # Small key/value store for settings, bookmarks and history.
+  shared_preferences: ^2.5.6
+  # Picks the home screen background photo.
+  image_picker: ^1.2.4
+  # Where the picked background photo is kept.
+  path_provider: ^2.1.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
