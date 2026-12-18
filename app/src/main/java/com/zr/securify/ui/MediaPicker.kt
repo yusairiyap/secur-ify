@@ -302,8 +302,8 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
         }
         if (req.multiple && selected.isNotEmpty()) {
             ExtendedFloatingActionButton(
-                { finish(selected.map { it.second }) },
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
+                onClick = { finish(selected.map { it.second }) },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
                 icon = { Icon(Icons.Rounded.Check, null) },
                 text = { Text("Add ${selected.size}") },
             )
