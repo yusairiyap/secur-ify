@@ -102,7 +102,8 @@ fun MenuEditGrid(onDone: () -> Unit) {
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cols = (maxWidth.value / 88).toInt().coerceIn(4, 6)
-        val w = maxWidth / cols
+        // Whole pixels, so cols tiles always fit on one row.
+        val w = with(androidx.compose.ui.platform.LocalDensity.current) { (constraints.maxWidth / cols).toDp() }
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState(), enabled = dragging == null)) {
             Text(
                 "Hold and drag to move. Tap a name to rename it.",
@@ -110,7 +111,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
             FlowRow(Modifier.fillMaxWidth()) {
-                shown.forEach { d ->
+                shown.forEach { d -> androidx.compose.runtime.key(d.id) {
                     val label = settings.menuLabels[d.id] ?: d.label
                     val lifted = dragging == d.id
                     val scale by animateFloatAsState(if (lifted) 1.1f else if (dragging != null) 0.96f else 1f, tween(160), label = "s")
@@ -119,6 +120,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                             .width(w)
                             .zIndex(if (lifted) 5f else 0f)
                             .onGloballyPositioned { bounds[d.id] = it.boundsInRoot() }
+                            .animatePlacement(enabled = !lifted)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
@@ -154,7 +156,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                             app.ui.launch { rename(app, d, label) }
                         }
                     }
-                }
+                } }
             }
             if (hidden.isNotEmpty()) {
                 Text(

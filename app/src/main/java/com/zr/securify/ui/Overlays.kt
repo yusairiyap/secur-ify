@@ -16,6 +16,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -234,5 +235,6 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         onDismissRequest = { o.closing = true; ui.remove(o) },
         sheetState = state,
         containerColor = App.colors.sheet,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) { o.content(scope) }
 }

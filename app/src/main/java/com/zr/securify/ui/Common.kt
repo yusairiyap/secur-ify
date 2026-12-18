@@ -1,5 +1,13 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.composed
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.animateColorAsState
@@ -263,4 +271,26 @@ fun SheetRow(icon: ImageVector, label: String, hint: String? = null, danger: Boo
         )
         if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
     }
+}
+
+/**
+ * Slides a child to its new spot when the layout moves it, for example when
+ * tiles reorder during a drag. Turn it off for the item under the finger.
+ */
+fun Modifier.animatePlacement(enabled: Boolean = true): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    var target by remember { mutableStateOf(androidx.compose.ui.unit.IntOffset.Zero) }
+    val anim = remember { mutableStateOf<androidx.compose.animation.core.Animatable<androidx.compose.ui.unit.IntOffset, androidx.compose.animation.core.AnimationVector2D>?>(null) }
+    this
+        .onPlaced { target = it.positionInParent().let { p -> androidx.compose.ui.unit.IntOffset(p.x.toInt(), p.y.toInt()) } }
+        .offset {
+            val a = anim.value ?: androidx.compose.animation.core.Animatable(target, IntOffset.VectorConverter).also { anim.value = it }
+            if (a.targetValue != target) {
+                scope.launch {
+                    if (enabled) a.animateTo(target, androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
+                    else a.snapTo(target)
+                }
+            }
+            a.value - target
+        }
 }

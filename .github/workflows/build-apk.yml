@@ -89,9 +89,17 @@ jobs:
   # Opens every screen on an Android emulator, and taps around the shrunk
   # release build at random, so crashes show up here before anyone installs.
   smoke-test:
-    name: Smoke test on an emulator
+    name: Smoke test on ${{ matrix.device }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: phone
+            profile: pixel_7
+          - device: tablet
+            profile: pixel_tablet
 
     steps:
       - uses: actions/checkout@v4
@@ -119,10 +127,14 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          profile: ${{ matrix.profile }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            ./gradlew --no-daemon connectedDebugAndroidTest
+            ./gradlew --no-daemon connectedDebugAndroidTest || echo "TESTS_FAILED" > tests-failed.txt
+            mkdir -p shots && adb pull /data/local/tmp/shots/. shots/ || true
+            ls shots | head -100
+            if [ -f tests-failed.txt ]; then exit 1; fi
             adb uninstall com.zr.securify || true
             adb install -r app/build/outputs/apk/release/app-release.apk
             adb logcat -c
@@ -136,9 +148,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-test-${{ github.run_number }}
+          name: smoke-test-${{ matrix.device }}-${{ github.run_number }}
           path: |
             app/build/reports/androidTests/
+            shots/
             monkey.txt
             crash.txt
           retention-days: 14

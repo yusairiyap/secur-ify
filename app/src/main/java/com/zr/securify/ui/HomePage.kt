@@ -75,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -142,7 +143,7 @@ fun HomePage(tab: BrowserTab, paneId: String) {
     val m = move
     val shown = m?.preview ?: m?.base ?: items()
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val viewH = maxHeight
         val compact = maxHeight < 420.dp || maxWidth < 300.dp
         val gridW = (maxWidth - 24.dp).coerceIn(200.dp, 640.dp)
@@ -317,10 +318,16 @@ fun HomePage(tab: BrowserTab, paneId: String) {
         }
 
         // While a shortcut is held: drop it on Edit or Remove.
-        val dropY by animateDpAsState(if (shortcutDrag.link == null) (-80).dp else 8.dp, tween(200), label = "drop")
-        Row(Modifier.align(Alignment.TopCenter).offset(y = dropY).padding(horizontal = 8.dp).fillMaxWidth()) {
-            DropZone("edit", "Edit", Icons.Outlined.Edit, MaterialTheme.colorScheme.primary, shortcutDrag, Modifier.weight(1f))
-            DropZone("remove", "Remove", Icons.Outlined.DeleteOutline, MaterialTheme.colorScheme.error, shortcutDrag, Modifier.weight(1f))
+        androidx.compose.animation.AnimatedVisibility(
+            visible = shortcutDrag.link != null,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = androidx.compose.animation.slideInVertically { -it } + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut(),
+        ) {
+            Row(Modifier.padding(8.dp).fillMaxWidth()) {
+                DropZone("edit", "Edit", Icons.Outlined.Edit, MaterialTheme.colorScheme.primary, shortcutDrag, Modifier.weight(1f))
+                DropZone("remove", "Remove", Icons.Outlined.DeleteOutline, MaterialTheme.colorScheme.error, shortcutDrag, Modifier.weight(1f))
+            }
         }
 
         // The shortcut under the finger.
@@ -510,11 +517,12 @@ private fun AppState.configureWidget(item: HomeItem, change: (String, (HomeItem)
 @OptIn(ExperimentalLayoutApi::class)
 private fun AppState.showAddWidget(onPick: (HomeKind) -> Unit) = ui.launch {
     val kind = ui.sheet<HomeKind> {
+        val density = LocalDensity.current
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 16.dp)) {
             Text("Add a widget", Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
             BoxWithConstraints {
                 val cols = if (maxWidth > 520.dp) 3 else 2
-                val w = (maxWidth - 10.dp * (cols - 1)) / cols
+                val w = with(density) { ((constraints.maxWidth - (10.dp * (cols - 1)).roundToPx()) / cols).toDp() }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (k in HomeKinds.list) {
                         Surface(

@@ -170,7 +170,12 @@ fun SecurifyTheme(themeMode: Int, accentIndex: Int, content: @Composable () -> U
         sheet = if (dark) Color(0xFF1A1D24) else Color.White,
     )
     CompositionLocalProvider(LocalAppColors provides colors) {
-        MaterialTheme(colorScheme = schemeFor(accent, dark), content = content)
+        val scheme = schemeFor(accent, dark)
+        MaterialTheme(colorScheme = scheme) {
+            // Text and icons drawn straight on our own backgrounds take the
+            // theme's text colour, not Compose's default black.
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onSurface, content = content)
+        }
     }
 }
 

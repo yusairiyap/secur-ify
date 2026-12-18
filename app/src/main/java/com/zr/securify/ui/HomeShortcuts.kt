@@ -124,7 +124,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
     val links = app.library.shortcuts
     Box(Modifier.verticalScroll(rememberScrollState(), enabled = !editing && drag.link == null)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (link in links) {
+            for (link in links) androidx.compose.runtime.key(link.url) {
                 val lifted = drag.link == link
                 ShortcutTile(
                     onBg, shadow, link.title, { ShortcutIcon(link) },
@@ -132,6 +132,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                     modifier = Modifier
                         .alpha(if (lifted) 0.2f else 1f)
                         .onGloballyPositioned { drag.tiles[link] = it.boundsInRoot() }
+                        .animatePlacement()
                         .then(
                             if (editing) Modifier else Modifier.pointerInput(link) {
                                 var origin = Offset.Zero

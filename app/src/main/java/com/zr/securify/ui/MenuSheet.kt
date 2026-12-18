@@ -177,11 +177,15 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
                     )
                 } else {
                     HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { p ->
-                        @OptIn(ExperimentalLayoutApi::class)
-                        FlowRow(Modifier.fillMaxWidth()) {
-                            entries.drop(p * perPage).take(perPage).forEach { e ->
-                                Box(Modifier.width(tileWidth), contentAlignment = Alignment.Center) {
-                                    ActionTile(e.icon, e.label, e.active, e.onTap)
+                        // Fixed columns that share the width, so a row never wraps early.
+                        Column(Modifier.fillMaxWidth()) {
+                            entries.drop(p * perPage).take(perPage).chunked(cols).forEach { row ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    for (i in 0 until cols) {
+                                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                            row.getOrNull(i)?.let { e -> ActionTile(e.icon, e.label, e.active, e.onTap) }
+                                        }
+                                    }
                                 }
                             }
                         }
