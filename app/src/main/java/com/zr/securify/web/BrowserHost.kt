@@ -285,6 +285,11 @@ class BrowserHost(val activity: Activity) {
                     result.success(text)
                 }
             }
+            "saveSnapshot" -> {
+                val bytes = call.argument<ByteArray>("bytes")
+                if (bytes != null) downloads.saveBytes("", call.argument<String>("name") ?: "Snapshot.jpg", "image/jpeg", bytes)
+                result.success(null)
+            }
             "downloadShowInFiles" -> { downloads.showInFiles(call.argument<String>("id")!!); result.success(null) }
             "fetchMedia" -> downloads.fetchBytes(call.argument<String>("id") ?: "", call.argument<String>("url")!!) { result.success(it) }
             "videoOptions" -> downloads.videoOptions(call.argument<String>("id") ?: "", call.argument<String>("info") ?: "{}") { result.success(it) }

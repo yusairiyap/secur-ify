@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.PhotoCamera
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -157,6 +158,7 @@ fun VideoPlayer(
     controlsLift: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val ctx = LocalContext.current
+    val app = LocalApp.current
     val scope = rememberCoroutineScope()
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var playing by remember { mutableStateOf(false) }
@@ -338,6 +340,35 @@ fun VideoPlayer(
                     Spacer(Modifier.width(8.dp))
                     Text(formatTime(duration), color = mutedText, fontSize = 12.sp)
                     Spacer(Modifier.width(2.dp))
+                    IconButton({
+                        val at = player?.currentPosition ?: 0L
+                        scope.launch {
+                            val bytes = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val r = retrieverFor(ctx, item)
+                                    try {
+                                        val bmp = r.getFrameAtTime(at * 1000, MediaMetadataRetriever.OPTION_CLOSEST) ?: return@runCatching null
+                                        val out = java.io.ByteArrayOutputStream()
+                                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+                                        bmp.recycle()
+                                        out.toByteArray()
+                                    } finally {
+                                        r.release()
+                                    }
+                                }.getOrNull()
+                            }
+                            if (bytes == null) {
+                                showHint(Icons.Rounded.PhotoCamera, "Couldn't take a picture here")
+                                return@launch
+                            }
+                            val base = item.name.substringBeforeLast('.').ifBlank { "Video" }.take(60)
+                            val s = at / 1000
+                            app.model.native.call("saveSnapshot", mapOf("name" to "$base %d-%02d.jpg".format(s / 60, s % 60), "bytes" to bytes))
+                            showHint(Icons.Rounded.PhotoCamera, "Picture saved to downloads")
+                        }
+                    }, Modifier.size(40.dp)) {
+                        Icon(Icons.Rounded.PhotoCamera, "Snap picture", tint = onBar)
+                    }
                     IconButton({ setMute(!muted) }, Modifier.size(40.dp)) {
                         Icon(if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (muted) "Sound on" else "Mute", tint = onBar)
                     }
