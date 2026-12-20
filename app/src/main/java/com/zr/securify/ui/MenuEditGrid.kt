@@ -83,7 +83,8 @@ fun MenuEditGrid(onDone: () -> Unit) {
     val hidden = items.filter { it.id in settings.menuHidden }
     val reorder = remember { LiveReorder() }
     val dragging = reorder.dragging
-    val pointer = reorder.pointer
+    // The finger on screen, for the hide strip below the grid.
+    var rootPointer by remember { mutableStateOf(Offset.Zero) }
     val gridAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -94,24 +95,27 @@ fun MenuEditGrid(onDone: () -> Unit) {
     }
 
     var hideZone by remember { mutableStateOf(Rect.Zero) }
-    val overHide = dragging != null && hideZone.contains(pointer)
+    val overHide = dragging != null && hideZone.contains(rootPointer)
 
     fun gridRect(): Rect? = gridAt[0]?.takeIf { it.isAttached }?.boundsInRoot()
     fun visibleOrder() = MenuItems.ordered(settings.menuOrder).map { it.id }.filter { it !in settings.menuHidden }
 
     fun lift(at: Offset) {
-        val root = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: return
+        reorder.container = gridAt[0]
         val order = visibleOrder()
-        // The tile under the finger, or failing that the nearest one.
-        val id = order.firstOrNull { reorder.rectOf(it)?.contains(root) == true }
-            ?: order.minByOrNull { reorder.rectOf(it)?.let { b -> (b.center - root).getDistanceSquared() } ?: Float.MAX_VALUE }
+        // The tile under the finger, or failing that the nearest one (all in the grid's coordinates).
+        val id = order.firstOrNull { reorder.rectOf(it)?.contains(at) == true }
+            ?: order.minByOrNull { reorder.rectOf(it)?.let { b -> (b.center - at).getDistanceSquared() } ?: Float.MAX_VALUE }
             ?: return
-        if (reorder.start(id, root)) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (reorder.start(id, order, at)) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            rootPointer = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: Offset.Zero
+        } else com.zr.securify.Diag.drag("menu lift refused for $id")
     }
 
     fun follow(at: Offset) {
-        val root = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: return
-        val moved = reorder.move(root, visibleOrder(), gridRect()) { from, to ->
+        rootPointer = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: rootPointer
+        val moved = reorder.move(at, visibleOrder()) { from, to ->
             // Saved as it moves, so what you see is the order you get.
             val visible = visibleOrder().toMutableList()
             visible.add(to, visible.removeAt(from))
@@ -122,7 +126,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
 
     fun drop() {
         val id = reorder.dragging ?: return
-        if (hideZone.contains(reorder.pointer)) {
+        if (hideZone.contains(rootPointer)) {
             reorder.cancel()
             setHidden(id, true)
             return
@@ -170,7 +174,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                             .width(w)
                             .zIndex(if (lifted) 5f else 0f)
                             .onGloballyPositioned { reorder.coords[d.id] = it }
-                            .then(if (lifted) Modifier else Modifier.animatePlacement())
+                            .animatePlacement(enabled = !lifted)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale

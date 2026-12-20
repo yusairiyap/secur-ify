@@ -91,22 +91,23 @@ class ShortcutDrag {
     var heldAt = 0L
     var start = Offset.Zero
     var spot by mutableStateOf<String?>(null)
-    var grid: Rect? = null
     val spots = HashMap<String, Rect>()
-    val finger get() = reorder.pointer
+    /** The finger on screen, for the Edit and Remove spots. */
+    var finger = Offset.Zero
 
     /** Where the held tile's centre is drawn right now. */
     fun centre(): Offset? = reorder.heldCentre()
 
-    /** The finger moved; over another shortcut, the held one takes its place at once (and is saved). */
-    fun update(p: Offset, library: com.zr.securify.data.Library): Boolean {
+    /**
+     * The finger moved: [p] on screen, [local] in the grid. Over another
+     * shortcut, the held one takes its place at once (and is saved).
+     */
+    fun update(p: Offset, local: Offset, library: com.zr.securify.data.Library): Boolean {
+        finger = p
         spot = spots.entries.firstOrNull { it.value.contains(p) }?.key
         val ids = library.shortcuts.map { it.url }
-        if (spot != null) {
-            reorder.move(p, ids, Rect(-1e6f, -1e6f, -1e6f + 1f, -1e6f + 1f)) { _, _ -> }
-            return false
-        }
-        return reorder.move(p, ids, grid) { from, to ->
+        if (spot != null) return false
+        return reorder.move(local, ids) { from, to ->
             val list = library.shortcuts
             val a = list.getOrNull(from)
             val b = list.getOrNull(to)
@@ -151,7 +152,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
     val reorder = drag.reorder
     Box(Modifier.verticalScroll(rememberScrollState(), enabled = !editing && drag.link == null)) {
         FlowRow(
-            Modifier.fillMaxWidth().onGloballyPositioned { drag.grid = it.boundsInRoot() },
+            Modifier.fillMaxWidth().onGloballyPositioned { reorder.container = it },
             horizontalArrangement = Arrangement.Center,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -159,6 +160,11 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                 val lifted = drag.link?.url == link.url
                 val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
                 fun screen(p: Offset) = at[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
+                fun inGrid(p: Offset): Offset {
+                    val c = reorder.container?.takeIf { it.isAttached } ?: return p
+                    val t = at[0]?.takeIf { it.isAttached } ?: return p
+                    return c.localPositionOf(t, p)
+                }
                 ShortcutTile(
                     onBg, shadow, link.title, { ShortcutIcon(link) },
                     modifier = Modifier
@@ -166,7 +172,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                             at[0] = it
                             reorder.coords[link.url] = it
                         }
-                        .then(if (lifted) Modifier else Modifier.animatePlacement())
+                        .animatePlacement(enabled = !lifted)
                         .graphicsLayer { alpha = if (lifted) 0f else 1f }
                         .then(
                             if (editing) Modifier else Modifier.pointerInput(link.url) {
@@ -176,7 +182,11 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                         drag.heldAt = android.os.SystemClock.uptimeMillis()
                                         if (reorder.busy) return@detectDragGesturesAfterLongPress
                                         val root = screen(p)
-                                        if (!reorder.start(link.url, root)) return@detectDragGesturesAfterLongPress
+                                        if (!reorder.start(link.url, links.map { it.url }, inGrid(p))) {
+                                            com.zr.securify.Diag.drag("shortcut lift refused for ${link.title}")
+                                            return@detectDragGesturesAfterLongPress
+                                        }
+                                        drag.finger = root
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         drag.start = root
                                         drag.link = link
@@ -185,7 +195,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                     onDrag = { change, _ ->
                                         if (drag.link?.url != link.url || reorder.landing) return@detectDragGesturesAfterLongPress
                                         change.consume()
-                                        if (drag.update(screen(change.position), app.library)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (drag.update(screen(change.position), inGrid(change.position), app.library)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
                                     onDragEnd = {
                                         scope.launch { kotlinx.coroutines.delay(600); if (drag.held == link.url) drag.held = null }

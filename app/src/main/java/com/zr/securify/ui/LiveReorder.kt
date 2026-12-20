@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 class LiveReorder {
     var dragging by mutableStateOf<String?>(null)
         private set
+    /** The finger, in the grid's own coordinates. */
     var pointer by mutableStateOf(Offset.Zero)
         private set
     /** True while the dropped tile glides into its place. */
@@ -43,6 +44,15 @@ class LiveReorder {
 
     /** Each tile's layout, from a modifier placed before any offset or scale. */
     val coords = HashMap<String, LayoutCoordinates>()
+    /** The grid the tiles sit in. Places are measured from it, so a moving sheet or page doesn't matter. */
+    var container: LayoutCoordinates? = null
+
+    /**
+     * The places in the grid, by position, noted when the tile is lifted. The
+     * places don't move while you drag (the same number of tiles fill them),
+     * so the place under the finger never depends on a layout catching up.
+     */
+    private var slots: List<Rect> = emptyList()
 
     /** The finger's place on the tile, from its centre. */
     var grab = Offset.Zero
@@ -53,65 +63,50 @@ class LiveReorder {
 
     val busy get() = dragging != null
 
-    /** After a swap, the held tile's place before the layout caught up; no more swaps until it has. */
-    private var waitFrom: Rect? = null
-    private var waitSince = 0L
-
-    // A record of this drag for Diagnostics: how many moves came in and what each one did.
+    // A record of this drag for Diagnostics.
     private var moves = 0
-    private var outside = 0
     private var overNone = 0
-    private var waited = 0
     private var swaps = 0
     private var startNote = ""
-    private var lastOverNote = ""
 
-    fun rectOf(id: String): Rect? = coords[id]?.takeIf { it.isAttached }?.wholeBoundsInRoot()
+    /** A tile's place in the grid's coordinates, as laid out now. */
+    fun rectOf(id: String): Rect? {
+        val c = container?.takeIf { it.isAttached } ?: return null
+        val t = coords[id]?.takeIf { it.isAttached } ?: return null
+        return c.localBoundingBoxOf(t, clipBounds = false)
+    }
 
     fun isLifted(id: String) = dragging == id || landingId == id
 
-    fun start(id: String, at: Offset): Boolean {
+    /** Lifts [id] from [ids] (the order shown), with the finger at [at] in the grid's coordinates. */
+    fun start(id: String, ids: List<String>, at: Offset): Boolean {
         if (landing) return false
+        val s = ids.map { rectOf(it) ?: return false }
         val r = rectOf(id) ?: return false
+        slots = s
         grab = at - r.center
         pointer = at
         moved = false
-        waitFrom = null
-        moves = 0; outside = 0; overNone = 0; waited = 0; swaps = 0; lastOverNote = ""
-        startNote = "lift $id at ${at.short()} tile ${r.short()}"
+        moves = 0; overNone = 0; swaps = 0
+        startNote = "lift ${id.takeLast(12)} at ${at.short()} tile ${r.short()} of ${s.size}"
         dragging = id
         return true
     }
 
     /**
-     * The finger moved to [p]. When it's over another tile in [ids] (inside
-     * [area], if given), [swap] moves the held tile into that tile's place.
-     * Returns true when it did.
+     * The finger moved to [p] (grid coordinates). When it's over another place,
+     * [swap] moves the held tile there at once. Returns true when it did.
      */
-    fun move(p: Offset, ids: List<String>, area: Rect?, swap: (from: Int, to: Int) -> Unit): Boolean {
+    fun move(p: Offset, ids: List<String>, swap: (from: Int, to: Int) -> Unit): Boolean {
         val d = dragging ?: return false
         if (landing) return false
         pointer = p
         moves++
-        if (area != null && !area.inflate(64f).contains(p)) { outside++; return false }
-        waitFrom?.let { w ->
-            val now = android.os.SystemClock.uptimeMillis()
-            if (rectOf(d) == w && now - waitSince < 300) { waited++; return false }
-            waitFrom = null
-        }
-        // Only the middle of a tile counts, so the edge between two can't flip back and forth.
-        val over = ids.firstOrNull { id ->
-            id != d && rectOf(id)?.let { r -> r.deflate(minOf(r.width, r.height) * 0.12f).contains(p) } == true
-        } ?: run {
-            overNone++
-            lastOverNote = "at ${p.short()}: " + ids.take(6).joinToString(" ") { "${it.takeLast(8)}=${rectOf(it)?.short() ?: "none"}" }
-            return false
-        }
+        // Only the middle of a place counts, so the edge between two can't flip back and forth.
+        val to = slots.indexOfFirst { r -> r.deflate(minOf(r.width, r.height) * 0.12f).contains(p) }
+        if (to < 0) { overNone++; return false }
         val from = ids.indexOf(d)
-        val to = ids.indexOf(over)
-        if (from < 0 || to < 0 || from == to) return false
-        waitFrom = rectOf(d)
-        waitSince = android.os.SystemClock.uptimeMillis()
+        if (from < 0 || to >= ids.size || from == to) return false
         swap(from, to)
         swaps++
         moved = true
@@ -128,19 +123,20 @@ class LiveReorder {
     /** Where the held tile's centre is drawn right now, on screen. */
     fun heldCentre(): Offset? {
         val id = dragging ?: landingId ?: return null
+        val c = container?.takeIf { it.isAttached } ?: return null
         val r = rectOf(id) ?: return null
-        return r.center + heldOffset(id)
+        return c.localToRoot(r.center + heldOffset(id))
     }
 
-    /** Lets go: the held tile glides from the finger into its place. */
     /** Writes this drag's record to Diagnostics. */
     fun record(how: String, order: List<String>) {
         com.zr.securify.Diag.drag(
             "$how: $swaps swaps from $moves moves",
-            "$startNote | outside $outside, over nothing $overNone, waited $waited | pointer ${pointer.short()} | $lastOverNote | order ${order.joinToString(" ") { it.takeLast(10) }}",
+            "$startNote | over no place $overNone | finger ${pointer.short()} | order ${order.joinToString(" ") { it.takeLast(10) }}",
         )
     }
 
+    /** Lets go: the held tile glides from the finger into its place. */
     suspend fun drop() {
         val id = dragging ?: return
         if (landing) return
@@ -165,9 +161,11 @@ class LiveReorder {
 
 /**
  * Slides a tile to its new place when the layout moves it, instead of jumping.
- * Put it after the modifier that records the tile's place.
+ * Put it after the modifier that records the tile's place. Always kept in the
+ * chain (switched off with [enabled]), so the modifiers after it, such as a
+ * held tile's touch handling, aren't rebuilt mid-drag.
  */
-fun Modifier.animatePlacement(): Modifier = composed {
+fun Modifier.animatePlacement(enabled: Boolean = true): Modifier = composed {
     val scope = rememberCoroutineScope()
     var target by remember { mutableStateOf<IntOffset?>(null) }
     var anim by remember { mutableStateOf<Animatable<IntOffset, AnimationVector2D>?>(null) }
@@ -176,6 +174,10 @@ fun Modifier.animatePlacement(): Modifier = composed {
         .offset {
             val t = target ?: return@offset IntOffset.Zero
             val a = anim ?: Animatable(t, IntOffset.VectorConverter).also { anim = it }
+            if (!enabled) {
+                if (a.targetValue != t || a.value != t) scope.launch { a.snapTo(t) }
+                return@offset IntOffset.Zero
+            }
             if (a.targetValue != t) scope.launch { a.animateTo(t, spring(dampingRatio = 0.85f, stiffness = 500f)) }
             a.value - t
         }
