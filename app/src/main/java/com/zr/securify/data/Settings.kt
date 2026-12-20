@@ -29,8 +29,8 @@ class Settings(private val sp: SavedPrefs) {
     /** Links opened in a new tab stay behind the one you're reading. */
     var newTabsInBackground by mutableStateOf<Boolean>(false)
     var tabStrip by mutableStateOf<Boolean>(true)
-    /** In a desktop window, tabs in the title bar. Off by default: some phones keep taps there for the window. */
-    var captionTabs by mutableStateOf<Boolean>(false)
+    /** In a desktop window, tabs in the title bar, like Chrome. */
+    var captionTabs by mutableStateOf<Boolean>(true)
     var liveResize by mutableStateOf<Boolean>(true)
     var fastPages by mutableStateOf<Boolean>(true)
     var highRefresh by mutableStateOf<Boolean>(true)
@@ -289,7 +289,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("floatMenuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); floatMenuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("videoButtonFullscreen")?.let { videoButtonFullscreen = it }
         sp.getBool("videoControls")?.let { videoControls = it }
-        sp.getBool("captionTabs")?.let { captionTabs = it }
+        sp.getBool("captionTabs2")?.let { captionTabs = it }
         sp.getStringList("adAllowSites")?.let { adAllowSites = it }
         sp.getString("gridCols")?.let { raw -> runCatching { val o = JSONObject(raw); gridCols = o.keys().asSequence().associateWith { o.optInt(it) } } }
         sp.getBool("pickerSizes")?.let { pickerSizes = it }
@@ -389,7 +389,7 @@ class Settings(private val sp: SavedPrefs) {
             putString("floatMenuLabels", JSONObject(floatMenuLabels).toString())
             putBool("videoButtonFullscreen", videoButtonFullscreen)
             putBool("videoControls", videoControls)
-            putBool("captionTabs", captionTabs)
+            putBool("captionTabs2", captionTabs)
             putStringList("adAllowSites", adAllowSites)
             putString("gridCols", JSONObject(gridCols).toString())
             putBool("pickerSizes", pickerSizes)

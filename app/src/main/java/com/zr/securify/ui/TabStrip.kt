@@ -1,6 +1,7 @@
 package com.zr.securify.ui
 
 import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -162,7 +163,10 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             label = "stripWidth",
         )
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-            LazyRow(Modifier.width(stripWidth).fillMaxHeight(), state = state) {
+            // In the window's title bar the system takes touches for moving the window,
+            // so the tabs and buttons ask for their own touches; the empty part still moves it.
+            val own = if (caption != null) Modifier.systemGestureExclusion() else Modifier
+            LazyRow(Modifier.width(stripWidth).fillMaxHeight().then(own), state = state) {
                 itemsIndexed(list, key = { _, t -> t.id }) { _, tab ->
                     StripTab(
                         paneId, tab, width, tab.id == active,
@@ -174,7 +178,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     )
                 }
             }
-            IconButton(onClick = { model.newTab(pane = paneId) }) { Icon(Icons.Rounded.Add, "New tab", tint = fg) }
+            IconButton(onClick = { model.newTab(pane = paneId) }, own) { Icon(Icons.Rounded.Add, "New tab", tint = fg) }
             // Double tap the empty part of the strip for a new tab. In the window's
             // title bar the empty part is left alone, so the window can still be moved.
             Box(
@@ -185,7 +189,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     })
                 },
             )
-            IconButton(onClick = { app.openTabs(paneId) }) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+            IconButton(onClick = { app.openTabs(paneId) }, own) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
         }
     }
 }

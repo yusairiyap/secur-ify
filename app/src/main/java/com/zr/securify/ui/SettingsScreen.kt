@@ -180,7 +180,7 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String {
             if (s.spoofLocationSecure) "secure tabs appear in ${s.locationName}" else "real location",
         ).joinToString(" · ")
         SettingsPage.PAGES -> listOfNotNull(
-            if (s.videoControls) "Secur-ify video controls" else null,
+            if (s.videoControls) "Secur-ify video player" else null,
             if (!s.javaScript) "JavaScript off" else null,
             "text ${s.textZoom}%",
         ).joinToString(" · ")
@@ -613,14 +613,14 @@ private fun PageGroups(page: SettingsPage) {
             }
             SettingsGroup("Videos on pages") {
                 SwitchRow(
-                    Icons.Rounded.SmartDisplay, "Secur-ify controls on web videos",
-                    "Covers a site's own player: tap the middle to play or pause, double tap a side to skip 10 seconds, plus seek bar, mute, snap picture and download. Applies when a page loads",
+                    Icons.Rounded.SmartDisplay, "Use Secur-ify web video player",
+                    "Videos on pages get the app's player controls, with double tap to skip and snap picture",
                     s.videoControls,
                 ) { v -> prefs { videoControls = v } }
                 if (s.videoControls) {
                     SwitchRow(
-                        Icons.Rounded.Movie, "Seek preview on web videos",
-                        "Shows frames on the seek bar and while you drag. Loads extra video data, and works only on plain video files", s.videoPeek,
+                        Icons.Rounded.Movie, "Seek preview",
+                        "Frames on the seek bar. Uses extra data, and works on plain video files only", s.videoPeek,
                     ) { v -> prefs { videoPeek = v } }
                 }
             }
@@ -736,7 +736,7 @@ private fun PageGroups(page: SettingsPage) {
                 if (android.os.Build.VERSION.SDK_INT >= 35) {
                     SwitchRow(
                         Icons.Rounded.Tab, "Tabs in the window's title bar",
-                        "In a desktop or pop-up window, show tabs beside the window buttons. Some phones keep taps there for moving the window, so it's off by default",
+                        "In a desktop window, tabs sit beside the window buttons, like Chrome. Drag an empty part of the bar to move the window",
                         s.captionTabs,
                     ) { v -> s.update { captionTabs = v } }
                 }
