@@ -157,6 +157,7 @@ class Reorder {
         slotAt(pointer)?.let { target = it }
         val f = from
         val t = target
+        lastDrop = "from=$f target=$t pointer=$pointer slots=${slots.size} at=${slots.getOrNull(t)} live=${live != null}"
         val dest = slots.getOrNull(t) ?: return cancel()
         val startAt = pointer - grab - dest.center
         if (f != t) commit(f, t)
@@ -170,6 +171,11 @@ class Reorder {
             landing = false
             landingId = null
         }
+    }
+
+    companion object {
+        /** What the last drop decided, for tests and diagnostics. */
+        @Volatile var lastDrop = ""
     }
 
     /** Lets go without moving anything. */
