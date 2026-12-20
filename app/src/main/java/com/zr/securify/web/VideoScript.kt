@@ -174,4 +174,64 @@ object VideoScript {
           return JSON.stringify(out);
         })();
     """.trimIndent()
+
+    /**
+     * Ad hiding, like Brave's: asks the app for the site's hiding rules, then
+     * for the general ones matching the classes and ids the page uses, as
+     * they appear. Also tells the app whether a tap was on a real link or
+     * button, so pop-ups opened by tapping plain page content can be stopped.
+     */
+    val ADS = """
+        (function(){
+          var bridge = window.__sfad; if (!bridge) return;
+          try { delete window.__sfad; } catch (e) {}
+          function post(o) { try { bridge.postMessage(JSON.stringify(o)); } catch (e) {} }
+          function put(css) {
+            if (!css) return;
+            var s = document.createElement('style');
+            s.textContent = css;
+            (document.head || document.documentElement).appendChild(s);
+          }
+          bridge.onmessage = function (ev) { put(ev.data); };
+          post({ k: 'site', h: location.hostname });
+          var sent = {}, pend = [], timer = 0;
+          function flush() {
+            timer = 0;
+            if (!pend.length) return;
+            var b = pend.splice(0, 1500);
+            post({ k: 'keys', h: location.hostname, keys: b });
+            if (pend.length) timer = setTimeout(flush, 40);
+          }
+          function schedule() { if (!timer) timer = setTimeout(flush, 80); }
+          function scanEl(el) {
+            if (el.id && typeof el.id === 'string') { var k = 'i:' + el.id; if (!sent[k]) { sent[k] = 1; pend.push(k); } }
+            var cl = el.classList;
+            if (cl) for (var i = 0; i < cl.length; i++) { var k2 = 'c:' + cl[i]; if (!sent[k2]) { sent[k2] = 1; pend.push(k2); } }
+          }
+          function scanTree(n) {
+            if (!n || n.nodeType !== 1) return;
+            scanEl(n);
+            var all = n.querySelectorAll('[id],[class]');
+            for (var i = 0; i < all.length; i++) scanEl(all[i]);
+          }
+          function start() {
+            scanTree(document.documentElement);
+            schedule();
+            new MutationObserver(function (ms) {
+              for (var i = 0; i < ms.length; i++) {
+                var m = ms[i];
+                if (m.type === 'attributes') scanEl(m.target);
+                else for (var j = 0; j < m.addedNodes.length; j++) scanTree(m.addedNodes[j]);
+              }
+              schedule();
+            }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
+          }
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+          window.addEventListener('click', function (e) {
+            var t = e.target;
+            var real = t && t.closest && t.closest('a[href],button,input[type=submit],input[type=button],[role=button],[role=link],select,label,summary');
+            post({ k: 'tap', real: !!real });
+          }, true);
+        })();
+    """.trimIndent()
 }

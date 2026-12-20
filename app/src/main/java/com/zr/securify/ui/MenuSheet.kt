@@ -302,14 +302,33 @@ private fun Modifier.androidBorder(color: androidx.compose.ui.graphics.Color) =
 
 /** Adds the tab's page to bookmarks, or takes it out, with a message to match. */
 fun AppState.toggleBookmarkFor(tab: com.zr.securify.browser.BrowserTab) {
-    val added = library.toggleBookmark(tab.title, tab.url)
+    val folder = if (settings.bookmarkLastFolder) settings.lastBookmarkFolder else ""
+    val added = library.toggleBookmark(tab.title, tab.url, folder)
     if (added && !tab.secure) model.snapPage(tab)
-    if (added) ui.notify(
-        "Added to bookmarks", Icons.Rounded.Bookmark, tone = NoticeTone.GOOD,
-        actions = listOf("Bookmarks" to { openLibrary(tab, 0); Unit }),
-    ) else ui.notify(
+    if (added) bookmarkAddedNotice(tab.url) else ui.notify(
         "Removed from bookmarks", Icons.Rounded.BookmarkRemove,
-        actions = listOf("Undo" to { library.toggleBookmark(tab.title, tab.url); Unit }),
+        actions = listOf("Undo" to { library.toggleBookmark(tab.title, tab.url, folder); Unit }),
+    )
+}
+
+/** "Added to bookmarks" with the folder it went to, and a Move button that picks another folder. */
+fun AppState.bookmarkAddedNotice(url: String) {
+    val link = library.bookmarks.firstOrNull { it.url == url } ?: return
+    val where = library.folder(link.folder)?.name
+    ui.notify(
+        if (where == null) "Added to bookmarks" else "Added to $where", Icons.Rounded.Bookmark, tone = NoticeTone.GOOD,
+        actions = listOf(
+            "Move" to {
+                ui.launch {
+                    val to = pickFolder(this@bookmarkAddedNotice, null) ?: return@launch
+                    val now = library.bookmarks.firstOrNull { it.url == url } ?: return@launch
+                    library.moveBookmark(now, to)
+                    settings.update { lastBookmarkFolder = to }
+                    ui.notify("Moved to " + (library.folder(to)?.name ?: "Bookmarks"), Icons.Rounded.Bookmark, tone = NoticeTone.GOOD)
+                }
+                Unit
+            },
+        ),
     )
 }
 

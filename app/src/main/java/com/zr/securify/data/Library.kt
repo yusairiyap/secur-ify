@@ -102,10 +102,15 @@ class Library(private val sp: SavedPrefs) {
     fun isBookmarked(url: String) = bookmarks.any { it.url == url }
 
     /** Adds or removes a bookmark. Returns true when it was added. */
-    fun toggleBookmark(title: String, url: String): Boolean {
+    fun toggleBookmark(title: String, url: String, folder: String = ""): Boolean {
         val adding = !isBookmarked(url)
+        val into = folder.takeIf { it.isEmpty() || folder(it) != null } ?: ""
         if (!adding) bookmarks.removeAll { it.url == url }
-        else bookmarks.add(0, SiteLink(title.ifEmpty { url }, url))
+        else {
+            // A new bookmark goes to the top of its folder.
+            val first = bookmarks.indexOfFirst { it.folder == into }
+            bookmarks.add(if (first < 0) (if (into.isEmpty()) 0 else bookmarks.size) else first, SiteLink(title.ifEmpty { url }, url, folder = into))
+        }
         write("bookmarks", bookmarks)
         return adding
     }

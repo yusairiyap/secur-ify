@@ -100,6 +100,11 @@ class BrowserHost(val activity: Activity) {
                 main.postDelayed({ cleanUpOldProfiles() }, 2000)
                 thread(isDaemon = true, name = "blocklist-load") {
                     runCatching { Blocklist.load(activity) }
+                    // Ad filter lists: read the saved ones, and fetch fresh ones when they're old.
+                    val had = runCatching { com.zr.securify.net.AdFilter.load(activity) }.getOrDefault(false)
+                    if (Blocklist.enabled && (!had || com.zr.securify.net.AdFilter.stale(activity))) {
+                        runCatching { com.zr.securify.net.AdFilter.update(activity) }
+                    }
                 }
                 call.argument<Map<*, *>>("prefs")?.let { Prefs.update(it) }
                 LocalProxy.start()
@@ -246,7 +251,19 @@ class BrowserHost(val activity: Activity) {
                 }
             }
             "blocklistClear" -> { Blocklist.clearExtra(activity); result.success(null) }
-            "blockedTotal" -> result.success(Blocklist.blockedCount.get())
+            "blockedTotal" -> result.success(Blocklist.blockedCount.get() + com.zr.securify.net.AdFilter.blocked.get())
+            "adFilterInfo" -> result.success(mapOf(
+                "rules" to com.zr.securify.net.AdFilter.ruleCount,
+                "updated" to com.zr.securify.net.AdFilter.loadedAt,
+            ))
+            "adFilterUpdate" -> io.execute {
+                try {
+                    val n = com.zr.securify.net.AdFilter.update(activity)
+                    main.post { result.success(n) }
+                } catch (e: Exception) {
+                    main.post { result.error("filters", e.message, null) }
+                }
+            }
             "download" -> {
                 val t = tab(call)
                 val url = call.argument<String>("url")!!
@@ -391,7 +408,7 @@ class BrowserHost(val activity: Activity) {
         Router.upstreamPort = (map["port"] as? Number)?.toInt() ?: 0
         Router.upstreamUser = (map["user"] as? String).orEmpty()
         Router.upstreamPass = (map["pass"] as? String).orEmpty()
-        (map["blocklist"] as? Boolean)?.let { Blocklist.enabled = it }
+        (map["blocklist"] as? Boolean)?.let { Blocklist.enabled = it; com.zr.securify.net.AdFilter.enabled = it }
         (map["perTab"] as? Boolean)?.let { Router.perTab = it }
         Router.canTellTabs = Features.multiProfile
         Router.secureMode = secureMode

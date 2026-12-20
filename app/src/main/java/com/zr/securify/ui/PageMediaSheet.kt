@@ -115,11 +115,39 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
     }
 
     val shown = found.filter { kind == "all" || (kind == "video") == it.video }
-    val pictures = shown.filter { !it.video }
+    val canVideo = app.settings.videoDownload
+    val pickable = shown.filter { !it.video || (canVideo && it.info != null) }
 
-    fun download(urls: List<String>) {
-        urls.forEach { u -> app.model.native.tab("download", tab.id, mapOf("url" to u)) }
-        app.ui.toast(if (urls.size == 1) "Downloading 1 picture" else "Downloading ${urls.size} pictures")
+    fun toggle(f: Found) {
+        when {
+            f.url in picked -> picked.remove(f.url)
+            f.video && !canVideo -> app.ui.toast("Turn on Video downloads in Settings, Downloads to save videos")
+            f.video && f.info == null -> app.ui.toast("This video can't be saved")
+            else -> picked.add(f.url)
+        }
+    }
+
+    fun download() {
+        val chosen = found.filter { it.url in picked }
+        val pics = chosen.filter { !it.video }
+        val vids = chosen.filter { it.video }
+        pics.forEach { f -> app.model.native.tab("download", tab.id, mapOf("url" to f.url)) }
+        val title = tab.title.ifBlank { UrlUtil.host(tab.url) }.ifBlank { "video" }
+        // Each video is saved in the best version the page offers.
+        if (vids.isNotEmpty()) app.ui.launch {
+            var failed = 0
+            for (v in vids) {
+                val answer = runCatching { app.model.native.call("videoOptions", mapOf("id" to tab.id, "info" to v.info)) as? Map<*, *> }.getOrNull()
+                val best = (answer?.get("choices") as? List<*>)?.firstOrNull() as? Map<*, *>
+                if (best == null) failed++ else app.model.native.send("videoDownload", mapOf("id" to tab.id, "choice" to best, "title" to title))
+            }
+            if (failed > 0) app.ui.toast(if (failed == 1) "One video couldn't be saved" else "$failed videos couldn't be saved")
+        }
+        val parts = listOfNotNull(
+            pics.size.takeIf { it > 0 }?.let { if (it == 1) "1 picture" else "$it pictures" },
+            vids.size.takeIf { it > 0 }?.let { if (it == 1) "1 video" else "$it videos" },
+        )
+        app.ui.toast("Downloading " + parts.joinToString(" and "))
         close()
     }
 
@@ -132,10 +160,12 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
             }
-            if (pictures.isNotEmpty()) {
+            if (pickable.isNotEmpty()) {
+                val all = pickable.all { it.url in picked }
                 IconButton({
-                    if (picked.size == pictures.size) picked.clear() else { picked.clear(); picked.addAll(pictures.map { it.url }) }
-                }) { Icon(Icons.Rounded.SelectAll, "Pick all pictures") }
+                    if (all) picked.removeAll(pickable.map { it.url }.toSet())
+                    else pickable.forEach { if (it.url !in picked) picked.add(it.url) }
+                }) { Icon(Icons.Rounded.SelectAll, if (all) "Clear picks" else "Pick all", tint = if (all) cs.primary else cs.onSurfaceVariant) }
             }
         }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -160,55 +190,66 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (shown.any { it.video } && !app.settings.videoDownload) item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
-                            "Turn on Video downloads in Settings, Downloads to save videos.",
+                            if (shown.any { it.video } && !canVideo) "Tap to pick, hold to preview. Turn on Video downloads in Settings, Downloads to save videos."
+                            else "Tap to pick, hold to preview.",
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                         )
                     }
                     items(shown, key = { it.url }) { f ->
                         val key = if (f.video) f.poster else f.url
-                        if (key.isNotEmpty() && !thumbs.containsKey(key)) LaunchedEffect(key) {
-                            thumbs[key] = null
+                        // Runs each time the card comes on screen; a finished preview is kept in [thumbs].
+                        LaunchedEffect(key) {
+                            if (key.isEmpty() || thumbs.containsKey(key)) return@LaunchedEffect
                             val bytes = gate.withPermit {
                                 runCatching { app.model.native.call("fetchMedia", mapOf("id" to tab.id, "url" to key)) as? ByteArray }.getOrNull()
                             }
                             thumbs[key] = bytes?.let { b ->
                                 withContext(Dispatchers.Default) {
-                                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                    BitmapFactory.decodeByteArray(b, 0, b.size, o)
-                                    var sample = 1
-                                    while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 360) sample *= 2
-                                    BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+                                    runCatching {
+                                        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        BitmapFactory.decodeByteArray(b, 0, b.size, o)
+                                        var sample = 1
+                                        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 360) sample *= 2
+                                        BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+                                    }.getOrNull()
                                 }
                             }
                         }
                         MediaCard(
                             f, thumbs[key], picked = f.url in picked,
-                            onTap = {
+                            onTap = { toggle(f) },
+                            onHold = {
+                                val info = f.info
                                 when {
-                                    picked.isNotEmpty() && !f.video -> if (f.url in picked) picked.remove(f.url) else picked.add(f.url)
-                                    f.video -> {
-                                        val info = f.info
-                                        if (info != null && app.settings.videoDownload) close(suspend { app.downloadVideo(tab, info).join() })
-                                        else app.ui.toast("Turn on Video downloads in Settings, Downloads first")
-                                    }
-                                    else -> close(suspend { app.openImageViewer(f.url, tab, app.model.paneOfTab(tab.id) ?: app.model.focusedPane).join() })
+                                    !f.video -> close(suspend { app.openImageViewer(f.url, tab, app.model.paneOfTab(tab.id) ?: app.model.focusedPane).join() })
+                                    info != null && canVideo -> close(suspend { app.downloadVideo(tab, info).join() })
+                                    else -> app.ui.toast("Turn on Video downloads in Settings, Downloads first")
                                 }
                             },
-                            onHold = { if (!f.video) { if (f.url in picked) picked.remove(f.url) else picked.add(f.url) } },
                         )
                     }
                 }
             }
-            if (picked.isNotEmpty()) {
+            if (loaded && shown.isNotEmpty()) {
+                val nPics = found.count { !it.video && it.url in picked }
+                val nVids = found.count { it.video && it.url in picked }
                 Button(
-                    { download(picked.toList()) },
+                    { download() },
                     Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth().height(52.dp),
+                    enabled = nPics + nVids > 0,
                 ) {
                     Icon(Icons.Rounded.Download, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (picked.size == 1) "Download 1 picture" else "Download ${picked.size} pictures")
+                    Text(
+                        when {
+                            nPics + nVids == 0 -> "Pick pictures or videos"
+                            nVids == 0 -> if (nPics == 1) "Download 1 picture" else "Download $nPics pictures"
+                            nPics == 0 -> if (nVids == 1) "Download 1 video" else "Download $nVids videos"
+                            else -> "Download ${nPics + nVids} ($nPics pictures, $nVids videos)"
+                        },
+                    )
                 }
             }
         }

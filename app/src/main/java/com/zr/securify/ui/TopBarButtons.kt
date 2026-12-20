@@ -42,6 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,7 +88,7 @@ object BarButtons {
     /** Every button: the bar's own ones, then anything from the menu. */
     val all: List<BarDef> = own + MenuItems.all.filter { m -> own.none { it.id == m.id } }.map { BarDef(it.id, it.icon, it.label) }
 
-    val defaults = listOf("secureToggle", "pageMedia", "reload")
+    val defaults = listOf("secureToggle", "reload", "pageMedia")
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
 
@@ -156,15 +158,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             val page = !tab.showHome && tab.url.startsWith("http")
             val marked = page && lib.isBookmarked(tab.url)
             IconButton(
-                onClick = {
-                    val added = lib.toggleBookmark(tab.title, tab.url)
-                    if (added && !tab.secure) model.snapPage(tab)
-                    if (added) app.ui.notify("Added to bookmarks", Icons.Rounded.Star, tone = NoticeTone.GOOD)
-                    else app.ui.notify(
-                        "Removed from bookmarks", Icons.Rounded.StarOutline,
-                        actions = listOf("Undo" to { lib.toggleBookmark(tab.title, tab.url); Unit }),
-                    )
-                },
+                onClick = { app.toggleBookmarkFor(tab) },
                 enabled = page,
             ) {
                 Icon(
@@ -180,7 +174,23 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
         else -> {
             val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
             IconButton(onClick = entry.onTap) {
-                Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
+                val count = if (id == "pageMedia") tab.mediaCount else 0
+                Box {
+                    Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
+                    // How many pictures and videos the page has, like a mail badge.
+                    if (count > 0) Box(
+                        Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape).background(cs.primary)
+                            .padding(horizontal = 4.dp).defaultMinSize(minWidth = 16.dp, minHeight = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (count > 99) "99+" else count.toString(),
+                            color = cs.onPrimary, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            lineHeight = 10.sp, maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }

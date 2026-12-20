@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WebAssetOff
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -214,6 +215,16 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 e["link"] as? String, e["image"] as? String, tab, model.paneOfTab(tab.id) ?: model.focusedPane,
                 at = if (x != null && y != null) androidx.compose.ui.geometry.Offset(x, y) else null,
                 video = e["video"] as? String,
+            )
+        }
+        "popupBlocked" -> {
+            val url = e["url"] as? String ?: ""
+            val tab = model.tabById(e["tab"] as? String)
+            ui.notify(
+                "Pop-up blocked", Icons.Outlined.WebAssetOff,
+                actions = if (url.isEmpty()) emptyList() else listOf("Open" to {
+                    model.newTab(url = url, secure = tab?.secure == true, pane = tab?.let { model.paneOfTab(it.id) } ?: model.focusedPane, opener = tab?.id)
+                }),
             )
         }
         "videoTap" -> {

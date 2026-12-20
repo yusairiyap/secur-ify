@@ -97,6 +97,22 @@ class TabHolder(
     private var heldAt = 0L
     private var menuAt = 0L
 
+    /** Secure-tab protections are on for this tab: it's secure, or normal tabs are set to get them too. */
+    private val shielded: Boolean get() = secure || Prefs.protectAllTabs
+
+    /** The page's own host and whether the filter lists let it through whole, for ad blocking. */
+    @Volatile private var pageHost = ""
+    @Volatile private var pageAllowed = false
+
+    /** The last tap on the page: when, and whether it was on a real link or button. */
+    @Volatile private var tapAt = 0L
+    @Volatile private var tapReal = false
+
+    private fun setPage(url: String) {
+        pageHost = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: ""
+        pageAllowed = com.zr.securify.net.AdFilter.pageAllowed(url)
+    }
+
     /** Media addresses this page loaded, newest first. */
     fun sniffedMedia(): List<String> = synchronized(media) { media.reversed() }
 
@@ -154,7 +170,7 @@ class TabHolder(
         applyUserAgent(wv)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
             // Safe Browsing checks URL hashes with Google; secure tabs skip it.
-            WebSettingsCompat.setSafeBrowsingEnabled(wv.settings, !secure)
+            WebSettingsCompat.setSafeBrowsingEnabled(wv.settings, !shielded)
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             // Don't tell sites which app is browsing (X-Requested-With header).
@@ -163,14 +179,14 @@ class TabHolder(
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages)
         }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !(secure || Prefs.blockThirdPartyCookies))
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !(shielded || Prefs.blockThirdPartyCookies))
 
         if (Features.documentStart) {
             val options = PrivacyScript.Options(
                 seed = Random.nextInt(),
                 fingerprint = secure || Prefs.fingerprintAllTabs,
-                blockWebRtc = secure && Prefs.blockWebRtcSecure,
-                spoofLocation = secure && Prefs.spoofLocationSecure,
+                blockWebRtc = shielded && Prefs.blockWebRtcSecure,
+                spoofLocation = shielded && Prefs.spoofLocationSecure,
                 latitude = Prefs.latitude,
                 longitude = Prefs.longitude,
                 cores = if (Random.nextBoolean()) 4 else 8,
@@ -192,6 +208,11 @@ class TabHolder(
                     onVideoMessage(message.data, reply)
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, VideoScript.SCRIPT, setOf("*"))
+                // Ad hiding and the tap check for pop-ups.
+                WebViewCompat.addWebMessageListener(wv, AD_BRIDGE, setOf("*")) { _, message, _, _, reply ->
+                    onAdMessage(message.data, reply)
+                }
+                WebViewCompat.addDocumentStartJavaScript(wv, VideoScript.ADS, setOf("*"))
             }
         }
 
@@ -458,6 +479,22 @@ class TabHolder(
         )
     }
 
+    /**
+     * A new window is taken for a pop-up ad when the filter lists name it, or
+     * when it goes to another site and the tap that opened it wasn't on a real
+     * link or button (the "tap anywhere opens an ad" trick).
+     */
+    private fun popupLooksLikeAd(url: String): Boolean {
+        if (com.zr.securify.net.AdFilter.popupBlocked(url, pageHost)) return true
+        if (!Prefs.strictPopups) return false
+        val to = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return false
+        if (pageHost.isEmpty() || com.zr.securify.net.AdFilter.site(to) == com.zr.securify.net.AdFilter.site(pageHost)) return false
+        val recent = System.currentTimeMillis() - tapAt < 2000
+        // No tap seen at all: the page couldn't report it, so let it through.
+        if (tapAt == 0L) return false
+        return !(recent && tapReal)
+    }
+
     private fun touchPoint(): Map<String, Any?> = mapOf("x" to touchX.toDouble(), "y" to touchY.toDouble())
 
     /** The video the page reported as held just now, if any. */
@@ -484,6 +521,25 @@ class TabHolder(
                 wv.requestFocusNodeHref(handler.obtainMessage())
             }
             else -> {}
+        }
+    }
+
+    private fun onAdMessage(data: String?, reply: androidx.webkit.JavaScriptReplyProxy) {
+        data ?: return
+        val o = try { org.json.JSONObject(data) } catch (_: Exception) { return }
+        when (o.optString("k")) {
+            "tap" -> { tapAt = System.currentTimeMillis(); tapReal = o.optBoolean("real") }
+            "site", "keys" -> {
+                if (!Blocklist.enabled || pageAllowed) return
+                val h = o.optString("h")
+                val keys = o.optJSONArray("keys")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                cssPool.execute {
+                    val css = runCatching {
+                        if (keys == null) com.zr.securify.net.AdFilter.siteCss(h) else com.zr.securify.net.AdFilter.genericCss(h, keys)
+                    }.getOrDefault("")
+                    if (css.isNotEmpty()) main.post { runCatching { reply.postMessage(css) } }
+                }
+            }
         }
     }
 
@@ -526,7 +582,7 @@ class TabHolder(
                 return true
             }
             if (!request.isForMainFrame) return false
-            if (secure && Prefs.httpsOnlySecure && scheme == "http") {
+            if (shielded && Prefs.httpsOnlySecure && scheme == "http") {
                 view.loadUrl("https" + url.substring(4))
                 return true
             }
@@ -545,6 +601,7 @@ class TabHolder(
             blockedOnPage = 0
             pageScrolled = false
             synchronized(media) { media.clear() }
+            setPage(url)
             host.emit(id, "pageStarted", mapOf("url" to url))
         }
 
@@ -558,6 +615,19 @@ class TabHolder(
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
             host.emit(id, "pageFinished", navState())
+            countMedia(view, url)
+        }
+
+        /** Counts pictures and videos a little after the page settles, and again later for late loaders. */
+        private fun countMedia(view: WebView, url: String) {
+            for (delay in longArrayOf(1500L, 6000L)) main.postDelayed({
+                if (view.url != url) return@postDelayed
+                view.evaluateJavascript(VideoScript.COLLECT) { raw ->
+                    val text = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull() ?: return@evaluateJavascript
+                    val n = runCatching { org.json.JSONArray(text).length() }.getOrDefault(0)
+                    host.emit(id, "mediaCount", mapOf("count" to n))
+                }
+            }, delay)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -570,7 +640,9 @@ class TabHolder(
                 val u = request.url.toString()
                 if (u.startsWith("http")) noteMedia(u)
             }
-            if (!request.isForMainFrame && Blocklist.isBlocked(request.url.host)) {
+            if (!request.isForMainFrame && (Blocklist.isBlocked(request.url.host) ||
+                    (Blocklist.enabled && !pageAllowed && com.zr.securify.net.AdFilter.shouldBlock(request.url.toString(), pageHost)))
+            ) {
                 blockedOnPage++
                 val count = blockedOnPage
                 main.post { host.emit(id, "blocked", mapOf("count" to count)) }
@@ -622,8 +694,12 @@ class TabHolder(
                 fun send(url: String) {
                     if (sent) return
                     sent = true
-                    host.emit(id, "newTab", mapOf("url" to url, "secure" to secure))
                     main.post { temp.destroy() }
+                    if (Prefs.blockPopups && popupLooksLikeAd(url)) {
+                        host.emit(id, "popupBlocked", mapOf("url" to url))
+                        return
+                    }
+                    host.emit(id, "newTab", mapOf("url" to url, "secure" to secure))
                 }
 
                 override fun onReceivedHttpAuthRequest(v: WebView, handler: HttpAuthHandler, authHost: String?, realm: String?) {
@@ -662,7 +738,7 @@ class TabHolder(
         ): Boolean = host.showFileChooser(filePathCallback, fileChooserParams)
 
         override fun onPermissionRequest(request: PermissionRequest) {
-            if (secure) {
+            if (shielded) {
                 request.deny()
                 return
             }
@@ -670,7 +746,7 @@ class TabHolder(
         }
 
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
-            if (secure) {
+            if (shielded) {
                 // Secure tabs never share the real location (the page gets the spoofed one).
                 callback.invoke(origin, false, false)
                 return
@@ -689,6 +765,8 @@ class TabHolder(
         const val DOWNLOAD_BRIDGE = "__sfdl"
         const val SCROLL_BRIDGE = "__sfsc"
         const val VIDEO_BRIDGE = "__sfvd"
+        const val AD_BRIDGE = "__sfad"
+        private val cssPool = java.util.concurrent.Executors.newSingleThreadExecutor()
 
         /** Undoes a page's "no zooming" setting, so you can always pinch to zoom. */
         val FORCE_ZOOM_SCRIPT = """

@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.TouchApp
@@ -523,9 +524,10 @@ private fun PageGroups(page: SettingsPage) {
         }
         SettingsPage.SECURITY -> {
             SettingsGroup("All tabs") {
-                SwitchRow(Icons.Rounded.Block, "Block trackers and ads", "Built-in list of common trackers, plus the list below", s.blockTrackers) { v ->
+                SwitchRow(Icons.Rounded.Block, "Block trackers and ads", "Filter lists Brave uses (EasyList, EasyPrivacy, uBlock filters) plus tracker sites. Hides ad boxes too", s.blockTrackers) { v ->
                     network { blockTrackers = v }
                 }
+                if (s.blockTrackers) AdFilterRow()
                 BlocklistRow()
                 SwitchRow(Icons.Outlined.Cookie, "Block third-party cookies", null, s.blockThirdPartyCookies) { v ->
                     prefs { blockThirdPartyCookies = v }
@@ -539,6 +541,11 @@ private fun PageGroups(page: SettingsPage) {
             }
             SettingsGroup("Secure tabs only") {
                 SwitchRow(Icons.Outlined.Shield, "New tabs start in secure mode", null, s.newTabsSecure) { v -> s.update { newTabsSecure = v } }
+                SwitchRow(
+                    Icons.Rounded.Shield, "Secure protection in normal tabs too",
+                    "Normal tabs also get the protections below, no Safe Browsing lookups, blocked third-party cookies and no camera, mic or real location. They keep their history, logins and site data, and use their own network. Applies to new tabs",
+                    s.protectAllTabs,
+                ) { v -> prefs { protectAllTabs = v } }
                 SwitchRow(
                     Icons.Outlined.VideocamOff, "Turn off WebRTC",
                     "Stops video-call tech from revealing your real IP. Video calls won't work.", s.blockWebRtcSecure,
@@ -557,7 +564,13 @@ private fun PageGroups(page: SettingsPage) {
             }
         }
         SettingsPage.PAGES -> SettingsGroup {
-            SwitchRow(Icons.Outlined.WebAssetOff, "Block pop-ups", null, s.blockPopups) { v -> prefs { blockPopups = v } }
+            SwitchRow(Icons.Outlined.WebAssetOff, "Block pop-ups", "Windows a page opens on its own, and known pop-up ads", s.blockPopups) { v -> prefs { blockPopups = v } }
+            if (s.blockPopups) {
+                SwitchRow(
+                    Icons.Rounded.TouchApp, "Stop pop-ups from page taps",
+                    "Tapping plain page content can't open another site in a new tab. Links and buttons still can", s.strictPopups,
+                ) { v -> prefs { strictPopups = v } }
+            }
             SwitchRow(Icons.Rounded.Refresh, "Pull down to refresh", "Pull down at the top of a page to reload it", s.pullToRefresh) { v ->
                 prefs { pullToRefresh = v }
             }
@@ -661,7 +674,11 @@ private fun PageGroups(page: SettingsPage) {
                     "Holding a link, picture or video opens a small menu right where you pressed", s.floatingHoldMenu,
                 ) { v -> s.update { floatingHoldMenu = v } }
             }
-            SettingsGroup("Bookmark bar") {
+            SettingsGroup("Bookmarks") {
+                SwitchRow(
+                    Icons.Rounded.Folder, "Save new bookmarks in the last folder",
+                    "New bookmarks go to the folder you last moved one into from the Added to bookmarks notice", s.bookmarkLastFolder,
+                ) { v -> s.update { bookmarkLastFolder = v } }
                 SettingRow(Icons.Rounded.Bookmarks, "Show the bookmark bar", "Under the address bar, like on a computer", below = {
                     Spacer(Modifier.height(8.dp))
                     Segments(listOf("always" to "Always", "tablet" to "Tablets", "off" to "Off"), s.bookmarkBar) { v -> s.update { bookmarkBar = v } }
@@ -866,6 +883,35 @@ private fun ProxyForm(onSave: (Settings.() -> Unit) -> Unit) {
             modifier = Modifier.align(Alignment.End),
         ) { Text("Save proxy") }
     }
+}
+
+/** How many ad filter rules are in use, when the lists were fetched, and a button to fetch them again. */
+@Composable
+private fun AdFilterRow() {
+    val app = LocalApp.current
+    var busy by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf<Map<*, *>?>(null) }
+    LaunchedEffect(busy) { if (!busy) info = runCatching { app.model.native.call("adFilterInfo") as? Map<*, *> }.getOrNull() }
+    val rules = (info?.get("rules") as? Number)?.toInt() ?: 0
+    val updated = (info?.get("updated") as? Number)?.toLong() ?: 0L
+    SettingRow(
+        Icons.Outlined.CloudDownload, "Ad filter lists",
+        if (rules == 0) "Not downloaded yet. Tap to get them" else "%,d rules · updated %s".format(rules,
+            java.text.SimpleDateFormat("d MMM", Locale.getDefault()).format(java.util.Date(updated))),
+        onTap = if (busy) null else ({
+            app.ui.launch {
+                busy = true
+                try {
+                    val n = (app.model.native.call("adFilterUpdate") as? Number)?.toInt() ?: 0
+                    app.ui.toast("Ad filter lists updated: %,d rules".format(n))
+                } catch (_: Exception) {
+                    app.ui.toast("Couldn't download the filter lists")
+                }
+                busy = false
+            }
+        }),
+        trailing = { if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) },
+    )
 }
 
 @Composable

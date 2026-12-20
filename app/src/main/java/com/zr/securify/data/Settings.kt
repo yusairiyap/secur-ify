@@ -40,7 +40,7 @@ class Settings(private val sp: SavedPrefs) {
     var siteIcons by mutableStateOf<Boolean>(true)
     var menuOrder by mutableStateOf<List<String>>(emptyList())
     /** The buttons after the address bar, in order. */
-    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "pageMedia", "reload"))
+    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload", "pageMedia"))
     /** What the button before the address bar does: site, home or back. */
     var barLead by mutableStateOf("site")
     var menuHidden by mutableStateOf<Set<String>>(emptySet())
@@ -102,6 +102,17 @@ class Settings(private val sp: SavedPrefs) {
     var floatMenuLabels by mutableStateOf<Map<String, String>>(emptyMap())
     /** The video download button also shows while a video fills the screen. */
     var videoButtonFullscreen by mutableStateOf<Boolean>(false)
+    /** Normal tabs get every secure-tab protection too, but keep their history, logins and storage. */
+    var protectAllTabs by mutableStateOf<Boolean>(false)
+    /** Stops new windows that open when you tap plain page content and go to another site. */
+    var strictPopups by mutableStateOf<Boolean>(true)
+    /** New bookmarks go into the folder you last put one in. */
+    var bookmarkLastFolder by mutableStateOf<Boolean>(false)
+    var lastBookmarkFolder by mutableStateOf<String>("")
+    /** How the home background photo is zoomed and moved: scale and offset as parts of the screen. */
+    var homeBgScale by mutableStateOf<Double>(1.0)
+    var homeBgX by mutableStateOf<Double>(0.0)
+    var homeBgY by mutableStateOf<Double>(0.0)
     /** Holding a link, picture or video opens a small floating menu where you pressed. */
     var floatingHoldMenu by mutableStateOf<Boolean>(false)
     /** The bookmark bar under the address bar: "always", "tablet" or "off". */
@@ -139,6 +150,8 @@ class Settings(private val sp: SavedPrefs) {
             "videoDownload" to videoDownload,
             "videoButton" to videoButton,
             "videoButtonFullscreen" to videoButtonFullscreen,
+            "protectAllTabs" to protectAllTabs,
+            "strictPopups" to strictPopups,
         )
 
     /** The page menu's order, hidden items and names: the floating menu's or the panel's. */
@@ -197,8 +210,14 @@ class Settings(private val sp: SavedPrefs) {
         sp.getStringList("barButtons")?.let { barButtons = it }
         // The "Save from page" button joins the top bar once, for people who had their own buttons before it existed.
         if (sp.getBool("pageMediaAdded") != true && "pageMedia" !in barButtons) {
-            val at = barButtons.indexOf("reload").takeIf { it >= 0 } ?: barButtons.size
+            val at = barButtons.indexOf("reload").takeIf { it >= 0 }?.plus(1) ?: barButtons.size
             barButtons = barButtons.toMutableList().apply { add(at, "pageMedia") }
+        }
+        // It sits after reload (reset identity in secure tabs), moved once for builds that put it before.
+        if (sp.getBool("pageMediaMoved") != true) {
+            val r = barButtons.indexOf("reload")
+            val m = barButtons.indexOf("pageMedia")
+            if (r >= 0 && m >= 0 && m == r - 1) barButtons = barButtons.toMutableList().apply { removeAt(m); add(r, "pageMedia") }
         }
         sp.getString("barLead")?.let { barLead = it }
         sp.getStringList("menuHidden")?.let { menuHidden = it.toSet() }
@@ -251,6 +270,13 @@ class Settings(private val sp: SavedPrefs) {
         sp.getStringList("floatMenuHidden")?.let { floatMenuHidden = it.toSet() }
         sp.getString("floatMenuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); floatMenuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("videoButtonFullscreen")?.let { videoButtonFullscreen = it }
+        sp.getBool("protectAllTabs")?.let { protectAllTabs = it }
+        sp.getBool("strictPopups")?.let { strictPopups = it }
+        sp.getBool("bookmarkLastFolder")?.let { bookmarkLastFolder = it }
+        sp.getString("lastBookmarkFolder")?.let { lastBookmarkFolder = it }
+        sp.getDouble("homeBgScale")?.let { homeBgScale = it }
+        sp.getDouble("homeBgX")?.let { homeBgX = it }
+        sp.getDouble("homeBgY")?.let { homeBgY = it }
         sp.getBool("floatingHoldMenu")?.let { floatingHoldMenu = it }
         sp.getString("bookmarkBar")?.takeIf { it in setOf("always", "tablet", "off") }?.let { bookmarkBar = it }
         themeMode = themeMode.coerceIn(0, 2)
@@ -285,6 +311,7 @@ class Settings(private val sp: SavedPrefs) {
             putStringList("menuOrder", menuOrder)
             putStringList("barButtons", barButtons)
             putBool("pageMediaAdded", true)
+            putBool("pageMediaMoved", true)
             putString("barLead", barLead)
             putStringList("menuHidden", menuHidden.toList())
             putString("menuLabels", JSONObject(menuLabels).toString())
@@ -335,6 +362,13 @@ class Settings(private val sp: SavedPrefs) {
             putStringList("floatMenuHidden", floatMenuHidden.toList())
             putString("floatMenuLabels", JSONObject(floatMenuLabels).toString())
             putBool("videoButtonFullscreen", videoButtonFullscreen)
+            putBool("protectAllTabs", protectAllTabs)
+            putBool("strictPopups", strictPopups)
+            putBool("bookmarkLastFolder", bookmarkLastFolder)
+            putString("lastBookmarkFolder", lastBookmarkFolder)
+            putDouble("homeBgScale", homeBgScale)
+            putDouble("homeBgX", homeBgX)
+            putDouble("homeBgY", homeBgY)
             putBool("floatingHoldMenu", floatingHoldMenu)
             putString("bookmarkBar", bookmarkBar)
         }
