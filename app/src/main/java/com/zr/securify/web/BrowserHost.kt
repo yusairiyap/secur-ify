@@ -54,6 +54,8 @@ class BrowserHost(val activity: Activity) {
     private var pendingDeny: (() -> Unit)? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var fullscreenView: View? = null
+    /** The page part showing full screen, if any. */
+    val fullscreenShown: View? get() = fullscreenView
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var pendingUrl: String? = null
 

@@ -86,9 +86,11 @@ object VideoScript {
             '.sf-prev canvas{width:168px;height:94px;border-radius:14px;border:1px solid rgba(255,255,255,.6);background:#000;display:block}' +
             '.sf-prev.sf-notime canvas{display:none}' +
             '.sf-prev span{padding:2px 8px;border-radius:8px;background:rgba(28,28,34,.85);font-weight:600}' +
-            '.sf-menu{position:absolute;right:16px;bottom:72px;min-width:170px;padding:6px 0;border-radius:16px;background:rgba(40,40,48,.97);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none}' +
+            '.sf-menu{position:absolute;left:0;bottom:72px;min-width:170px;padding:6px 0;border-radius:16px;background:rgba(40,40,48,.97);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none}' +
             '.sf-menu.sf-go{display:block}.sf-menu div{padding:11px 18px;font-size:14px;cursor:pointer}.sf-menu div:active{background:rgba(255,255,255,.1)}' +
             '.sf-flash{position:absolute;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}.sf-flash.sf-go{opacity:.7;transition:none}' +
+            '.sf-back{position:absolute!important;top:8px;right:8px;width:34px!important;height:34px!important;background:rgba(28,28,34,.7);display:none!important}' +
+            '.sf-site{background:transparent!important;pointer-events:none!important}.sf-site>*{display:none!important}.sf-site>.sf-back{display:flex!important;pointer-events:auto}' +
             '.sf-small .sf-d,.sf-small .sf-snap,.sf-small .sf-more{display:none}.sf-small .sf-bar{left:6px;right:6px;bottom:6px}';
           function svg(p, s) { s = s || 24; return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="#fff"><path d="' + p + '"/></svg>'; }
           var P = {
@@ -111,6 +113,13 @@ object VideoScript {
             return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
           }
           function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
+          var snapWait = null, hideStyle = null;
+          function addHideStyle() {
+            if (hideStyle) return;
+            hideStyle = document.createElement('style');
+            hideStyle.textContent = '[data-sf-hide]{opacity:0!important;pointer-events:none!important}';
+            (document.head || document.documentElement).appendChild(hideStyle);
+          }
           var fsVideo = null, fsStyle = null;
           function toggleFull(v) {
             if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} return; }
@@ -143,7 +152,8 @@ object VideoScript {
               '<div class="sf-hint"><span class="sf-hi"></span><b></b></div>' +
               '<div class="sf-prev"><canvas width="320" height="180"></canvas><span>0:00</span></div>' +
               '<div class="sf-menu"><div class="sf-loop">Loop</div><div data-s="0.5">Speed 0.5×</div><div data-s="1">Speed 1×</div>' +
-              '<div data-s="1.25">Speed 1.25×</div><div data-s="1.5">Speed 1.5×</div><div data-s="2">Speed 2×</div></div>' +
+              '<div data-s="1.25">Speed 1.25×</div><div data-s="1.5">Speed 1.5×</div><div data-s="2">Speed 2×</div>' +
+              '<div class="sf-orig">Show site player</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 18) + '</button>' +
               '<div class="sf-bar"><button class="sf-play" aria-label="Play"></button><span class="sf-t">0:00</span>' +
               '<div class="sf-strip"><div class="sf-frames">' + strip + '</div><div class="sf-fill"></div><div class="sf-knob"></div></div>' +
               '<span class="sf-d">0:00</span>' +
@@ -298,9 +308,20 @@ object VideoScript {
             });
             full.addEventListener('click', function () { toggleFull(v); show(); });
             dl.addEventListener('click', function () { var o = info(v); o.kind = 'tap'; post(o); show(); });
-            moreB.addEventListener('click', function () { menu.classList.toggle('sf-go'); show(); });
+            moreB.addEventListener('click', function () {
+              menu.classList.toggle('sf-go');
+              if (menu.classList.contains('sf-go')) {
+                // Right above the button, kept inside the video.
+                var lr = L.getBoundingClientRect(), br = moreB.getBoundingClientRect();
+                var mw = menu.offsetWidth || 180;
+                menu.style.left = Math.max(8, Math.min(lr.width - mw - 8, br.right - lr.left - mw)) + 'px';
+                menu.style.bottom = Math.max(8, lr.bottom - br.top + 8) + 'px';
+              }
+              show();
+            });
             menu.addEventListener('click', function (e) {
               var t = e.target;
+              if (t.classList.contains('sf-orig')) { siteMode(true); menu.classList.remove('sf-go'); return; }
               if (t.classList.contains('sf-loop')) { v.loop = !v.loop; showHint(P.fwd, v.loop ? 'Loop on' : 'Loop off'); }
               else if (t.getAttribute('data-s')) { v.playbackRate = parseFloat(t.getAttribute('data-s')); showHint(P.fwd, t.getAttribute('data-s') + '×'); }
               menu.classList.remove('sf-go');
@@ -320,8 +341,61 @@ object VideoScript {
                 flash.classList.add('sf-go');
                 setTimeout(function () { flash.classList.remove('sf-go'); }, 60);
                 showHint(P.snap, 'Picture saved');
-              } catch (e) { post({ kind: 'snapFail', why: 'blocked' }); }
+              } catch (e) {
+                // The page can't read video from another site, so the app copies the screen at the video instead.
+                var r = v.getBoundingClientRect(), vw = v.videoWidth, vh = v.videoHeight, x = r.left, y = r.top, w = r.width, h = r.height;
+                if (vw && vh) {
+                  var k = Math.min(r.width / vw, r.height / vh);
+                  w = vw * k; h = vh * k; x = r.left + (r.width - w) / 2; y = r.top + (r.height - h) / 2;
+                }
+                L.style.visibility = 'hidden';
+                var back = setTimeout(function () { L.style.visibility = ''; }, 1500);
+                snapWait = function (ok) {
+                  clearTimeout(back);
+                  L.style.visibility = '';
+                  if (ok) {
+                    flash.classList.add('sf-go');
+                    setTimeout(function () { flash.classList.remove('sf-go'); }, 60);
+                    showHint(P.snap, 'Picture saved');
+                  }
+                };
+                post({ kind: 'snapScreen', x: x, y: y, w: w, h: h, dpr: window.devicePixelRatio || 1,
+                  title: (document.title || '').slice(0, 80), t: v.currentTime });
+              }
             });
+            // The site's own player buttons sit on top of the video; they're hidden while ours show.
+            var site = false, hidden = [];
+            function hideSite() {
+              if (site) return;
+              var r = v.getBoundingClientRect();
+              if (!r.width || !r.height) return;
+              var a = v, steps = 0;
+              while (a.parentElement && steps < 6) {
+                var p = a.parentElement, pr = p.getBoundingClientRect();
+                // Only containers about the size of the video: the player, not the page.
+                if (pr.width > r.width * 1.25 + 40 || pr.height > r.height * 1.35 + 80) break;
+                for (var i = 0; i < p.children.length; i++) {
+                  var c = p.children[i];
+                  if (c === a || c.hasAttribute('data-sf-hide') || c.tagName === 'SF-VIDEO-TOOLS') continue;
+                  var cr = c.getBoundingClientRect();
+                  if (!cr.width || !cr.height) continue;
+                  var ox = Math.min(cr.right, r.right) - Math.max(cr.left, r.left), oy = Math.min(cr.bottom, r.bottom) - Math.max(cr.top, r.top);
+                  if (ox > 0 && oy > 0) { c.setAttribute('data-sf-hide', ''); hidden.push(c); }
+                }
+                a = p; steps++;
+              }
+            }
+            function showSite() {
+              for (var i = 0; i < hidden.length; i++) { try { hidden[i].removeAttribute('data-sf-hide'); } catch (e) {} }
+              hidden = [];
+            }
+            function siteMode(on2) {
+              site = on2;
+              L.classList.toggle('sf-site', on2);
+              if (on2) { showSite(); if (v.__sfControls) v.controls = true; }
+              else { if (v.__sfControls) v.controls = false; hideSite(); update(); show(); }
+            }
+            q('.sf-back').addEventListener('click', function () { siteMode(false); });
             update();
             return {
               el: L,
@@ -336,6 +410,7 @@ object VideoScript {
                 L.style.width = Math.round(r.width) + 'px';
                 L.style.height = Math.round(r.height) + 'px';
                 L.classList.toggle('sf-small', r.width < 380);
+                if (!site) hideSite();
                 if (L.style.display !== 'block') {
                   L.style.display = 'block';
                   L.__used = true;
@@ -345,8 +420,8 @@ object VideoScript {
                   if (v.paused) show();
                 }
               },
-              hide: function () { L.style.display = 'none'; },
-              remove: function () { try { L.remove(); } catch (e) {} if (v.__sfControls) v.controls = true; if (pv) { try { pv.removeAttribute('src'); pv.load(); } catch (e) {} } }
+              hide: function () { L.style.display = 'none'; showSite(); },
+              remove: function () { try { L.remove(); } catch (e) {} showSite(); if (v.__sfControls) v.controls = true; if (pv) { try { pv.removeAttribute('src'); pv.load(); } catch (e) {} } }
             };
           }
           function place() {
@@ -412,7 +487,9 @@ object VideoScript {
           bridge.onmessage = function (ev) {
             try {
               var o = JSON.parse(ev.data);
+              if (o.snapDone !== undefined) { if (snapWait) { var f = snapWait; snapWait = null; f(!!o.snapDone); } return; }
               on = !!o.on; button = !!o.button; full = !!o.full; ctl = !!o.ctl; peek = !!o.peek;
+              if (ctl) addHideStyle();
               if ((on && button) || ctl) start();
             } catch (e) {}
           };

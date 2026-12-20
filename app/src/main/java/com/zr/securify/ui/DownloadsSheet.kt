@@ -1,5 +1,8 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -113,6 +116,40 @@ private val Dl.time get() = (this["time"] as? Number)?.toLong() ?: 0L
 private val Dl.isViewable get() = mime.startsWith("image/") || mime.startsWith("video/")
 /** Zip and RAR files open in the app's own archive viewer. */
 private val Dl.isArchive get() = this["path"] != null && isArchiveName(name, mime)
+
+/**
+ * Hold a file, then move your finger: the file is picked up for dropping
+ * somewhere else. A quick move is a scroll, and holding without moving is
+ * left to the file's own hold action.
+ */
+private fun Modifier.dragOut(enabled: Boolean, start: () -> Unit): Modifier = if (!enabled) this else pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        var ended = false
+        kotlinx.coroutines.withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val c = ev.changes.firstOrNull { it.id == down.id }
+                if (c == null || !c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop || ev.changes.size > 1) {
+                    ended = true
+                    break
+                }
+            }
+        }
+        if (ended) return@awaitEachGesture
+        val far = 20.dp.toPx()
+        while (true) {
+            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if (!c.pressed) break
+            if ((c.position - down.position).getDistance() > far) {
+                c.consume()
+                start()
+                break
+            }
+        }
+    }
+}
 
 /** Where the downloads list was scrolled to, kept while the app runs. */
 private object DownloadsSpot {
@@ -517,7 +554,14 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                     // Hold to pick. Holding a picked file drags it into another app.
                     val hold: () -> Unit = { if (isPicked) model.native.send("downloadDrag", mapOf("id" to d.id)) else toggle(d.id) }
                     // A finished download fades in and the others slide aside for it.
-                    Box(Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))) {
+                    Box(
+                        Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))
+                            .dragOut(d.status == "done") {
+                                // The panel slides away so the file can be dropped on the page behind it.
+                                model.native.send("downloadDrag", mapOf("id" to d.id))
+                                close()
+                            },
+                    ) {
                         if (grid) FileCard(d, model.native, isPicked, tap, hold, onAction)
                         else FileRow(d, model.native, isPicked, tap, hold, onAction)
                     }
@@ -527,7 +571,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         if (finished.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    "Hold a file to pick it. Hold a picked file to drag it into an app beside this one",
+                    "Hold a file to pick it. Hold and drag a file to drop it on a page or into an app beside this one",
                     Modifier.fillMaxWidth().padding(top = 12.dp),
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )

@@ -217,7 +217,10 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 video = e["video"] as? String,
             )
         }
-        "videoNote" -> (e["text"] as? String)?.let { ui.toast(it) }
+        // Over a full-screen video the app's own notices are hidden, so the phone's toast shows instead.
+        "videoNote" -> (e["text"] as? String)?.let {
+            if (model.fullscreen) android.widget.Toast.makeText(activity, it, android.widget.Toast.LENGTH_SHORT).show() else ui.toast(it)
+        }
         "popupBlocked" -> {
             val url = e["url"] as? String ?: ""
             val tab = model.tabById(e["tab"] as? String)

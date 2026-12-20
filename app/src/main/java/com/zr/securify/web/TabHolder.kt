@@ -544,6 +544,60 @@ class TabHolder(
     }
 
     /** Messages from the page's video script: hello, a tap on the download button, or a hold on a video. */
+    /**
+     * When a page may not read its own video's pixels (video from another site),
+     * copies what the screen shows at the video's place instead. The page hides
+     * our controls first and gets told when it can show them again.
+     */
+    private fun snapScreen(o: org.json.JSONObject, reply: androidx.webkit.JavaScriptReplyProxy) {
+        fun done(ok: Boolean) = runCatching { reply.postMessage("{\"snapDone\":$ok}") }
+        val wv = webView ?: return
+        val dpr = o.optDouble("dpr", 1.0).toFloat().coerceAtLeast(0.1f)
+        val view = host.fullscreenShown ?: wv
+        val at = IntArray(2)
+        view.getLocationInWindow(at)
+        val left = (at[0] + o.optDouble("x") * dpr).toInt()
+        val top = (at[1] + o.optDouble("y") * dpr).toInt()
+        val w = (o.optDouble("w") * dpr).toInt()
+        val h = (o.optDouble("h") * dpr).toInt()
+        if (w < 8 || h < 8) { done(false); return }
+        val window = host.activity.window
+        val rect = android.graphics.Rect(left, top, left + w, top + h)
+        rect.intersect(0, 0, window.decorView.width, window.decorView.height)
+        if (rect.width() < 8 || rect.height() < 8) { done(false); return }
+        // A frame for the page to draw itself without our controls.
+        main.postDelayed({
+            val bmp = android.graphics.Bitmap.createBitmap(rect.width(), rect.height(), android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                android.view.PixelCopy.request(window, rect, bmp, { result ->
+                    done(true)
+                    if (result != android.view.PixelCopy.SUCCESS) {
+                        bmp.recycle()
+                        host.emit(id, "videoNote", mapOf("text" to "Couldn't take a picture of this video"))
+                        return@request
+                    }
+                    Thread {
+                        val out = java.io.ByteArrayOutputStream()
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+                        bmp.recycle()
+                        o.put("data", "")
+                        saveSnapBytes(o, out.toByteArray())
+                    }.start()
+                }, main)
+            } catch (e: Exception) {
+                bmp.recycle()
+                done(false)
+                host.emit(id, "videoNote", mapOf("text" to "Couldn't take a picture of this video"))
+            }
+        }, 120)
+    }
+
+    private fun saveSnapBytes(o: org.json.JSONObject, bytes: ByteArray) {
+        val base = o.optString("title").replace(Regex("[\\/:*?\"<>|\n\r\t]"), " ").trim().take(60).ifBlank { "Video" }
+        val at = o.optDouble("t", 0.0).toLong()
+        host.downloads.saveBytes(id, "$base %d-%02d.jpg".format(at / 60, at % 60), "image/jpeg", bytes)
+    }
+
     /** Saves a frame grabbed from a page's video as a JPEG in downloads. */
     private fun saveSnap(o: org.json.JSONObject) {
         val data = o.optString("data")
@@ -570,6 +624,7 @@ class TabHolder(
                 }
             }
             "snap" -> saveSnap(o)
+            "snapScreen" -> snapScreen(o, reply)
             "snapFail" -> host.emit(id, "videoNote", mapOf(
                 "text" to if (o.optString("why") == "drm") "This video is protected, so its picture can't be saved"
                 else "This site doesn't let pictures be taken from its video",
