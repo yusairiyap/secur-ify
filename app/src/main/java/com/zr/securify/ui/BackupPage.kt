@@ -104,7 +104,7 @@ fun BackupGroups() {
                 Icons.Rounded.Schedule, "Back up every day",
                 "When secur-ify opens and the last backup is a day old",
                 g.auto,
-            ) { g.setAuto(it) }
+            ) { g.changeAuto(it) }
         }
         SettingsGroup("Account") {
             SettingRow(Icons.Rounded.AccountCircle, g.account ?: "", "Your backup stays in Drive after you sign out") {

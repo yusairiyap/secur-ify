@@ -59,7 +59,7 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
 
     class Failure(message: String) : Exception(message)
 
-    fun setAuto(on: Boolean) {
+    fun changeAuto(on: Boolean) {
         auto = on
         prefs.edit { putBool(KEY_AUTO, on) }
     }
