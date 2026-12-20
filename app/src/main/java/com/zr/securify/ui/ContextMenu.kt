@@ -45,7 +45,7 @@ import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
 import com.zr.securify.core.UrlUtil
 
-private class Quick(val icon: ImageVector, val label: String, val tint: Color? = null, val onTap: () -> Unit)
+private class Quick(val icon: ImageVector, val label: String, val secure: Boolean = false, val onTap: () -> Unit)
 
 /** One more action under the big buttons. */
 private class Extra(val icon: ImageVector, val title: String, val subtitle: String? = null, val onTap: () -> Unit)
@@ -80,7 +80,7 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
         val quick = when {
             link != null -> listOf(
                 Quick(Icons.Rounded.Tab, "New tab") { openTab(link) },
-                Quick(Icons.Rounded.Shield, "Secure tab", App.colors.secondary) { openTab(link, secure = true) },
+                Quick(Icons.Rounded.Shield, "Secure tab", secure = true) { openTab(link, secure = true) },
                 Quick(Icons.Rounded.ContentCopy, "Copy") { copy(link, "Link") },
                 Quick(Icons.Outlined.Share, "Share") { share(link) },
             )
@@ -140,7 +140,7 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                         }
                     }
                     FloatingDivider()
-                    for (q in quick) FloatingRow(q.icon, q.label, tint = q.tint) { q.onTap() }
+                    for (q in quick) FloatingRow(q.icon, q.label, tint = if (q.secure) App.colors.secondary else null) { q.onTap() }
                     if (rows.isNotEmpty()) FloatingDivider()
                     for (r in rows) FloatingRow(r.icon, r.title) { r.onTap() }
                 }
@@ -203,14 +203,15 @@ private fun videoAddress(video: String?): String? = video?.let {
 @Composable
 private fun QuickButton(q: Quick, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
+    val tint = if (q.secure) App.colors.secondary else null
     Surface(
         onClick = q.onTap,
         modifier = modifier,
-        color = q.tint?.copy(alpha = 0.16f) ?: cs.primaryContainer,
+        color = tint?.copy(alpha = 0.16f) ?: cs.primaryContainer,
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(vertical = 14.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(q.icon, null, tint = q.tint ?: cs.onPrimaryContainer)
+            Icon(q.icon, null, tint = tint ?: cs.onPrimaryContainer)
             Spacer(Modifier.height(6.dp))
             Text(q.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = cs.onSurface)
         }
