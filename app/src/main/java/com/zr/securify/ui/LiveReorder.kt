@@ -102,8 +102,17 @@ class LiveReorder {
         if (landing) return false
         pointer = p
         moves++
-        // Only the middle of a place counts, so the edge between two can't flip back and forth.
-        val to = slots.indexOfFirst { r -> r.deflate(minOf(r.width, r.height) * 0.12f).contains(p) }
+        // The place under the finger, or in a gap between icons the nearest one, so the
+        // others make room as soon as the finger heads there. Places don't move during
+        // a drag, so this can't flip back and forth.
+        var to = slots.indexOfFirst { r -> r.contains(p) }
+        if (to < 0) {
+            val near = slots.indices.minByOrNull { (slots[it].center - p).getDistance() } ?: -1
+            if (near >= 0) {
+                val r = slots[near]
+                if ((r.center - p).getDistance() < maxOf(r.width, r.height) * 0.9f) to = near
+            }
+        }
         if (to < 0) { overNone++; return false }
         val from = ids.indexOf(d)
         if (from < 0 || to >= ids.size || from == to) return false

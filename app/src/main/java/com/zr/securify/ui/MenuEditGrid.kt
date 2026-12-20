@@ -82,64 +82,25 @@ fun MenuEditGrid(onDone: () -> Unit) {
     val items = MenuItems.ordered(settings.menuOrder)
     val shown = items.filter { it.id !in settings.menuHidden }
     val hidden = items.filter { it.id in settings.menuHidden }
-    val reorder = remember { LiveReorder() }
-    val dragging = reorder.dragging
+    val grid = remember { SlotGridState() }
+    val dragging = grid.held
     // The finger on screen, for the hide strip below the grid.
     var rootPointer by remember { mutableStateOf(Offset.Zero) }
     val gridAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     fun setHidden(id: String, hide: Boolean) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (hide) reorder.coords.remove(id)
         settings.update { menuHidden = if (hide) menuHidden + id else menuHidden - id }
     }
 
     var hideZone by remember { mutableStateOf(Rect.Zero) }
     val overHide = dragging != null && hideZone.contains(rootPointer)
 
-    fun gridRect(): Rect? = gridAt[0]?.takeIf { it.isAttached }?.boundsInRoot()
     fun visibleOrder() = MenuItems.ordered(settings.menuOrder).map { it.id }.filter { it !in settings.menuHidden }
-
-    fun lift(at: Offset) {
-        reorder.container = gridAt[0]
-        val order = visibleOrder()
-        // The tile under the finger, or failing that the nearest one (all in the grid's coordinates).
-        val id = order.firstOrNull { reorder.rectOf(it)?.contains(at) == true }
-            ?: order.minByOrNull { reorder.rectOf(it)?.let { b -> (b.center - at).getDistanceSquared() } ?: Float.MAX_VALUE }
-            ?: return
-        if (reorder.start(id, order, at)) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            rootPointer = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: Offset.Zero
-        } else com.zr.securify.Diag.drag("menu lift refused for $id")
-    }
-
-    fun follow(at: Offset) {
-        rootPointer = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: rootPointer
-        val moved = reorder.move(at, visibleOrder()) { from, to ->
-            // Saved as it moves, so what you see is the order you get.
-            val visible = visibleOrder().toMutableList()
-            visible.add(to, visible.removeAt(from))
-            settings.update { menuOrder = visible + MenuItems.ordered(menuOrder).map { it.id }.filter { it in menuHidden } }
-        }
-        if (moved) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    }
-
-    fun drop() {
-        val id = reorder.dragging ?: return
-        if (hideZone.contains(rootPointer)) {
-            reorder.cancel()
-            setHidden(id, true)
-            return
-        }
-        reorder.record("menu drop", visibleOrder())
-        scope.launch { reorder.drop() }
-    }
 
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cols = (maxWidth.value / 88).toInt().coerceIn(4, 6)
-        // Whole pixels, so cols tiles always fit on one row.
         val w = with(androidx.compose.ui.platform.LocalDensity.current) { (constraints.maxWidth / cols).toDp() }
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState(), enabled = dragging == null)) {
             Text(
@@ -147,50 +108,45 @@ fun MenuEditGrid(onDone: () -> Unit) {
                 Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
-            // The whole grid takes the drag, so the finger is tracked against something
-            // that stays still while the tiles move around under it.
-            FlowRow(
-                Modifier.fillMaxWidth()
-                    .testTag("menuEditGrid")
-                    .onGloballyPositioned { gridAt[0] = it }
-                    .pointerInput(Unit) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { lift(it) },
-                            onDrag = { change, _ ->
-                                if (reorder.busy) {
-                                    change.consume()
-                                    follow(change.position)
-                                }
-                            },
-                            onDragEnd = { drop() },
-                            onDragCancel = { drop() },
-                        )
-                    },
-            ) {
-                shown.forEach { d -> androidx.compose.runtime.key(d.id) {
-                    val label = settings.menuLabels[d.id] ?: d.label
-                    val lifted = reorder.isLifted(d.id)
-                    val scale by animateFloatAsState(if (lifted && !reorder.landing) 1.12f else 1f, tween(160), label = "s")
-                    Box(
-                        Modifier
-                            .width(w)
-                            .zIndex(if (lifted) 5f else 0f)
-                            .onGloballyPositioned { reorder.coords[d.id] = it }
-                            .slidePlacement(enabled = !lifted)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                val t = if (lifted) reorder.heldOffset(d.id) else Offset.Zero
-                                translationX = t.x
-                                translationY = t.y
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        EditTile(d, label, hiddenItem = false, lifted = lifted, onBadge = { setHidden(d.id, true) }) {
-                            app.ui.launch { rename(app, d, label) }
-                        }
+            SlotGrid(
+                state = grid,
+                ids = shown.map { it.id },
+                cols = cols,
+                modifier = Modifier.fillMaxWidth().testTag("menuEditGrid").onGloballyPositioned { gridAt[0] = it },
+                onLift = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                onFinger = { p -> rootPointer = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: rootPointer },
+                onMove = { from, to ->
+                    // Saved as it moves, so what you see is the order you get.
+                    val visible = visibleOrder().toMutableList()
+                    if (from in visible.indices && to in visible.indices) {
+                        visible.add(to, visible.removeAt(from))
+                        settings.update { menuOrder = visible + MenuItems.ordered(menuOrder).map { it.id }.filter { it in menuHidden } }
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
-                } }
+                },
+                onDrop = { id ->
+                    if (hideZone.contains(rootPointer)) {
+                        setHidden(id, true)
+                        com.zr.securify.Diag.drag("menu hid $id", grid.startNote)
+                        false
+                    } else {
+                        com.zr.securify.Diag.drag(
+                            "menu drop: ${grid.moves} moves",
+                            "${grid.startNote} | now at ${visibleOrder().indexOf(id)} | order ${visibleOrder().joinToString(" ") { it.takeLast(10) }}",
+                        )
+                        true
+                    }
+                },
+            ) { id ->
+                val d = shown.firstOrNull { it.id == id } ?: return@SlotGrid
+                val label = settings.menuLabels[d.id] ?: d.label
+                val lifted = dragging == d.id
+                val scale by animateFloatAsState(if (lifted) 1.12f else 1f, tween(160), label = "s")
+                Box(Modifier.width(w).graphicsLayer { scaleX = scale; scaleY = scale }, contentAlignment = Alignment.Center) {
+                    EditTile(d, label, hiddenItem = false, lifted = lifted, onBadge = { setHidden(d.id, true) }) {
+                        app.ui.launch { rename(app, d, label) }
+                    }
+                }
             }
             // While a tile is held, a strip to drop it on to hide it.
             androidx.compose.animation.AnimatedVisibility(dragging != null) {
