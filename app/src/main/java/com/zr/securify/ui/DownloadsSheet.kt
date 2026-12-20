@@ -126,7 +126,7 @@ private fun Modifier.dragOut(enabled: Boolean, start: () -> Unit): Modifier = if
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
         var ended = false
-        kotlinx.coroutines.withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
             while (true) {
                 val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                 val c = ev.changes.firstOrNull { it.id == down.id }
