@@ -244,6 +244,13 @@ fun OverlayScope.BookmarksPane(
 
     fun entryOf(key: String) = entries.firstOrNull { it.key == key }
 
+    /** False when [key] is a folder and [dirKey] sits inside it (or is it). */
+    fun canGoInto(key: String, dirKey: String): Boolean {
+        val held = entryOf(key) as? Entry.Dir ?: return true
+        val id = dirKey.removePrefix("d:")
+        return id != held.folder.id && !lib.isInside(id, held.folder.id)
+    }
+
     /** Where [key] is drawn right now: its resting place moved aside by the gap. */
     fun shown(key: String): Rect? = bounds[key]?.translate(reorder.shift(key))
 
@@ -279,13 +286,6 @@ fun OverlayScope.BookmarksPane(
             return
         }
         if (reorder.move(at)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    }
-
-    /** False when [key] is a folder and [dirKey] sits inside it (or is it). */
-    fun canGoInto(key: String, dirKey: String): Boolean {
-        val held = entryOf(key) as? Entry.Dir ?: return true
-        val id = dirKey.removePrefix("d:")
-        return id != held.folder.id && !lib.isInside(id, held.folder.id)
     }
 
     fun moveInto(key: String, dest: String) {
