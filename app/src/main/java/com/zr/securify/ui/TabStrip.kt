@@ -42,8 +42,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -191,7 +189,13 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                 },
             )
             if (caption == null) {
-                IconButton(onClick = { app.openTabs(paneId) }) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+                IconButton(
+                    onClick = { app.openTabs(paneId) },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        model.newTab(pane = paneId)
+                    },
+                ) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
             }
         }
     }

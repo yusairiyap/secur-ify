@@ -44,6 +44,10 @@ class MainActivity : ComponentActivity() {
     /** The file picker for saving and opening bookmark files. */
     val docFiles = com.zr.securify.core.DocFiles(this)
 
+    /** Backup to Google Drive. Made in onCreate, once the saved settings are open. */
+    lateinit var google: com.zr.securify.core.GoogleBackup
+        private set
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Diag.init(this)
         enableEdgeToEdge(
@@ -52,6 +56,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         val prefs = SavedPrefs(this)
+        google = com.zr.securify.core.GoogleBackup(this, prefs)
         val settings = Settings(prefs).apply { load() }
         // In a desktop window, draw the title bar ourselves so the tabs can sit in it, when that's turned on.
         if (android.os.Build.VERSION.SDK_INT >= 35) {
@@ -74,6 +79,7 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             model.init()
+            autoBackup()
             (NativeBrowser(h).call("diagnosticsTake") as? String)?.let { if (it.isNotBlank()) Diagnostics.importNative(it) }
         }
 
@@ -92,6 +98,18 @@ class MainActivity : ComponentActivity() {
                 // Drawn once: this start worked, so the next one needn't be careful.
                 window.decorView.post { library.markStarted() }
             }
+        }
+    }
+
+    /** The daily backup to Google Drive, when it's turned on and the last one is a day old. */
+    private fun autoBackup() {
+        val g = google
+        if (!g.auto || g.account == null) return
+        if (System.currentTimeMillis() - g.lastBackup < 24 * 60 * 60 * 1000L) return
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(8000)
+            runCatching { g.upload(com.zr.securify.core.BackupData.export(this@MainActivity), interactive = false) }
+                .onFailure { com.zr.securify.Diag.log("warn", "backup", "Daily backup failed: ${it.message}") }
         }
     }
 

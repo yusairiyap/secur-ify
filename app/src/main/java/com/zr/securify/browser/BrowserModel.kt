@@ -270,8 +270,12 @@ class BrowserModel(
     /** Called when the only tab is closed, so the app can close too. */
     var onLastTabClosed: (() -> Unit)? = null
 
+    /** Called just before a tab on screen closes, so its pane can keep a picture of it until the next tab draws. */
+    var beforeClose: ((String) -> Unit)? = null
+
     fun closeTab(tabId: String) {
         val tab = tabById(tabId) ?: return
+        if (paneOfTab(tabId) != null && tab.created && !tab.showHome) beforeClose?.invoke(tabId)
         val onlyTab = tabs.size == 1 && !multiPane
         // Closing the last tab of a split pane closes the pane too.
         val ownerPane = ownerOf(tab)
@@ -635,8 +639,12 @@ class BrowserModel(
 
     val canSplit get() = panes.size < MAX_PANES
 
+    /** Called just before a pane closes, so the screen can fade a picture of it out. */
+    var beforePaneClose: ((String) -> Unit)? = null
+
     fun closePane(paneId: String) {
         if (!multiPane) return
+        beforePaneClose?.invoke(paneId)
         root = Layouts.remove(root, paneId)
         layoutTick++
         saveLayoutSoon()
@@ -672,6 +680,36 @@ class BrowserModel(
         Layouts.resize(node, i, fraction)
         layoutTick++
         saveLayoutSoon()
+    }
+
+    /** Swaps the two sides of the divider after child [i] of [node]; the panes glide past each other. */
+    fun swapSplit(node: SplitNode, i: Int) {
+        if (i < 0 || i + 1 >= node.children.size) return
+        val a = node.children[i]
+        node.children[i] = node.children[i + 1]
+        node.children[i + 1] = a
+        val w = node.weights[i]
+        node.weights[i] = node.weights[i + 1]
+        node.weights[i + 1] = w
+        layoutTick++
+        saveLayoutSoon()
+    }
+
+    /** Turns side by side into top and bottom, or back. */
+    fun flipSplit(node: SplitNode) {
+        val flipped = SplitNode(
+            if (node.axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL,
+            node.children, node.weights,
+        )
+        root = replaceNode(root, node, flipped)
+        layoutTick++
+        saveLayoutSoon()
+    }
+
+    private fun replaceNode(at: LayoutNode, old: LayoutNode, new: LayoutNode): LayoutNode {
+        if (at === old) return new
+        if (at is SplitNode) for (i in at.children.indices) at.children[i] = replaceNode(at.children[i], old, new)
+        return at
     }
 
     fun evenSplit(node: SplitNode) {

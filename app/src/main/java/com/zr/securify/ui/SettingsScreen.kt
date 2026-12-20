@@ -98,11 +98,10 @@ import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -146,7 +145,7 @@ import com.zr.securify.data.Settings
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class SettingsPage { SECURITY, NETWORK, PAGES, LOOK, LAYOUT, SPEED, TABS, DOWNLOADS, DIAGNOSTICS }
+enum class SettingsPage { SECURITY, NETWORK, PAGES, LOOK, LAYOUT, SPEED, TABS, DOWNLOADS, BACKUP, DIAGNOSTICS }
 
 private class Look(val title: String, val icon: ImageVector, val color: Color)
 
@@ -162,6 +161,7 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.SPEED -> Look("Speed and display", Icons.Rounded.Speed, c.tone(4))
         SettingsPage.TABS -> Look("Tabs and history", Icons.Rounded.Tab, c.tone(5))
         SettingsPage.DOWNLOADS -> Look("Downloads", Icons.Rounded.Download, c.tone(6))
+        SettingsPage.BACKUP -> Look("Backup and restore", Icons.Rounded.CloudSync, c.tone(8))
         SettingsPage.DIAGNOSTICS -> Look("Diagnostics", Icons.Rounded.BugReport, c.tone(7))
     }
 }
@@ -194,6 +194,9 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String {
             if (s.history) "history on" else "no history",
         ).joinToString(" · ")
         SettingsPage.DOWNLOADS -> "${s.downloadThreads} ${if (s.downloadThreads == 1) "connection" else "connections"} per file, saved to your phone"
+        SettingsPage.BACKUP -> app.google.account?.let { a ->
+            if (app.google.lastBackup > 0) "$a · last backup ${backupTime(app.google.lastBackup)}" else a
+        } ?: "Sign in with Google to back up and restore"
         SettingsPage.DIAGNOSTICS -> when (val n = Diagnostics.errorCount) {
             0 -> if (Diagnostics.enabled) "No errors logged" else "Log is off"
             1 -> "1 error logged"
@@ -830,6 +833,7 @@ private fun PageGroups(page: SettingsPage) {
                 }
             }
         }
+        SettingsPage.BACKUP -> BackupGroups()
         SettingsPage.DIAGNOSTICS -> Unit
     }
 }

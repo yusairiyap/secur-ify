@@ -15,11 +15,12 @@ per tab, split panes for tablets, and a home screen with your own photo.
 | Reset (broom) | One tap wipes everything the site stored in that tab and gives it a new identity: new storage, new fingerprint seed, new Tor circuit. |
 | Network | Direct, Tor (built in), or your own SOCKS5 or HTTP proxy. Encrypted DNS (DNS over HTTPS) with Cloudflare (default), Mullvad, Quad9, AdGuard, Google or your own. Tor identity can change on a timer. |
 | Tracker blocking | Built-in list of ad and tracker hosts, plus an optional hosts list you can load from a URL. Tracking parameters (`utm_*`, `fbclid`, `gclid` and others) are stripped from links. |
-| Split panes | 2 side by side, 2 stacked, 3 columns, 1 + 2, 2 x 2 and 3 x 2, or split any pane right or below (up to 8). Drag dividers to resize, double-tap a divider to even it out. |
-| Drag and drop | Drag a tab's icon onto another pane to show it there. Drop links or files from other apps onto a pane. Long-press a download to drag the file into another app. |
+| Split panes | 2 side by side, 2 stacked, 3 columns, 1 + 2, 2 x 2 and 3 x 2, or split any pane right or below (up to 8). Drag dividers to resize, double-tap a divider to even it out, tap one for a menu to swap the two sides, turn them top and bottom, even them out or close one. Panes glide into place when they open, close or swap. |
+| Drag and drop | Drag any tab (its icon or its strip tab) onto another pane to show it there, or near an edge of any pane's page to open it in a new pane on that side. Drop links or files from other apps onto a pane. Long-press a download to drag the file into another app. |
 | Windows | Open a new window (opens beside the current one on tablets and foldables). |
 | Home screen | Your own background photo with a dim slider, or a gradient. Widgets you can add, move and resize on a grid: greeting, clock, search, shortcuts, photo, note, bookmarks and status. Shortcuts use the site's own icon, a letter or your photo, and can be dragged to reorder, edit or remove. |
-| Look | Light, dark or system theme. Pages can be darkened too. |
+| Look | Light, dark or system theme. Pages can be darkened too. Hold any icon button to see what it does. |
+| Backup | Sign in with Google in Settings > Backup and restore to back up settings, bookmarks and history to a private secur-ify folder in your own Google Drive, and restore them on this or another phone. Optional daily backup. |
 
 ## What secure mode protects, and what it can't
 
@@ -135,6 +136,17 @@ over the last one:
 Without them the APK is signed with the debug key. Keep the `.jks` file and its
 password backed up outside the repository: losing them means users have to
 uninstall before they can update. Key files are listed in `.gitignore`.
+
+### Google backup set-up
+
+Backup uses Google Play services sign-in and the Drive API's private app folder
+(`drive.appdata` scope). It needs, once, in a Google Cloud project:
+
+1. The Google Drive API turned on.
+2. An OAuth consent screen (External, Testing is fine; add your own Google account as a test user).
+3. An OAuth client of type Android, for package `com.zr.securify` and the SHA-1 of the release signing key.
+
+No client ID goes in the code: Play services matches the app by its package and key.
 
 ## Building locally
 

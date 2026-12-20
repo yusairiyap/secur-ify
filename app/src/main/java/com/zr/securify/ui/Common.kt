@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -195,6 +194,9 @@ private fun attachTab(host: BrowserHost, box: FrameLayout, tabId: String, tries:
 /** Whether each tab's page has drawn since it was last put on screen. */
 object TabDraw {
     val ready = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+
+    /** Pictures of tabs that just closed, shown in their place until the next tab has drawn. */
+    val shots = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
 }
 
 // ---- Dialog helpers -----------------------------------------------------------

@@ -30,7 +30,6 @@ import androidx.compose.material.icons.outlined.WebAssetOff
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -143,6 +142,7 @@ fun BrowserScreen() {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
+                    PaneGhostLayer()
                 }
                 if (bottomBarShown() && !model.immersive) BottomToolbar()
                 if (!model.immersive) NavigationBarSpace()

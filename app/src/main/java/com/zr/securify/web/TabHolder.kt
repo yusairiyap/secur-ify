@@ -365,6 +365,21 @@ class TabHolder(
     }
 
     /** Captures a small JPEG of what the tab shows, for the tab switcher. */
+    /** The page as it looks right now, full size, to cover the pane for a moment after the tab closes. */
+    fun snapshot(): Bitmap? {
+        val wv = webView ?: return null
+        if (wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow) return null
+        return try {
+            val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+            wv.draw(canvas)
+            bmp
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     fun capture(): ByteArray? {
         val wv = webView ?: return null
         if (wv.width <= 0 || wv.height <= 0) return null

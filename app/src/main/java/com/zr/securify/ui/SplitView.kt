@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -35,6 +36,19 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zr.securify.browser.Axis
@@ -51,7 +65,7 @@ import com.zr.securify.browser.SplitNode
 @Composable
 fun SplitView(node: LayoutNode, live: Boolean, tick: Int, gap: Dp = 10.dp, pane: @Composable (String) -> Unit) {
     when (node) {
-        is PaneNode -> key(node.id) { Box(Modifier.fillMaxSize()) { pane(node.id) } }
+        is PaneNode -> key(node.id) { Box(Modifier.fillMaxSize().paneMotion(node.id, tick)) { pane(node.id) } }
         is SplitNode -> SplitBox(node, live, tick, gap, pane)
     }
 }
@@ -70,16 +84,24 @@ private fun SplitBox(node: SplitNode, live: Boolean, tick: Int, gap: Dp, pane: @
         val content: @Composable ((Float) -> Modifier) -> Unit = { weighted ->
             node.children.forEachIndexed { i, child ->
                 val w = (node.weights[i] / total).toFloat().coerceAtLeast(0.0001f)
-                Box(weighted(w)) { SplitView(child, live, tick, gap, pane) }
+                // Keyed by what's inside, so swapping two sides moves them instead of rebuilding both.
+                key(if (child is PaneNode) "p:" + child.id else "s:" + System.identityHashCode(child)) {
+                    Box(weighted(w)) { SplitView(child, live, tick, gap, pane) }
+                }
                 if (i < node.children.size - 1) {
                     Divider(
                         horizontal, gap,
-                        onStart = { if (!live) { dragIndex = i; dragDelta = 0f } },
+                        onTap = { at -> app.showDividerMenu(node, i, at) },
+                        onStart = {
+                            PaneMotion.still = live
+                            if (!live) { dragIndex = i; dragDelta = 0f }
+                        },
                         onDrag = { d ->
                             if (live) app.model.resizeSplit(node, i, (d / extent).toDouble())
                             else if (dragIndex == i) dragDelta = clampDelta(node, i, dragDelta + d, extent)
                         },
                         onEnd = {
+                            PaneMotion.still = false
                             if (dragIndex == i) {
                                 app.model.resizeSplit(node, i, (dragDelta / extent).toDouble())
                                 dragIndex = -1
@@ -132,15 +154,25 @@ private fun clampDelta(node: SplitNode, i: Int, delta: Float, extent: Float): Fl
 }
 
 @Composable
-private fun Divider(horizontal: Boolean, size: Dp, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit, onReset: () -> Unit) {
+private fun Divider(horizontal: Boolean, size: Dp, onTap: (Offset) -> Unit, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit, onReset: () -> Unit) {
     var active by remember { mutableStateOf(false) }
+    val origin = remember { floatArrayOf(0f, 0f) }
     val haptics = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
     val thin by animateDpAsState(if (active) 6.dp else 4.dp, label = "thin")
     val long by animateDpAsState(if (active) 56.dp else 36.dp, label = "long")
     Box(
         (if (horizontal) Modifier.width(size).fillMaxHeight() else Modifier.height(size).fillMaxWidth())
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onReset() }) }
+            .onGloballyPositioned { c -> c.positionInRoot().let { origin[0] = it.x; origin[1] = it.y } }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { at ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTap(Offset(origin[0], origin[1]) + at)
+                    },
+                    onDoubleTap = { onReset() },
+                )
+            }
             .pointerInput(horizontal) {
                 detectDragGestures(
                     onDragStart = {
@@ -163,5 +195,178 @@ private fun Divider(horizontal: Boolean, size: Dp, onStart: () -> Unit, onDrag: 
                 .size(if (horizontal) thin else long, if (horizontal) long else thin)
                 .background(if (active) cs.primary else cs.outlineVariant, RoundedCornerShape(4.dp)),
         )
+    }
+}
+
+
+/**
+ * Where each pane was last put, so a pane that moves when the layout changes
+ * (a swap, a new pane, a closed one) glides there from where it was. Only a
+ * change to the layout itself animates: the keyboard or a rotation doesn't.
+ */
+object PaneMotion {
+    internal val last = HashMap<String, Rect>()
+    internal var tick = -1
+    internal var armedAt = 0L
+
+    /** True for a moment after the layout changed, so that change animates. */
+    internal val armed get() = android.os.SystemClock.uptimeMillis() - armedAt < 600
+    internal var root = IntSize.Zero
+    internal var started = false
+
+    /** True while a divider is dragged with live resizing, so the panes follow the finger. */
+    var still = false
+}
+
+@Composable
+private fun Modifier.paneMotion(id: String, tick: Int): Modifier {
+    val scope = rememberCoroutineScope()
+    val dx = remember { Animatable(0f) }
+    val dy = remember { Animatable(0f) }
+    val sx = remember { Animatable(1f) }
+    val sy = remember { Animatable(1f) }
+    val fade = remember { Animatable(1f) }
+    if (tick != PaneMotion.tick) {
+        if (PaneMotion.tick != -1) PaneMotion.armedAt = android.os.SystemClock.uptimeMillis()
+        PaneMotion.tick = tick
+    }
+    return this
+        .onPlaced { c ->
+            val pos = c.positionInRoot()
+            val r = Rect(pos, Size(c.size.width.toFloat(), c.size.height.toFloat()))
+            if (r.width <= 0f || r.height <= 0f) return@onPlaced
+            val rootSize = c.findRootCoordinates().size
+            val prev = PaneMotion.last[id]
+            PaneMotion.last[id] = r
+            if (!PaneMotion.started) {
+                scope.launch {
+                    androidx.compose.runtime.withFrameNanos { }
+                    PaneMotion.started = true
+                    PaneMotion.root = rootSize
+                }
+                return@onPlaced
+            }
+            val rotated = PaneMotion.root != rootSize
+            PaneMotion.root = rootSize
+            if (rotated || PaneMotion.still || !PaneMotion.armed) return@onPlaced
+            if (prev == null) {
+                // A new pane grows in from the middle of its place.
+                scope.launch {
+                    fade.snapTo(0f); sx.snapTo(0.9f); sy.snapTo(0.9f)
+                    dx.snapTo(r.width * 0.05f); dy.snapTo(r.height * 0.05f)
+                    val spec = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
+                    launch { fade.animateTo(1f, tween(220)) }
+                    launch { sx.animateTo(1f, spec) }
+                    launch { sy.animateTo(1f, spec) }
+                    launch { dx.animateTo(0f, spec) }
+                    launch { dy.animateTo(0f, spec) }
+                }
+                return@onPlaced
+            }
+            if (prev == r) return@onPlaced
+            // Where it shows right now, including a glide that's still going.
+            val seenLeft = prev.left + dx.value
+            val seenTop = prev.top + dy.value
+            val seenW = prev.width * sx.value
+            val seenH = prev.height * sy.value
+            scope.launch {
+                dx.snapTo(seenLeft - r.left); dy.snapTo(seenTop - r.top)
+                sx.snapTo(seenW / r.width); sy.snapTo(seenH / r.height)
+                fade.snapTo(1f)
+                val spec = tween<Float>(320, easing = FastOutSlowInEasing)
+                launch { dx.animateTo(0f, spec) }
+                launch { dy.animateTo(0f, spec) }
+                launch { sx.animateTo(1f, spec) }
+                launch { sy.animateTo(1f, spec) }
+            }
+        }
+        .graphicsLayer {
+            transformOrigin = TransformOrigin(0f, 0f)
+            translationX = dx.value
+            translationY = dy.value
+            scaleX = sx.value
+            scaleY = sy.value
+            alpha = fade.value
+        }
+}
+
+/** A pane that just closed: a picture of it, shrinking and fading where it was. */
+class PaneGhost(val key: String, val rect: Rect, val shot: androidx.compose.ui.graphics.ImageBitmap?)
+
+/** Draws [AppState.ghosts] over the panes. Put it over the pane area, filling it. */
+@Composable
+fun PaneGhostLayer() {
+    val app = LocalApp.current
+    val origin = remember { floatArrayOf(0f, 0f) }
+    val density = LocalDensity.current
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().onGloballyPositioned { c -> c.positionInRoot().let { origin[0] = it.x; origin[1] = it.y } }) {
+        for (g in app.ghosts) key(g.key) {
+            val t = remember { Animatable(0f) }
+            androidx.compose.runtime.LaunchedEffect(Unit) { t.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+            with(density) {
+                Box(
+                    Modifier
+                        .offset((g.rect.left - origin[0]).toDp(), (g.rect.top - origin[1]).toDp())
+                        .size(g.rect.width.toDp(), g.rect.height.toDp())
+                        .graphicsLayer {
+                            val k = 1f - 0.12f * t.value
+                            scaleX = k
+                            scaleY = k
+                            alpha = 1f - t.value
+                            shape = RoundedCornerShape(24.dp)
+                            clip = true
+                        }
+                        .background(cs.surfaceContainer),
+                ) {
+                    g.shot?.let {
+                        androidx.compose.foundation.Image(
+                            it, null,
+                            Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                            contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Tap a divider: swap the sides, turn the split, even it out or close a side. */
+fun AppState.showDividerMenu(node: SplitNode, i: Int, at: Offset) {
+    val horizontal = node.axis == Axis.HORIZONTAL
+    val first = if (horizontal) "left" else "top"
+    val second = if (horizontal) "right" else "bottom"
+    ui.launch {
+        val pick = ui.popup<String>(at) {
+            FloatingCard(width = 280.dp) {
+                FloatingHeader("Panes", if (horizontal) "Side by side" else "Top and bottom")
+                FloatingDivider()
+                FloatingRow(
+                    if (horizontal) androidx.compose.material.icons.Icons.Rounded.SwapHoriz else androidx.compose.material.icons.Icons.Rounded.SwapVert,
+                    "Swap $first and $second",
+                ) { close("swap") }
+                FloatingRow(
+                    androidx.compose.material.icons.Icons.Rounded.Rotate90DegreesCw,
+                    if (horizontal) "Put them top and bottom" else "Put them side by side",
+                ) { close("flip") }
+                FloatingRow(androidx.compose.material.icons.Icons.Rounded.DragHandle, "Make them even", "Or double tap the bar") { close("even") }
+                val canClose = node.children[i] is PaneNode || node.children[i + 1] is PaneNode
+                if (canClose) FloatingDivider()
+                if (node.children[i] is PaneNode) {
+                    FloatingRow(androidx.compose.material.icons.Icons.Rounded.Close, "Close the $first pane") { close("closeFirst") }
+                }
+                if (node.children[i + 1] is PaneNode) {
+                    FloatingRow(androidx.compose.material.icons.Icons.Rounded.Close, "Close the $second pane") { close("closeSecond") }
+                }
+            }
+        }
+        when (pick) {
+            "swap" -> model.swapSplit(node, i)
+            "flip" -> model.flipSplit(node)
+            "even" -> model.evenSplit(node)
+            "closeFirst" -> (node.children.getOrNull(i) as? PaneNode)?.let { model.closePane(it.id) }
+            "closeSecond" -> (node.children.getOrNull(i + 1) as? PaneNode)?.let { model.closePane(it.id) }
+        }
     }
 }

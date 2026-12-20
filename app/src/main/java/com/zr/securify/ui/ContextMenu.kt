@@ -21,12 +21,12 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -111,6 +111,12 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                 add(Extra(Icons.Outlined.Image, "Open picture", "In the viewer") { run { app.openImageViewer(image, tab, pane) } })
                 add(Extra(Icons.Rounded.Tab, "Open picture in new tab") { openTab(image) })
                 add(Extra(Icons.Rounded.Download, "Download picture") { download(image) })
+            }
+            // Google Lens looks the picture up by its address, in a new tab.
+            if (image != null && (image.startsWith("http://") || image.startsWith("https://"))) {
+                add(Extra(Icons.Rounded.ImageSearch, "Search Google for this picture", "Find where it's from with Google Lens") {
+                    openTab("https://lens.google.com/uploadbyurl?url=" + java.net.URLEncoder.encode(image, "UTF-8"))
+                })
             }
             if (link == null && image != null) {
                 add(Extra(Icons.Rounded.Tab, "Open picture in new tab") { openTab(image) })

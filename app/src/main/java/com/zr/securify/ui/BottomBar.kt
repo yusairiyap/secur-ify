@@ -31,8 +31,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -150,9 +148,15 @@ fun TabsButton(paneId: String, fg: Color, fromBottom: Boolean = false) {
         }
     }
     val accent = App.colors.primary
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     IconButton(
         onClick = { app.openTabs(paneId, fromBottom) },
         modifier = Modifier.onGloballyPositioned { app.flights.target = it.boundsInRoot() },
+        // Hold it for a new tab, like Chrome's tab button.
+        onLongClick = {
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            app.model.newTab(pane = paneId)
+        },
     ) {
         Box(
             Modifier.size(24.dp)

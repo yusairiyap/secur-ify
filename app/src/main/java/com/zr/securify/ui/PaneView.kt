@@ -52,8 +52,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -128,6 +126,8 @@ fun PaneView(paneId: String) {
             if (bars && tab.findOpen) FindBar(tab)
             Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
+        val spot = if (app.drag.active) app.drag.spot?.takeIf { it.pane == paneId } else null
+        SideDropHint(spot?.side)
         if (dropHere) {
             val cs = MaterialTheme.colorScheme
             Box(
@@ -186,12 +186,21 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
         cover = null
         rising = null
         shown.removeAll { it != tab.id }
+        if (old != null && model.tabById(old) == null) TabDraw.shots.remove(old)
         if (model.justOpened == tab.id) model.justOpened = null
     }
     Box(Modifier.fillMaxSize()) {
         for (id in shown) androidx.compose.runtime.key(id) {
             val t = model.tabById(id)
-            if (t != null) {
+            val shot = if (t == null) TabDraw.shots[id] else null
+            if (shot != null) {
+                // The tab that just closed, as it last looked, until the next one has drawn.
+                androidx.compose.foundation.Image(
+                    shot, null,
+                    Modifier.fillMaxSize().zIndex(1f),
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                )
+            } else if (t != null) {
                 val rise = remember { Animatable(if (rising == id) 0f else 1f) }
                 LaunchedEffect(rising == id) {
                     if (rising == id) rise.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
@@ -610,5 +619,43 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
                 }
             },
         ) { content() }
+    }
+}
+
+
+/**
+ * While a tab is dragged near an edge of this pane's page: the part a new pane
+ * would take, sliding between sides as the finger moves, like Split screen.
+ */
+@Composable
+private fun SideDropHint(side: SplitSide?) {
+    val last = remember { arrayOfNulls<SplitSide>(1) }
+    if (side != null) last[0] = side
+    val s = last[0] ?: SplitSide.RIGHT
+    val shown by animateFloatAsState(if (side != null) 1f else 0f, tween(160), label = "hintShown")
+    val spec = spring<Float>(dampingRatio = 0.8f, stiffness = 600f)
+    val l by animateFloatAsState(if (s == SplitSide.RIGHT) 0.5f else 0f, spec, label = "hintL")
+    val t by animateFloatAsState(if (s == SplitSide.BOTTOM) 0.5f else 0f, spec, label = "hintT")
+    val r by animateFloatAsState(if (s == SplitSide.LEFT) 0.5f else 1f, spec, label = "hintR")
+    val b by animateFloatAsState(if (s == SplitSide.TOP) 0.5f else 1f, spec, label = "hintB")
+    if (shown <= 0.01f) return
+    val cs = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxSize().zIndex(3f).graphicsLayer { alpha = shown }) {
+        Box(
+            Modifier
+                .padding(start = maxWidth * l, top = maxHeight * t)
+                .size(maxWidth * (r - l), maxHeight * (b - t))
+                .padding(8.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(cs.primary.copy(alpha = 0.18f))
+                .border(3.dp, cs.primary, RoundedCornerShape(20.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            AssistChip(
+                onClick = {},
+                label = { Text("New pane on the ${s.label.lowercase()}") },
+                leadingIcon = { Icon(s.icon, null, Modifier.size(18.dp)) },
+            )
+        }
     }
 }
