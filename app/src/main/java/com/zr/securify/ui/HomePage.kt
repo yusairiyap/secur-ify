@@ -86,6 +86,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -127,6 +132,8 @@ fun HomePage(tab: BrowserTab, paneId: String) {
     }
 }
 
+private object HomeHints { var pinchShown = false }
+
 @Composable
 private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
     val app = LocalApp.current
@@ -147,6 +154,10 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
     fun change(id: String, f: (HomeItem) -> Unit) = save(items().onEach { if (it.id == id) f(it) })
     fun setEditing(on: Boolean) {
         if (on) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (on && !editing && s.homeBackground != null && !HomeHints.pinchShown) {
+            HomeHints.pinchShown = true
+            app.ui.toast("Pinch with two fingers to zoom and move the background")
+        }
         editing = on
     }
 
@@ -161,7 +172,37 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
     val m = move
     val shown = m?.preview ?: m?.base ?: items()
 
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+    // The photo's zoom and place, set with two fingers while editing.
+    var bgScale by remember(s.homeBgScale) { mutableFloatStateOf(s.homeBgScale.toFloat().coerceIn(1f, 5f)) }
+    var bgX by remember(s.homeBgX) { mutableFloatStateOf(s.homeBgX.toFloat()) }
+    var bgY by remember(s.homeBgY) { mutableFloatStateOf(s.homeBgY.toFloat()) }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().clipToBounds().pointerInput(editing, hasPhoto) {
+            if (!editing || !hasPhoto) return@pointerInput
+            awaitEachGesture {
+                var event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                while (event.changes.count { it.pressed } < 2) {
+                    if (event.changes.none { it.pressed }) return@awaitEachGesture
+                    event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                }
+                val w = size.width.toFloat().coerceAtLeast(1f)
+                val h = size.height.toFloat().coerceAtLeast(1f)
+                while (event.changes.count { it.pressed } >= 2) {
+                    val zoom = event.calculateZoom()
+                    val pan = event.calculatePan()
+                    bgScale = (bgScale * zoom).coerceIn(1f, 5f)
+                    // Kept as a share of the screen, so it fits phone and tablet alike.
+                    val limit = (bgScale - 1f) / 2f
+                    bgX = (bgX + pan.x / w).coerceIn(-limit, limit)
+                    bgY = (bgY + pan.y / h).coerceIn(-limit, limit)
+                    event.changes.forEach { it.consume() }
+                    event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                }
+                s.update { homeBgScale = bgScale.toDouble(); homeBgX = bgX.toDouble(); homeBgY = bgY.toDouble() }
+            }
+        },
+    ) {
         val viewH = maxHeight
         val compact = maxHeight < 420.dp || maxWidth < 300.dp
         val gridW = if (wide) (maxWidth - 32.dp).coerceAtMost(1600.dp) else (maxWidth - 24.dp).coerceIn(200.dp, 640.dp)
@@ -215,7 +256,14 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
 
         // Background
         if (bg != null) {
-            Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(
+                bg, null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = bgScale; scaleY = bgScale
+                    translationX = bgX * size.width; translationY = bgY * size.height
+                },
+                contentScale = ContentScale.Crop,
+            )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = s.homeDim.toFloat())))
         } else {
             val dark = App.colors.isDark
@@ -631,7 +679,7 @@ fun AppState.showBackgroundSheet() = ui.launch {
                 ui.launch {
                     val path = photos.pickAndKeep("home_bg", 2560) ?: return@launch
                     val old = s.homeBackground
-                    s.update { homeBackground = path }
+                    s.update { homeBackground = path; homeBgScale = 1.0; homeBgX = 0.0; homeBgY = 0.0 }
                     if (old != null && old != path) runCatching { File(old).delete() }
                 }
             }
@@ -641,6 +689,12 @@ fun AppState.showBackgroundSheet() = ui.launch {
                     s.update { homeBackground = null }
                     if (old != null) runCatching { File(old).delete() }
                     close()
+                }
+                if (s.homeBgScale != 1.0 || s.homeBgX != 0.0 || s.homeBgY != 0.0) {
+                    SheetRow(Icons.Outlined.PhotoLibrary, "Reset zoom and position", hint = "Pinch with two fingers while editing the home page to change it") {
+                        s.update { homeBgScale = 1.0; homeBgX = 0.0; homeBgY = 0.0 }
+                        close()
+                    }
                 }
                 Row(Modifier.padding(start = 16.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.BrightnessMedium, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

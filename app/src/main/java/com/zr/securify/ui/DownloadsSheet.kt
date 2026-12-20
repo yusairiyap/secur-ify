@@ -114,6 +114,13 @@ private val Dl.isViewable get() = mime.startsWith("image/") || mime.startsWith("
 /** Zip and RAR files open in the app's own archive viewer. */
 private val Dl.isArchive get() = this["path"] != null && isArchiveName(name, mime)
 
+/** Where the downloads list was scrolled to, kept while the app runs. */
+private object DownloadsSpot {
+    var index = 0
+    var offset = 0
+    var kind = Kind.ALL
+}
+
 private fun kindOf(d: Dl): Kind {
     val m = d.mime
     return when {
@@ -251,13 +258,17 @@ object FileThumbs {
  * way the person picks. Hold a file to drag it into another app.
  */
 @Composable
-fun OverlayScope.DownloadsSheet() {
+fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<String, String, String>? = null) {
     val app = LocalApp.current
     val model = app.model
     val s = app.settings
     val cs = MaterialTheme.colorScheme
     val items = remember { mutableStateListOf<Dl>() }
-    var kind by remember { mutableStateOf(Kind.ALL) }
+    var kind by remember { mutableStateOf(if (restore) DownloadsSpot.kind else Kind.ALL) }
+    // A zip or RAR being looked into: id, name and path.
+    var archive by remember { mutableStateOf(startArchive) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    var ready by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<String>() }
     val folded = remember { mutableStateMapOf<String, Boolean>() }
     val selecting = picked.isNotEmpty()
@@ -267,6 +278,7 @@ fun OverlayScope.DownloadsSheet() {
         val list = runCatching { model.native.call("downloads") as? List<*> }.getOrNull()
         items.clear()
         list?.forEach { m -> (m as? Map<*, *>)?.let { items.add(it.entries.associate { e -> e.key.toString() to e.value }) } }
+        ready = true
         // Keep up with downloads that change while the sheet is open.
         snapshotFlow { model.downloadUpdates.toMap() }.collect { all ->
             for ((id, e) in all) {
@@ -307,19 +319,21 @@ fun OverlayScope.DownloadsSheet() {
     fun open(d: Dl, shown: List<Dl>) {
         val media = shown.filter { it.status == "done" && it.isViewable && it["path"] != null }
         val i = media.indexOfFirst { it.id == d.id }
-        // Opening a file puts the downloads panel away, so the file is in front.
-        close()
         when {
-            // Closing the viewer brings the downloads panel back.
-            i >= 0 -> app.ui.launch {
-                app.showDownloadViewer(media, i)
-                app.openDownloads()
+            // The viewer takes the screen; closing it brings the panel back where it was.
+            i >= 0 -> {
+                close()
+                app.ui.launch {
+                    app.showDownloadViewer(media, i)
+                    app.openDownloads(restore = true)
+                }
             }
-            d.isArchive -> app.ui.launch {
-                app.showArchive(d.id, d.name, d["path"] as? String ?: "")
-                app.openDownloads()
+            // Archives open right here in the panel.
+            d.isArchive -> archive = Triple(d.id, d.name, d["path"] as? String ?: "")
+            else -> {
+                close()
+                app.openDownload(d.id, d.name, d.mime)
             }
-            else -> app.openDownload(d.id, d.name, d.mime)
         }
     }
 
@@ -350,9 +364,26 @@ fun OverlayScope.DownloadsSheet() {
     val totalBytes = finished.filter { it.status == "done" }.sumOf { it.total }
     val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) finished.size else finished.count { kindOf(it) == k } }
 
+    // Remember where the list was, so coming back from the viewer lands at the same spot.
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        if (restore) runCatching { gridState.scrollToItem(DownloadsSpot.index, DownloadsSpot.offset) }
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }.collect { (i, o) ->
+            DownloadsSpot.index = i
+            DownloadsSpot.offset = o
+        }
+    }
+    LaunchedEffect(kind) { DownloadsSpot.kind = kind }
+
+    archive?.let { (id, name, path) ->
+        ArchivePanel(id, name, path, onClose = { archive = null }, Modifier.fillMaxWidth().fillMaxHeight(0.9f))
+        return
+    }
+
     LazyVerticalGrid(
         if (grid) GridCells.Adaptive(150.dp) else GridCells.Fixed(1),
         Modifier.fillMaxWidth().fillMaxHeight(0.9f),
+        state = gridState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 4.dp),
@@ -825,7 +856,8 @@ fun AppState.openDownloadHere(id: String, name: String, mime: String) = ui.launc
             ?: emptyList()
         val d = all.firstOrNull { it.id == id && it["path"] != null }
         if (d != null) {
-            if (isArchiveName(name, mime)) showArchive(id, name, d["path"] as String) else showDownloadViewer(listOf(d), 0)
+            if (isArchiveName(name, mime)) ui.sheet<Unit> { DownloadsSheet(startArchive = Triple(id, name, d["path"] as String)) }
+            else showDownloadViewer(listOf(d), 0)
             return@launch
         }
     }

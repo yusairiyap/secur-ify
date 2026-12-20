@@ -41,7 +41,7 @@ fun AppState.openLibrary(tab: BrowserTab, page: Int) = ui.launch {
     if (url != null) model.navigate(tab, url)
 }
 
-fun AppState.openDownloads() = ui.launch { ui.sheet<Unit> { DownloadsSheet() } }
+fun AppState.openDownloads(restore: Boolean = false) = ui.launch { ui.sheet<Unit> { DownloadsSheet(restore) } }
 
 fun AppState.openSettings() = ui.launch { ui.screen<Unit> { SettingsScreen() } }
 

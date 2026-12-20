@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,17 +75,29 @@ private fun mimeFor(name: String): String =
  * of, and files that open in the app picked for their type. Files taken out
  * to open are deleted when the window closes.
  */
-suspend fun AppState.showArchive(id: String, name: String, path: String) {
-    val temp = File(activity.cacheDir, "archive")
-    withContext(Dispatchers.IO) { temp.deleteRecursively() }
-    ui.screen<Unit>(Enter.SIDE) { ArchiveScreen(name, File(path), File(temp, id.hashCode().toUInt().toString(36))) }
-    withContext(Dispatchers.IO) { temp.deleteRecursively() }
+/** Where files taken out of an archive wait while they're open. Emptied when you leave the archive. */
+internal fun archiveTemp(context: android.content.Context) = File(context.cacheDir, "archive")
+
+/**
+ * The inside of a zip or RAR file, shown in the downloads panel: folders you
+ * go into and back out of, files that open in the app picked for their type.
+ * Files taken out to open are deleted when you leave it.
+ */
+@Composable
+internal fun ArchivePanel(id: String, title: String, path: String, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val app = LocalApp.current
+    val root = remember { archiveTemp(app.activity) }
+    val temp = remember(id) { File(root, id.hashCode().toUInt().toString(36)) }
+    DisposableEffect(id) {
+        onDispose { Thread { root.deleteRecursively() }.start() }
+    }
+    ArchiveScreen(title, File(path), temp, onClose, modifier)
 }
 
 private class Node(val name: String, val path: String, val dir: Boolean, val size: Long, val locked: Boolean, val count: Int)
 
 @Composable
-private fun OverlayScope.ArchiveScreen(title: String, file: File, temp: File) {
+private fun ArchiveScreen(title: String, file: File, temp: File, close: () -> Unit, modifier: Modifier) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -95,15 +108,15 @@ private fun OverlayScope.ArchiveScreen(title: String, file: File, temp: File) {
 
     LaunchedEffect(Unit) {
         try {
-            entries = withContext(Dispatchers.IO) { Archives.list(file) }
+            entries = withContext(Dispatchers.IO) { archiveTemp(app.activity).deleteRecursively(); Archives.list(file) }
         } catch (e: Archives.Problem) {
             problem = e.message
         } catch (e: Exception) {
             problem = "This file couldn't be opened."
         }
     }
-    // Back goes up a folder first, then closes.
-    BackHandler(enabled = folder.isNotEmpty()) { folder = folder.substringBeforeLast('/', "") }
+    // Back goes up a folder first, then back to the downloads list.
+    BackHandler { if (folder.isEmpty()) close() else folder = folder.substringBeforeLast('/', "") }
 
     fun open(n: Node, choose: Boolean) {
         if (opening != null) return
@@ -125,10 +138,10 @@ private fun OverlayScope.ArchiveScreen(title: String, file: File, temp: File) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ if (folder.isEmpty()) close() else folder = folder.substringBeforeLast('/', "") }) {
-                Icon(if (folder.isEmpty()) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (folder.isEmpty()) "Close" else "Back")
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (folder.isEmpty()) "Back to downloads" else "Up a folder")
             }
             Column(Modifier.weight(1f)) {
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
