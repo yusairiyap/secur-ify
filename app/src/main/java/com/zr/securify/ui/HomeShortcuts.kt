@@ -172,7 +172,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                             at[0] = it
                             reorder.coords[link.url] = it
                         }
-                        .animatePlacement(enabled = !lifted)
+                        .slidePlacement(enabled = !lifted)
                         .graphicsLayer { alpha = if (lifted) 0f else 1f }
                         .then(
                             if (editing) Modifier else Modifier.pointerInput(link.url) {

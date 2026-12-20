@@ -165,7 +165,7 @@ class LiveReorder {
  * chain (switched off with [enabled]), so the modifiers after it, such as a
  * held tile's touch handling, aren't rebuilt mid-drag.
  */
-fun Modifier.animatePlacement(enabled: Boolean = true): Modifier = composed {
+fun Modifier.slidePlacement(enabled: Boolean = true): Modifier = composed {
     val scope = rememberCoroutineScope()
     var target by remember { mutableStateOf<IntOffset?>(null) }
     var anim by remember { mutableStateOf<Animatable<IntOffset, AnimationVector2D>?>(null) }

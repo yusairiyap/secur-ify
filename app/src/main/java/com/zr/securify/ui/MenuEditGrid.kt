@@ -174,7 +174,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                             .width(w)
                             .zIndex(if (lifted) 5f else 0f)
                             .onGloballyPositioned { reorder.coords[d.id] = it }
-                            .animatePlacement(enabled = !lifted)
+                            .slidePlacement(enabled = !lifted)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
