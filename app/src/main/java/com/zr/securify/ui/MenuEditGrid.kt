@@ -81,12 +81,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
     val items = MenuItems.ordered(settings.menuOrder)
     val shown = items.filter { it.id !in settings.menuHidden }
     val hidden = items.filter { it.id in settings.menuHidden }
-    // Each tile's resting place, in screen pixels.
-    val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
-    val reorder = remember { Reorder() }
-    // Each tile's own layout, read live while dragging (see Reorder.live).
-    val tileAt = remember { HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>() }
-    reorder.live = { ids -> ids.map { id -> tileAt[id]?.takeIf { it.isAttached }?.wholeBoundsInRoot() ?: return@map null }.takeIf { l -> l.none { it == null } }?.filterNotNull() }
+    val reorder = remember { LiveReorder() }
     val dragging = reorder.dragging
     val pointer = reorder.pointer
     val gridAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
@@ -94,7 +89,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
 
     fun setHidden(id: String, hide: Boolean) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (hide) bounds.remove(id)
+        if (hide) reorder.coords.remove(id)
         settings.update { menuHidden = if (hide) menuHidden + id else menuHidden - id }
     }
 
@@ -102,40 +97,37 @@ fun MenuEditGrid(onDone: () -> Unit) {
     val overHide = dragging != null && hideZone.contains(pointer)
 
     fun gridRect(): Rect? = gridAt[0]?.takeIf { it.isAttached }?.boundsInRoot()
+    fun visibleOrder() = MenuItems.ordered(settings.menuOrder).map { it.id }.filter { it !in settings.menuHidden }
 
     fun lift(at: Offset) {
         val root = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: return
-        val order = MenuItems.ordered(settings.menuOrder).map { it.id }.filter { it !in settings.menuHidden }
+        val order = visibleOrder()
         // The tile under the finger, or failing that the nearest one.
-        val id = order.firstOrNull { bounds[it]?.contains(root) == true }
-            ?: order.minByOrNull { bounds[it]?.let { b -> (b.center - root).getDistanceSquared() } ?: Float.MAX_VALUE }
+        val id = order.firstOrNull { reorder.rectOf(it)?.contains(root) == true }
+            ?: order.minByOrNull { reorder.rectOf(it)?.let { b -> (b.center - root).getDistanceSquared() } ?: Float.MAX_VALUE }
             ?: return
-        if (reorder.start(order, bounds, id, root)) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (reorder.start(id, root)) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
     fun follow(at: Offset) {
         val root = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: return
-        if (reorder.move(root, gridRect())) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val moved = reorder.move(root, visibleOrder(), gridRect()) { from, to ->
+            // Saved as it moves, so what you see is the order you get.
+            val visible = visibleOrder().toMutableList()
+            visible.add(to, visible.removeAt(from))
+            settings.update { menuOrder = visible + MenuItems.ordered(menuOrder).map { it.id }.filter { it in menuHidden } }
+        }
+        if (moved) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
     fun drop() {
         val id = reorder.dragging ?: return
         if (hideZone.contains(reorder.pointer)) {
-            Reorder.trace("menu over hide zone ${reorder.pointer} $hideZone")
             reorder.cancel()
             setHidden(id, true)
             return
         }
-        scope.launch {
-            reorder.drop { _, to ->
-                val all = MenuItems.ordered(settings.menuOrder).map { it.id }
-                val visible = all.filter { it !in settings.menuHidden }.toMutableList()
-                visible.remove(id)
-                visible.add(to.coerceIn(0, visible.size), id)
-                val all2 = visible + all.filter { it in settings.menuHidden }
-                settings.update { menuOrder = all2 }
-            }
-        }
+        scope.launch { reorder.drop() }
     }
 
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
@@ -156,32 +148,32 @@ fun MenuEditGrid(onDone: () -> Unit) {
                     .onGloballyPositioned { gridAt[0] = it }
                     .pointerInput(Unit) {
                         detectDragGesturesAfterLongPress(
-                            onDragStart = { Reorder.trace("menu lift"); lift(it) },
+                            onDragStart = { lift(it) },
                             onDrag = { change, _ ->
                                 if (reorder.busy) {
                                     change.consume()
                                     follow(change.position)
                                 }
                             },
-                            onDragEnd = { Reorder.trace("menu end"); drop() },
-                            onDragCancel = { Reorder.trace("menu cancel"); drop() },
+                            onDragEnd = { drop() },
+                            onDragCancel = { drop() },
                         )
                     },
             ) {
                 shown.forEach { d -> androidx.compose.runtime.key(d.id) {
                     val label = settings.menuLabels[d.id] ?: d.label
                     val lifted = reorder.isLifted(d.id)
-                    val shift by rememberShift(reorder, d.id)
                     val scale by animateFloatAsState(if (lifted && !reorder.landing) 1.12f else 1f, tween(160), label = "s")
                     Box(
                         Modifier
                             .width(w)
                             .zIndex(if (lifted) 5f else 0f)
-                            .onGloballyPositioned { tileAt[d.id] = it; if (!reorder.busy) bounds[d.id] = it.wholeBoundsInRoot() }
+                            .onGloballyPositioned { reorder.coords[d.id] = it }
+                            .then(if (lifted) Modifier else Modifier.animatePlacement())
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
-                                val t = if (lifted) reorder.liftedOffset() else if (reorder.busy) shift else Offset.Zero
+                                val t = if (lifted) reorder.heldOffset(d.id) else Offset.Zero
                                 translationX = t.x
                                 translationY = t.y
                             },

@@ -84,37 +84,34 @@ import java.io.File
  * the home page.
  */
 class ShortcutDrag {
-    val reorder = Reorder().also { r ->
-        r.live = { ids -> ids.map { id -> tileAt[id]?.takeIf { it.isAttached }?.wholeBoundsInRoot() ?: return@map null }.takeIf { l -> l.none { it == null } }?.filterNotNull() }
-    }
-    /** Each shortcut's own layout, read live while dragging. */
-    val tileAt = HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>()
+    val reorder = LiveReorder()
     var link by mutableStateOf<SiteLink?>(null)
     /** A shortcut that was just held: the tap that ends the hold mustn't open it. */
     var held: String? = null
     var heldAt = 0L
     var start = Offset.Zero
     var spot by mutableStateOf<String?>(null)
-    val tiles = HashMap<String, Rect>()
     var grid: Rect? = null
     val spots = HashMap<String, Rect>()
     val finger get() = reorder.pointer
 
     /** Where the held tile's centre is drawn right now. */
-    fun centre(): Offset? {
-        val l = link ?: return null
-        reorder.restOf(l.url) ?: return null
-        val rest = reorder.liftedRest() ?: return null
-        return rest.center + reorder.liftedOffset()
-    }
+    fun centre(): Offset? = reorder.heldCentre()
 
-    fun update(p: Offset): Boolean {
+    /** The finger moved; over another shortcut, the held one takes its place at once (and is saved). */
+    fun update(p: Offset, library: com.zr.securify.data.Library): Boolean {
         spot = spots.entries.firstOrNull { it.value.contains(p) }?.key
+        val ids = library.shortcuts.map { it.url }
         if (spot != null) {
-            reorder.move(p, Rect(-1e6f, -1e6f, -1e6f + 1f, -1e6f + 1f))
+            reorder.move(p, ids, Rect(-1e6f, -1e6f, -1e6f + 1f, -1e6f + 1f)) { _, _ -> }
             return false
         }
-        return reorder.move(p, grid)
+        return reorder.move(p, ids, grid) { from, to ->
+            val list = library.shortcuts
+            val a = list.getOrNull(from)
+            val b = list.getOrNull(to)
+            if (a != null && b != null) library.moveShortcut(a, b)
+        }
     }
 
     fun clear() {
@@ -154,13 +151,12 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
     val reorder = drag.reorder
     Box(Modifier.verticalScroll(rememberScrollState(), enabled = !editing && drag.link == null)) {
         FlowRow(
-            Modifier.fillMaxWidth().onGloballyPositioned { if (!reorder.busy) drag.grid = it.boundsInRoot() },
+            Modifier.fillMaxWidth().onGloballyPositioned { drag.grid = it.boundsInRoot() },
             horizontalArrangement = Arrangement.Center,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for (link in links) androidx.compose.runtime.key(link.url) {
                 val lifted = drag.link?.url == link.url
-                val shift by rememberShift(reorder, link.url)
                 val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
                 fun screen(p: Offset) = at[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
                 ShortcutTile(
@@ -168,15 +164,10 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                     modifier = Modifier
                         .onGloballyPositioned {
                             at[0] = it
-                            drag.tileAt[link.url] = it
-                            if (!reorder.busy) drag.tiles[link.url] = it.wholeBoundsInRoot()
+                            reorder.coords[link.url] = it
                         }
-                        .graphicsLayer {
-                            alpha = if (lifted) 0f else 1f
-                            val t = if (reorder.busy && !lifted) shift else Offset.Zero
-                            translationX = t.x
-                            translationY = t.y
-                        }
+                        .then(if (lifted) Modifier else Modifier.animatePlacement())
+                        .graphicsLayer { alpha = if (lifted) 0f else 1f }
                         .then(
                             if (editing) Modifier else Modifier.pointerInput(link.url) {
                                 detectDragGesturesAfterLongPress(
@@ -185,8 +176,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                         drag.heldAt = android.os.SystemClock.uptimeMillis()
                                         if (reorder.busy) return@detectDragGesturesAfterLongPress
                                         val root = screen(p)
-                                        val order = links.map { it.url }
-                                        if (!reorder.start(order, drag.tiles, link.url, root)) return@detectDragGesturesAfterLongPress
+                                        if (!reorder.start(link.url, root)) return@detectDragGesturesAfterLongPress
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         drag.start = root
                                         drag.link = link
@@ -195,25 +185,18 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                     onDrag = { change, _ ->
                                         if (drag.link?.url != link.url || reorder.landing) return@detectDragGesturesAfterLongPress
                                         change.consume()
-                                        if (drag.update(screen(change.position))) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (drag.update(screen(change.position), app.library)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
                                     onDragEnd = {
-                                        Reorder.trace("shortcut end ${link.title}")
                                         scope.launch { kotlinx.coroutines.delay(600); if (drag.held == link.url) drag.held = null }
                                         if (drag.link?.url != link.url || reorder.landing) return@detectDragGesturesAfterLongPress
                                         val moved = (drag.finger - drag.start).getDistance()
                                         when {
                                             drag.spot == "edit" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.editShortcut(link) }
                                             drag.spot == "remove" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.removeShortcutWithUndo(link) }
-                                            moved < 14f * density && reorder.target == reorder.from -> { drag.clear(); app.showShortcutOptions(link) }
+                                            moved < 14f * density && !reorder.moved -> { drag.clear(); app.showShortcutOptions(link) }
                                             else -> scope.launch {
-                                                reorder.drop { f, t ->
-                                                    val list = app.library.shortcuts
-                                                    val a = list.getOrNull(f)
-                                                    val b = list.getOrNull(t)
-                                                    if (a != null && b != null) app.library.moveShortcut(a, b)
-                                                    Reorder.trace("shortcuts now ${app.library.shortcuts.map { it.title }}")
-                                                }
+                                                reorder.drop()
                                                 drag.link = null
                                                 drag.spot = null
                                             }
@@ -221,7 +204,12 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                     },
                                     onDragCancel = {
                                         scope.launch { kotlinx.coroutines.delay(600); if (drag.held == link.url) drag.held = null }
-                                        if (drag.link?.url == link.url) drag.clear()
+                                        // Any move made is already saved; just let the tile settle.
+                                        if (drag.link?.url == link.url) scope.launch {
+                                            reorder.drop()
+                                            drag.link = null
+                                            drag.spot = null
+                                        }
                                     },
                                 )
                             },
