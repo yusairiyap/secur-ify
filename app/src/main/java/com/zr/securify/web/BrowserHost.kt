@@ -178,6 +178,9 @@ class BrowserHost(val activity: Activity) {
             "find" -> { tab(call)?.webView?.findAllAsync(call.argument<String>("text") ?: ""); result.success(null) }
             "findNext" -> { tab(call)?.webView?.findNext(call.argument<Boolean>("forward") ?: true); result.success(null) }
             "clearFind" -> { tab(call)?.webView?.clearMatches(); result.success(null) }
+            "zoomIn" -> { tab(call)?.webView?.let { if (!it.zoomIn()) it.zoomBy(1.25f) }; result.success(null) }
+            "zoomOut" -> { tab(call)?.webView?.let { if (!it.zoomOut()) it.zoomBy(0.8f) }; result.success(null) }
+            "zoomReset" -> { tab(call)?.webView?.let { wv -> var n = 0; while (n++ < 30 && wv.zoomOut()) {} }; result.success(null) }
             "capture" -> result.success(tab(call)?.capture())
             "print" -> {
                 val wv = tab(call)?.webView ?: return result.success(null)
@@ -285,7 +288,8 @@ class BrowserHost(val activity: Activity) {
                         (call.argument<List<String>>("downloads") ?: emptyList()).mapNotNull { downloads.contentUri(it) }
                     fileCallback = null
                     chooserIntent = null
-                    cb?.onReceiveValue(if (picked.isEmpty()) null else picked.toTypedArray())
+                    if (picked.isEmpty()) cb?.onReceiveValue(null)
+                    else media.shrinkForUpload(picked) { cb?.onReceiveValue(it.toTypedArray()) }
                 }
                 result.success(null)
             }
@@ -554,7 +558,8 @@ class BrowserHost(val activity: Activity) {
         } else {
             WebChromeClient.FileChooserParams.parseResult(resultCode, data) ?: data.data?.let { arrayOf(it) }
         }
-        cb.onReceiveValue(uris)
+        if (uris == null || uris.isEmpty()) cb.onReceiveValue(uris)
+        else media.shrinkForUpload(uris.toList()) { cb.onReceiveValue(it.toTypedArray()) }
         return true
     }
 

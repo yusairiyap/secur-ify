@@ -1,5 +1,9 @@
 package com.zr.securify.ui
 
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -114,14 +118,32 @@ fun AppState.runFilePicker(e: Map<String, Any?>) {
 
 /** Phone picture thumbnails, kept while the app runs. */
 private object MediaThumbs {
-    val cache = mutableStateMapOf<String, ImageBitmap?>()
-    private val asked = LinkedHashSet<String>()
+    val cache = mutableStateMapOf<String, ImageBitmap>()
+    private val order = ArrayDeque<String>()
+    private val loading = HashSet<String>()
+    private val tries = HashMap<String, Int>()
 
-    suspend fun fetch(native: NativeBrowser, uri: String) {
-        if (!asked.add(uri)) return
-        if (asked.size > 600) asked.first().let { asked.remove(it); cache.remove(it) }
-        val bytes = runCatching { native.call("mediaThumb", mapOf("uri" to uri, "size" to 256)) as? ByteArray }.getOrNull()
-        cache[uri] = bytes?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }
+    /**
+     * Loads [uri] at about [size] pixels. A tile scrolled away mid-load, or a
+     * load that failed, tries again next time it shows, so none stay blank.
+     */
+    suspend fun fetch(native: NativeBrowser, uri: String, size: Int) {
+        if (cache.containsKey(uri) || !loading.add(uri)) return
+        try {
+            val n = tries.getOrDefault(uri, 0)
+            if (n >= 3) return
+            val bytes = runCatching { native.call("mediaThumb", mapOf("uri" to uri, "size" to size)) as? ByteArray }.getOrNull()
+            val img = bytes?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }
+            if (img == null) {
+                tries[uri] = n + 1
+                return
+            }
+            cache[uri] = img
+            order.addLast(uri)
+            while (order.size > 500) cache.remove(order.removeFirst())
+        } finally {
+            loading.remove(uri)
+        }
     }
 }
 
@@ -237,9 +259,58 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
         else -> if (req.multiple) "Choose photos" else "Choose a photo"
     }
 
-    Box(Modifier.fillMaxSize().background(cs.surface)) {
+    // Slide down to close: from the title bar, or by pulling down past the top of the pictures.
+    var pull by androidx.compose.runtime.mutableFloatStateOf(0f)
+    val closeAt = with(androidx.compose.ui.platform.LocalDensity.current) { 140.dp.toPx() }
+    fun release(velocity: Float) {
+        if (pull > closeAt || (pull > 0f && velocity > 2500f)) close()
+        else scope.launch { androidx.compose.animation.core.animate(pull, 0f) { v, _ -> pull = v } }
+    }
+    val pullDown = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (available.y < 0f && pull > 0f) {
+                    val used = maxOf(available.y, -pull)
+                    pull += used
+                    return Offset(0f, used)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (available.y > 0f && source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                    pull += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (pull > 0f) {
+                    release(available.y)
+                    return available
+                }
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
+    }
+
+    Box(
+        Modifier.fillMaxSize()
+            .graphicsLayer { translationY = pull }
+            .nestedScroll(pullDown)
+            .background(cs.surface),
+    ) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 4.dp)
+                    .draggable(
+                        androidx.compose.foundation.gestures.rememberDraggableState { d -> pull = (pull + d).coerceAtLeast(0f) },
+                        androidx.compose.foundation.gestures.Orientation.Vertical,
+                        onDragStopped = { v -> release(v) },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IconButton({ close() }) { Icon(Icons.Rounded.Close, "Cancel") }
                 Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TextButton({ close(Picked(system = true)) }) {
@@ -416,11 +487,14 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
     }
 }
 
-/** A phone picture's thumbnail. */
+/** A phone picture's thumbnail, sharp enough for the tile it fills. */
 @Composable
 private fun MediaThumb(native: NativeBrowser, uri: String) {
-    LaunchedEffect(uri) { MediaThumbs.fetch(native, uri) }
-    val img = MediaThumbs.cache[uri]
-    if (img == null) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))
-    else Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val px = constraints.maxWidth.coerceIn(256, 640)
+        LaunchedEffect(uri) { MediaThumbs.fetch(native, uri, px) }
+        val img = MediaThumbs.cache[uri]
+        if (img == null) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))
+        else Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+    }
 }

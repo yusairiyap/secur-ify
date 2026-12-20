@@ -59,7 +59,9 @@ class TabHolder(
         // gets the gesture for its own scrolling.
         setOnChildScrollUpCallback { _, _ ->
             val wv = webView
-            wv == null || wv.scrollY > 0 || wv.canScrollVertically(-1)
+            // Pages that scroll inside a box keep scrollY at 0, so the page also says
+            // whether the spot under the finger is scrolled down.
+            wv == null || wv.scrollY > 0 || wv.canScrollVertically(-1) || pageScrolled
         }
     }
     var webView: WebView? = null
@@ -79,6 +81,8 @@ class TabHolder(
     val proxyKey: String get() = profile ?: SHARED_KEY
     private var lastUrl: String? = null
     private var blockedOnPage = 0
+    /** Set by the page on each touch: true when what's under the finger isn't at its top. */
+    @Volatile private var pageScrolled = false
     private val main = Handler(Looper.getMainLooper())
 
     init {
@@ -143,12 +147,17 @@ class TabHolder(
                 cores = if (Random.nextBoolean()) 4 else 8,
             )
             WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScript.build(options), setOf("*"))
+            if (Prefs.forceZoom) WebViewCompat.addDocumentStartJavaScript(wv, FORCE_ZOOM_SCRIPT, setOf("*"))
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                 // WebView ignores <a download> and just opens the file; send those links to Files instead.
                 WebViewCompat.addWebMessageListener(wv, DOWNLOAD_BRIDGE, setOf("*")) { view, message, _, _, _ ->
                     onDownloadLink(view, message.data)
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, DOWNLOAD_SCRIPT, setOf("*"))
+                WebViewCompat.addWebMessageListener(wv, SCROLL_BRIDGE, setOf("*")) { _, message, _, _, _ ->
+                    pageScrolled = message.data == "1"
+                }
+                WebViewCompat.addDocumentStartJavaScript(wv, SCROLL_SCRIPT, setOf("*"))
             }
         }
 
@@ -442,12 +451,15 @@ class TabHolder(
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             lastUrl = url
             blockedOnPage = 0
+            pageScrolled = false
             host.emit(id, "pageStarted", mapOf("url" to url))
         }
 
         override fun onPageFinished(view: WebView, url: String) {
             lastUrl = url
             refresh.isRefreshing = false
+            // Also here, so turning on force zoom works on open tabs after a reload.
+            if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
             host.emit(id, "pageFinished", navState())
         }
 
@@ -574,6 +586,46 @@ class TabHolder(
         const val SHARED_KEY = "shared"
         const val PROXY_REALM = "secur-ify"
         const val DOWNLOAD_BRIDGE = "__sfdl"
+        const val SCROLL_BRIDGE = "__sfsc"
+
+        /** Undoes a page's "no zooming" setting, so you can always pinch to zoom. */
+        val FORCE_ZOOM_SCRIPT = """
+            (function(){
+              function fix() {
+                var ms = document.querySelectorAll('meta[name="viewport"]');
+                for (var i = 0; i < ms.length; i++) {
+                  var c = ms[i].getAttribute('content') || '';
+                  var n = c.replace(/user-scalable\s*=\s*(no|0)/ig, 'user-scalable=yes').replace(/maximum-scale\s*=\s*[\d.]+/ig, 'maximum-scale=10');
+                  if (n !== c) ms[i].setAttribute('content', n);
+                }
+              }
+              fix();
+              var mo = new MutationObserver(fix);
+              mo.observe(document.documentElement, { childList: true, subtree: true });
+              document.addEventListener('DOMContentLoaded', function () { fix(); setTimeout(function () { mo.disconnect(); fix(); }, 3000); });
+            })();
+        """.trimIndent()
+
+        /** On each touch, tells the app whether the spot under the finger is scrolled down. */
+        val SCROLL_SCRIPT = """
+            (function(){
+              var bridge = window.__sfsc; if (!bridge) return;
+              try { delete window.__sfsc; } catch (e) {}
+              function down(el) {
+                for (; el && el.nodeType === 1 && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+                  if (el.scrollTop > 0) {
+                    var o = getComputedStyle(el).overflowY;
+                    if (o === 'auto' || o === 'scroll' || o === 'overlay') return true;
+                  }
+                }
+                var se = document.scrollingElement || document.documentElement;
+                return (se && se.scrollTop > 0) || (document.body && document.body.scrollTop > 0) || window.scrollY > 0;
+              }
+              window.addEventListener('touchstart', function (e) {
+                try { bridge.postMessage(down(e.target) ? '1' : '0'); } catch (x) {}
+              }, { capture: true, passive: true });
+            })();
+        """.trimIndent()
 
         /** Sends <a download> links (and blob: files made by the page) to Files. */
         val DOWNLOAD_SCRIPT = """

@@ -84,6 +84,9 @@ fun MenuEditGrid(onDone: () -> Unit) {
     // Each tile's resting place, in screen pixels.
     val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
     val reorder = remember { Reorder() }
+    // Each tile's own layout, read live while dragging (see Reorder.live).
+    val tileAt = remember { HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>() }
+    reorder.live = { ids -> ids.map { id -> tileAt[id]?.takeIf { it.isAttached }?.wholeBoundsInRoot() ?: return@map null }.takeIf { l -> l.none { it == null } }?.filterNotNull() }
     val dragging = reorder.dragging
     val pointer = reorder.pointer
     val gridAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
@@ -173,7 +176,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                         Modifier
                             .width(w)
                             .zIndex(if (lifted) 5f else 0f)
-                            .onGloballyPositioned { if (!reorder.busy) bounds[d.id] = it.wholeBoundsInRoot() }
+                            .onGloballyPositioned { tileAt[d.id] = it; if (!reorder.busy) bounds[d.id] = it.wholeBoundsInRoot() }
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale

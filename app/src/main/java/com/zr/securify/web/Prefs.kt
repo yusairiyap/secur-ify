@@ -17,6 +17,10 @@ object Prefs {
     @Volatile var saveToPhone = true
     @Volatile var downloadThreads = 4
     @Volatile var pullToRefresh = true
+    @Volatile var shrinkUploads = true
+    @Volatile var uploadQuality = 75
+    @Volatile var forceZoom = false
+    @Volatile var showNetErrors = false
     @Volatile var accentColor = 0xFF3D7BFF.toInt()
 
     fun update(map: Map<*, *>) {
@@ -35,6 +39,10 @@ object Prefs {
         (map["saveToPhone"] as? Boolean)?.let { saveToPhone = it }
         (map["downloadThreads"] as? Number)?.let { downloadThreads = it.toInt() }
         (map["pullToRefresh"] as? Boolean)?.let { pullToRefresh = it }
+        (map["shrinkUploads"] as? Boolean)?.let { shrinkUploads = it }
+        (map["uploadQuality"] as? Number)?.let { uploadQuality = it.toInt() }
+        (map["forceZoom"] as? Boolean)?.let { forceZoom = it }
+        (map["showNetErrors"] as? Boolean)?.let { showNetErrors = it }
         (map["accentColor"] as? Number)?.let { accentColor = it.toInt() }
     }
 

@@ -86,7 +86,9 @@ object Router {
         try {
             return route(host, port, tab, siteOf(host))
         } catch (e: IOException) {
-            report(explain(host, e, modeFor(tab)))
+            // Pages that can't be reached only show a message when you ask for them.
+            if (com.zr.securify.web.Prefs.showNetErrors) report(explain(host, e, modeFor(tab)))
+            else com.zr.securify.Diag.log("warning", "network", explain(host, e, modeFor(tab)))
             throw e
         }
     }

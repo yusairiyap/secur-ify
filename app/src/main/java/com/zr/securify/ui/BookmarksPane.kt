@@ -236,6 +236,9 @@ fun OverlayScope.BookmarksPane(
     var over by remember { mutableStateOf<String?>(null) }
     var upZone by remember { mutableStateOf(Rect.Zero) }
     var rootPointer by remember { mutableStateOf(Offset.Zero) }
+    // While something is held, the folders here also show as a strip of drop spots,
+    // so a bookmark can go into a folder that's scrolled out of view.
+    val chips = remember(folder) { mutableStateMapOf<String, Rect>() }
     val dragging = reorder.dragging
     val overUp = dragging != null && folder.isNotEmpty() && upZone.contains(rootPointer)
 
@@ -246,6 +249,7 @@ fun OverlayScope.BookmarksPane(
 
     fun lift(at: Offset) {
         if (searching) return
+        chips.clear()
         val key = entries.firstOrNull { bounds[it.key]?.contains(at) == true }?.key ?: return
         val dir = key.startsWith("d:")
         // Folders and bookmarks each keep their own order, so only the same kind make room.
@@ -259,8 +263,9 @@ fun OverlayScope.BookmarksPane(
     fun follow(at: Offset) {
         val d = reorder.dragging ?: return
         rootPointer = area[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: rootPointer
+        val chip = chips.entries.firstOrNull { (k, r) -> k != d && r.contains(rootPointer) && canGoInto(d, k) }?.key
         // Over the middle of another folder: drop into it, and leave the gap where it is.
-        val target = entries.firstOrNull { e ->
+        val target = chip ?: entries.firstOrNull { e ->
             e is Entry.Dir && e.key != d && shown(e.key)?.let { r ->
                 Rect(r.left + r.width * 0.18f, r.top + r.height * 0.18f, r.right - r.width * 0.18f, r.bottom - r.height * 0.18f).contains(at)
             } == true && (entryOf(d) !is Entry.Dir || !lib.isInside((e as Entry.Dir).folder.id, (entryOf(d) as Entry.Dir).folder.id))
@@ -274,6 +279,13 @@ fun OverlayScope.BookmarksPane(
             return
         }
         if (reorder.move(at)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    /** False when [key] is a folder and [dirKey] sits inside it (or is it). */
+    fun canGoInto(key: String, dirKey: String): Boolean {
+        val held = entryOf(key) as? Entry.Dir ?: return true
+        val id = dirKey.removePrefix("d:")
+        return id != held.folder.id && !lib.isInside(id, held.folder.id)
     }
 
     fun moveInto(key: String, dest: String) {
@@ -390,6 +402,39 @@ fun OverlayScope.BookmarksPane(
                                 val move = { app.ui.launch { pickFolder(app, null)?.let { lib.moveBookmark(link, it) } }; Unit }
                                 if (grid) PageCard(link, false, open, newTab, remove, onMove = move, holdOpensTab = false)
                                 else PageRow(link, false, open, newTab, remove, onMove = move, holdOpensTab = false)
+                            }
+                        }
+                    }
+                }
+            }
+            val dropDirs = entries.filterIsInstance<Entry.Dir>().filter { dragging != null && it.key != dragging && canGoInto(dragging, it.key) }
+            androidx.compose.animation.AnimatedVisibility(
+                dragging != null && dropDirs.isNotEmpty(),
+                Modifier.align(Alignment.BottomCenter),
+                enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut(),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().background(cs.surfaceContainerHigh, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp),
+                ) {
+                    Text("Drop on a folder to move it in", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (dDir in dropDirs) {
+                            val hot = over == dDir.key
+                            Row(
+                                Modifier
+                                    .onGloballyPositioned { chips[dDir.key] = it.boundsInRoot() }
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (hot) cs.primaryContainer else cs.surfaceContainerHighest)
+                                    .border(1.5.dp, if (hot) cs.primary else Color.Transparent, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = if (hot) cs.onPrimaryContainer else cs.primary)
+                                Spacer(Modifier.width(8.dp))
+                                Text((dDir as Entry.Dir).folder.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             }
                         }
                     }

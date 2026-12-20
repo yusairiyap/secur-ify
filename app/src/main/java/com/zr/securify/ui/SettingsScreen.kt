@@ -37,6 +37,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CallToAction
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Cookie
 import androidx.compose.material.icons.outlined.DarkMode
@@ -555,6 +558,23 @@ private fun PageGroups(page: SettingsPage) {
             }
             SwitchRow(Icons.Rounded.Javascript, "JavaScript", "Most sites need it. Applies to new tabs.", s.javaScript) { v -> prefs { javaScript = v } }
             SwitchRow(Icons.Outlined.DarkMode, "Darken pages in dark mode", "Applies to new tabs", s.darkPages) { v -> prefs { darkPages = v } }
+            SwitchRow(Icons.Outlined.ZoomIn, "Force zoom", "Pinch to zoom on pages that block it", s.forceZoom) { v -> prefs { forceZoom = v } }
+            SwitchRow(Icons.Outlined.ErrorOutline, "Show page load errors", "A message when a page can't be reached", s.showNetErrors) { v ->
+                prefs { showNetErrors = v }
+            }
+            SwitchRow(Icons.Outlined.PhotoSizeSelectLarge, "Make uploaded pictures smaller", "Pictures you pick are saved at ${s.uploadQuality}% quality first", s.shrinkUploads) { v ->
+                prefs { shrinkUploads = v }
+            }
+            if (s.shrinkUploads) {
+                SettingRow(null, "Picture quality ${s.uploadQuality}%", below = {
+                    Slider(
+                        value = s.uploadQuality.toFloat(),
+                        onValueChange = { v -> prefs { uploadQuality = v.toInt() } },
+                        valueRange = 30f..95f,
+                        steps = 12,
+                    )
+                })
+            }
             SettingRow(Icons.Rounded.FormatSize, "Text size ${s.textZoom}%", below = {
                 Slider(
                     value = s.textZoom.toFloat(),

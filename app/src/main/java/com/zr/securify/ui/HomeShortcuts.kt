@@ -84,7 +84,11 @@ import java.io.File
  * the home page.
  */
 class ShortcutDrag {
-    val reorder = Reorder()
+    val reorder = Reorder().also { r ->
+        r.live = { ids -> ids.map { id -> tileAt[id]?.takeIf { it.isAttached }?.wholeBoundsInRoot() ?: return@map null }.takeIf { l -> l.none { it == null } }?.filterNotNull() }
+    }
+    /** Each shortcut's own layout, read live while dragging. */
+    val tileAt = HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>()
     var link by mutableStateOf<SiteLink?>(null)
     var start = Offset.Zero
     var spot by mutableStateOf<String?>(null)
@@ -160,6 +164,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                     modifier = Modifier
                         .onGloballyPositioned {
                             at[0] = it
+                            drag.tileAt[link.url] = it
                             if (!reorder.busy) drag.tiles[link.url] = it.wholeBoundsInRoot()
                         }
                         .graphicsLayer {

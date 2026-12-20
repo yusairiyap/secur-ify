@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -12,6 +13,8 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.Size
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
@@ -158,16 +161,93 @@ class MediaLibrary(private val activity: Activity) {
 
     /** A JPEG of [uri] no bigger than [size] pixels a side, or null. */
     fun thumbnail(uri: String, size: Int, done: (ByteArray?) -> Unit) = work.execute {
-        val bytes = try {
-            val bmp = activity.contentResolver.loadThumbnail(Uri.parse(uri), Size(size, size), null)
-            ByteArrayOutputStream().use { out ->
-                bmp.compress(Bitmap.CompressFormat.JPEG, if (size > 600) 92 else 82, out)
-                bmp.recycle()
-                out.toByteArray()
-            }
+        val u = Uri.parse(uri)
+        val bmp = try {
+            activity.contentResolver.loadThumbnail(u, Size(size, size), null)
         } catch (_: Exception) {
-            null
+            // Some files (and some phones) have no ready thumbnail: decode a small copy instead.
+            decodeSmall(u, size)
+        }
+        val bytes = bmp?.let {
+            try {
+                ByteArrayOutputStream().use { out ->
+                    it.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    out.toByteArray()
+                }
+            } catch (_: Exception) {
+                null
+            } finally {
+                it.recycle()
+            }
         }
         main.post { done(bytes) }
+    }
+
+    private fun decodeSmall(u: Uri, size: Int): Bitmap? = try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(activity.contentResolver, u)) { decoder, info, _ ->
+            val w = info.size.width
+            val h = info.size.height
+            val k = (size.toFloat() / minOf(w, h)).coerceAtMost(1f)
+            decoder.setTargetSize((w * k).toInt().coerceAtLeast(1), (h * k).toInt().coerceAtLeast(1))
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Pictures picked for a page, saved again at the quality set in Settings so
+     * they upload smaller. GIFs, videos and anything that wouldn't get smaller
+     * go as they are.
+     */
+    fun shrinkForUpload(uris: List<Uri>, done: (List<Uri>) -> Unit) {
+        if (!Prefs.shrinkUploads || uris.isEmpty()) return done(uris)
+        work.execute {
+            val dir = File(activity.cacheDir, "shared").apply { mkdirs() }
+            val old = System.currentTimeMillis() - 3_600_000
+            dir.listFiles()?.forEach { if (it.name.startsWith("upload_") && it.lastModified() < old) it.delete() }
+            val out = uris.map { u -> runCatching { shrink(u, dir) }.getOrNull() ?: u }
+            main.post { done(out) }
+        }
+    }
+
+    private fun shrink(u: Uri, dir: File): Uri? {
+        val cr = activity.contentResolver
+        val mime = cr.getType(u) ?: return null
+        if (!mime.startsWith("image/") || mime == "image/gif" || mime == "image/svg+xml") return null
+        val originalSize = runCatching { cr.openAssetFileDescriptor(u, "r")?.use { it.length } }.getOrNull() ?: -1L
+        var alpha = false
+        val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, u)) { decoder, info, _ ->
+            val long = maxOf(info.size.width, info.size.height)
+            if (long > 4096) {
+                val k = 4096f / long
+                decoder.setTargetSize((info.size.width * k).toInt(), (info.size.height * k).toInt())
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        alpha = bmp.hasAlpha() && mime == "image/png"
+        val base = (queryName(u) ?: "picture").substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._ -]"), "_").take(60)
+        val file = File(dir, "upload_${System.nanoTime()}_$base." + if (alpha) "webp" else "jpg")
+        try {
+            file.outputStream().use {
+                @Suppress("DEPRECATION")
+                bmp.compress(if (alpha) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.JPEG, Prefs.uploadQuality.coerceIn(10, 100), it)
+            }
+        } finally {
+            bmp.recycle()
+        }
+        if (originalSize > 0 && file.length() >= originalSize) {
+            file.delete()
+            return null
+        }
+        return FileProvider.getUriForFile(activity, activity.packageName + ".files", file)
+    }
+
+    private fun queryName(u: Uri): String? = try {
+        activity.contentResolver.query(u, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    } catch (_: Exception) {
+        null
     }
 }

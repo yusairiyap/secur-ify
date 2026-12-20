@@ -65,6 +65,13 @@ class Settings(private val sp: SavedPrefs) {
     var stripTrackingParams by mutableStateOf<Boolean>(true)
     var blockPopups by mutableStateOf<Boolean>(true)
     var saveToPhone by mutableStateOf<Boolean>(true)
+    /** Pictures you upload are made smaller first, at [uploadQuality] percent. */
+    var shrinkUploads by mutableStateOf<Boolean>(true)
+    var uploadQuality by mutableStateOf<Int>(75)
+    /** Lets you zoom on pages that try to stop it. */
+    var forceZoom by mutableStateOf<Boolean>(false)
+    /** Messages when a page can't be reached. Off unless you want them. */
+    var showNetErrors by mutableStateOf<Boolean>(false)
     /** How many connections a big download uses at once. */
     var downloadThreads by mutableStateOf<Int>(4)
     /** File type (like "application/pdf") to the app that always opens it, as "package/class". */
@@ -101,6 +108,10 @@ class Settings(private val sp: SavedPrefs) {
             "textZoom" to textZoom,
             "darkPages" to darkPages,
             "blockPopups" to blockPopups,
+            "shrinkUploads" to shrinkUploads,
+            "uploadQuality" to uploadQuality,
+            "forceZoom" to forceZoom,
+            "showNetErrors" to showNetErrors,
             "saveToPhone" to true,
             "downloadThreads" to downloadThreads,
         )
@@ -176,6 +187,10 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("stripTrackingParams")?.let { stripTrackingParams = it }
         sp.getBool("blockPopups")?.let { blockPopups = it }
         sp.getBool("saveToPhone")?.let { saveToPhone = it }
+        sp.getBool("shrinkUploads")?.let { shrinkUploads = it }
+        sp.getInt("uploadQuality")?.let { uploadQuality = it }
+        sp.getBool("forceZoom")?.let { forceZoom = it }
+        sp.getBool("showNetErrors")?.let { showNetErrors = it }
         sp.getInt("downloadThreads")?.let { downloadThreads = it }
         sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("darkPages")?.let { darkPages = it }
@@ -243,6 +258,10 @@ class Settings(private val sp: SavedPrefs) {
             putBool("stripTrackingParams", stripTrackingParams)
             putBool("blockPopups", blockPopups)
             putBool("saveToPhone", saveToPhone)
+            putBool("shrinkUploads", shrinkUploads)
+            putInt("uploadQuality", uploadQuality)
+            putBool("forceZoom", forceZoom)
+            putBool("showNetErrors", showNetErrors)
             putInt("downloadThreads", downloadThreads)
             putString("openWith", JSONObject(openWith).toString())
             putBool("darkPages", darkPages)

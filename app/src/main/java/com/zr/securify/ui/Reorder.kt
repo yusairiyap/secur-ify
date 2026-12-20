@@ -45,6 +45,17 @@ class Reorder {
     private var ids: List<String> = emptyList()
     private var slots: List<Rect> = emptyList()
 
+    /**
+     * Each tile's place as laid out right now, in [ids] order. When set, it's read
+     * on every move and at the drop, so a sheet or page that shifts while you drag
+     * can't leave the drop aimed at where things used to be.
+     */
+    var live: ((List<String>) -> List<Rect>?)? = null
+
+    private fun refresh() {
+        live?.invoke(ids)?.takeIf { it.size == ids.size }?.let { slots = it }
+    }
+
     /** Where the finger holds the tile, from the tile's centre. */
     var grab = Offset.Zero
         private set
@@ -78,6 +89,7 @@ class Reorder {
         if (dragging == null || landing) return false
         pointer = p
         if (area != null && !area.inflate(64f).contains(p)) return false
+        refresh()
         val t = slotAt(p) ?: return false
         if (t == target) return false
         target = t
@@ -127,6 +139,7 @@ class Reorder {
     suspend fun drop(commit: (from: Int, to: Int) -> Unit) {
         if (dragging == null || landing) return
         // Where the finger let go decides, the same rule as the gap shown.
+        refresh()
         slotAt(pointer)?.let { target = it }
         val f = from
         val t = target
