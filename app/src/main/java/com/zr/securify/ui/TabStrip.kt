@@ -1,0 +1,308 @@
+package com.zr.securify.ui
+
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.HorizontalSplit
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.VerticalSplit
+import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ClearAll
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CopyAll
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zr.securify.browser.Axis
+import com.zr.securify.browser.BrowserTab
+import com.zr.securify.core.App
+import com.zr.securify.core.isTablet
+
+/** Whether panes show a tab strip (tablets, unless turned off in settings). */
+@Composable
+fun tabStripShown(): Boolean = isTablet() && LocalApp.current.settings.tabStrip && !captionTabsShown()
+
+/** True when the tabs sit in the window's title bar instead of above the pane. */
+@Composable
+fun captionTabsShown(): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < 35) return false
+    val app = LocalApp.current
+    if (app.model.multiPane || app.model.fullscreen) return false
+    return WindowInsets.captionBar.getTop(androidx.compose.ui.platform.LocalDensity.current) > 0
+}
+
+/** Any row of tabs on screen, so the tab count button can step aside. */
+@Composable
+fun anyTabStrip(): Boolean = tabStripShown() || captionTabsShown()
+
+/** Room the window's own buttons take at each end of the title bar. */
+class CaptionArea(val height: Dp, val start: Dp, val end: Dp)
+
+@Composable
+fun captionArea(): CaptionArea {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val h = WindowInsets.captionBar.getTop(density)
+    val w = view.width
+    return androidx.compose.runtime.remember(h, w) {
+        var l = 0
+        var r = 0
+        var found = false
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val rects = view.rootWindowInsets?.getBoundingRects(android.view.WindowInsets.Type.captionBar()).orEmpty()
+            for (rc in rects) {
+                found = true
+                if (rc.centerX() < w / 2) l = maxOf(l, rc.right) else r = maxOf(r, w - rc.left)
+            }
+        }
+        with(density) { CaptionArea(h.toDp(), l.toDp(), if (found) r.toDp() else 140.dp) }
+    }
+}
+
+@Composable
+fun tabStripBackground(): Color = if (App.colors.isDark) Color(0xFF0D0F13) else Color(0xFFE6E9F0)
+
+/**
+ * Chrome-style row of tabs above a pane, on tablets. Every pane has its own.
+ * Tap a tab to show it; tap the open tab again or hold it for its menu; hold
+ * and drag along the strip to reorder, or onto another pane to move it there.
+ */
+@Composable
+fun TabStrip(paneId: String, caption: CaptionArea? = null) {
+    val app = LocalApp.current
+    val model = app.model
+    val list = model.tabsIn(paneId)
+    val active = model.paneTabs[paneId]
+    val fg = MaterialTheme.colorScheme.onSurfaceVariant
+    val state = rememberLazyListState()
+    // Bring the open tab into view only when it's hidden, so adding a tab at the
+    // end doesn't slide the others around.
+    LaunchedEffect(active, list.size) {
+        kotlinx.coroutines.delay(220)
+        val i = list.indexOfFirst { it.id == active }
+        if (i < 0) return@LaunchedEffect
+        val info = state.layoutInfo
+        val seen = info.visibleItemsInfo.firstOrNull { it.index == i }
+        when {
+            seen == null -> if (i < state.firstVisibleItemIndex) state.animateScrollToItem(i) else state.animateScrollToItem(i, -(info.viewportEndOffset - info.viewportStartOffset) + (info.visibleItemsInfo.firstOrNull()?.size ?: 0))
+            seen.offset < info.viewportStartOffset -> state.animateScrollBy((seen.offset - info.viewportStartOffset).toFloat())
+            seen.offset + seen.size > info.viewportEndOffset -> state.animateScrollBy((seen.offset + seen.size - info.viewportEndOffset).toFloat())
+        }
+    }
+    val haptics = LocalHapticFeedback.current
+    BoxWithConstraints(
+        if (caption != null) {
+            Modifier.fillMaxWidth().height(caption.height).background(tabStripBackground())
+                .padding(start = caption.start + 6.dp, end = caption.end, top = 4.dp)
+        } else {
+            Modifier.fillMaxWidth().height(44.dp).background(tabStripBackground()).padding(start = 6.dp, top = 6.dp)
+        },
+    ) {
+        val buttons = 48.dp * 2
+        val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
+        // The tabs take only the room they need, so the + sits right after the last one.
+        val stripWidth by animateDpAsState(
+            (width * list.size).coerceAtMost(maxWidth - buttons - 48.dp).coerceAtLeast(0.dp),
+            androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            label = "stripWidth",
+        )
+        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(Modifier.width(stripWidth).fillMaxHeight(), state = state) {
+                itemsIndexed(list, key = { _, t -> t.id }) { _, tab ->
+                    StripTab(
+                        paneId, tab, width, tab.id == active,
+                        Modifier.animateItem(
+                            fadeInSpec = androidx.compose.animation.core.tween(200),
+                            placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            fadeOutSpec = androidx.compose.animation.core.tween(150),
+                        ),
+                    )
+                }
+            }
+            IconButton(onClick = { model.newTab(pane = paneId) }) { Icon(Icons.Rounded.Add, "New tab", tint = fg) }
+            // Double tap the empty part of the strip for a new tab. In the window's
+            // title bar the empty part is left alone, so the window can still be moved.
+            Box(
+                if (caption != null) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight().pointerInput(paneId) {
+                    detectTapGestures(onDoubleTap = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        model.newTab(pane = paneId)
+                    })
+                },
+            )
+            IconButton(onClick = { app.openTabs(paneId) }) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+        }
+    }
+}
+
+@Composable
+private fun StripTab(paneId: String, tab: BrowserTab, width: Dp, active: Boolean, modifier: Modifier) {
+    val app = LocalApp.current
+    val model = app.model
+    val haptics = LocalHapticFeedback.current
+    var menu by remember { mutableStateOf(false) }
+    val dragging = app.drag.tab?.id == tab.id
+    Box(
+        modifier
+            .width(width)
+            .fillMaxHeight()
+            .alpha(if (dragging) 0.4f else 1f)
+            .onGloballyPositioned { app.drag.stripTabs[tab.id] = paneId to it.boundsInRoot() },
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .tabDragSource(tab, paneId) { menu = true }
+                // A plain tap, like a desktop browser's tabs: no ripple.
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    if (active) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        menu = true
+                    } else model.selectTab(tab.id, paneId)
+                },
+        ) {
+            TabFace(tab, active, onClose = if (active || width >= 140.dp) ({ model.closeTab(tab.id) }) else null)
+        }
+        DropdownMenu(menu, { menu = false }) {
+            fun pick(block: () -> Unit) { menu = false; block() }
+            MenuRow(Icons.Rounded.Add, "New tab to the right") {
+                pick {
+                    val fresh = model.newTab(secure = tab.secure, pane = paneId, show = false)
+                    model.moveTab(fresh.id, model.tabs.indexOf(tab) + 1)
+                    model.showTab(fresh.id, paneId)
+                }
+            }
+            MenuRow(Icons.Rounded.CopyAll, "Duplicate") { pick { model.duplicateTab(tab.id) } }
+            if (model.canSplit || model.multiPane) {
+                MenuRow(Icons.Outlined.ViewQuilt, "Move to another pane") { pick { app.showMovePicker(tab, paneId) } }
+            }
+            MenuRow(
+                if (tab.secure) Icons.Outlined.Shield else Icons.Rounded.Shield,
+                if (tab.secure) "Turn off secure mode" else "Turn on secure mode",
+            ) { pick { app.toggleSecure(tab) } }
+            HorizontalDivider()
+            MenuRow(Icons.Rounded.Close, "Close") { pick { model.closeTab(tab.id) } }
+            if (model.tabsIn(paneId).size > 1) {
+                MenuRow(Icons.Rounded.ClearAll, "Close other tabs here") { pick { model.closeOtherTabs(tab.id, paneId) } }
+            }
+        }
+    }
+}
+
+@Composable
+fun MenuRow(icon: ImageVector, text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(text) },
+        onClick = onClick,
+        enabled = enabled,
+        leadingIcon = { Icon(icon, null, Modifier.size(20.dp)) },
+    )
+}
+
+/** How one tab looks in the strip. Secure tabs only add a small shield. */
+@Composable
+fun TabFace(tab: BrowserTab, active: Boolean, onClose: (() -> Unit)?, floating: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
+    val text = if (active) cs.onSurface else cs.onSurfaceVariant
+    val home = tab.showHome || tab.url.isEmpty()
+    val bg = if (active || floating) App.colors.bar else Color.Transparent
+    val divider = cs.outlineVariant.copy(alpha = 0.4f)
+    Row(
+        Modifier
+            .fillMaxHeight()
+            .padding(end = 4.dp)
+            .clip(if (floating) RoundedCornerShape(12.dp) else RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+            .background(bg)
+            .drawBehind {
+                if (!active && !floating) drawLine(divider, Offset(size.width, 8f), Offset(size.width, size.height - 8f), 1.dp.toPx())
+            }
+            .padding(start = 10.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+            when {
+                tab.loading && !home -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
+                home -> Icon(Icons.Rounded.Home, null, Modifier.size(16.dp), tint = text)
+                else -> SiteIcon(tab.url, 16.dp, tab.favicon, tab.title, lookUp = false)
+            }
+        }
+        if (tab.secure) {
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Rounded.Shield, "Secure", Modifier.size(14.dp), tint = App.colors.secondary)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            tab.label,
+            Modifier.weight(1f),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            fontSize = 12.5.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = text,
+        )
+        if (onClose != null) {
+            IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
+                Icon(Icons.Rounded.Close, "Close tab", Modifier.size(16.dp), tint = text)
+            }
+        } else Spacer(Modifier.width(8.dp))
+    }
+}

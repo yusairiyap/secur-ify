@@ -1,0 +1,78 @@
+package com.zr.securify.browser
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+
+/**
+ * One tab as the screens see it. The page itself lives in a native WebView,
+ * created the first time the tab opens a page.
+ */
+@Stable
+class BrowserTab(val id: String, secure: Boolean = false) {
+    var secure by mutableStateOf(secure)
+    var desktop by mutableStateOf(false)
+    var created by mutableStateOf(false)
+    var showHome by mutableStateOf(true)
+    /** Where this tab is in its page history (0 is the first page). */
+    var historyIndex by mutableIntStateOf(-1)
+    /** The history entry that was opened from the home page: Back there goes home. */
+    var homeIndex: Int? = null
+    /** Waiting to learn which history entry the page opened from home becomes. */
+    var markFrom: Int? = null
+    /** Home was reached by going back from [homeIndex], so Back again goes further back. */
+    var homeBefore = false
+    /** The tab a link opened this one from: Back with no history returns there. */
+    var openerId: String? = null
+    /** Leaving the home page for a link: home stays on top until the new page can be drawn. */
+    var revealing by mutableStateOf(false)
+    /** Stepping back in history: a cover shows the earlier page loading, like Chrome. */
+    var backTo by mutableStateOf<Pair<String, String>?>(null)
+
+    var url by mutableStateOf("")
+    var title by mutableStateOf("")
+    var progress by mutableIntStateOf(100)
+    var canBack by mutableStateOf(false)
+    var canForward by mutableStateOf(false)
+    var favicon by mutableStateOf<ImageBitmap?>(null)
+    var thumbnail by mutableStateOf<ImageBitmap?>(null)
+    var blocked by mutableIntStateOf(0)
+
+    /** The tab group this tab is in, if any. */
+    var groupId by mutableStateOf<String?>(null)
+
+    var findOpen by mutableStateOf(false)
+    var findActive by mutableIntStateOf(0)
+    var findCount by mutableIntStateOf(0)
+
+    val loading get() = progress < 100
+
+    val label: String
+        get() = if (showHome || url.isEmpty()) {
+            if (secure) "Secure tab" else "New tab"
+        } else {
+            title.ifEmpty { url }
+        }
+}
+
+/** A named, coloured set of tabs in the tab overview. */
+@Stable
+class TabGroup(val id: String, name: String, color: Int) {
+    var name by mutableStateOf(name)
+    var color by mutableIntStateOf(color)
+    var collapsed by mutableStateOf(false)
+
+    val value: Color get() = colors[color % colors.size]
+
+    companion object {
+        val colors = listOf(
+            Color(0xFF3D7BFF), Color(0xFF19C2A0), Color(0xFFF2A33A), Color(0xFFE5537A),
+            Color(0xFF8B5CF6), Color(0xFF22A6D6), Color(0xFF6BBF4E), Color(0xFF8A8F99),
+        )
+        val colorNames = listOf("Blue", "Teal", "Orange", "Pink", "Purple", "Sky", "Green", "Grey")
+    }
+}

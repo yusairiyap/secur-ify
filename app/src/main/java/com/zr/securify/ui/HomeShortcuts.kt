@@ -1,0 +1,392 @@
+package com.zr.securify.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zr.securify.browser.BrowserTab
+import com.zr.securify.core.App
+import com.zr.securify.core.UrlUtil
+import com.zr.securify.data.IconCache
+import com.zr.securify.data.SiteLink
+import kotlinx.coroutines.launch
+import java.io.File
+
+/**
+ * A shortcut being held and moved. The shortcuts sit in a grid of equal cells, so the
+ * finger always points at one cell and the others slide aside at once. The held tile
+ * is drawn above the home page, so it can reach the Edit and Remove spots at the top.
+ */
+class ShortcutDrag {
+    val grid = SlotGridState()
+    var coords: androidx.compose.ui.layout.LayoutCoordinates? = null
+    var link by mutableStateOf<SiteLink?>(null)
+    /** A shortcut that was just held: the tap that ends the hold mustn't open it. */
+    var held: String? = null
+    var heldAt = 0L
+    var start = Offset.Zero
+    var spot by mutableStateOf<String?>(null)
+    val spots = HashMap<String, Rect>()
+    /** The finger on screen, for the Edit and Remove spots. */
+    var finger = Offset.Zero
+    var landing by mutableStateOf(false)
+        private set
+    private val land = androidx.compose.animation.core.Animatable(Offset.Zero, Offset.VectorConverter)
+
+    private fun at() = coords?.takeIf { it.isAttached }
+    private fun half() = Offset(grid.cellW / 2f, grid.cellH / 2f)
+
+    /** Where the held tile's centre is drawn right now, on screen. */
+    fun centre(): Offset? {
+        if (landing) return land.value
+        val c = at() ?: return null
+        return c.localToRoot(grid.finger - grid.grab + half())
+    }
+
+    fun toScreen(local: Offset): Offset = at()?.localToRoot(local) ?: local
+
+    /** Lets go: the tile glides from the finger into cell [index]. */
+    suspend fun glideTo(index: Int) {
+        val from = centre()
+        val to = at()?.localToRoot(grid.slotOf(index.coerceAtLeast(0)) + half())
+        if (from == null || to == null) { clear(); return }
+        land.snapTo(from)
+        landing = true
+        try {
+            land.animateTo(to, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f))
+        } finally {
+            landing = false
+            link = null
+            spot = null
+        }
+    }
+
+    fun clear() {
+        landing = false
+        link = null
+        spot = null
+    }
+}
+
+/** A shortcut's picture: the site's own icon, its letter, or a photo. */
+@Composable
+fun ShortcutIcon(link: SiteLink, size: Dp = 30.dp) {
+    val app = LocalApp.current
+    val icon = link.icon
+    if (icon != null && icon != "letter") {
+        val px = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 3).roundToPx() }
+        val img = rememberFileImage(icon, px)
+        if (img != null) {
+            Image(img, null, Modifier.size(size).clip(RoundedCornerShape(size * 0.25f)), contentScale = ContentScale.Crop)
+            return
+        }
+    }
+    SiteIcon(link.url, size, title = link.title, lookUp = icon != "letter" && app.settings.siteIcons)
+}
+
+/**
+ * The shortcuts widget. Hold an icon to drag it: drop it on another icon to
+ * swap places, or on Edit or Remove at the top. Hold without moving for options.
+ */
+private const val ADD = "+add"
+
+@Composable
+fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolean, drag: ShortcutDrag) {
+    val app = LocalApp.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val links = app.library.shortcuts
+    val ids = links.map { it.url } + ADD
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = (maxWidth.value / 84f).toInt().coerceIn(3, 8)
+        Box(Modifier.verticalScroll(rememberScrollState(), enabled = !editing && drag.link == null)) {
+            SlotGrid(
+                state = drag.grid,
+                ids = ids,
+                cols = cols,
+                modifier = Modifier.fillMaxWidth().onGloballyPositioned { drag.coords = it },
+                enabled = !editing,
+                clampOutside = false,
+                canLift = { it != ADD },
+                onLift = { id, p ->
+                    val link = app.library.shortcuts.firstOrNull { it.url == id }
+                    drag.held = id
+                    drag.heldAt = android.os.SystemClock.uptimeMillis()
+                    val root = drag.toScreen(p)
+                    drag.start = root
+                    drag.finger = root
+                    drag.spot = null
+                    drag.link = link
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onFinger = { p ->
+                    val root = drag.toScreen(p)
+                    drag.finger = root
+                    drag.spot = drag.spots.entries.firstOrNull { it.value.contains(root) }?.key
+                },
+                onMove = { from, to ->
+                    val list = app.library.shortcuts
+                    val t = to.coerceAtMost(list.size - 1)
+                    if (drag.spot == null && from in list.indices && t in list.indices && t != from) {
+                        app.library.moveShortcut(list[from], list[t])
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                },
+                onDrop = { id ->
+                    scope.launch { kotlinx.coroutines.delay(600); if (drag.held == id) drag.held = null }
+                    val link = drag.link
+                    val moved = (drag.finger - drag.start).getDistance()
+                    when {
+                        link == null -> drag.clear()
+                        drag.spot == "edit" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.editShortcut(link) }
+                        drag.spot == "remove" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.removeShortcutWithUndo(link) }
+                        moved < 14f * density && drag.grid.moves == 0 -> { drag.clear(); app.showShortcutOptions(link) }
+                        else -> {
+                            val now = app.library.shortcuts.indexOfFirst { it.url == id }
+                            scope.launch { drag.glideTo(now) }
+                        }
+                    }
+                    // The tile above the page glides home, so the one in the grid stays put.
+                    false
+                },
+            ) { id ->
+                if (id == ADD) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+                        ShortcutTile(
+                            onBg, shadow, "Add",
+                            { Icon(Icons.Rounded.Add, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary) },
+                            modifier = Modifier.graphicsLayer { alpha = if (drag.link != null) 0.35f else 1f },
+                            onTap = if (editing) null else ({ app.editShortcut(null) }),
+                        )
+                    }
+                    return@SlotGrid
+                }
+                val link = links.firstOrNull { it.url == id } ?: return@SlotGrid
+                val lifted = drag.link?.url == id
+                Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+                    ShortcutTile(
+                        onBg, shadow, link.title, { ShortcutIcon(link) },
+                        modifier = Modifier.graphicsLayer { alpha = if (lifted) 0f else 1f },
+                        onTap = if (editing) null else ({
+                            // A hold that ends where it began still counts as a tap to Android; skip it.
+                            val wasHeld = drag.held == link.url && android.os.SystemClock.uptimeMillis() - drag.heldAt < 10_000
+                            drag.held = null
+                            if (!wasHeld) app.model.navigate(tab, link.url)
+                        }),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShortcutTile(
+    onBg: Color,
+    shadow: Boolean,
+    label: String,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    highlight: Boolean = false,
+    lifted: Boolean = false,
+    onTap: (() -> Unit)? = null,
+) {
+    val cs = MaterialTheme.colorScheme
+    val dark = App.colors.isDark
+    val bg by animateColorAsState(if (highlight) cs.primaryContainer else if (dark) Color(0xFF232733) else Color.White, label = "tileBg")
+    Column(
+        modifier.width(76.dp).clip(RoundedCornerShape(18.dp))
+            .then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(54.dp)
+                .shadow(if (lifted) 12.dp else 5.dp, RoundedCornerShape(18.dp))
+                .background(bg, RoundedCornerShape(18.dp))
+                .then(if (highlight) Modifier.border(2.dp, cs.primary, RoundedCornerShape(18.dp)) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) { icon() }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = TextStyle(color = onBg, fontSize = 12.sp, shadow = if (shadow) Shadow(Color(0x8A000000), blurRadius = 8f) else null),
+        )
+    }
+}
+
+/** Open, edit or remove one shortcut. */
+fun AppState.showShortcutOptions(link: SiteLink) = ui.launch {
+    ui.sheet<Unit> {
+        Column(Modifier.padding(bottom = 8.dp)) {
+            androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { ShortcutIcon(link, 28.dp) }
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(link.title, style = MaterialTheme.typography.titleMedium)
+                    Text(UrlUtil.host(link.url), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            HorizontalDivider()
+            SheetRow(Icons.Rounded.OpenInNew, "Open in new tab") { close(); model.newTab(url = link.url) }
+            SheetRow(Icons.Outlined.Edit, "Edit") { close(); editShortcut(link) }
+            SheetRow(Icons.Outlined.DeleteOutline, "Remove") { close(); removeShortcutWithUndo(link) }
+        }
+    }
+}
+
+fun AppState.removeShortcutWithUndo(link: SiteLink) {
+    val index = library.shortcuts.indexOf(link)
+    library.removeShortcut(link)
+    ui.snack("Removed ${link.title}", "Undo") { library.insertShortcut(index, link) }
+}
+
+/** Add a shortcut ([link] null) or change its name, address and picture. */
+fun AppState.editShortcut(link: SiteLink?) = ui.launch {
+    val result = ui.dialog<SiteLink> { ShortcutDialog(link) } ?: return@launch
+    if (link == null) {
+        library.addShortcut(result.title, result.url)
+        if (result.icon != null) library.shortcuts.lastOrNull()?.let { library.editShortcut(it, result.title, result.url, result.icon) }
+    } else {
+        val old = link.icon
+        if (old != null && old != result.icon && old != "letter") runCatching { File(old).delete() }
+        library.editShortcut(link, result.title, result.url, result.icon)
+    }
+}
+
+@Composable
+private fun OverlayScope.ShortcutDialog(link: SiteLink?) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(link?.title ?: "") }
+    var url by remember { mutableStateOf(link?.url ?: "") }
+    var mode by remember { mutableStateOf(when (link?.icon) { null -> "site"; "letter" -> "letter"; else -> "photo" }) }
+    var photo by remember { mutableStateOf(if (mode == "photo") link?.icon else null) }
+    val clean = url.trim().let { if (it.isEmpty()) "" else if (it.contains("://")) it else "https://$it" }
+    val preview = SiteLink(
+        name.ifEmpty { UrlUtil.host(clean) }, clean, 0L,
+        when (mode) { "letter" -> "letter"; "photo" -> photo; else -> null },
+    )
+    fun pickPhoto() = scope.launch {
+        app.photos.pickAndKeep("shortcut", 256, png = true)?.let { photo = it }
+    }
+    AlertDialog(
+        onDismissRequest = { close() },
+        title = { Text(if (link == null) "Add shortcut" else "Edit shortcut") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (clean.isEmpty()) Icon(Icons.Rounded.Public, null) else ShortcutIcon(preview, 36.dp)
+                }
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    url, { url = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                )
+                Spacer(Modifier.height(16.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    val options = listOf("site" to "Site icon", "letter" to "Letter", "photo" to "Photo")
+                    options.forEachIndexed { i, (key, label) ->
+                        SegmentedButton(
+                            selected = mode == key,
+                            onClick = {
+                                mode = key
+                                if (key == "photo" && photo == null) pickPhoto()
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                            icon = {},
+                        ) { Text(label, maxLines = 1) }
+                    }
+                }
+                if (mode == "site" && clean.isNotEmpty()) {
+                    TextButton({ IconCache.refresh(clean) }) {
+                        Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Load the icon again")
+                    }
+                }
+                if (mode == "photo") {
+                    TextButton({ pickPhoto() }) {
+                        Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (photo == null) "Choose a photo" else "Choose another photo")
+                    }
+                }
+            }
+        },
+        confirmButton = { Button({ close(preview) }, enabled = clean.isNotEmpty()) { Text("Save") } },
+        dismissButton = { TextButton({ close() }) { Text("Cancel") } },
+    )
+}
