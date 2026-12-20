@@ -111,7 +111,7 @@ fun BookmarkActions(folder: String) {
     }
 }
 
-private suspend fun askName(app: AppState, title: String, current: String, action: String): String? =
+internal suspend fun askName(app: AppState, title: String, current: String, action: String): String? =
     app.ui.dialog<String> {
         var text by remember { mutableStateOf(current) }
         val focus = remember { FocusRequester() }
@@ -172,7 +172,7 @@ private suspend fun exportBookmarks(app: AppState) {
 }
 
 /** Lets the person pick a folder to move [what] into. Returns the folder id, "" for the top. */
-private suspend fun pickFolder(app: AppState, exclude: String?): String? = app.ui.dialog<String> {
+internal suspend fun pickFolder(app: AppState, exclude: String?): String? = app.ui.dialog<String> {
     val lib = app.library
     @Composable
     fun Line(id: String, name: String, depth: Int) {

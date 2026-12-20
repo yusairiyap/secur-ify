@@ -208,7 +208,17 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "external" -> external(e["url"] as? String ?: "")
         "contextMenu" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
-            showPageMenu(e["link"] as? String, e["image"] as? String, tab, model.paneOfTab(tab.id) ?: model.focusedPane)
+            val x = (e["x"] as? Number)?.toFloat()
+            val y = (e["y"] as? Number)?.toFloat()
+            showPageMenu(
+                e["link"] as? String, e["image"] as? String, tab, model.paneOfTab(tab.id) ?: model.focusedPane,
+                at = if (x != null && y != null) androidx.compose.ui.geometry.Offset(x, y) else null,
+                video = e["video"] as? String,
+            )
+        }
+        "videoTap" -> {
+            val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
+            (e["info"] as? String)?.let { downloadVideo(tab, it) }
         }
         "download" -> {
             val name = e["name"] as? String ?: "file"
@@ -225,7 +235,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                     },
                     icon = Icons.Rounded.Check, download = id,
                     tone = NoticeTone.GOOD, long = true,
-                    actions = listOf("Open" to { openDownload(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
+                    actions = listOf("Open" to { openDownloadHere(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
                 )
                 "failed" -> ui.notify(
                     "Download failed: $name", tone = NoticeTone.BAD,

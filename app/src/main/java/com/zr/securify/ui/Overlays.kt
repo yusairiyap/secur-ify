@@ -45,7 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class OverlayKind { SCREEN, SHEET, DIALOG }
+enum class OverlayKind { SCREEN, SHEET, DIALOG, POPUP }
 
 /** How a full screen slides in: from the side (pages), or from the top or bottom (the tab overview). */
 enum class Enter { SIDE, TOP, BOTTOM, FADE }
@@ -58,6 +58,8 @@ class Overlay internal constructor(
     val skipPartial: Boolean,
     val transparent: Boolean,
     val content: @Composable OverlayScope.() -> Unit,
+    /** Where a floating menu opens from, in window pixels. */
+    val anchor: androidx.compose.ui.geometry.Offset = androidx.compose.ui.geometry.Offset.Unspecified,
 ) {
     internal val result = CompletableDeferred<Any?>()
     internal var value: Any? = null
@@ -103,6 +105,14 @@ class Ui(val scope: CoroutineScope) {
 
     suspend fun <T> dialog(content: @Composable OverlayScope.() -> Unit): T? =
         open(OverlayKind.DIALOG, content = content)
+
+    /** A small floating menu that opens at [at] (window pixels) and closes when you tap outside it. */
+    suspend fun <T> popup(at: androidx.compose.ui.geometry.Offset, content: @Composable OverlayScope.() -> Unit): T? {
+        val o = Overlay(OverlayKind.POPUP, Enter.FADE, true, true, content, at)
+        overlays.add(o)
+        @Suppress("UNCHECKED_CAST")
+        return o.result.await() as T?
+    }
 
     /** Starts [block] without waiting, for button handlers. */
     fun launch(block: suspend CoroutineScope.() -> Unit) = scope.launch(block = block)
@@ -198,6 +208,7 @@ fun OverlayHost(ui: Ui) {
             when (o.kind) {
                 OverlayKind.SCREEN -> ScreenOverlay(ui, o, scope)
                 OverlayKind.SHEET -> SheetOverlay(ui, o, scope)
+                OverlayKind.POPUP -> PopupOverlay(ui, o, scope)
                 OverlayKind.DIALOG -> Dialog(
                     onDismissRequest = { scope.close(null) },
                     properties = DialogProperties(usePlatformDefaultWidth = false),

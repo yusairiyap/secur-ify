@@ -134,6 +134,8 @@ dependencies {
     // document-start scripts, user-agent client hints.
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    // The built-in video player for downloaded and page videos (same as zrGallery).
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
     // Built-in Tor client (Guardian Project / Tor Project). It already
     // includes the control-port client (net.freehaven.tor.control).
     implementation("info.guardianproject:tor-android:0.4.9.18.1")

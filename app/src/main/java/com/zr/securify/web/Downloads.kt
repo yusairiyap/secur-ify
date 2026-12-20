@@ -66,6 +66,9 @@ class Downloads(private val host: BrowserHost) {
         var segs: List<Seg>? = null
         var speed = 0L
         var resumed = false
+        var referer: String? = null
+        /** A video made of many parts (HLS or DASH): what to fetch and how to join it. */
+        var video: VideoGrab.Choice? = null
         fun toMap(): Map<String, Any?> = mapOf(
             "id" to id, "name" to file.name, "mime" to mime, "url" to url,
             "total" to total, "received" to received, "status" to status,
@@ -167,18 +170,27 @@ class Downloads(private val host: BrowserHost) {
         if (LocalProxy.port > 0) Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", LocalProxy.port)) else Proxy.NO_PROXY
 
     /** Opens the file's address, following redirects, asking for bytes from [from] (to [to]) when given. */
-    private fun connect(item: Item, from: Long?, to: Long? = null): HttpURLConnection {
-        var url = URL(item.url)
+    private fun connect(item: Item, from: Long?, to: Long? = null): HttpURLConnection =
+        open(item.url, item.userAgent, item.cookie, item.referer, item.proxyKey, if (from != null) "bytes=$from-${to ?: ""}" else null)
+
+    /**
+     * Opens [address] through the app's proxy on [proxyKey]'s route, following
+     * redirects, with the tab's browser name, cookies and page address.
+     * Throws for an HTTP error.
+     */
+    fun open(address: String, userAgent: String?, cookie: String?, referer: String?, proxyKey: String, range: String? = null): HttpURLConnection {
+        var url = URL(address)
         var hops = 0
         while (true) {
             val conn = url.openConnection(proxy()) as HttpURLConnection
             conn.instanceFollowRedirects = false
             conn.connectTimeout = 30_000
             conn.readTimeout = 60_000
-            item.userAgent?.let { conn.setRequestProperty("User-Agent", it) }
-            item.cookie?.let { conn.setRequestProperty("Cookie", it) }
-            if (LocalProxy.port > 0) conn.setRequestProperty("Proxy-Authorization", LocalProxy.loginHeader(item.proxyKey))
-            if (from != null) conn.setRequestProperty("Range", "bytes=$from-${to ?: ""}")
+            userAgent?.let { conn.setRequestProperty("User-Agent", it) }
+            cookie?.let { conn.setRequestProperty("Cookie", it) }
+            referer?.let { conn.setRequestProperty("Referer", it) }
+            if (LocalProxy.port > 0) conn.setRequestProperty("Proxy-Authorization", LocalProxy.loginHeader(proxyKey))
+            if (range != null) conn.setRequestProperty("Range", range)
             val code = conn.responseCode
             if (code in 300..399 && hops < 8) {
                 val loc = conn.getHeaderField("Location")
@@ -194,6 +206,98 @@ class Downloads(private val host: BrowserHost) {
                 throw java.io.IOException("HTTP $code")
             }
             return conn
+        }
+    }
+
+    /**
+     * Fetches a picture (or any small file) for the viewer through the tab's
+     * route, with its cookies. Answers on the main thread; null when it fails.
+     */
+    fun fetchBytes(tabId: String, url: String, done: (ByteArray?) -> Unit) {
+        val holder = host.tabs[tabId]
+        val ua = holder?.webView?.settings?.userAgentString
+        val referer = holder?.currentUrl
+        val key = holder?.proxyKey ?: TabHolder.SHARED_KEY
+        val cookie = if (url.startsWith("http")) holder?.cookieFor(url) else null
+        pool.execute {
+            LocalProxy.loginName.set(key)
+            val bytes = try {
+                if (url.startsWith("data:")) {
+                    val comma = url.indexOf(',')
+                    val meta = url.substring(5, comma)
+                    val body = url.substring(comma + 1)
+                    if (meta.endsWith(";base64")) Base64.decode(body, Base64.DEFAULT) else Uri.decode(body).toByteArray()
+                } else {
+                    val conn = open(url, ua, cookie, referer, key)
+                    val out = conn.inputStream.use { input ->
+                        val buf = ByteArrayOutputStream()
+                        val chunk = ByteArray(64 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(chunk)
+                            if (n < 0) break
+                            total += n
+                            if (total > 80 * 1024 * 1024) throw java.io.IOException("too big")
+                            buf.write(chunk, 0, n)
+                        }
+                        buf.toByteArray()
+                    }
+                    conn.disconnect()
+                    out
+                }
+            } catch (e: Exception) {
+                null
+            } finally {
+                LocalProxy.loginName.remove()
+            }
+            main.post { done(bytes) }
+        }
+    }
+
+    /** Starts saving a video made of many parts, as picked in the quality list. */
+    fun startVideo(tabId: String, choice: VideoGrab.Choice, title: String) {
+        notifier.askPermission()
+        val holder = host.tabs[tabId]
+        val ext = choice.ext
+        val base = title.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), " ").trim().take(80).ifBlank { "video" }
+        val label = choice.label.takeIf { it.isNotBlank() && it != "Original" }?.let { " $it" } ?: ""
+        val file = uniqueFile("$base$label.$ext")
+        val mime = when (ext) { "webm" -> "video/webm"; "mov" -> "video/quicktime"; "mkv" -> "video/x-matroska"; else -> "video/mp4" }
+        val item = Item(file.name, file, mime, choice.url, -1, 0, "running")
+        item.source = holder?.currentUrl?.takeIf { it.startsWith("http") } ?: ""
+        item.userAgent = holder?.webView?.settings?.userAgentString
+        item.referer = choice.referer ?: item.source
+        item.cookie = holder?.cookieFor(choice.url)
+        item.proxyKey = holder?.proxyKey ?: TabHolder.SHARED_KEY
+        if (choice.kind == "file") {
+            // One plain file: the normal downloader, with its parts and pause.
+            item.total = choice.size
+        } else {
+            item.video = choice
+        }
+        items[item.id] = item
+        emit(item)
+        launch(item)
+    }
+
+    /** Asks for the quality list of a video on a page, off the main thread. */
+    fun videoOptions(tabId: String, info: String, done: (Map<String, Any?>) -> Unit) {
+        val holder = host.tabs[tabId]
+        val ua = holder?.webView?.settings?.userAgentString
+        val key = holder?.proxyKey ?: TabHolder.SHARED_KEY
+        val sniffed = holder?.sniffedMedia() ?: emptyList()
+        val page = holder?.currentUrl ?: ""
+        pool.execute {
+            LocalProxy.loginName.set(key)
+            val answer = try {
+                VideoGrab(this, ua, { holder?.cookieFor(it) }, key).options(info, sniffed, page)
+            } catch (e: Exception) {
+                com.zr.securify.Diag.error("video", "Looking for video files failed", e)
+                mapOf("error" to "Couldn't read this video's files.")
+            } finally {
+                LocalProxy.loginName.remove()
+            }
+            main.post { done(answer) }
         }
     }
 
@@ -213,6 +317,19 @@ class Downloads(private val host: BrowserHost) {
                 else Uri.decode(body).toByteArray()
                 part.writeBytes(bytes)
                 item.total = bytes.size.toLong()
+                item.received = item.total
+            } else if (item.video != null) {
+                val v = item.video!!
+                VideoGrab(this, item.userAgent, { item.cookie }, item.proxyKey).download(
+                    v, part, dir,
+                    stop = { checkStop(item) },
+                    progress = { got, guess ->
+                        item.received = got
+                        if (guess > 0) item.total = guess
+                        meterFor(item).tick()
+                    },
+                )
+                item.total = part.length()
                 item.received = item.total
             } else if (item.segs != null) {
                 runParts(item, part)
@@ -357,6 +474,9 @@ class Downloads(private val host: BrowserHost) {
         conn.disconnect()
         if (!seg.done) throw java.io.IOException("Connection closed early")
     }
+
+    private val meters = ConcurrentHashMap<String, Meter>()
+    private fun meterFor(item: Item) = meters.getOrPut(item.id) { Meter(item) }
 
     /** Works out the speed and sends progress a few times a second. */
     private inner class Meter(private val item: Item) {
@@ -508,6 +628,32 @@ class Downloads(private val host: BrowserHost) {
         } catch (e: Exception) {
             host.emitGlobal("toast", mapOf("text" to "No app can open this file"))
         }
+    }
+
+    /**
+     * Opens the phone's Files app at Download/secur-ify, where a copy of each
+     * download lands. Falls back to the system's downloads list.
+     */
+    fun showInFiles(id: String) {
+        val activity = host.activity
+        val folder = android.provider.DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:" + Environment.DIRECTORY_DOWNLOADS + "/secur-ify",
+        )
+        val tries = listOf(
+            Intent(Intent.ACTION_VIEW).setDataAndType(folder, android.provider.DocumentsContract.Document.MIME_TYPE_DIR)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            Intent(Intent.ACTION_VIEW).setDataAndType(folder, "resource/folder"),
+            Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS),
+        )
+        for (intent in tries) {
+            try {
+                activity.startActivity(intent)
+                if (items[id]?.phoneCopy == false) host.emitGlobal("toast", mapOf("text" to "This file has no copy in your phone's Downloads folder"))
+                return
+            } catch (_: Exception) {
+            }
+        }
+        host.emitGlobal("toast", mapOf("text" to "No Files app could open the Downloads folder"))
     }
 
     /** Apps that can open this file, with their icons, for the "Open with" sheet. */

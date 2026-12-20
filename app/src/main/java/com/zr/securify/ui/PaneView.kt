@@ -121,6 +121,7 @@ fun PaneView(paneId: String) {
         Column(Modifier.fillMaxSize()) {
             if (tabStripShown()) TabStrip(paneId)
             PaneToolbar(paneId, tab)
+            if (bookmarkBarShown() && !app.model.fullscreen) BookmarkBar(paneId, tab)
             ProgressLine(tab)
             if (tab.findOpen) FindBar(tab)
             Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
@@ -384,7 +385,11 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             // With the tab strip on screen, the tab count button isn't needed.
             if (!strip && !bottomBar) TabsButton(paneId, fg)
             if (!bottomBar) {
-                IconButton(onClick = { app.openMenu(paneId) }) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
+                var menuAt by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+                IconButton(
+                    onClick = { app.openMenu(paneId, Offset(menuAt.right - 8f, menuAt.bottom - 6f)) },
+                    modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot() },
+                ) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
             }
         }
     }

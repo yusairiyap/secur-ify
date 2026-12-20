@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HistoryToggleOff
 import androidx.compose.material.icons.rounded.Image
@@ -108,6 +109,8 @@ private val Dl.mime get() = this["mime"] as? String ?: ""
 private val Dl.status get() = this["status"] as? String ?: "done"
 private val Dl.total get() = (this["total"] as? Number)?.toLong() ?: 0L
 private val Dl.time get() = (this["time"] as? Number)?.toLong() ?: 0L
+/** Pictures and videos open in the app's own viewer. */
+private val Dl.isViewable get() = mime.startsWith("image/") || mime.startsWith("video/")
 
 private fun kindOf(d: Dl): Kind {
     val m = d.mime
@@ -300,21 +303,12 @@ fun OverlayScope.DownloadsSheet() {
     fun toggle(id: String) { if (id in picked) picked.remove(id) else picked.add(id) }
 
     fun open(d: Dl, shown: List<Dl>) {
-        val pictures = shown.filter { it.status == "done" && it.mime.startsWith("image/") && it["path"] != null }
-        val i = pictures.indexOfFirst { it.id == d.id }
+        val media = shown.filter { it.status == "done" && it.isViewable && it["path"] != null }
+        val i = media.indexOfFirst { it.id == d.id }
         // Opening a file puts the downloads panel away, so the file is in front.
         close()
-        if (d.mime.startsWith("image/") && i >= 0) {
-            app.ui.launch {
-                app.showViewer(
-                    pictures.map { ViewerItem(it.id, it.name, it["path"] as String) },
-                    i,
-                    onShare = { actLater("downloadShare", it) },
-                    onOpenElsewhere = { actLater("downloadOpen", it) },
-                    onDelete = { act("downloadDelete", it) },
-                )
-            }
-        } else app.openDownload(d.id, d.name, d.mime)
+        if (i >= 0) app.ui.launch { app.showDownloadViewer(media, i) }
+        else app.openDownload(d.id, d.name, d.mime)
     }
 
     fun source(d: Dl) {
@@ -761,4 +755,48 @@ private fun OverlayScope.OpenWithSheet(name: String, key: String, apps: List<Map
             }
         }
     }
+}
+
+/**
+ * Shows downloaded pictures and videos in the viewer, with Share, Show in
+ * Files, Open in another app and Delete in its menu.
+ */
+suspend fun AppState.showDownloadViewer(list: List<Map<String, Any?>>, index: Int) {
+    showViewer(
+        list.map { d ->
+            val mime = d.mime
+            ViewerItem(d.id, d.name, d["path"] as? String, video = mime.startsWith("video/"))
+        },
+        index,
+        onShare = { id -> model.native.send("downloadShare", mapOf("id" to id)) },
+        onDelete = { id ->
+            runCatching { model.native.call("downloadDelete", mapOf("id" to id)) }
+            FileThumbs.forget(id)
+            model.downloadUpdates.remove(id)
+        },
+        actions = listOf(
+            ViewerAction(Icons.Rounded.FolderOpen, "Show in Files") { item ->
+                model.native.send("downloadShowInFiles", mapOf("id" to item.id))
+            },
+            ViewerAction(Icons.AutoMirrored.Rounded.OpenInNew, "Open in another app") { item ->
+                val mime = list.firstOrNull { it.id == item.id }?.mime ?: ""
+                openDownload(item.id, item.name, mime, choose = true)
+            },
+        ),
+    )
+}
+
+/** Opens a finished download: pictures and videos in the viewer, anything else in its app. */
+fun AppState.openDownloadHere(id: String, name: String, mime: String) = ui.launch {
+    if (mime.startsWith("image/") || mime.startsWith("video/")) {
+        val all = runCatching { model.native.call("downloads") as? List<*> }.getOrNull()
+            ?.mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } }
+            ?: emptyList()
+        val d = all.firstOrNull { it.id == id && it["path"] != null }
+        if (d != null) {
+            showDownloadViewer(listOf(d), 0)
+            return@launch
+        }
+    }
+    openDownload(id, name, mime)
 }

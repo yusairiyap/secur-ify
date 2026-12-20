@@ -29,9 +29,11 @@ fun AppState.openTabs(paneId: String, fromBottom: Boolean = false) = ui.launch {
     ui.screen<Unit>(if (fromBottom) Enter.BOTTOM else Enter.TOP) { TabSwitcher(paneId) }
 }
 
-fun AppState.openMenu(paneId: String) = ui.launch {
+/** Opens the page menu: a sheet, or a floating menu by the button at [at] when that style is on. */
+fun AppState.openMenu(paneId: String, at: androidx.compose.ui.geometry.Offset? = null) = ui.launch {
     model.focusPane(paneId)
-    ui.sheet<Unit> { MenuSheet(paneId) }
+    if (settings.floatingMenu && at != null) ui.popup<Unit>(at) { FloatingPageMenu(paneId) }
+    else ui.sheet<Unit> { MenuSheet(paneId) }
 }
 
 fun AppState.openLibrary(tab: BrowserTab, page: Int) = ui.launch {

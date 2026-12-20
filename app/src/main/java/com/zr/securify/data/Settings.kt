@@ -90,6 +90,16 @@ class Settings(private val sp: SavedPrefs) {
     var httpsOnlySecure by mutableStateOf<Boolean>(true)
     var latitude by mutableStateOf<Double>(51.5072)
     var longitude by mutableStateOf<Double>(-0.1276)
+    /** Lets you save videos from pages: a button on each video and "Download video" when you hold one. Off at first. */
+    var videoDownload by mutableStateOf<Boolean>(false)
+    /** The round download button on videos, when [videoDownload] is on. */
+    var videoButton by mutableStateOf<Boolean>(true)
+    /** The page menu opens as a small floating menu by the button instead of a sheet at the bottom. */
+    var floatingMenu by mutableStateOf<Boolean>(false)
+    /** Holding a link, picture or video opens a small floating menu where you pressed. */
+    var floatingHoldMenu by mutableStateOf<Boolean>(false)
+    /** The bookmark bar under the address bar: "always", "tablet" or "off". */
+    var bookmarkBar by mutableStateOf<String>("tablet")
     var locationName by mutableStateOf<String>("London")
 
     val searchTemplate: String
@@ -120,6 +130,8 @@ class Settings(private val sp: SavedPrefs) {
             "showNetErrors" to showNetErrors,
             "saveToPhone" to true,
             "downloadThreads" to downloadThreads,
+            "videoDownload" to videoDownload,
+            "videoButton" to videoButton,
         )
 
     /** The network for normal or secure tabs: "direct", "tor", "socks" or "http". */
@@ -211,6 +223,11 @@ class Settings(private val sp: SavedPrefs) {
         sp.getDouble("latitude")?.let { latitude = it }
         sp.getDouble("longitude")?.let { longitude = it }
         sp.getString("locationName")?.let { locationName = it }
+        sp.getBool("videoDownload")?.let { videoDownload = it }
+        sp.getBool("videoButton")?.let { videoButton = it }
+        sp.getBool("floatingMenu")?.let { floatingMenu = it }
+        sp.getBool("floatingHoldMenu")?.let { floatingHoldMenu = it }
+        sp.getString("bookmarkBar")?.takeIf { it in setOf("always", "tablet", "off") }?.let { bookmarkBar = it }
         themeMode = themeMode.coerceIn(0, 2)
     }
 
@@ -285,6 +302,11 @@ class Settings(private val sp: SavedPrefs) {
             putDouble("latitude", latitude)
             putDouble("longitude", longitude)
             putString("locationName", locationName)
+            putBool("videoDownload", videoDownload)
+            putBool("videoButton", videoButton)
+            putBool("floatingMenu", floatingMenu)
+            putBool("floatingHoldMenu", floatingHoldMenu)
+            putString("bookmarkBar", bookmarkBar)
         }
     }
 }

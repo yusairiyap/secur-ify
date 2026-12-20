@@ -1,7 +1,11 @@
 package com.zr.securify.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ThumbnailUtils
+import android.net.Uri
+import android.util.Size
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -9,12 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,24 +30,28 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.RotateLeft
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,34 +65,46 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
 
-/** One picture in the viewer: a file on disk, or bytes loaded on demand. */
+/** One picture or video in the viewer: a file on disk, or bytes loaded on demand. */
 class ViewerItem(
     val id: String,
     val name: String,
     val path: String? = null,
     val load: (suspend () -> ByteArray?)? = null,
-    /** Videos show their first frame with a play badge. */
+    /** Videos play in the viewer when [media] or [path] points at them; otherwise they show their first frame. */
     val video: Boolean = false,
+    /** What the player plays: a file path or a content:// address. */
+    val media: String? = null,
+)
+
+/** One more thing the viewer's menu can do with the item on screen. */
+class ViewerAction(
+    val icon: ImageVector,
+    val label: String,
+    /** True when the action takes the item away (it leaves the viewer). */
+    val removes: Boolean = false,
+    val run: suspend (ViewerItem) -> Unit,
 )
 
 /**
- * Opens the full-screen viewer. Returns the index picked when [pickLabel]
- * is set and the person taps that button, otherwise null.
+ * Opens the full-screen viewer as a window over the page. Returns the index
+ * picked when [pickLabel] is set and the person taps that button, otherwise null.
  */
 suspend fun AppState.showViewer(
     items: List<ViewerItem>,
@@ -98,13 +113,16 @@ suspend fun AppState.showViewer(
     onOpenElsewhere: ((String) -> Unit)? = null,
     onDelete: (suspend (String) -> Unit)? = null,
     pickLabel: String? = null,
+    actions: List<ViewerAction> = emptyList(),
 ): Int? = ui.screen(Enter.FADE, transparent = true) {
-    ImageViewer(items, initial, onShare, onOpenElsewhere, onDelete, pickLabel)
+    ImageViewer(items, initial, onShare, onOpenElsewhere, onDelete, pickLabel, actions)
 }
 
+private const val DRAG_CLOSE = 1
+
 /**
- * Full-screen pictures: swipe between them, pinch or double tap to zoom,
- * drag to pan, and swipe down to close.
+ * Full-screen pictures and videos: swipe between them, pinch or double tap
+ * to zoom, twist two fingers to turn, drag to pan, and swipe down to close.
  */
 @Composable
 fun OverlayScope.ImageViewer(
@@ -114,40 +132,56 @@ fun OverlayScope.ImageViewer(
     onOpenElsewhere: ((String) -> Unit)?,
     onDelete: (suspend (String) -> Unit)?,
     pickLabel: String?,
+    actions: List<ViewerAction> = emptyList(),
 ) {
     val items = remember { mutableStateListOf<ViewerItem>().apply { addAll(source) } }
     val pager = rememberPagerState(initialPage = initial.coerceIn(0, (source.size - 1).coerceAtLeast(0))) { items.size }
     var chrome by remember { mutableStateOf(true) }
-    var zoomed by remember { mutableStateOf(false) }
+    // Each page says whether it holds the swipe (zoomed in, or a video playing).
+    val locks = remember { mutableStateMapOf<String, Boolean>() }
+    val zooms = remember { HashMap<String, MediaZoomState>() }
     val drag = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
     if (items.isEmpty()) return
     val index = pager.currentPage.coerceIn(0, items.size - 1)
     val item = items[index]
-    val fade = (1f - abs(drag.value) / 400f).coerceIn(0f, 1f)
+    val fade = (1f - abs(drag.value) / 500f).coerceIn(0f, 1f)
+    fun zoomOf(it: ViewerItem) = zooms.getOrPut(it.id) { MediaZoomState(8f) }
 
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = fade))
-            .pointerInput(zoomed) {
-                if (zoomed) return@pointerInput
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        if (abs(drag.value) > 120f) close() else scope.launch { drag.animateTo(0f, tween(200)) }
-                    },
-                    onDragCancel = { scope.launch { drag.animateTo(0f, tween(200)) } },
-                ) { change, dy ->
-                    change.consume()
-                    scope.launch { drag.snapTo(drag.value + dy) }
-                }
-            },
-    ) {
+    fun dismissDrag(dy: Float) { scope.launch { drag.snapTo(dy) } }
+    fun dismissEnd(velocity: Float) {
+        if (abs(drag.value) > 140f || abs(velocity) > 1800f) close() else scope.launch { drag.animateTo(0f, tween(200)) }
+    }
+    suspend fun remove(it: ViewerItem) {
+        items.remove(it)
+        if (items.isEmpty()) close()
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fade))) {
         HorizontalPager(
             pager,
             Modifier.fillMaxSize().graphicsLayer { translationY = drag.value },
-            userScrollEnabled = !zoomed,
+            userScrollEnabled = locks[item.id] != true,
             key = { items[it].id },
+            beyondViewportPageCount = 1,
         ) { i ->
-            ZoomImage(items[i], onTap = { chrome = !chrome }, onZoomed = { if (i == pager.currentPage) zoomed = it })
+            val it = items[i]
+            val playable = it.video && (it.media ?: it.path) != null
+            if (playable) {
+                VideoPlayer(
+                    it,
+                    zoom = zoomOf(it),
+                    active = i == pager.currentPage && pager.settledPage == i,
+                    chromeVisible = chrome,
+                    onToggleChrome = { chrome = !chrome },
+                    onLockChanged = { l -> locks[it.id] = l },
+                    onDismissDrag = ::dismissDrag,
+                    onDismissEnd = ::dismissEnd,
+                )
+            } else {
+                ZoomImage(it, zoomOf(it), onTap = { chrome = !chrome }, onLock = { l -> locks[it.id] = l }, onDismissDrag = ::dismissDrag, onDismissEnd = ::dismissEnd)
+            }
         }
         AnimatedVisibility(chrome && drag.value == 0f, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
             Column(Modifier.fillMaxSize()) {
@@ -160,20 +194,47 @@ fun OverlayScope.ImageViewer(
                     IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
                     Column(Modifier.weight(1f)) {
                         Text(item.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${index + 1} of ${items.size}", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                        if (items.size > 1) Text("${index + 1} of ${items.size}", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                    }
+                    if (!item.video) {
+                        IconButton({ scope.launch { zoomOf(item).rotate(true) } }) {
+                            Icon(Icons.AutoMirrored.Rounded.RotateRight, "Turn right", tint = Color.White)
+                        }
                     }
                     if (onShare != null) IconButton({ onShare(item.id) }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
-                    if (onOpenElsewhere != null) {
-                        IconButton({ onOpenElsewhere(item.id) }) { Icon(Icons.Rounded.OpenInNew, "Open in another app", tint = Color.White) }
-                    }
-                    if (onDelete != null) {
-                        IconButton({
-                            scope.launch {
-                                onDelete(item.id)
-                                items.remove(item)
-                                if (items.isEmpty()) close()
+                    val more = onOpenElsewhere != null || onDelete != null || actions.isNotEmpty() || !item.video
+                    if (more) Box {
+                        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
+                        DropdownMenu(menu, { menu = false }) {
+                            for (a in actions) {
+                                DropdownMenuItem({ Text(a.label) }, {
+                                    menu = false
+                                    val target = item
+                                    scope.launch {
+                                        a.run(target)
+                                        if (a.removes) remove(target)
+                                    }
+                                }, leadingIcon = { Icon(a.icon, null) })
                             }
-                        }) { Icon(Icons.Outlined.DeleteOutline, "Delete", tint = Color.White) }
+                            if (onOpenElsewhere != null) {
+                                DropdownMenuItem({ Text("Open in another app") }, { menu = false; onOpenElsewhere(item.id) },
+                                    leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) })
+                            }
+                            if (!item.video) {
+                                DropdownMenuItem({ Text("Turn left") }, { menu = false; scope.launch { zoomOf(item).rotate(false) } },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.RotateLeft, null) })
+                            }
+                            if (onDelete != null) {
+                                DropdownMenuItem({ Text("Delete") }, {
+                                    menu = false
+                                    val target = item
+                                    scope.launch {
+                                        onDelete(target.id)
+                                        remove(target)
+                                    }
+                                }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) })
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -192,10 +253,20 @@ fun OverlayScope.ImageViewer(
     }
 }
 
-/** Decodes a picture no bigger than the screen needs, off the main thread. */
-private suspend fun decode(item: ViewerItem, maxSide: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+/** Decodes a picture (or a video's first frame) no bigger than the screen needs, off the main thread. */
+internal suspend fun decodeViewerItem(context: Context, item: ViewerItem, maxSide: Int): ImageBitmap? = withContext(Dispatchers.IO) {
     runCatching {
-        val bytes = if (item.path == null) item.load?.invoke() ?: return@runCatching null else null
+        if (item.video) {
+            val media = item.media ?: item.path
+            val bmp: Bitmap? = when {
+                media != null && media.startsWith("content:") ->
+                    context.contentResolver.loadThumbnail(Uri.parse(media), Size(maxSide, maxSide), null)
+                media != null -> ThumbnailUtils.createVideoThumbnail(File(media), Size(maxSide, maxSide), null)
+                else -> null
+            }
+            if (bmp != null) return@runCatching bmp.asImageBitmap()
+        }
+        val bytes = if (item.path == null || item.video) item.load?.invoke() ?: return@runCatching null else null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds) else BitmapFactory.decodeFile(item.path, bounds)
         var sample = 1
@@ -206,83 +277,53 @@ private suspend fun decode(item: ViewerItem, maxSide: Int): ImageBitmap? = withC
     }.getOrNull()
 }
 
-/** One picture you can pinch, double tap and pan. */
+/** One picture you can pinch, twist, double tap and pan. Swipe down when not zoomed to close. */
 @Composable
-private fun ZoomImage(item: ViewerItem, onTap: () -> Unit, onZoomed: (Boolean) -> Unit) {
+private fun ZoomImage(
+    item: ViewerItem,
+    zoom: MediaZoomState,
+    onTap: () -> Unit,
+    onLock: (Boolean) -> Unit,
+    onDismissDrag: (Float) -> Unit,
+    onDismissEnd: (Float) -> Unit,
+) {
+    val context = LocalContext.current
     var image by remember(item.id) { mutableStateOf<ImageBitmap?>(null) }
     var done by remember(item.id) { mutableStateOf(false) }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
     val scope = rememberCoroutineScope()
+    val handler = remember {
+        object : DragHandler {
+            override fun classify(start: Offset, horizontal: Boolean, size: androidx.compose.ui.geometry.Size): Int =
+                if (horizontal) 0 else DRAG_CLOSE
+            override fun drag(kind: Int, total: Offset, delta: Offset) { onDismissDrag(total.y) }
+            override fun end(kind: Int, velocityY: Float) { onDismissEnd(velocityY) }
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val maxSide = with(androidx.compose.ui.platform.LocalDensity.current) { max(maxWidth.toPx(), maxHeight.toPx()).toInt() * 2 }
+        val maxSide = with(LocalDensity.current) { max(maxWidth.toPx(), maxHeight.toPx()).toInt() * 2 }
         LaunchedEffect(item.id) {
-            image = decode(item, maxSide.coerceAtLeast(1024))
+            image = decodeViewerItem(context, item, maxSide.coerceAtLeast(1024))
             done = true
-        }
-        fun clamp(o: Offset, s: Float): Offset {
-            val mx = size.width * (s - 1) / 2f
-            val my = size.height * (s - 1) / 2f
-            return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
-        }
-        fun setZoom(s: Float, o: Offset) {
-            scale = s
-            offset = clamp(o, s)
-            onZoomed(s > 1.01f)
         }
         Box(
             Modifier.fillMaxSize()
-                .onSizeChanged { size = it }
+                .zoomGestures(zoom, scope, handler) { onLock(it) }
                 .pointerInput(item.id) {
                     detectTapGestures(
                         onTap = { onTap() },
-                        onDoubleTap = { tap ->
-                            val fromS = scale
-                            val fromO = offset
-                            val toS = if (scale > 1.01f) 1f else 2.5f
-                            val center = Offset(size.width / 2f, size.height / 2f)
-                            val toO = if (toS == 1f) Offset.Zero else (center - tap) * (toS - 1)
-                            scope.launch {
-                                val a = Animatable(0f)
-                                a.animateTo(1f, tween(240)) {
-                                    val t = value
-                                    setZoom(fromS + (toS - fromS) * t, fromO + (toO - fromO) * t)
-                                }
-                            }
-                        },
+                        onDoubleTap = { at -> scope.launch { zoom.toggle(at, 2.5f); onLock(zoom.zoomed) } },
                     )
-                }
-                .pointerInput(item.id) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        do {
-                            val event = awaitPointerEvent()
-                            val fingers = event.changes.count { it.pressed }
-                            if (fingers > 1 || scale > 1.01f) {
-                                val z = event.calculateZoom()
-                                val p = event.calculatePan()
-                                val s = (scale * z).coerceIn(1f, 8f)
-                                setZoom(s, offset + p)
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                            }
-                        } while (event.changes.any { it.pressed })
-                    }
-                }
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
                 },
             contentAlignment = Alignment.Center,
         ) {
             val img = image
-            when {
-                img != null -> Image(img, item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                done -> Icon(Icons.Outlined.BrokenImage, null, Modifier.size(56.dp), tint = Color.White.copy(alpha = 0.54f))
-                else -> CircularProgressIndicator()
+            Box(Modifier.fillMaxSize().zoomLayer(zoom), contentAlignment = Alignment.Center) {
+                when {
+                    img != null -> Image(img, item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    done -> Icon(Icons.Outlined.BrokenImage, null, Modifier.size(56.dp), tint = Color.White.copy(alpha = 0.54f))
+                    else -> CircularProgressIndicator()
+                }
             }
             if (item.video && img != null) {
                 Box(Modifier.size(60.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {

@@ -1,0 +1,129 @@
+package com.zr.securify.web
+
+/**
+ * Runs in every page and frame. When video downloads are on, it puts a small
+ * round download button on the top right of each video on screen, and tells
+ * the app when you hold a video. It also notes when the page plays protected
+ * (DRM) media, so the app can say so instead of trying to save it.
+ */
+object VideoScript {
+    val SCRIPT = """
+        (function(){
+          var bridge = window.__sfvd; if (!bridge) return;
+          try { delete window.__sfvd; } catch (e) {}
+          var on = false, button = false, prot = false;
+          function post(o) { try { bridge.postMessage(JSON.stringify(o)); } catch (e) {} }
+          try {
+            if (navigator.requestMediaKeySystemAccess) {
+              var rk = navigator.requestMediaKeySystemAccess.bind(navigator);
+              navigator.requestMediaKeySystemAccess = function () { prot = true; return rk.apply(null, arguments); };
+            }
+          } catch (e) {}
+          function info(v) {
+            var s = [];
+            try {
+              if (v.currentSrc) s.push(v.currentSrc);
+              if (v.src && s.indexOf(v.src) < 0) s.push(v.src);
+              var ss = v.querySelectorAll('source');
+              for (var i = 0; i < ss.length; i++) if (ss[i].src && s.indexOf(ss[i].src) < 0) s.push(ss[i].src);
+            } catch (e) {}
+            return { sources: s, poster: v.poster || '', w: v.videoWidth || 0, h: v.videoHeight || 0,
+              title: (document.title || '').slice(0, 120), page: location.href,
+              prot: prot || !!v.mediaKeys, dur: isFinite(v.duration) ? v.duration : 0 };
+          }
+          function findVideo(t, x, y) {
+            var v = t && t.closest ? t.closest('video') : null;
+            if (v) return v;
+            try {
+              var els = document.elementsFromPoint(x, y);
+              for (var i = 0; i < els.length; i++) if (els[i].tagName === 'VIDEO') return els[i];
+            } catch (e) {}
+            return null;
+          }
+          window.addEventListener('contextmenu', function (e) {
+            if (!on) return;
+            var v = findVideo(e.target, e.clientX, e.clientY);
+            if (!v) return;
+            var o = info(v); o.kind = 'hold'; post(o);
+          }, true);
+
+          var host = null, root = null, items = [], pending = 0;
+          var ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="#fff"><path d="M12 3a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42l2.3 2.3V4a1 1 0 0 1 1-1zM5 18a1 1 0 0 1 1 1h12a1 1 0 1 1 0 2H6a2 2 0 0 1-2-2 1 1 0 0 1 1-1z"/></svg>';
+          function make(v) {
+            var b = document.createElement('button');
+            b.setAttribute('aria-label', 'Download video');
+            b.innerHTML = ICON;
+            b.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:38px;height:38px;border-radius:19px;' +
+              'display:none;align-items:center;justify-content:center;background:rgba(18,18,24,.62);' +
+              'backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 2px 10px rgba(0,0,0,.35);' +
+              'border:1px solid rgba(255,255,255,.22);cursor:pointer;pointer-events:auto;touch-action:manipulation;';
+            function stop(e) { e.stopPropagation(); }
+            b.addEventListener('pointerdown', stop, true);
+            b.addEventListener('touchstart', stop, { capture: true, passive: true });
+            b.addEventListener('click', function (e) {
+              e.preventDefault(); e.stopPropagation();
+              var o = info(v); o.kind = 'tap'; post(o);
+            }, true);
+            root.appendChild(b);
+            return b;
+          }
+          function place() {
+            pending = 0;
+            for (var i = 0; i < items.length; i++) {
+              var it = items[i], r = it.v.getBoundingClientRect();
+              var show = it.v.isConnected && r.width >= 120 && r.height >= 68 && r.bottom > 40 && r.top < innerHeight - 40 &&
+                r.right > 40 && r.left < innerWidth;
+              if (show) {
+                var x = Math.min(r.right, innerWidth) - 46, y = Math.max(r.top, 0) + 8;
+                it.b.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+                it.b.style.display = 'flex';
+              } else {
+                it.b.style.display = 'none';
+              }
+            }
+          }
+          function schedule() { if (!pending) pending = requestAnimationFrame(place); }
+          function scan() {
+            if (!host) return;
+            var fs = document.fullscreenElement || document.webkitFullscreenElement;
+            var parent = fs && fs.tagName !== 'VIDEO' ? fs : document.documentElement;
+            if (host.parentNode !== parent) { try { parent.appendChild(host); } catch (e) {} }
+            var vs = document.querySelectorAll('video');
+            items = items.filter(function (it) {
+              if (it.v.isConnected) return true;
+              try { it.b.remove(); } catch (e) {}
+              return false;
+            });
+            for (var i = 0; i < vs.length; i++) {
+              var known = false;
+              for (var k = 0; k < items.length; k++) if (items[k].v === vs[i]) { known = true; break; }
+              if (!known) items.push({ v: vs[i], b: make(vs[i]) });
+            }
+            schedule();
+          }
+          function start() {
+            if (host) return;
+            if (!document.documentElement) { document.addEventListener('DOMContentLoaded', start); return; }
+            host = document.createElement('sf-video-tools');
+            host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
+            root = host.attachShadow({ mode: 'closed' });
+            document.documentElement.appendChild(host);
+            window.addEventListener('scroll', schedule, true);
+            window.addEventListener('resize', schedule, true);
+            document.addEventListener('fullscreenchange', scan);
+            document.addEventListener('webkitfullscreenchange', scan);
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+            scan();
+            setInterval(scan, 1200);
+          }
+          bridge.onmessage = function (ev) {
+            try {
+              var o = JSON.parse(ev.data);
+              on = !!o.on; button = !!o.button;
+              if (on && button) start();
+            } catch (e) {}
+          };
+          post({ kind: 'hello' });
+        })();
+    """.trimIndent()
+}

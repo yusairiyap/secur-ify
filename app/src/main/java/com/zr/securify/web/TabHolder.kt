@@ -85,6 +85,35 @@ class TabHolder(
     @Volatile private var pageScrolled = false
     private val main = Handler(Looper.getMainLooper())
 
+    /** Where the last touch on the page went down, in window pixels, for menus that open there. */
+    private var touchX = 0f
+    private var touchY = 0f
+
+    /** Video and stream addresses this page loaded, newest last, for "Download video". */
+    private val media = ArrayList<String>()
+
+    /** A video the page said was held, waiting to join the hold menu. */
+    private var heldVideo: String? = null
+    private var heldAt = 0L
+    private var menuAt = 0L
+
+    /** Media addresses this page loaded, newest first. */
+    fun sniffedMedia(): List<String> = synchronized(media) { media.reversed() }
+
+    private fun noteMedia(url: String) {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        val stream = path.endsWith(".m3u8") || path.endsWith(".mpd") || url.contains("format=m3u8", true)
+        val file = Regex("\\.(mp4|webm|m4v|mov|mkv)$").containsMatchIn(path) &&
+            // Parts of a stream look like files; skip the ones named like parts.
+            !Regex("(seg|chunk|frag|fragment|part)[-_]?\\d+|init[-_.]|/range/|bytes=", RegexOption.IGNORE_CASE).containsMatchIn(url)
+        if (!stream && !file) return
+        synchronized(media) {
+            media.remove(url)
+            media.add(url)
+            while (media.size > 40) media.removeAt(0)
+        }
+    }
+
     init {
         frame.setBackgroundColor(Color.WHITE)
         frame.addView(refresh, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -158,6 +187,11 @@ class TabHolder(
                     pageScrolled = message.data == "1"
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, SCROLL_SCRIPT, setOf("*"))
+                // Videos: a download button on each one, and "Download video" when you hold one.
+                WebViewCompat.addWebMessageListener(wv, VIDEO_BRIDGE, setOf("*")) { _, message, _, _, reply ->
+                    onVideoMessage(message.data, reply)
+                }
+                WebViewCompat.addDocumentStartJavaScript(wv, VideoScript.SCRIPT, setOf("*"))
             }
         }
 
@@ -170,6 +204,15 @@ class TabHolder(
             host.downloads.start(id, url, userAgent, disposition, mime, length, cookieFor(url))
         }
         wv.setOnCreateContextMenuListener { _, _, _ -> onContextMenu(wv) }
+        val where = IntArray(2)
+        wv.setOnTouchListener { v, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                v.getLocationInWindow(where)
+                touchX = where[0] + ev.x
+                touchY = where[1] + ev.y
+            }
+            false
+        }
         val pageDrop = PageDrop(host, wv)
         wv.setOnDragListener { _, event -> pageDrop.onDrag(event) }
         refresh.addView(wv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -415,22 +458,57 @@ class TabHolder(
         )
     }
 
+    private fun touchPoint(): Map<String, Any?> = mapOf("x" to touchX.toDouble(), "y" to touchY.toDouble())
+
+    /** The video the page reported as held just now, if any. */
+    private fun recentVideo(): String? = heldVideo?.takeIf { System.currentTimeMillis() - heldAt < 1500 }
+
     private fun onContextMenu(wv: WebView) {
         val hit = wv.hitTestResult
+        val video = recentVideo()
+        fun send(data: Map<String, Any?>) {
+            menuAt = System.currentTimeMillis()
+            heldVideo = null
+            host.emit(id, "contextMenu", data + touchPoint() + (if (video != null) mapOf("video" to video) else emptyMap()))
+        }
         when (hit.type) {
-            WebView.HitTestResult.SRC_ANCHOR_TYPE ->
-                host.emit(id, "contextMenu", mapOf("link" to hit.extra))
-            WebView.HitTestResult.IMAGE_TYPE ->
-                host.emit(id, "contextMenu", mapOf("image" to hit.extra))
+            WebView.HitTestResult.SRC_ANCHOR_TYPE -> send(mapOf("link" to hit.extra))
+            WebView.HitTestResult.IMAGE_TYPE -> send(mapOf("image" to hit.extra))
             WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
                 val image = hit.extra
+                menuAt = System.currentTimeMillis()
                 val handler = Handler(Looper.getMainLooper()) { msg ->
-                    host.emit(id, "contextMenu", mapOf("link" to msg.data.getString("url"), "image" to image))
+                    send(mapOf("link" to msg.data.getString("url"), "image" to image))
                     true
                 }
                 wv.requestFocusNodeHref(handler.obtainMessage())
             }
             else -> {}
+        }
+    }
+
+    /** Messages from the page's video script: hello, a tap on the download button, or a hold on a video. */
+    private fun onVideoMessage(data: String?, reply: androidx.webkit.JavaScriptReplyProxy) {
+        data ?: return
+        val o = try { org.json.JSONObject(data) } catch (_: Exception) { return }
+        when (o.optString("kind")) {
+            "hello" -> {
+                val on = Prefs.videoDownload
+                runCatching { reply.postMessage("{\"on\":$on,\"button\":${on && Prefs.videoButton}}") }
+            }
+            "tap" -> if (Prefs.videoDownload) host.emit(id, "videoTap", mapOf("info" to data) + touchPoint())
+            "hold" -> if (Prefs.videoDownload) {
+                heldVideo = data
+                heldAt = System.currentTimeMillis()
+                // A video on its own gets its own hold menu; one inside a link joins the link's.
+                main.postDelayed({
+                    if (heldVideo == data && System.currentTimeMillis() - menuAt > 600) {
+                        heldVideo = null
+                        menuAt = System.currentTimeMillis()
+                        host.emit(id, "contextMenu", mapOf("video" to data) + touchPoint())
+                    }
+                }, 350)
+            }
         }
     }
 
@@ -466,6 +544,7 @@ class TabHolder(
             lastUrl = url
             blockedOnPage = 0
             pageScrolled = false
+            synchronized(media) { media.clear() }
             host.emit(id, "pageStarted", mapOf("url" to url))
         }
 
@@ -487,6 +566,10 @@ class TabHolder(
         }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (Prefs.videoDownload && !request.isForMainFrame) {
+                val u = request.url.toString()
+                if (u.startsWith("http")) noteMedia(u)
+            }
             if (!request.isForMainFrame && Blocklist.isBlocked(request.url.host)) {
                 blockedOnPage++
                 val count = blockedOnPage
@@ -605,6 +688,7 @@ class TabHolder(
         const val PROXY_REALM = "secur-ify"
         const val DOWNLOAD_BRIDGE = "__sfdl"
         const val SCROLL_BRIDGE = "__sfsc"
+        const val VIDEO_BRIDGE = "__sfvd"
 
         /** Undoes a page's "no zooming" setting, so you can always pinch to zoom. */
         val FORCE_ZOOM_SCRIPT = """

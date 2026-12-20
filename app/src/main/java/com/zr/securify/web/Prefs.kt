@@ -22,6 +22,8 @@ object Prefs {
     @Volatile var forceZoom = false
     @Volatile var showNetErrors = false
     @Volatile var accentColor = 0xFF3D7BFF.toInt()
+    @Volatile var videoDownload = false
+    @Volatile var videoButton = true
 
     fun update(map: Map<*, *>) {
         (map["javaScript"] as? Boolean)?.let { javaScript = it }
@@ -44,6 +46,8 @@ object Prefs {
         (map["forceZoom"] as? Boolean)?.let { forceZoom = it }
         (map["showNetErrors"] as? Boolean)?.let { showNetErrors = it }
         (map["accentColor"] as? Number)?.let { accentColor = it.toInt() }
+        (map["videoDownload"] as? Boolean)?.let { videoDownload = it }
+        (map["videoButton"] as? Boolean)?.let { videoButton = it }
     }
 
     private val trackingParams = setOf(

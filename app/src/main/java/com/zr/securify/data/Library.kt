@@ -115,6 +115,15 @@ class Library(private val sp: SavedPrefs) {
         write("bookmarks", bookmarks)
     }
 
+    /** Changes a bookmark's name or address, keeping its place and folder. */
+    fun updateBookmark(link: SiteLink, title: String, url: String) {
+        val i = bookmarks.indexOfFirst { it.url == link.url }
+        if (i < 0 || url.isBlank()) return
+        if (url != link.url && bookmarks.any { it.url == url }) return
+        bookmarks[i] = bookmarks[i].copy(title = title.trim().ifEmpty { url }, url = url.trim())
+        saveBookmarks()
+    }
+
     /** Puts [link] back where it was, for Undo after a remove. */
     fun restoreBookmark(index: Int, link: SiteLink) {
         if (isBookmarked(link.url)) return

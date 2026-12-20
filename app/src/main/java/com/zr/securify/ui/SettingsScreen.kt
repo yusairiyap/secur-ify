@@ -34,6 +34,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CallToAction
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -575,6 +579,17 @@ private fun PageGroups(page: SettingsPage) {
                     )
                 })
             }
+            SwitchRow(
+                Icons.Rounded.VideoLibrary, "Video downloads",
+                "Save videos from pages in the quality you pick. Hold a video, or tap its download button. Protected (DRM) and YouTube videos can't be saved. Applies to pages you open or reload",
+                s.videoDownload,
+            ) { v -> prefs { videoDownload = v } }
+            if (s.videoDownload) {
+                SwitchRow(
+                    Icons.Rounded.Download, "Download button on videos",
+                    "A small round button on the top right of each video", s.videoButton,
+                ) { v -> prefs { videoButton = v } }
+            }
             SettingRow(Icons.Rounded.FormatSize, "Text size ${s.textZoom}%", below = {
                 Slider(
                     value = s.textZoom.toFloat(),
@@ -644,6 +659,22 @@ private fun PageGroups(page: SettingsPage) {
                         ) { Text("Reset") }
                     },
                 )
+            }
+            SettingsGroup("Menus") {
+                SwitchRow(
+                    Icons.Rounded.MoreVert, "Floating page menu",
+                    "The menu opens as a small list by the menu button instead of a panel at the bottom", s.floatingMenu,
+                ) { v -> s.update { floatingMenu = v } }
+                SwitchRow(
+                    Icons.Rounded.TouchApp, "Floating hold menu",
+                    "Holding a link, picture or video opens a small menu right where you pressed", s.floatingHoldMenu,
+                ) { v -> s.update { floatingHoldMenu = v } }
+            }
+            SettingsGroup("Bookmark bar") {
+                SettingRow(Icons.Rounded.Bookmarks, "Show the bookmark bar", "Under the address bar, like on a computer", below = {
+                    Spacer(Modifier.height(8.dp))
+                    Segments(listOf("always" to "Always", "tablet" to "Tablets", "off" to "Off"), s.bookmarkBar) { v -> s.update { bookmarkBar = v } }
+                })
             }
             SettingsGroup("Split panes") {
                 if (tablet) {

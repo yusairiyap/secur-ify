@@ -259,6 +259,14 @@ class BrowserHost(val activity: Activity) {
                 result.success(it)
             }
             "downloadOpen" -> { downloads.open(call.argument<String>("id")!!); result.success(null) }
+            "downloadShowInFiles" -> { downloads.showInFiles(call.argument<String>("id")!!); result.success(null) }
+            "fetchMedia" -> downloads.fetchBytes(call.argument<String>("id") ?: "", call.argument<String>("url")!!) { result.success(it) }
+            "videoOptions" -> downloads.videoOptions(call.argument<String>("id") ?: "", call.argument<String>("info") ?: "{}") { result.success(it) }
+            "videoDownload" -> {
+                val choice = call.argument<Map<*, *>>("choice")
+                if (choice != null) downloads.startVideo(call.argument<String>("id") ?: "", VideoGrab.Choice.fromMap(choice), call.argument<String>("title") ?: "video")
+                result.success(null)
+            }
             "downloadShare" -> { downloads.share(call.argument<String>("id")!!); result.success(null) }
             "downloadDelete" -> {
                 val id = call.argument<String>("id")!!

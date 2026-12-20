@@ -1,0 +1,404 @@
+package com.zr.securify.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.VerticalSplit
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.zr.securify.browser.BrowserTab
+import com.zr.securify.core.App
+import com.zr.securify.core.isTablet
+import com.zr.securify.data.BookmarkFolder
+import com.zr.securify.data.SiteLink
+
+/** Whether the bookmark bar shows, from the setting: always, on tablets, or never. */
+@Composable
+fun bookmarkBarShown(): Boolean = when (LocalApp.current.settings.bookmarkBar) {
+    "always" -> true
+    "tablet" -> isTablet()
+    else -> false
+}
+
+/** One thing on the bar: a folder or a bookmark. Ids are folder ids and bookmark addresses, as the library keeps them. */
+private class BarEntry(val id: String, val folder: BookmarkFolder?, val link: SiteLink?)
+
+/**
+ * The bookmark bar under the address bar, like a desktop browser's: your
+ * top-level folders and bookmarks. Tap to open, tap a folder to see inside,
+ * hold for more. Hold and drag to move an item along the bar, or drop it on
+ * a folder to put it inside.
+ */
+@Composable
+fun BookmarkBar(paneId: String, tab: BrowserTab) {
+    val app = LocalApp.current
+    val lib = app.library
+    val cs = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val entries = lib.foldersIn("").map { BarEntry(it.id, it, null) } + lib.bookmarksIn("").map { BarEntry(it.url, null, it) }
+    val bounds = remember { mutableStateMapOf<String, Rect>() }
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragBy by remember { mutableStateOf(Offset.Zero) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    var intoFolder by remember { mutableStateOf<String?>(null) }
+    var gapX by remember { mutableStateOf<Float?>(null) }
+    var barRect by remember { mutableStateOf(Rect.Zero) }
+    val current by rememberUpdatedState(entries)
+
+    /** Where a drop at [at] would go: into a folder, or before the item at an index among its own kind. */
+    fun target(at: Offset): Pair<String?, Int> {
+        val moving = current.firstOrNull { it.id == dragId } ?: return null to -1
+        for (e in current) {
+            if (e.id == moving.id || e.folder == null) continue
+            val r = bounds[e.id] ?: continue
+            val inner = Rect(r.left + r.width * 0.22f, r.top - 8f, r.right - r.width * 0.22f, r.bottom + 8f)
+            if (inner.contains(at) && !(moving.folder != null && lib.isInside(e.id, moving.id))) return e.id to -1
+        }
+        val sameKind = current.filter { (it.folder != null) == (moving.folder != null) && it.id != moving.id }
+        val index = sameKind.count { e -> bounds[e.id]?.let { it.center.x < at.x } == true }
+        return null to index
+    }
+
+    fun drop() {
+        val moving = current.firstOrNull { it.id == dragId } ?: return
+        val (folder, index) = target(finger)
+        if (folder != null) {
+            if (moving.folder != null) lib.moveFolder(moving.id, folder) else moving.link?.let { lib.moveBookmark(it, folder) }
+            app.ui.toast("Moved into ${lib.folder(folder)?.name ?: "the folder"}")
+        } else if (index >= 0 && barRect.contains(finger)) {
+            val folders = current.filter { it.folder != null }.map { it.id }.toMutableList()
+            val marks = current.filter { it.link != null }.map { it.id }.toMutableList()
+            val list = if (moving.folder != null) folders else marks
+            list.remove(moving.id)
+            list.add(index.coerceIn(0, list.size), moving.id)
+            lib.reorderIn("", folders + marks)
+        }
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .onGloballyPositioned { barRect = it.boundsInRoot() }
+            .background(App.colors.bar)
+            .zIndex(if (dragId != null) 3f else 0f)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState(), enabled = dragId == null),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (entries.isEmpty()) {
+                Text(
+                    "Bookmarks you add show up here",
+                    Modifier.padding(horizontal = 10.dp),
+                    style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
+                )
+            }
+            for (e in entries) key(e.id) {
+                val dragging = dragId == e.id
+                val lift by animateFloatAsState(if (dragging) 1f else 0f, tween(160), label = "lift")
+                val hovered = intoFolder == e.id
+                BarChip(
+                    e,
+                    highlighted = hovered,
+                    modifier = Modifier
+                        .onGloballyPositioned { bounds[e.id] = it.boundsInRoot() }
+                        .zIndex(if (dragging) 2f else 0f)
+                        .graphicsLayer {
+                            if (dragging) {
+                                translationX = dragBy.x
+                                translationY = dragBy.y
+                            }
+                            scaleX = 1f + 0.06f * lift
+                            scaleY = 1f + 0.06f * lift
+                            shadowElevation = 12f * lift
+                            shape = RoundedCornerShape(12.dp)
+                            clip = lift > 0f
+                        }
+                        .pointerInput(e.id) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitPointerEvent(PointerEventPass.Main).changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                                    val origin = (bounds[e.id]?.topLeft ?: Offset.Zero) + down.position
+                                    var moved = Offset.Zero
+                                    var released = false
+                                    // A short press opens it; moving early lets the bar scroll; holding starts a hold.
+                                    val held = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                        while (true) {
+                                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                                            val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                                            if (!c.pressed) { released = true; return@withTimeoutOrNull false }
+                                            moved += c.positionChange()
+                                            if (moved.getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull false
+                                        }
+                                        false
+                                    } == null
+                                    if (released) {
+                                        app.openBarEntry(e, tab, paneId, origin)
+                                        continue
+                                    }
+                                    if (!held) continue
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    dragId = e.id
+                                    dragBy = Offset.Zero
+                                    finger = origin
+                                    var travel = 0f
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!c.pressed) break
+                                        val d = c.positionChange()
+                                        c.consume()
+                                        dragBy += d
+                                        finger += d
+                                        travel += d.getDistance()
+                                        if (travel > viewConfiguration.touchSlop) {
+                                            val (f, i) = target(finger)
+                                            intoFolder = f
+                                            gapX = if (f == null && i >= 0) {
+                                                val moving = current.firstOrNull { it.id == e.id }
+                                                val same = current.filter { (it.folder != null) == (moving?.folder != null) && it.id != e.id }
+                                                val before = same.getOrNull(i)?.let { bounds[it.id]?.left }
+                                                before ?: same.lastOrNull()?.let { bounds[it.id]?.right }
+                                            } else null
+                                        }
+                                    }
+                                    if (travel <= viewConfiguration.touchSlop) app.showBarMenu(e, tab, paneId, origin)
+                                    else drop()
+                                    dragId = null
+                                    dragBy = Offset.Zero
+                                    intoFolder = null
+                                    gapX = null
+                                }
+                            }
+                        },
+                )
+            }
+        }
+        Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(cs.outlineVariant))
+        Row(
+            Modifier.clip(RoundedCornerShape(12.dp)).clickable { app.openLibrary(tab, 0) }.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Bookmarks, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            Text("All bookmarks", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+    // Where the item would land, as a thin line in the accent colour.
+    val gx = gapX
+    if (gx != null && dragId != null) {
+        val primary = cs.primary
+        Box(
+            Modifier.fillMaxWidth().height(0.dp).zIndex(4f).drawBehind {
+                val left = gx - barRect.left
+                drawRect(primary, Offset(left - 1.5f, -36.dp.toPx()), androidx.compose.ui.geometry.Size(3f, 32.dp.toPx()))
+            },
+        )
+    }
+}
+
+@Composable
+private fun BarChip(e: BarEntry, highlighted: Boolean, modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (highlighted) cs.primary.copy(alpha = 0.18f) else App.colors.bar)
+            .then(if (highlighted) Modifier.border(1.5.dp, cs.primary, RoundedCornerShape(12.dp)) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .widthIn(max = 200.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (e.folder != null) Icon(if (highlighted) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = cs.primary)
+        else SiteIcon(e.link!!.url, 18.dp, title = e.link.title)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            e.folder?.name ?: e.link!!.title.ifBlank { e.link.url },
+            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+private fun AppState.openBarEntry(e: BarEntry, tab: BrowserTab, paneId: String, at: Offset) {
+    val link = e.link
+    if (link != null) model.navigate(tab, link.url, fromHome = false)
+    else e.folder?.let { openBarFolder(it.id, tab, paneId, at) }
+}
+
+/** A folder's bookmarks in a small floating list under the bar; folders inside open in the same list. */
+private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, at: Offset) = ui.launch {
+    ui.popup<Unit>(at + Offset(0f, 24f)) {
+        val lib = LocalApp.current.library
+        var folder by remember { mutableStateOf(id) }
+        FloatingCard(width = 300.dp) {
+            val here = lib.folder(folder)
+            if (here == null) {
+                close()
+                return@FloatingCard
+            }
+            FloatingHeader(here.name, "${lib.countIn(folder)} bookmarks")
+            if (folder != id) FloatingRow(Icons.AutoMirrored.Rounded.ArrowBack, lib.folder(here.parent)?.name ?: "Back") { folder = here.parent }
+            FloatingDivider()
+            val subs = lib.foldersIn(folder)
+            val marks = lib.bookmarksIn(folder)
+            if (subs.isEmpty() && marks.isEmpty()) {
+                Text("Nothing in here yet", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            for (f in subs) {
+                FloatingRow(Icons.Rounded.Folder, f.name, onLongClick = { close(); showBarMenu(BarEntry(f.id, f, null), tab, paneId, at) }) { folder = f.id }
+            }
+            for (m in marks) {
+                FloatingRow(
+                    null, m.title.ifBlank { m.url }, hint = com.zr.securify.core.UrlUtil.host(m.url),
+                    onLongClick = { close(); showBarMenu(BarEntry(m.url, null, m), tab, paneId, at) },
+                    trailing = { SiteIcon(m.url, 18.dp, title = m.title) },
+                ) {
+                    close()
+                    model.navigate(tab, m.url, fromHome = false)
+                }
+            }
+        }
+    }
+}
+
+/** The hold menu for a bar item, as a small floating menu where you pressed. */
+private fun AppState.showBarMenu(e: BarEntry, tab: BrowserTab, paneId: String, at: Offset) = ui.launch {
+    val lib = library
+    val appUi = ui
+    appUi.popup<Unit>(at) {
+        fun run(f: suspend () -> Unit) { close(); appUi.launch { f() } }
+        FloatingCard(width = 290.dp) {
+            val link = e.link
+            val folder = e.folder
+            if (link != null) {
+                FloatingHeader(link.title.ifBlank { link.url }, link.url) { SiteIcon(link.url, 24.dp, title = link.title) }
+                FloatingDivider()
+                FloatingRow(Icons.Rounded.Tab, "Open in new tab") {
+                    run { model.newTab(url = link.url, secure = tab.secure, pane = paneId, show = !settings.newTabsInBackground, opener = tab.id) }
+                }
+                FloatingRow(Icons.Rounded.Shield, "Open in secure tab", tint = App.colors.secondary) {
+                    run { model.newTab(url = link.url, secure = true, pane = paneId, show = !settings.newTabsInBackground, opener = tab.id) }
+                }
+                if (model.canSplit) FloatingRow(Icons.Rounded.VerticalSplit, "Open beside this page") { run { showSplitPicker(paneId, link.url, tab.secure) } }
+                FloatingDivider()
+                FloatingRow(Icons.Outlined.Edit, "Edit") { run { editBookmark(link) } }
+                FloatingRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to") { run { pickFolder(this@showBarMenu, null)?.let { lib.moveBookmark(link, it) } } }
+                FloatingRow(Icons.Rounded.ContentCopy, "Copy address") {
+                    run {
+                        val cm = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Address", link.url))
+                        appUi.toast("Address copied")
+                    }
+                }
+                FloatingRow(Icons.Outlined.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.error) {
+                    run {
+                        val index = lib.bookmarks.indexOf(link)
+                        lib.removeBookmark(link)
+                        appUi.snack("Deleted ${link.title.ifBlank { "bookmark" }}", "Undo") { lib.restoreBookmark(index, link) }
+                    }
+                }
+            } else if (folder != null) {
+                FloatingHeader(folder.name, "${lib.countIn(folder.id)} bookmarks") {
+                    Icon(Icons.Rounded.Folder, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                FloatingDivider()
+                FloatingRow(Icons.Rounded.Tab, "Open all in new tabs") {
+                    run {
+                        val marks = lib.bookmarksIn(folder.id)
+                        marks.forEach { m -> model.newTab(url = m.url, secure = tab.secure, pane = paneId, show = false, opener = tab.id) }
+                        appUi.toast(if (marks.isEmpty()) "No bookmarks in ${folder.name}" else "Opened ${marks.size} tabs")
+                    }
+                }
+                FloatingRow(Icons.Rounded.CreateNewFolder, "New folder inside") {
+                    run { askName(this@showBarMenu, "New folder", "", "Create")?.let { lib.addFolder(it, folder.id) } }
+                }
+                FloatingRow(Icons.Outlined.Edit, "Rename") {
+                    run { askName(this@showBarMenu, "Rename folder", folder.name, "Save")?.let { lib.renameFolder(folder.id, it) } }
+                }
+                FloatingRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to") {
+                    run { pickFolder(this@showBarMenu, folder.id)?.let { lib.moveFolder(folder.id, it) } }
+                }
+                FloatingRow(Icons.Outlined.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.error) {
+                    run {
+                        val n = lib.countIn(folder.id)
+                        val sure = n == 0 || appUi.confirm(
+                            "Delete ${folder.name}?",
+                            "The $n ${if (n == 1) "bookmark" else "bookmarks"} in it will be deleted too.",
+                            yes = "Delete", danger = true,
+                        )
+                        if (sure) lib.deleteFolder(folder.id)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Changes a bookmark's name and address. */
+private suspend fun AppState.editBookmark(link: SiteLink) {
+    val name = ui.prompt("Bookmark name", link.title, label = "Name") ?: return
+    val url = ui.prompt("Bookmark address", link.url, label = "Address") ?: return
+    if (url.isBlank()) return
+    val fixed = if (url.contains("://")) url.trim() else "https://" + url.trim()
+    library.updateBookmark(link, name, fixed)
+}
