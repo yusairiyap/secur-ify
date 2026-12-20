@@ -103,6 +103,7 @@ class TabHolder(
     /** The page's own host and whether the filter lists let it through whole, for ad blocking. */
     @Volatile private var pageHost = ""
     @Volatile private var pageAllowed = false
+    @Volatile private var siteExcluded = false
 
     /** The last tap on the page: when, and whether it was on a real link or button. */
     @Volatile private var tapAt = 0L
@@ -110,7 +111,21 @@ class TabHolder(
 
     private fun setPage(url: String) {
         pageHost = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: ""
-        pageAllowed = com.zr.securify.net.AdFilter.pageAllowed(url)
+        siteExcluded = excluded(pageHost)
+        pageAllowed = siteExcluded || com.zr.securify.net.AdFilter.pageAllowed(url)
+    }
+
+    /** True for a site you turned ad blocking off for, or a page on it. */
+    private fun excluded(host: String): Boolean {
+        val list = Prefs.adAllow
+        if (list.isEmpty() || host.isEmpty()) return false
+        var h = host.removePrefix("www.")
+        while (true) {
+            if (h in list) return true
+            val dot = h.indexOf('.')
+            if (dot < 0 || h.indexOf('.', dot + 1) < 0) return false
+            h = h.substring(dot + 1)
+        }
     }
 
     /** Media addresses this page loaded, newest first. */
@@ -758,7 +773,7 @@ class TabHolder(
                 val u = request.url.toString()
                 if (u.startsWith("http")) noteMedia(u)
             }
-            if (!request.isForMainFrame && (Blocklist.isBlocked(request.url.host) ||
+            if (!request.isForMainFrame && ((!siteExcluded && Blocklist.isBlocked(request.url.host)) ||
                     (Blocklist.enabled && !pageAllowed && com.zr.securify.net.AdFilter.shouldBlock(request.url.toString(), pageHost, kindOf(request))))
             ) {
                 blockedOnPage++

@@ -1,6 +1,8 @@
 package com.zr.securify.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GppGood
+import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -46,6 +48,7 @@ object MenuItems {
         MenuDef("desktop", Icons.Outlined.DesktopWindows, "Desktop site"),
         MenuDef("zoom", Icons.Rounded.ZoomIn, "Zoom", "When a page is open"),
         MenuDef("identity", Icons.Rounded.CleaningServices, "Clear site data", "New identity in secure tabs"),
+        MenuDef("adblock", Icons.Rounded.GppGood, "Ad blocker", "On or off for this site"),
         MenuDef("addHome", Icons.Rounded.AddToHomeScreen, "Add to home", "When a page is open"),
         MenuDef("print", Icons.Outlined.Print, "Print or PDF", "When a page is open"),
         MenuDef("layouts", Icons.Outlined.DashboardCustomize, "Pane layouts"),
@@ -107,6 +110,11 @@ object MenuItems {
                     model.newIdentity()
                     app.ui.toast("New Tor circuits for new connections")
                 } else off()
+                "adblock" -> when {
+                    !hasPage -> off("When a page is open")
+                    app.adBlockedOn(tab.url) -> e(label = "Ad blocker on", active = true) { app.toggleAdBlock(tab) }
+                    else -> e(icon = Icons.Outlined.GppBad, label = "Ad blocker off") { app.toggleAdBlock(tab) }
+                }
                 "bookmarks" -> e { app.openLibrary(tab, 0) }
                 "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
                 "downloads" -> e { app.openDownloads() }

@@ -26,6 +26,8 @@ object Prefs {
     @Volatile var videoButton = true
     @Volatile var videoButtonFullscreen = false
     @Volatile var videoControls = false
+    /** Sites where ad and tracker blocking is off, by host. */
+    @Volatile var adAllow: Set<String> = emptySet()
     @Volatile var videoPeek = false
     @Volatile var protectAllTabs = false
     @Volatile var strictPopups = true
@@ -55,6 +57,7 @@ object Prefs {
         (map["videoButton"] as? Boolean)?.let { videoButton = it }
         (map["videoButtonFullscreen"] as? Boolean)?.let { videoButtonFullscreen = it }
         (map["videoControls"] as? Boolean)?.let { videoControls = it }
+        (map["adAllow"] as? List<*>)?.let { l -> adAllow = l.mapNotNull { it as? String }.toSet() }
         (map["videoPeek"] as? Boolean)?.let { videoPeek = it }
         (map["protectAllTabs"] as? Boolean)?.let { protectAllTabs = it }
         (map["strictPopups"] as? Boolean)?.let { strictPopups = it }

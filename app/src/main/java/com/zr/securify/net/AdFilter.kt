@@ -7,7 +7,7 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Ad and tracker blocking with the same filter lists Brave uses by default
+ * Ad and tracker blocking with the common public filter lists
  * (EasyList, EasyPrivacy and uBlock Origin's filters), read the way their
  * engines read them:
  *
@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong
  *   against the few rules that could match it.
  * - Hiding rules (`##selector`): the ones for a site are sent to its pages;
  *   general ones are sent only when the page has the class or id they name,
- *   like Brave's cosmetic filtering.
+ *   which keeps the hiding rules sent to a page small.
  * - `$popup` rules decide which new windows a page may open.
  *
  * Rule kinds the app can't apply (regex rules, scripts, redirects, header

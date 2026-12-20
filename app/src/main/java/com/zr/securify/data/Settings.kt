@@ -103,6 +103,8 @@ class Settings(private val sp: SavedPrefs) {
     /** The video download button also shows while a video fills the screen. */
     var videoButtonFullscreen by mutableStateOf<Boolean>(false)
     var videoControls by mutableStateOf<Boolean>(false)
+    /** Sites where ad and tracker blocking is turned off. */
+    var adAllowSites by mutableStateOf<List<String>>(emptyList())
     /** Columns picked by pinching, per panel. */
     var gridCols by mutableStateOf<Map<String, Int>>(emptyMap())
     var pickerSizes by mutableStateOf<Boolean>(false)
@@ -156,6 +158,7 @@ class Settings(private val sp: SavedPrefs) {
             "videoButton" to videoButton,
             "videoButtonFullscreen" to videoButtonFullscreen,
             "videoControls" to videoControls,
+            "adAllow" to adAllowSites,
             "videoPeek" to videoPeek,
             "protectAllTabs" to protectAllTabs,
             "strictPopups" to strictPopups,
@@ -283,6 +286,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("floatMenuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); floatMenuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("videoButtonFullscreen")?.let { videoButtonFullscreen = it }
         sp.getBool("videoControls")?.let { videoControls = it }
+        sp.getStringList("adAllowSites")?.let { adAllowSites = it }
         sp.getString("gridCols")?.let { raw -> runCatching { val o = JSONObject(raw); gridCols = o.keys().asSequence().associateWith { o.optInt(it) } } }
         sp.getBool("pickerSizes")?.let { pickerSizes = it }
         sp.getBool("videoPeek")?.let { videoPeek = it }
@@ -380,6 +384,7 @@ class Settings(private val sp: SavedPrefs) {
             putString("floatMenuLabels", JSONObject(floatMenuLabels).toString())
             putBool("videoButtonFullscreen", videoButtonFullscreen)
             putBool("videoControls", videoControls)
+            putStringList("adAllowSites", adAllowSites)
             putString("gridCols", JSONObject(gridCols).toString())
             putBool("pickerSizes", pickerSizes)
             putBool("videoPeek", videoPeek)

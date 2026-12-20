@@ -646,7 +646,7 @@ object VideoScript {
     """.trimIndent()
 
     /**
-     * Ad hiding, like Brave's: asks the app for the site's hiding rules, then
+     * Ad hiding: asks the app for the site's hiding rules, then
      * for the general ones matching the classes and ids the page uses, as
      * they appear. Also tells the app whether a tap was on a real link or
      * button, so pop-ups opened by tapping plain page content can be stopped.

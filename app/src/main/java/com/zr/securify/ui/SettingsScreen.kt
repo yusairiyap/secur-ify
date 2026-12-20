@@ -34,6 +34,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Folder
@@ -172,11 +175,12 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String {
                 if (s.usesTor && b.torReady) " · Tor connected" else ""
         }
         SettingsPage.SECURITY -> listOfNotNull(
-            if (s.blockTrackers) "Trackers blocked" else null,
+            if (s.blockTrackers) "Ads and trackers blocked" else "Ads allowed",
+            if (s.blockPopups) "pop-ups blocked" else null,
             if (s.spoofLocationSecure) "secure tabs appear in ${s.locationName}" else "real location",
         ).joinToString(" · ")
         SettingsPage.PAGES -> listOfNotNull(
-            if (s.blockPopups) "Pop-ups blocked" else null,
+            if (s.videoControls) "Secur-ify video controls" else null,
             if (!s.javaScript) "JavaScript off" else null,
             "text ${s.textZoom}%",
         ).joinToString(" · ")
@@ -284,9 +288,16 @@ private fun SettingsList(selected: Any?, onOpen: (Any) -> Unit) {
                     Text("secur-ify", style = MaterialTheme.typography.titleLarge, color = cs.onPrimaryContainer)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "About the app, what it does for you and its limits",
+                        "A private browser that forgets on purpose",
                         style = MaterialTheme.typography.bodyMedium,
                         color = cs.onPrimaryContainer.copy(alpha = 0.8f),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Build ${com.zr.securify.BuildConfig.BUILD_NUMBER}",
+                        Modifier.clip(RoundedCornerShape(10.dp)).background(cs.onPrimaryContainer.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall, color = cs.onPrimaryContainer,
                     )
                 }
                 if (!side) Icon(Icons.Rounded.ChevronRight, null, tint = cs.onPrimaryContainer)
@@ -526,12 +537,24 @@ private fun PageGroups(page: SettingsPage) {
             }
         }
         SettingsPage.SECURITY -> {
-            SettingsGroup("All tabs") {
-                SwitchRow(Icons.Rounded.Block, "Block trackers and ads", "Filter lists Brave uses (EasyList, EasyPrivacy, uBlock filters) plus tracker sites. Hides ad boxes too", s.blockTrackers) { v ->
-                    network { blockTrackers = v }
+            SettingsGroup("Ads and trackers") {
+                SwitchRow(
+                    Icons.Rounded.Block, "Block ads and trackers",
+                    "EasyList, EasyPrivacy and uBlock filter lists, plus known tracker sites. Hides ad boxes on pages too", s.blockTrackers,
+                ) { v -> network { blockTrackers = v } }
+                if (s.blockTrackers) {
+                    AdFilterRow()
+                    AdAllowRow()
                 }
-                if (s.blockTrackers) AdFilterRow()
-                BlocklistRow()
+                SwitchRow(Icons.Outlined.WebAssetOff, "Block pop-ups", "Windows a page opens on its own, and known pop-up ads", s.blockPopups) { v -> prefs { blockPopups = v } }
+                if (s.blockPopups) {
+                    SwitchRow(
+                        Icons.Rounded.TouchApp, "Stop pop-ups from page taps",
+                        "Tapping plain page content can't open another site in a new tab. Links and buttons still can", s.strictPopups,
+                    ) { v -> prefs { strictPopups = v } }
+                }
+            }
+            SettingsGroup("Privacy in every tab") {
                 SwitchRow(Icons.Outlined.Cookie, "Block third-party cookies", null, s.blockThirdPartyCookies) { v ->
                     prefs { blockThirdPartyCookies = v }
                 }
@@ -542,13 +565,8 @@ private fun PageGroups(page: SettingsPage) {
                     prefs { fingerprintAllTabs = v }
                 }
             }
-            SettingsGroup("Secure tabs only") {
+            SettingsGroup("Secure tabs") {
                 SwitchRow(Icons.Outlined.Shield, "New tabs start in secure mode", null, s.newTabsSecure) { v -> s.update { newTabsSecure = v } }
-                SwitchRow(
-                    Icons.Rounded.Shield, "Secure protection in normal tabs too",
-                    "Normal tabs also get the protections below, no Safe Browsing lookups, blocked third-party cookies and no camera, mic or real location. They keep their history, logins and site data, and use their own network. Applies to new tabs",
-                    s.protectAllTabs,
-                ) { v -> prefs { protectAllTabs = v } }
                 SwitchRow(
                     Icons.Outlined.VideocamOff, "Turn off WebRTC",
                     "Stops video-call tech from revealing your real IP. Video calls won't work.", s.blockWebRtcSecure,
@@ -564,61 +582,70 @@ private fun PageGroups(page: SettingsPage) {
                     )
                 }
                 SwitchRow(Icons.Outlined.Https, "HTTPS only", "Upgrades plain http links", s.httpsOnlySecure) { v -> prefs { httpsOnlySecure = v } }
+                SwitchRow(
+                    Icons.Rounded.Shield, "Use these in normal tabs too",
+                    "Normal tabs also skip Safe Browsing lookups, block third-party cookies, turn off WebRTC, use the fake location and HTTPS only. They still keep their history, logins and site data. Applies to new tabs",
+                    s.protectAllTabs,
+                ) { v -> prefs { protectAllTabs = v } }
+            }
+            SettingsGroup("Extra blocking") {
+                BlocklistRow()
             }
         }
-        SettingsPage.PAGES -> SettingsGroup {
-            SwitchRow(Icons.Outlined.WebAssetOff, "Block pop-ups", "Windows a page opens on its own, and known pop-up ads", s.blockPopups) { v -> prefs { blockPopups = v } }
-            if (s.blockPopups) {
-                SwitchRow(
-                    Icons.Rounded.TouchApp, "Stop pop-ups from page taps",
-                    "Tapping plain page content can't open another site in a new tab. Links and buttons still can", s.strictPopups,
-                ) { v -> prefs { strictPopups = v } }
+        SettingsPage.PAGES -> {
+            SettingsGroup("Browsing") {
+                SwitchRow(Icons.Rounded.Refresh, "Pull down to refresh", "Pull down at the top of a page to reload it", s.pullToRefresh) { v ->
+                    prefs { pullToRefresh = v }
+                }
+                SwitchRow(Icons.Outlined.ZoomIn, "Force zoom", "Pinch to zoom on pages that block it", s.forceZoom) { v -> prefs { forceZoom = v } }
+                SwitchRow(Icons.Outlined.ErrorOutline, "Show page load errors", "A message when a page can't be reached", s.showNetErrors) { v ->
+                    prefs { showNetErrors = v }
+                }
+                SwitchRow(Icons.Rounded.Javascript, "JavaScript", "Most sites need it. Applies to new tabs.", s.javaScript) { v -> prefs { javaScript = v } }
             }
-            SwitchRow(
-                Icons.Rounded.SmartDisplay, "Secur-ify controls on web videos",
-                "Covers a site's own player: tap the middle to play or pause, double tap a side to skip 10 seconds, plus seek bar, mute, snap picture and download. Applies when a page loads",
-                s.videoControls,
-            ) { v -> prefs { videoControls = v } }
-            if (s.videoControls) {
-                SwitchRow(
-                    Icons.Rounded.Movie, "Seek preview on web videos",
-                    "Shows a frame above the seek bar while you drag. Loads extra video data, and works only on plain video files", s.videoPeek,
-                ) { v -> prefs { videoPeek = v } }
-            }
-            SwitchRow(Icons.Rounded.Refresh, "Pull down to refresh", "Pull down at the top of a page to reload it", s.pullToRefresh) { v ->
-                prefs { pullToRefresh = v }
-            }
-            SwitchRow(Icons.Rounded.Javascript, "JavaScript", "Most sites need it. Applies to new tabs.", s.javaScript) { v -> prefs { javaScript = v } }
-            SwitchRow(Icons.Outlined.DarkMode, "Darken pages in dark mode", "Applies to new tabs", s.darkPages) { v -> prefs { darkPages = v } }
-            SwitchRow(Icons.Outlined.ZoomIn, "Force zoom", "Pinch to zoom on pages that block it", s.forceZoom) { v -> prefs { forceZoom = v } }
-            SwitchRow(Icons.Outlined.ErrorOutline, "Show page load errors", "A message when a page can't be reached", s.showNetErrors) { v ->
-                prefs { showNetErrors = v }
-            }
-            SwitchRow(Icons.Outlined.PhotoSizeSelectLarge, "Make uploaded pictures smaller", "Pictures you pick are saved at ${s.uploadQuality}% quality first", s.shrinkUploads) { v ->
-                prefs { shrinkUploads = v }
-            }
-            SwitchRow(
-                Icons.Outlined.PhotoSizeSelectLarge, "File sizes on picker tiles",
-                "Shows each picture's size on its tile when a page asks for a photo", s.pickerSizes,
-            ) { v -> s.update { pickerSizes = v } }
-            if (s.shrinkUploads) {
-                SettingRow(null, "Picture quality ${s.uploadQuality}%", below = {
+            SettingsGroup("Display") {
+                SwitchRow(Icons.Outlined.DarkMode, "Darken pages in dark mode", "Applies to new tabs", s.darkPages) { v -> prefs { darkPages = v } }
+                SettingRow(Icons.Rounded.FormatSize, "Text size ${s.textZoom}%", below = {
                     Slider(
-                        value = s.uploadQuality.toFloat(),
-                        onValueChange = { v -> prefs { uploadQuality = v.toInt() } },
-                        valueRange = 30f..95f,
-                        steps = 12,
+                        value = s.textZoom.toFloat(),
+                        onValueChange = { v -> prefs { textZoom = v.toInt() } },
+                        valueRange = 50f..200f,
+                        steps = 14,
                     )
                 })
             }
-            SettingRow(Icons.Rounded.FormatSize, "Text size ${s.textZoom}%", below = {
-                Slider(
-                    value = s.textZoom.toFloat(),
-                    onValueChange = { v -> prefs { textZoom = v.toInt() } },
-                    valueRange = 50f..200f,
-                    steps = 14,
-                )
-            })
+            SettingsGroup("Videos on pages") {
+                SwitchRow(
+                    Icons.Rounded.SmartDisplay, "Secur-ify controls on web videos",
+                    "Covers a site's own player: tap the middle to play or pause, double tap a side to skip 10 seconds, plus seek bar, mute, snap picture and download. Applies when a page loads",
+                    s.videoControls,
+                ) { v -> prefs { videoControls = v } }
+                if (s.videoControls) {
+                    SwitchRow(
+                        Icons.Rounded.Movie, "Seek preview on web videos",
+                        "Shows frames on the seek bar and while you drag. Loads extra video data, and works only on plain video files", s.videoPeek,
+                    ) { v -> prefs { videoPeek = v } }
+                }
+            }
+            SettingsGroup("Uploading pictures") {
+                SwitchRow(Icons.Outlined.PhotoSizeSelectLarge, "Offer smaller uploads", "The picker offers Add smaller, saved again at ${s.uploadQuality}% quality", s.shrinkUploads) { v ->
+                    prefs { shrinkUploads = v }
+                }
+                if (s.shrinkUploads) {
+                    SettingRow(null, "Picture quality ${s.uploadQuality}%", below = {
+                        Slider(
+                            value = s.uploadQuality.toFloat(),
+                            onValueChange = { v -> prefs { uploadQuality = v.toInt() } },
+                            valueRange = 30f..95f,
+                            steps = 12,
+                        )
+                    })
+                }
+                SwitchRow(
+                    Icons.Outlined.PhotoSizeSelectLarge, "File sizes on picker tiles",
+                    "Shows each picture's size on its tile when a page asks for a photo", s.pickerSizes,
+                ) { v -> s.update { pickerSizes = v } }
+            }
         }
         SettingsPage.LOOK -> SettingsGroup {
             SettingRow(Icons.Outlined.Palette, "Theme", below = {
@@ -932,13 +959,55 @@ private fun AdFilterRow() {
     )
 }
 
+/** Sites where ad and tracker blocking is off: see them, take one off, or add one. */
+@Composable
+private fun AdAllowRow() {
+    val app = LocalApp.current
+    val n = app.settings.adAllowSites.size
+    SettingRow(
+        Icons.Outlined.GppBad, "Sites without ad blocking",
+        if (n == 0) "None. Use the Ad blocker button in the menu to turn it off for a site" else if (n == 1) "1 site" else "$n sites",
+        onTap = { app.ui.launch { app.ui.sheet<Unit> { AdAllowSheet() } } },
+    )
+}
+
+@Composable
+private fun OverlayScope.AdAllowSheet() {
+    val app = LocalApp.current
+    val s = app.settings
+    val cs = MaterialTheme.colorScheme
+    fun save(list: List<String>) {
+        s.update { adAllowSites = list.distinct().sorted() }
+        app.model.applyPrefs()
+    }
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Text("Sites without ad blocking", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Ads, trackers and hiding rules are left alone on these sites and their subdomains. Reload a page to see the change.",
+            Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        for (site in s.adAllowSites) {
+            SettingRow(Icons.Outlined.Public, site, trailing = {
+                IconButton({ save(s.adAllowSites - site) }) { Icon(Icons.Outlined.DeleteOutline, "Remove $site") }
+            })
+        }
+        SheetRow(Icons.Rounded.Add, "Add a site") {
+            app.ui.launch {
+                val typed = app.ui.prompt("Site to leave alone", hint = "For example example.com")?.trim() ?: return@launch
+                val site = adSiteOf(if (typed.contains("://")) typed else "https://$typed")
+                if (site.isNotEmpty()) save(s.adAllowSites + site)
+            }
+        }
+    }
+}
+
 @Composable
 private fun BlocklistRow() {
     val app = LocalApp.current
     var busy by remember { mutableStateOf(false) }
     SettingRow(
-        Icons.Outlined.CloudDownload, "Download a bigger tracker list",
-        "For example the StevenBlack hosts list (free). Kept on your phone.",
+        Icons.Outlined.CloudDownload, "Extra tracker list (optional)",
+        "Most people don't need this: the filter lists above already cover known trackers. Adds a hosts list such as StevenBlack's, kept on your phone",
         onTap = if (busy) null else ({
             app.ui.launch {
                 val url = app.ui.prompt(

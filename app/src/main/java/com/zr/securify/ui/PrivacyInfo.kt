@@ -54,7 +54,7 @@ private val protections = listOf(
     Protection(
         Icons.Rounded.Fingerprint,
         "Fingerprint noise",
-        "Like Brave: canvas, WebGL and audio readings get tiny random changes that differ per site and per identity. " +
+        "Canvas, WebGL and audio readings get tiny random changes that differ per site and per identity. " +
             "The phone model is hidden, and the graphics card, CPU cores, memory, battery and media devices are hidden or made generic.",
         "Pages can still measure screen size, fonts and timing. Background workers and OffscreenCanvas aren't covered. " +
             "Your time zone is your real one.",
