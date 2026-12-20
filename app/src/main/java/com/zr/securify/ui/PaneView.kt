@@ -1,5 +1,9 @@
 package com.zr.securify.ui
 
+import kotlinx.coroutines.flow.first
+
+import androidx.compose.runtime.snapshotFlow
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -144,30 +148,64 @@ fun PaneView(paneId: String) {
 @Composable
 private fun OpeningTab(paneId: String, tab: BrowserTab) {
     val model = LocalApp.current.model
-    // A newly opened tab rises in over the tab it came from; switching tabs is instant.
-    AnimatedContent(
-        tab.id,
-        transitionSpec = {
-            if (model.justOpened == targetState) {
-                (androidx.compose.animation.slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 6 } +
-                    fadeIn(tween(220)) + scaleIn(tween(320, easing = FastOutSlowInEasing), 0.92f)) togetherWith
-                    (fadeOut(tween(260)) + androidx.compose.animation.scaleOut(tween(320), 0.96f))
-            } else {
-                // Switching tabs: the new page draws underneath while the old one stays on
-                // top for a moment, so there's never a blank white frame in between.
-                (androidx.compose.animation.EnterTransition.None togetherWith fadeOut(tween(90, delayMillis = 160)))
-                    .apply { targetContentZIndex = -1f }
-            }
-        },
-        label = "tab",
-    ) { id ->
-        val t = model.tabById(id) ?: return@AnimatedContent
-        PaneContent(paneId, t)
-    }
+    // Tabs on screen right now. When you switch, the new tab is put underneath the old
+    // one, and the old one only goes once the new page has actually drawn, so there's
+    // never a blank white frame. A newly opened tab rises in over the one it came from.
+    val shown = remember { androidx.compose.runtime.mutableStateListOf(tab.id) }
+    var visible by remember { mutableStateOf(tab.id) }
+    var cover by remember { mutableStateOf<String?>(null) }
+    var rising by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(tab.id) {
-        if (model.justOpened == tab.id) {
+        val old = visible.takeIf { it != tab.id }
+        val opened = model.justOpened == tab.id
+        shown.removeAll { it != old && it != tab.id }
+        if (old == null) {
+            if (tab.id !in shown) shown.add(tab.id)
+            return@LaunchedEffect
+        }
+        if (opened) {
+            rising = tab.id
+            cover = null
+            if (tab.id !in shown) shown.add(tab.id)
             kotlinx.coroutines.delay(400)
-            if (model.justOpened == tab.id) model.justOpened = null
+        } else {
+            cover = old
+            TabDraw.ready[tab.id] = false
+            if (tab.id !in shown) shown.add(tab.id)
+            if (tab.created && !tab.showHome) {
+                kotlinx.coroutines.withTimeoutOrNull(900) {
+                    snapshotFlow { TabDraw.ready[tab.id] == true }.first { it }
+                }
+                kotlinx.coroutines.delay(48)
+            }
+        }
+        visible = tab.id
+        cover = null
+        rising = null
+        shown.removeAll { it != tab.id }
+        if (model.justOpened == tab.id) model.justOpened = null
+    }
+    Box(Modifier.fillMaxSize()) {
+        for (id in shown) androidx.compose.runtime.key(id) {
+            val t = model.tabById(id)
+            if (t != null) {
+                val rise = remember { Animatable(if (rising == id) 0f else 1f) }
+                LaunchedEffect(rising == id) {
+                    if (rising == id) rise.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                }
+                Box(
+                    Modifier.fillMaxSize()
+                        .zIndex(if (id == cover) 1f else if (id == rising) 2f else 0f)
+                        .graphicsLayer {
+                            val v = rise.value
+                            alpha = v.coerceIn(0f, 1f)
+                            translationY = (1f - v) * size.height / 6f
+                            val sc = 0.92f + 0.08f * v
+                            scaleX = sc
+                            scaleY = sc
+                        },
+                ) { PaneContent(paneId, t) }
+            }
         }
     }
 }

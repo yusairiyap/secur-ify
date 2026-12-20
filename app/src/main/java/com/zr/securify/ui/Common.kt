@@ -183,6 +183,18 @@ private fun attachTab(host: BrowserHost, box: FrameLayout, tabId: String, tries:
     box.addView(tab.frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     tab.owner = box
     tab.attached()
+    // Tells the pane when the page has really drawn here, so the tab before it can go.
+    TabDraw.ready[tabId] = false
+    val wv = tab.webView
+    if (wv == null) TabDraw.ready[tabId] = true
+    else wv.postVisualStateCallback(System.nanoTime(), object : android.webkit.WebView.VisualStateCallback() {
+        override fun onComplete(requestId: Long) { TabDraw.ready[tabId] = true }
+    })
+}
+
+/** Whether each tab's page has drawn since it was last put on screen. */
+object TabDraw {
+    val ready = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
 }
 
 // ---- Dialog helpers -----------------------------------------------------------
