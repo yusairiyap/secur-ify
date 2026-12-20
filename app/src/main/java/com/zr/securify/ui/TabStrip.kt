@@ -154,7 +154,8 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             Modifier.fillMaxWidth().height(44.dp).background(tabStripBackground()).padding(start = 6.dp, top = 6.dp)
         },
     ) {
-        val buttons = 48.dp * 2
+        // In the window's title bar only + shows; All tabs is a swipe down on the address bar.
+        val buttons = if (caption != null) 48.dp else 48.dp * 2
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
         // The tabs take only the room they need, so the + sits right after the last one.
         val stripWidth by animateDpAsState(
@@ -189,7 +190,9 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     })
                 },
             )
-            IconButton(onClick = { app.openTabs(paneId) }, own) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+            if (caption == null) {
+                IconButton(onClick = { app.openTabs(paneId) }) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+            }
         }
     }
 }
