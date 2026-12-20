@@ -78,7 +78,7 @@ class LiveReorder {
         moved = false
         waitFrom = null
         moves = 0; outside = 0; overNone = 0; waited = 0; swaps = 0; lastOverNote = ""
-        startNote = "lift $id at ${at.short()} tile ${r.short()}
+        startNote = "lift $id at ${at.short()} tile ${r.short()}"
         dragging = id
         return true
     }
