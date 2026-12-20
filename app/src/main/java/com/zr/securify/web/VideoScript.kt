@@ -19,6 +19,102 @@ object VideoScript {
               navigator.requestMediaKeySystemAccess = function () { prot = true; return rk.apply(null, arguments); };
             }
           } catch (e) {}
+          // ---- Full screen inside a pane --------------------------------------------
+          // With split panes, a page's full screen fills only its own pane, so the
+          // panes beside it keep playing. The page asks as usual; we answer here.
+          var split = false, fake = null, fullStyle = null;
+          var EP = Element.prototype, DP = Document.prototype;
+          var origReq = EP.requestFullscreen, origWReq = EP.webkitRequestFullscreen;
+          var origExit = DP.exitFullscreen, origWExit = DP.webkitExitFullscreen;
+          function desc(n) { try { return Object.getOwnPropertyDescriptor(DP, n); } catch (e) { return null; } }
+          var dFs = desc('fullscreenElement'), dWFs = desc('webkitFullscreenElement'), dWIs = desc('webkitIsFullScreen'), dIs = desc('fullscreen');
+          function realFs() {
+            try { return (dFs && dFs.get && dFs.get.call(document)) || (dWFs && dWFs.get && dWFs.get.call(document)) || null; } catch (e) { return null; }
+          }
+          function fire(el) {
+            ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (n) {
+              try { document.dispatchEvent(new Event(n, { bubbles: true })); } catch (e) {}
+              try { if (el) el.dispatchEvent(new Event(n, { bubbles: true })); } catch (e) {}
+            });
+          }
+          function addFullStyle() {
+            if (fullStyle) return;
+            fullStyle = document.createElement('style');
+            fullStyle.textContent =
+              '[data-sf-full]{position:fixed!important;left:0!important;top:0!important;right:auto!important;bottom:auto!important;width:100vw!important;height:100vh!important;' +
+              'max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;' +
+              'border-radius:0!important;z-index:2147483646!important;background:#000!important;transform:none!important;box-sizing:border-box!important}' +
+              '[data-sf-full] video,video[data-sf-full]{object-fit:contain!important}[data-sf-full] video{width:100%!important;height:100%!important;max-height:none!important}' +
+              '[data-sf-anc]{transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;z-index:2147483646!important}' +
+              'html[data-sf-page],html[data-sf-page] body{overflow:hidden!important}';
+            (document.head || document.documentElement).appendChild(fullStyle);
+          }
+          function fakeOn(el, tell) {
+            if (!el || fake === el) return;
+            if (fake) fakeOff(false);
+            addFullStyle();
+            fake = el;
+            el.setAttribute('data-sf-full', '');
+            for (var a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) a.setAttribute('data-sf-anc', '');
+            document.documentElement.setAttribute('data-sf-page', '');
+            fire(el);
+            if (tell) post({ kind: 'paneFull', on: true, frame: window !== window.top });
+            setTimeout(function () { try { scan(); } catch (e) {} }, 50);
+          }
+          function fakeOff(tell) {
+            var el = fake;
+            if (!el) return;
+            fake = null;
+            el.removeAttribute('data-sf-full');
+            var marked = document.querySelectorAll('[data-sf-anc]');
+            for (var i = 0; i < marked.length; i++) marked[i].removeAttribute('data-sf-anc');
+            document.documentElement.removeAttribute('data-sf-page');
+            fire(el);
+            if (tell) post({ kind: 'paneFull', on: false });
+            setTimeout(function () { try { scan(); } catch (e) {} }, 50);
+          }
+          function wantsPane() { return split && !realFs(); }
+          EP.requestFullscreen = function () {
+            if (wantsPane()) { fakeOn(this, true); return Promise.resolve(); }
+            return origReq ? origReq.apply(this, arguments) : Promise.reject(new Error('no fullscreen'));
+          };
+          if (origWReq) EP.webkitRequestFullscreen = function () {
+            if (wantsPane()) { fakeOn(this, true); return; }
+            return origWReq.apply(this, arguments);
+          };
+          DP.exitFullscreen = function () {
+            if (fake) { fakeOff(true); return Promise.resolve(); }
+            return origExit ? origExit.apply(this, arguments) : Promise.resolve();
+          };
+          if (origWExit) DP.webkitExitFullscreen = function () {
+            if (fake) { fakeOff(true); return; }
+            return origWExit.apply(this, arguments);
+          };
+          try {
+            Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: function () { return fake || realFs(); } });
+            Object.defineProperty(document, 'webkitFullscreenElement', { configurable: true, get: function () { return fake || realFs(); } });
+            Object.defineProperty(document, 'webkitIsFullScreen', { configurable: true, get: function () { return !!(fake || realFs()); } });
+            Object.defineProperty(document, 'fullscreen', { configurable: true, get: function () { return !!(fake || realFs()); } });
+          } catch (e) {}
+          /** For a pane that follows another into full screen: its biggest video, or the frame that holds one. */
+          function pickTarget() {
+            var best = null, area = 0, i, r, a;
+            function seen(r) { return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)); }
+            var vs = document.querySelectorAll('video');
+            for (i = 0; i < vs.length; i++) { r = vs[i].getBoundingClientRect(); a = seen(r); if (r.width >= 120 && a > area) { area = a; best = vs[i]; } }
+            var fs = document.querySelectorAll('iframe');
+            for (i = 0; i < fs.length; i++) { r = fs[i].getBoundingClientRect(); a = seen(r) * 0.9; if (r.width >= 200 && r.height >= 120 && a > area) { area = a; best = fs[i]; } }
+            if (best && best.tagName === 'VIDEO') {
+              // The player box around the video, so its own buttons come along.
+              var vr = best.getBoundingClientRect(), p = best.parentElement, n = 0;
+              while (p && p !== document.body && n < 4) {
+                var pr = p.getBoundingClientRect();
+                if (pr.width > vr.width * 1.15 + 20 || pr.height > vr.height * 1.3 + 40) break;
+                best = p; p = p.parentElement; n++;
+              }
+            }
+            return best;
+          }
           function info(v) {
             var s = [];
             try {
@@ -488,7 +584,13 @@ object VideoScript {
             try {
               var o = JSON.parse(ev.data);
               if (o.snapDone !== undefined) { if (snapWait) { var f = snapWait; snapWait = null; f(!!o.snapDone); } return; }
-              on = !!o.on; button = !!o.button; full = !!o.full; ctl = !!o.ctl; peek = !!o.peek;
+              if (o.split !== undefined && o.on === undefined) { split = !!o.split; if (!split && fake) fakeOff(true); return; }
+              if (o.paneFull !== undefined) {
+                if (!o.paneFull) fakeOff(false);
+                else if (!fake && window === window.top) fakeOn(pickTarget(), false);
+                return;
+              }
+              on = !!o.on; button = !!o.button; full = !!o.full; ctl = !!o.ctl; peek = !!o.peek; split = !!o.split;
               if (ctl) addHideStyle();
               if ((on && button) || ctl) start();
             } catch (e) {}

@@ -65,6 +65,11 @@ fun BrowserScreen() {
     val ui = app.ui
 
     LaunchedEffect(Unit) { model.events.collect { app.onPageEvent(it) } }
+    // Pages keep full screen inside their pane while more than one pane is on screen.
+    LaunchedEffect(model.multiPane) {
+        model.native.send("splitPanes", mapOf("on" to model.multiPane))
+        if (!model.multiPane && model.paneFull) model.setPaneFull(false)
+    }
     TorWatcher()
     // Closing the only tab closes the app, with a fresh tab ready for next time.
     LaunchedEffect(Unit) { model.onBackgroundTab = { app.flights.launch(it) } }
@@ -126,15 +131,15 @@ fun BrowserScreen() {
     Box(
         Modifier
             .fillMaxSize()
-            .windowInsetsPadding(if (model.fullscreen) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            .windowInsetsPadding(if (model.immersive) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
                 }
-                if (bottomBarShown() && !model.fullscreen) BottomToolbar()
-                if (!model.fullscreen) NavigationBarSpace()
+                if (bottomBarShown() && !model.immersive) BottomToolbar()
+                if (!model.immersive) NavigationBarSpace()
             }
         }
         DragBadge()

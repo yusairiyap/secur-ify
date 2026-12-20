@@ -82,7 +82,7 @@ fun tabStripShown(): Boolean = isTablet() && LocalApp.current.settings.tabStrip 
 fun captionTabsShown(): Boolean {
     if (android.os.Build.VERSION.SDK_INT < 35) return false
     val app = LocalApp.current
-    if (app.model.multiPane || app.model.fullscreen) return false
+    if (app.model.multiPane || app.model.immersive) return false
     return WindowInsets.captionBar.getTop(androidx.compose.ui.platform.LocalDensity.current) > 0
 }
 

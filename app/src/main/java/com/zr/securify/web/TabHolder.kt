@@ -204,7 +204,12 @@ class TabHolder(
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, SCROLL_SCRIPT, setOf("*"))
                 // Videos: a download button on each one, and "Download video" when you hold one.
-                WebViewCompat.addWebMessageListener(wv, VIDEO_BRIDGE, setOf("*")) { _, message, _, _, reply ->
+                WebViewCompat.addWebMessageListener(wv, VIDEO_BRIDGE, setOf("*")) { _, message, _, isMain, reply ->
+                    if (message.data?.contains("\"hello\"") == true) {
+                        if (isMain) videoMain = reply
+                        videoReplies.add(reply)
+                        if (videoReplies.size > 24) videoReplies.removeAt(0)
+                    }
                     onVideoMessage(message.data, reply)
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, VideoScript.SCRIPT, setOf("*"))
@@ -599,6 +604,21 @@ class TabHolder(
         host.downloads.saveBytes(id, "$base %d-%02d.jpg".format(at / 60, at % 60), "image/jpeg", bytes)
     }
 
+    // The page scripts' answer lines: the main page's and every frame's.
+    private var videoMain: androidx.webkit.JavaScriptReplyProxy? = null
+    private val videoReplies = ArrayList<androidx.webkit.JavaScriptReplyProxy>()
+
+    /** Tells every frame of the page whether panes are split, so full screen stays inside the pane. */
+    fun tellSplit(on: Boolean) {
+        for (r in videoReplies.toList()) runCatching { r.postMessage("{\"split\":$on}") }
+    }
+
+    /** Puts the page's main video full screen in its pane, or takes every frame out of it. */
+    fun paneFull(on: Boolean) {
+        if (on) runCatching { videoMain?.postMessage("{\"paneFull\":true}") }
+        else for (r in videoReplies.toList()) runCatching { r.postMessage("{\"paneFull\":false}") }
+    }
+
     /** Saves a frame grabbed from a page's video as a JPEG in downloads. */
     private fun saveSnap(o: org.json.JSONObject) {
         val data = o.optString("data")
@@ -620,11 +640,12 @@ class TabHolder(
                 runCatching {
                     reply.postMessage(
                         "{\"on\":$on,\"button\":${on && Prefs.videoButton},\"full\":${Prefs.videoButtonFullscreen}," +
-                            "\"ctl\":${Prefs.videoControls},\"peek\":${Prefs.videoPeek}}",
+                            "\"ctl\":${Prefs.videoControls},\"peek\":${Prefs.videoPeek},\"split\":${host.splitPanes}}",
                     )
                 }
             }
             "snap" -> saveSnap(o)
+            "paneFull" -> host.emit(id, "paneFull", mapOf("on" to o.optBoolean("on"), "frame" to o.optBoolean("frame")))
             "snapScreen" -> snapScreen(o, reply)
             "snapFail" -> host.emit(id, "videoNote", mapOf(
                 "text" to if (o.optString("why") == "drm") "This video is protected, so its picture can't be saved"
@@ -679,6 +700,8 @@ class TabHolder(
             blockedOnPage = 0
             pageScrolled = false
             synchronized(media) { media.clear() }
+            videoReplies.clear()
+            videoMain = null
             setPage(url)
             host.emit(id, "pageStarted", mapOf("url" to url))
         }

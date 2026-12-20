@@ -70,6 +70,8 @@ class Library(private val sp: SavedPrefs) {
     val history = mutableStateListOf<SiteLink>()
     val shortcuts = mutableStateListOf<SiteLink>()
     var openTabs: List<String> = emptyList()
+    /** The panes, their sizes and which tab each showed, as JSON, for reopening the same layout. */
+    var openLayout: String = ""
         private set
 
     /** True when the last start never reached [markStarted] (it failed or hung). */
@@ -88,6 +90,7 @@ class Library(private val sp: SavedPrefs) {
         shortcuts.clear()
         shortcuts.addAll(if (sp.contains("shortcuts")) read("shortcuts") else defaults)
         openTabs = sp.getStringList("openTabs") ?: emptyList()
+        openLayout = sp.getString("openLayout") ?: ""
         lastStartUnfinished = sp.getBool("starting") ?: false
         sp.edit { putBool("starting", true) }
     }
@@ -308,6 +311,11 @@ class Library(private val sp: SavedPrefs) {
         if (i < 0) return
         shortcuts[i] = SiteLink(title, url, link.time, icon)
         write("shortcuts", shortcuts)
+    }
+
+    fun saveLayout(json: String) {
+        openLayout = json
+        sp.edit { putString("openLayout", json) }
     }
 
     fun saveOpenTabs(urls: List<String>) {

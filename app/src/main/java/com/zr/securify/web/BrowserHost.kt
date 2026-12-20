@@ -54,6 +54,8 @@ class BrowserHost(val activity: Activity) {
     private var pendingDeny: (() -> Unit)? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var fullscreenView: View? = null
+    /** More than one pane on screen: a page's full screen then stays inside its pane. */
+    @Volatile var splitPanes = false
     /** The page part showing full screen, if any. */
     val fullscreenShown: View? get() = fullscreenView
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
@@ -202,6 +204,23 @@ class BrowserHost(val activity: Activity) {
                 result.success(null)
             }
             "exitFullscreen" -> result.success(hideFullscreen())
+            "splitPanes" -> {
+                splitPanes = call.argument<Boolean>("on") == true
+                tabs.values.forEach { it.tellSplit(splitPanes) }
+                result.success(null)
+            }
+            "paneFull" -> { tab(call)?.paneFull(call.argument<Boolean>("on") == true); result.success(null) }
+            "immersive" -> {
+                val decor = activity.window.decorView
+                val ctl = WindowCompat.getInsetsController(activity.window, decor)
+                if (call.argument<Boolean>("on") == true) {
+                    ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    ctl.hide(WindowInsetsCompat.Type.systemBars())
+                } else if (fullscreenView == null) {
+                    ctl.show(WindowInsetsCompat.Type.systemBars())
+                }
+                result.success(null)
+            }
             "diagnosticsTake" -> result.success(com.zr.securify.Diag.take())
             "diagnosticsEnabled" -> {
                 com.zr.securify.Diag.enabled = call.arguments as? Boolean ?: true

@@ -132,7 +132,13 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
-    override fun onDestroy() {
+    override fun onStop() {
+        super.onStop()
+        // The app can be swiped away from here, so the pane layout is saved now.
+        app?.model?.saveLayoutNow()
+    }
+
+        override fun onDestroy() {
         app?.model?.dispose()
         host?.dispose()
         host = null

@@ -119,11 +119,13 @@ fun PaneView(paneId: String) {
             },
     ) {
         Column(Modifier.fillMaxSize()) {
-            if (tabStripShown()) TabStrip(paneId)
-            PaneToolbar(paneId, tab)
-            if (bookmarkBarShown() && !app.model.fullscreen) BookmarkBar(paneId, tab)
-            ProgressLine(tab)
-            if (tab.findOpen) FindBar(tab)
+            // In split full screen each pane is just its page.
+            val bars = !model.paneFull
+            if (bars && tabStripShown()) TabStrip(paneId)
+            if (bars) PaneToolbar(paneId, tab)
+            if (bars && bookmarkBarShown() && !app.model.fullscreen) BookmarkBar(paneId, tab)
+            if (bars) ProgressLine(tab)
+            if (bars && tab.findOpen) FindBar(tab)
             Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
         if (dropHere) {
