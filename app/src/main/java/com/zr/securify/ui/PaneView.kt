@@ -153,7 +153,10 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
                     fadeIn(tween(220)) + scaleIn(tween(320, easing = FastOutSlowInEasing), 0.92f)) togetherWith
                     (fadeOut(tween(260)) + androidx.compose.animation.scaleOut(tween(320), 0.96f))
             } else {
-                androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                // Switching tabs: the new page draws underneath while the old one stays on
+                // top for a moment, so there's never a blank white frame in between.
+                (androidx.compose.animation.EnterTransition.None togetherWith fadeOut(tween(90, delayMillis = 160)))
+                    .apply { targetContentZIndex = -1f }
             }
         },
         label = "tab",

@@ -125,17 +125,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                     }
                 },
                 onDrop = { id ->
-                    if (hideZone.contains(rootPointer)) {
-                        setHidden(id, true)
-                        com.zr.securify.Diag.drag("menu hid $id", grid.startNote)
-                        false
-                    } else {
-                        com.zr.securify.Diag.drag(
-                            "menu drop: ${grid.moves} moves",
-                            "${grid.startNote} | now at ${visibleOrder().indexOf(id)} | order ${visibleOrder().joinToString(" ") { it.takeLast(10) }}",
-                        )
-                        true
-                    }
+                    if (hideZone.contains(rootPointer)) { setHidden(id, true); false } else true
                 },
             ) { id ->
                 val d = shown.firstOrNull { it.id == id } ?: return@SlotGrid

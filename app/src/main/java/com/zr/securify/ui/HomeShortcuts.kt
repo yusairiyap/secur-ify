@@ -210,10 +210,6 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                         moved < 14f * density && drag.grid.moves == 0 -> { drag.clear(); app.showShortcutOptions(link) }
                         else -> {
                             val now = app.library.shortcuts.indexOfFirst { it.url == id }
-                            com.zr.securify.Diag.drag(
-                                "shortcut drop: ${drag.grid.moves} moves",
-                                "${drag.grid.startNote} | now at $now | order ${app.library.shortcuts.joinToString(" ") { it.title.takeLast(10) }}",
-                            )
                             scope.launch { drag.glideTo(now) }
                         }
                     }

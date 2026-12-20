@@ -256,6 +256,7 @@ fun OverlayScope.DownloadsSheet() {
     val picked = remember { mutableStateListOf<String>() }
     val folded = remember { mutableStateMapOf<String, Boolean>() }
     val selecting = picked.isNotEmpty()
+    var deleting by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     LaunchedEffect(Unit) {
         val list = runCatching { model.native.call("downloads") as? List<*> }.getOrNull()
@@ -284,8 +285,15 @@ fun OverlayScope.DownloadsSheet() {
         if (ids.isEmpty()) return@launch
         val phone = app.ui.dialog<Boolean> { DeleteDialog(ids.size, s.downloadDeletePhone) } ?: return@launch
         s.update { downloadDeletePhone = phone }
-        for (id in ids) act("downloadDelete", id, mapOf("phone" to phone))
-        picked.removeAll(ids)
+        picked.clear()
+        // Each file leaves the list as it goes, with a bar showing how far along it is.
+        deleting = 0 to ids.size
+        ids.forEachIndexed { i, id ->
+            act("downloadDelete", id, mapOf("phone" to phone))
+            deleting = (i + 1) to ids.size
+        }
+        kotlinx.coroutines.delay(250)
+        deleting = null
         app.ui.toast(if (ids.size == 1) "Deleted 1 download" else "Deleted ${ids.size} downloads")
     }
 
@@ -363,14 +371,30 @@ fun OverlayScope.DownloadsSheet() {
                         val all = shown.map { it.id }
                         if (picked.containsAll(all)) picked.clear() else { picked.clear(); picked.addAll(all) }
                     }) { Icon(Icons.Rounded.SelectAll, "Pick all") }
-                    IconButton({ askDelete(picked.toList()) }) { Icon(Icons.Outlined.DeleteOutline, "Delete picked", tint = cs.error) }
+                    IconButton({ askDelete(picked.toList()) }, enabled = deleting == null) { Icon(Icons.Outlined.DeleteOutline, "Delete picked", tint = cs.error) }
                     IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
                 } else if (finished.isNotEmpty()) {
-                    IconButton({ askDelete(finished.map { it.id }) }) { Icon(Icons.Rounded.DeleteSweep, "Clear all downloads") }
+                    IconButton({ askDelete(finished.map { it.id }) }, enabled = deleting == null) { Icon(Icons.Rounded.DeleteSweep, "Clear all downloads") }
                     IconButton({ pickSort(sort) }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
                     IconButton({ s.update { downloadGrid = !downloadGrid } }) {
                         Icon(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Show as list" else "Show as grid")
                     }
+                }
+            }
+        }
+        deleting?.let { (done, all) ->
+            item(key = "deleting", span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.animateItem().fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+                    Text(
+                        if (done < all) "Deleting $done of $all" else "Deleted $all",
+                        style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val p by animateFloatAsState(if (all > 0) done / all.toFloat() else 1f, tween(200), label = "del")
+                    androidx.compose.material3.LinearProgressIndicator(
+                        { p }, Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                        color = cs.error, trackColor = cs.error.copy(alpha = 0.15f), gapSize = 0.dp, drawStopIndicator = {},
+                    )
                 }
             }
         }

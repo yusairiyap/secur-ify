@@ -88,6 +88,14 @@ class Downloads(private val host: BrowserHost) {
     private val thumbs = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val dir = File(host.activity.filesDir, "downloads").apply { mkdirs() }
+    private val notifier = DownloadNotifier(host.activity) { what, id ->
+        when (what) {
+            "pause" -> pause(id)
+            "resume" -> resume(id)
+            "retry" -> retry(id)
+            "cancel" -> cancel(id)
+        }
+    }
 
     init {
         // Files from earlier runs.
@@ -103,6 +111,7 @@ class Downloads(private val host: BrowserHost) {
     fun list(): List<Map<String, Any?>> = items.values.sortedByDescending { it.file.lastModified() }.map { it.toMap() }
 
     fun start(tabId: String, url: String, userAgent: String?, disposition: String?, mime: String?, length: Long, cookie: String?) {
+        notifier.askPermission()
         if (url.startsWith("blob:")) {
             host.emit(tabId, "downloadFailed", mapOf("reason" to "blob"))
             return
@@ -435,7 +444,14 @@ class Downloads(private val host: BrowserHost) {
 
     private fun emit(item: Item) {
         val data = item.toMap()
-        main.post { host.emitGlobal("download", data) }
+        val open = if (item.status == "done") runCatching {
+            Intent(Intent.ACTION_VIEW).setDataAndType(uriOf(item), item.mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }.getOrNull() else null
+        main.post {
+            host.emitGlobal("download", data)
+            notifier.show(item.id, item.file.name, item.status, item.received, item.total, item.speed, item.resumable, open)
+        }
     }
 
     private fun uniqueFile(name: String): File {
@@ -549,6 +565,7 @@ class Downloads(private val host: BrowserHost) {
     fun delete(id: String, phone: Boolean = false) {
         val item = items.remove(id) ?: return
         item.cancelled = true
+        main.post { notifier.cancel(id) }
         if (phone) deleteFromPhone(item.file.name)
         item.file.delete()
         File(item.file.path + ".part").delete()
@@ -560,6 +577,8 @@ class Downloads(private val host: BrowserHost) {
         if (item.status == "paused" || item.status == "failed") {
             File(item.file.path + ".part").delete()
             items.remove(id)
+            item.status = "cancelled"
+            emit(item)
         }
     }
 
