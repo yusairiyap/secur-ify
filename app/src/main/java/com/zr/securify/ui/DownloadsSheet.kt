@@ -380,9 +380,10 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         return
     }
 
+    val pinch = rememberPinchGrid("downloads", !grid, 150.dp, onList = { l -> s.update { downloadGrid = !l } })
     LazyVerticalGrid(
-        if (grid) GridCells.Adaptive(150.dp) else GridCells.Fixed(1),
-        Modifier.fillMaxWidth().fillMaxHeight(0.9f),
+        pinch.cells(150.dp),
+        Modifier.fillMaxWidth().fillMaxHeight(0.9f).pinchGrid(pinch),
         state = gridState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

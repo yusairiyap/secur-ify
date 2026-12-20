@@ -102,6 +102,11 @@ class Settings(private val sp: SavedPrefs) {
     var floatMenuLabels by mutableStateOf<Map<String, String>>(emptyMap())
     /** The video download button also shows while a video fills the screen. */
     var videoButtonFullscreen by mutableStateOf<Boolean>(false)
+    var videoControls by mutableStateOf<Boolean>(false)
+    /** Columns picked by pinching, per panel. */
+    var gridCols by mutableStateOf<Map<String, Int>>(emptyMap())
+    var pickerSizes by mutableStateOf<Boolean>(false)
+    var videoPeek by mutableStateOf<Boolean>(false)
     /** Normal tabs get every secure-tab protection too, but keep their history, logins and storage. */
     var protectAllTabs by mutableStateOf<Boolean>(false)
     /** Stops new windows that open when you tap plain page content and go to another site. */
@@ -150,6 +155,8 @@ class Settings(private val sp: SavedPrefs) {
             "videoDownload" to videoDownload,
             "videoButton" to videoButton,
             "videoButtonFullscreen" to videoButtonFullscreen,
+            "videoControls" to videoControls,
+            "videoPeek" to videoPeek,
             "protectAllTabs" to protectAllTabs,
             "strictPopups" to strictPopups,
         )
@@ -270,6 +277,10 @@ class Settings(private val sp: SavedPrefs) {
         sp.getStringList("floatMenuHidden")?.let { floatMenuHidden = it.toSet() }
         sp.getString("floatMenuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); floatMenuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("videoButtonFullscreen")?.let { videoButtonFullscreen = it }
+        sp.getBool("videoControls")?.let { videoControls = it }
+        sp.getString("gridCols")?.let { raw -> runCatching { val o = JSONObject(raw); gridCols = o.keys().asSequence().associateWith { o.optInt(it) } } }
+        sp.getBool("pickerSizes")?.let { pickerSizes = it }
+        sp.getBool("videoPeek")?.let { videoPeek = it }
         sp.getBool("protectAllTabs")?.let { protectAllTabs = it }
         sp.getBool("strictPopups")?.let { strictPopups = it }
         sp.getBool("bookmarkLastFolder")?.let { bookmarkLastFolder = it }
@@ -362,6 +373,10 @@ class Settings(private val sp: SavedPrefs) {
             putStringList("floatMenuHidden", floatMenuHidden.toList())
             putString("floatMenuLabels", JSONObject(floatMenuLabels).toString())
             putBool("videoButtonFullscreen", videoButtonFullscreen)
+            putBool("videoControls", videoControls)
+            putString("gridCols", JSONObject(gridCols).toString())
+            putBool("pickerSizes", pickerSizes)
+            putBool("videoPeek", videoPeek)
             putBool("protectAllTabs", protectAllTabs)
             putBool("strictPopups", strictPopups)
             putBool("bookmarkLastFolder", bookmarkLastFolder)

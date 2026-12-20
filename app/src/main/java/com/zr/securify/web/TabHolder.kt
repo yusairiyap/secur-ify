@@ -544,14 +544,36 @@ class TabHolder(
     }
 
     /** Messages from the page's video script: hello, a tap on the download button, or a hold on a video. */
+    /** Saves a frame grabbed from a page's video as a JPEG in downloads. */
+    private fun saveSnap(o: org.json.JSONObject) {
+        val data = o.optString("data")
+        val comma = data.indexOf(',')
+        if (!data.startsWith("data:image/") || comma < 0) return
+        val bytes = runCatching { android.util.Base64.decode(data.substring(comma + 1), android.util.Base64.DEFAULT) }.getOrNull() ?: return
+        val base = o.optString("title").replace(Regex("[\\/:*?\"<>|\n\r\t]"), " ").trim().take(60).ifBlank { "Video" }
+        val at = o.optDouble("t", 0.0).toLong()
+        val stamp = "%d-%02d".format(at / 60, at % 60)
+        host.downloads.saveBytes(id, "$base $stamp.jpg", "image/jpeg", bytes)
+    }
+
     private fun onVideoMessage(data: String?, reply: androidx.webkit.JavaScriptReplyProxy) {
         data ?: return
         val o = try { org.json.JSONObject(data) } catch (_: Exception) { return }
         when (o.optString("kind")) {
             "hello" -> {
                 val on = Prefs.videoDownload
-                runCatching { reply.postMessage("{\"on\":$on,\"button\":${on && Prefs.videoButton},\"full\":${Prefs.videoButtonFullscreen}}") }
+                runCatching {
+                    reply.postMessage(
+                        "{\"on\":$on,\"button\":${on && Prefs.videoButton},\"full\":${Prefs.videoButtonFullscreen}," +
+                            "\"ctl\":${Prefs.videoControls},\"peek\":${Prefs.videoPeek}}",
+                    )
+                }
             }
+            "snap" -> saveSnap(o)
+            "snapFail" -> host.emit(id, "videoNote", mapOf(
+                "text" to if (o.optString("why") == "drm") "This video is protected, so its picture can't be saved"
+                else "This site doesn't let pictures be taken from its video",
+            ))
             "tap" -> if (Prefs.videoDownload) host.emit(id, "videoTap", mapOf("info" to data) + touchPoint())
             "hold" -> if (Prefs.videoDownload) {
                 heldVideo = data

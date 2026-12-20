@@ -217,6 +217,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 video = e["video"] as? String,
             )
         }
+        "videoNote" -> (e["text"] as? String)?.let { ui.toast(it) }
         "popupBlocked" -> {
             val url = e["url"] as? String ?: ""
             val tab = model.tabById(e["tab"] as? String)

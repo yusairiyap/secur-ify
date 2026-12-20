@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Bookmarks
@@ -111,6 +113,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -571,6 +574,17 @@ private fun PageGroups(page: SettingsPage) {
                     "Tapping plain page content can't open another site in a new tab. Links and buttons still can", s.strictPopups,
                 ) { v -> prefs { strictPopups = v } }
             }
+            SwitchRow(
+                Icons.Rounded.SmartDisplay, "Secur-ify controls on web videos",
+                "Covers a site's own player: tap the middle to play or pause, double tap a side to skip 10 seconds, plus seek bar, mute, snap picture and download. Applies when a page loads",
+                s.videoControls,
+            ) { v -> prefs { videoControls = v } }
+            if (s.videoControls) {
+                SwitchRow(
+                    Icons.Rounded.Movie, "Seek preview on web videos",
+                    "Shows a frame above the seek bar while you drag. Loads extra video data, and works only on plain video files", s.videoPeek,
+                ) { v -> prefs { videoPeek = v } }
+            }
             SwitchRow(Icons.Rounded.Refresh, "Pull down to refresh", "Pull down at the top of a page to reload it", s.pullToRefresh) { v ->
                 prefs { pullToRefresh = v }
             }
@@ -583,6 +597,10 @@ private fun PageGroups(page: SettingsPage) {
             SwitchRow(Icons.Outlined.PhotoSizeSelectLarge, "Make uploaded pictures smaller", "Pictures you pick are saved at ${s.uploadQuality}% quality first", s.shrinkUploads) { v ->
                 prefs { shrinkUploads = v }
             }
+            SwitchRow(
+                Icons.Outlined.PhotoSizeSelectLarge, "File sizes on picker tiles",
+                "Shows each picture's size on its tile when a page asks for a photo", s.pickerSizes,
+            ) { v -> s.update { pickerSizes = v } }
             if (s.shrinkUploads) {
                 SettingRow(null, "Picture quality ${s.uploadQuality}%", below = {
                     Slider(

@@ -1,5 +1,9 @@
 package com.zr.securify.ui
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -93,7 +97,12 @@ class ViewerItem(
     val video: Boolean = false,
     /** What the player plays: a file path or a content:// address. */
     val media: String? = null,
+    /** Small facts shown under the name, like size and resolution. */
+    val chips: List<ViewerChip> = emptyList(),
 )
+
+/** One fact in the viewer's top bar. An accent chip stands out, like the size a picture uploads at. */
+class ViewerChip(val text: String, val icon: androidx.compose.ui.graphics.vector.ImageVector? = null, val accent: Boolean = false)
 
 /** One more thing the viewer's menu can do with the item on screen. */
 class ViewerAction(
@@ -236,6 +245,28 @@ fun OverlayScope.ImageViewer(
                                         remove(target)
                                     }
                                 }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) })
+                            }
+                        }
+                    }
+                }
+                if (item.chips.isNotEmpty()) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        Modifier.fillMaxWidth().padding(start = 52.dp, end = 12.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for (c in item.chips) {
+                            Row(
+                                Modifier.clip(RoundedCornerShape(12.dp))
+                                    .background(if (c.accent) MaterialTheme.colorScheme.primary.copy(alpha = 0.92f) else Color(0x66FFFFFF).copy(alpha = 0.22f))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (c.icon != null) {
+                                    Icon(c.icon, null, Modifier.size(14.dp), tint = if (c.accent) MaterialTheme.colorScheme.onPrimary else Color.White)
+                                    Spacer(Modifier.width(5.dp))
+                                }
+                                Text(c.text, color = if (c.accent) MaterialTheme.colorScheme.onPrimary else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     }

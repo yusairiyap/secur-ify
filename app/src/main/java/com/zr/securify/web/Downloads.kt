@@ -133,6 +133,28 @@ class Downloads(private val host: BrowserHost) {
         launch(item)
     }
 
+    /** Saves bytes the app already has, like a frame taken from a video, as a finished download. */
+    fun saveBytes(tabId: String, name: String, mime: String, bytes: ByteArray) {
+        notifier.askPermission()
+        val file = uniqueFile(name)
+        val item = Item(file.name, file, mime, "", bytes.size.toLong(), 0, "running")
+        item.source = host.tabs[tabId]?.currentUrl?.takeIf { it.startsWith("http") } ?: ""
+        items[item.id] = item
+        emit(item)
+        pool.execute {
+            try {
+                file.writeBytes(bytes)
+                item.received = item.total
+                item.status = "done"
+                item.phoneCopy = copyToPhone(item)
+            } catch (e: Exception) {
+                com.zr.securify.Diag.error("download", "Saving ${file.name} failed", e)
+                item.status = "failed"
+            }
+            emit(item)
+        }
+    }
+
     /**
      * Asks the server what [url] is (its content type) without fetching it,
      * through the same route as the tab. Answers on the main thread; null when

@@ -1,5 +1,11 @@
 package com.zr.securify.ui
 
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -240,13 +246,19 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
     val shown = if (album == DOWNLOADS) downloadItems else items
     fun preview(index: Int) = app.ui.launch {
         val list = shown.toList()
+        val shrink = app.settings.shrinkUploads
+        val quality = app.settings.uploadQuality
         val picked = app.showViewer(
             list.map { d ->
                 val uri = d["uri"] as? String
+                val chips = pickerChips(d, if (uri != null && shrink) quality else null)
                 if (uri != null) ViewerItem(keyOf(d), d["name"] as? String ?: "", load = {
                     native.call("mediaThumb", mapOf("uri" to uri, "size" to 2048)) as? ByteArray
-                }, video = d["video"] == true)
-                else ViewerItem(keyOf(d), d["name"] as? String ?: "", path = d["path"] as? String, video = (d["mime"] as? String ?: "").startsWith("video/"))
+                }, video = d["video"] == true, chips = chips)
+                else ViewerItem(
+                    keyOf(d), d["name"] as? String ?: "", path = d["path"] as? String,
+                    video = (d["mime"] as? String ?: "").startsWith("video/"), chips = chips,
+                )
             },
             index,
             pickLabel = if (req.multiple) "Select or unselect" else "Use this one",
@@ -259,12 +271,31 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
         else -> if (req.multiple) "Choose photos" else "Choose a photo"
     }
 
-    // Slide down to close: from the title bar, or by pulling down past the top of the pictures.
+    // Opens at the height of the downloads panel. Drag it up for the full screen, or down to close.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val screenH = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val restTop = screenH * 0.1f
+    var expanded by remember { mutableStateOf(false) }
     var pull by androidx.compose.runtime.mutableFloatStateOf(0f)
-    val closeAt = with(androidx.compose.ui.platform.LocalDensity.current) { 140.dp.toPx() }
+    val closeAt = with(density) { 140.dp.toPx() }
     fun release(velocity: Float) {
-        if (pull > closeAt || (pull > 0f && velocity > 2500f)) close()
-        else scope.launch { androidx.compose.animation.core.animate(pull, 0f) { v, _ -> pull = v } }
+        when {
+            !expanded && (pull < -restTop / 3f || (pull < 0f && velocity < -2000f)) -> {
+                val from = pull
+                expanded = true
+                // The panel's resting place moved up, so the same spot on screen is now a smaller pull.
+                pull = from + restTop
+                scope.launch { androidx.compose.animation.core.animate(pull, 0f) { v, _ -> pull = v } }
+            }
+            expanded && (pull > closeAt / 2f || (pull > 0f && velocity > 2000f)) -> {
+                val from = pull
+                expanded = false
+                pull = from - restTop
+                scope.launch { androidx.compose.animation.core.animate(pull, 0f) { v, _ -> pull = v } }
+            }
+            !expanded && (pull > closeAt || (pull > 0f && velocity > 2500f)) -> close()
+            else -> scope.launch { androidx.compose.animation.core.animate(pull, 0f) { v, _ -> pull = v } }
+        }
     }
     val pullDown = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
@@ -273,6 +304,14 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
                     val used = maxOf(available.y, -pull)
                     pull += used
                     return Offset(0f, used)
+                }
+                // Scrolling the pictures up first lifts the panel to the full screen.
+                if (available.y < 0f && !expanded && source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                    val used = maxOf(available.y, -restTop - pull)
+                    if (used < 0f) {
+                        pull += used
+                        return Offset(0f, used)
+                    }
                 }
                 return Offset.Zero
             }
@@ -286,7 +325,7 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
             }
 
             override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                if (pull > 0f) {
+                if (pull != 0f) {
                     release(available.y)
                     return available
                 }
@@ -295,17 +334,33 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
         }
     }
 
+    val top = (if (expanded) 0f else restTop) + pull
+    val statusPx = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density).toFloat()
+    val pinch = rememberPinchGrid("picker", false, 110.dp, min = 2, max = 8)
     Box(
         Modifier.fillMaxSize()
-            .graphicsLayer { translationY = pull }
+            .background(Color.Black.copy(alpha = (0.45f * (1f - (top / screenH))).coerceIn(0f, 0.45f)))
+            .pointerInput(Unit) { detectTapGestures { close() } },
+    ) {
+    Box(
+        Modifier.fillMaxSize()
+            .graphicsLayer { translationY = top.coerceAtLeast(0f) }
+            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            .pointerInput(Unit) { detectTapGestures { } }
             .nestedScroll(pullDown)
             .background(cs.surface),
     ) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(bottom = with(density) { top.coerceAtLeast(0f).toDp() })) {
+            Box(Modifier.fillMaxWidth().height(with(density) { (statusPx - top).coerceAtLeast(0f).toDp() }))
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(cs.onSurfaceVariant.copy(alpha = 0.4f)))
+            }
             Row(
-                Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 4.dp)
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp)
                     .draggable(
-                        androidx.compose.foundation.gestures.rememberDraggableState { d -> pull = (pull + d).coerceAtLeast(0f) },
+                        androidx.compose.foundation.gestures.rememberDraggableState { d ->
+                            pull = (pull + d).coerceAtLeast(if (expanded) 0f else -restTop)
+                        },
                         androidx.compose.foundation.gestures.Orientation.Vertical,
                         onDragStopped = { v -> release(v) },
                     ),
@@ -357,7 +412,8 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
                     shown.isEmpty() && (end || album == DOWNLOADS) ->
                         Text("Nothing here yet", Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyLarge)
                     else -> LazyVerticalGrid(
-                        GridCells.Adaptive(110.dp),
+                        pinch.cells(110.dp),
+                        Modifier.fillMaxSize().pinchGrid(pinch),
                         state = grid,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 4.dp, bottom = 96.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -365,7 +421,7 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
                     ) {
                         itemsIndexed(shown, key = { _, d -> keyOf(d) }) { i, d ->
                             val order = selected.indexOfFirst { it.first == keyOf(d) }
-                            Tile(d, native, if (order < 0) null else order + 1, req.multiple, { tap(d) }, { preview(i) })
+                            Tile(d, native, if (order < 0) null else order + 1, req.multiple, app.settings.pickerSizes, { tap(d) }, { preview(i) })
                         }
                     }
                 }
@@ -374,12 +430,41 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
         if (req.multiple && selected.isNotEmpty()) {
             ExtendedFloatingActionButton(
                 onClick = { finish(selected.map { it.second }) },
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(bottom = 16.dp + with(density) { top.coerceAtLeast(0f).toDp() }),
                 icon = { Icon(Icons.Rounded.Check, null) },
                 text = { Text("Add ${selected.size}") },
             )
         }
     }
+    }
+}
+
+/** Size, resolution and length for the preview, plus what a picture uploads as when shrinking is on. */
+private fun pickerChips(d: Map<String, Any?>, quality: Int?): List<ViewerChip> {
+    val mime = d["mime"] as? String ?: ""
+    val video = d["video"] == true || mime.startsWith("video/")
+    val bytes = (d["size"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (d["total"] as? Number)?.toLong()?.takeIf { it > 0 }
+    var w = (d["w"] as? Number)?.toInt() ?: 0
+    var h = (d["h"] as? Number)?.toInt() ?: 0
+    val path = d["path"] as? String
+    if ((w <= 0 || h <= 0) && path != null && !video) {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { android.graphics.BitmapFactory.decodeFile(path, o) }
+        w = o.outWidth; h = o.outHeight
+    }
+    val out = ArrayList<ViewerChip>()
+    if (bytes != null) out += ViewerChip(fileSize(bytes), Icons.Rounded.Storage)
+    if (w > 0 && h > 0) out += ViewerChip("$w × $h", Icons.Rounded.AspectRatio)
+    val ms = (d["duration"] as? Number)?.toLong() ?: 0L
+    if (video && ms > 0) out += ViewerChip(formatTime(ms), Icons.Rounded.PlayArrow)
+    val shrinks = quality != null && mime.startsWith("image/") && mime != "image/gif" && mime != "image/svg+xml"
+    if (shrinks && w > 0 && h > 0) {
+        val long = maxOf(w, h)
+        val k = if (long > 4096) 4096f / long else 1f
+        out += ViewerChip("Uploads as ${(w * k).toInt()} × ${(h * k).toInt()} · $quality% quality", Icons.Rounded.Upload, accent = true)
+    }
+    return out
 }
 
 @Composable
@@ -444,7 +529,7 @@ private fun AlbumCard(name: String, count: Int, selected: Boolean, cover: String
 }
 
 @Composable
-private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, multiple: Boolean, onTap: () -> Unit, onPreview: () -> Unit) {
+private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, multiple: Boolean, sizes: Boolean, onTap: () -> Unit, onPreview: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val isSelected = number != null
     val uri = d["uri"] as? String
@@ -466,6 +551,15 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(14.dp), tint = Color.White)
                 if (ms > 0) Text("${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
+        }
+        val bytes = (d["size"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (d["total"] as? Number)?.toLong()?.takeIf { it > 0 }
+        if (sizes && bytes != null) {
+            Text(
+                fileSize(bytes),
+                Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            )
         }
         if (multiple) {
             Box(

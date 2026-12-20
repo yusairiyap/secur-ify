@@ -25,6 +25,8 @@ object Prefs {
     @Volatile var videoDownload = false
     @Volatile var videoButton = true
     @Volatile var videoButtonFullscreen = false
+    @Volatile var videoControls = false
+    @Volatile var videoPeek = false
     @Volatile var protectAllTabs = false
     @Volatile var strictPopups = true
 
@@ -52,6 +54,8 @@ object Prefs {
         (map["videoDownload"] as? Boolean)?.let { videoDownload = it }
         (map["videoButton"] as? Boolean)?.let { videoButton = it }
         (map["videoButtonFullscreen"] as? Boolean)?.let { videoButtonFullscreen = it }
+        (map["videoControls"] as? Boolean)?.let { videoControls = it }
+        (map["videoPeek"] as? Boolean)?.let { videoPeek = it }
         (map["protectAllTabs"] as? Boolean)?.let { protectAllTabs = it }
         (map["strictPopups"] as? Boolean)?.let { strictPopups = it }
     }
