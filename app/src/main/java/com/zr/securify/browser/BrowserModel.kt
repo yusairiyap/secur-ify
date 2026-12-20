@@ -175,9 +175,14 @@ class BrowserModel(
         )
     }
 
-    fun navigate(tab: BrowserTab, input: String) {
+    fun navigate(tab: BrowserTab, input: String, fromHome: Boolean = true) {
         val url = UrlUtil.fromInput(input, settings.searchTemplate)
         if (url.isEmpty()) return
+        // Opened from the home page the person was looking at: Back from this page goes home.
+        if (fromHome && tab.showHome) {
+            tab.markFrom = if (tab.created) tab.historyIndex else -1
+            tab.homeBefore = false
+        }
         // From the home page, home stays on top until the new page is ready, so the
         // last page this tab showed never flashes up first.
         if (tab.showHome) tab.revealing = true
@@ -187,15 +192,17 @@ class BrowserModel(
         if (!tab.created) ensureCreated(tab) else native.tab("load", tab.id, mapOf("url" to url))
     }
 
-    fun newTab(secure: Boolean? = null, url: String? = null, pane: String? = null, show: Boolean = true): BrowserTab {
+    fun newTab(secure: Boolean? = null, url: String? = null, pane: String? = null, show: Boolean = true, opener: String? = null): BrowserTab {
         val tab = BrowserTab(newTabId(), secure ?: settings.newTabsSecure)
+        tab.openerId = opener
         val target = pane ?: focusedPane
         // New tabs go at the end of their pane, the way Chrome adds them.
         val at = tabs.indexOfLast { ownerOf(it) == target }
         tabs.add(if (at < 0) tabs.size else at + 1, tab)
         owner[tab.id] = target
-        if (show) showTab(tab.id, target)
-        if (!url.isNullOrEmpty()) navigate(tab, url)
+        if (!url.isNullOrEmpty()) tab.url = url
+        if (show) showTab(tab.id, target) else onBackgroundTab?.invoke(tab)
+        if (!url.isNullOrEmpty()) navigate(tab, url, fromHome = false)
         return tab
     }
 
@@ -225,6 +232,9 @@ class BrowserModel(
     fun focusPane(paneId: String) {
         if (focusedPane != paneId) focusedPane = paneId
     }
+
+    /** Called when a tab opens without being shown, so the screen can show it arriving. */
+    var onBackgroundTab: ((BrowserTab) -> Unit)? = null
 
     /** Called when the only tab is closed, so the app can close too. */
     var onLastTabClosed: (() -> Unit)? = null
@@ -423,6 +433,7 @@ class BrowserModel(
     }
 
     fun goHome(tab: BrowserTab) {
+        tab.homeBefore = false
         tab.revealing = false
         tab.backTo = null
         tab.showHome = true
@@ -467,7 +478,11 @@ class BrowserModel(
             if (fullscreen) return true
             val tab = focusedTab
             if (tab.findOpen) return true
-            if (tab.showHome) return tab.created && tab.url.isNotEmpty()
+            if (tab.showHome) {
+                if (!tab.created || tab.url.isEmpty()) return openerOf(tab) != null
+                if (tab.homeBefore) return tab.canBack || openerOf(tab) != null
+                return true
+            }
             return true
         }
 
@@ -483,16 +498,55 @@ class BrowserModel(
         }
         if (tab.showHome) {
             if (tab.created && tab.url.isNotEmpty()) {
+                if (tab.homeBefore) {
+                    // Home came before the page opened from it: Back goes to the page before home.
+                    if (tab.canBack) {
+                        tab.homeBefore = false
+                        tab.homeIndex = null
+                        tab.showHome = false
+                        native.tab("back", tab.id)
+                        return true
+                    }
+                    return backToOpener(tab)
+                }
                 tab.showHome = false
                 return true
             }
-            return false
+            return backToOpener(tab)
         }
-        if (tab.canBack) {
-            native.tab("back", tab.id)
-            return true
+        when (backKind(tab)) {
+            "home" -> {
+                goHome(tab)
+                tab.homeBefore = tab.homeIndex != null
+            }
+            "history" -> native.tab("back", tab.id)
+            "opener" -> backToOpener(tab)
         }
-        goHome(tab)
+        return true
+    }
+
+    fun openerOf(tab: BrowserTab): BrowserTab? = tab.openerId?.let { tabById(it) }?.takeIf { it.id != tab.id }
+
+    /**
+     * Where Back on a page goes: "home" for the page opened from the home page,
+     * "history" for an earlier page, "opener" for the tab a link came from.
+     */
+    fun backKind(tab: BrowserTab): String {
+        val h = tab.homeIndex
+        return when {
+            h != null && tab.historyIndex in 0..h -> "home"
+            tab.canBack -> "history"
+            openerOf(tab) != null -> "opener"
+            else -> "home"
+        }
+    }
+
+    /** Closes [tab] and shows the tab that opened it, the way Chrome does. */
+    private fun backToOpener(tab: BrowserTab): Boolean {
+        val opener = openerOf(tab) ?: return false
+        val pane = paneOfTab(tab.id) ?: ownerOf(tab)
+        closeTab(tab.id)
+        showTab(opener.id, pane)
         return true
     }
 
@@ -657,6 +711,16 @@ class BrowserModel(
                 title = e["title"] as? String ?: title
                 canBack = e["canBack"] == true
                 canForward = e["canForward"] == true
+                (e["index"] as? Number)?.toInt()?.let { i ->
+                    historyIndex = i
+                    val from = markFrom
+                    if (from != null && i > from) {
+                        homeIndex = i
+                        markFrom = null
+                    }
+                    // Going back past the page opened from home forgets that mark.
+                    homeIndex?.let { h -> if (i < h && !showHome) homeIndex = null }
+                }
                 if (type == "pageFinished") {
                     progress = 100
                     revealing = false
@@ -675,7 +739,7 @@ class BrowserModel(
             }
             "newTab" -> {
                 val pane = tab?.let { paneOfTab(it.id) }
-                newTab(url = e["url"] as? String, secure = e["secure"] == true, pane = pane ?: focusedPane, show = !settings.newTabsInBackground)
+                newTab(url = e["url"] as? String, secure = e["secure"] == true, pane = pane ?: focusedPane, show = !settings.newTabsInBackground, opener = tab?.id)
             }
             "openUrl" -> (e["url"] as? String)?.let { openUrl(it) }
             "tor" -> applyTor(e)

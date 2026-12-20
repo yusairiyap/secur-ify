@@ -68,12 +68,12 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
             fun download(url: String) = run { model.native.tab("download", tab.id, mapOf("url" to url)) }
 
             val quick = if (link != null) listOf(
-                Quick(Icons.Rounded.Tab, "New tab") { run { model.newTab(url = link, secure = tab.secure, pane = pane, show = !app.settings.newTabsInBackground) } },
-                Quick(Icons.Rounded.Shield, "Secure tab", App.colors.secondary) { run { model.newTab(url = link, secure = true, pane = pane, show = !app.settings.newTabsInBackground) } },
+                Quick(Icons.Rounded.Tab, "New tab") { run { model.newTab(url = link, secure = tab.secure, pane = pane, show = !app.settings.newTabsInBackground, opener = tab.id) } },
+                Quick(Icons.Rounded.Shield, "Secure tab", App.colors.secondary) { run { model.newTab(url = link, secure = true, pane = pane, show = !app.settings.newTabsInBackground, opener = tab.id) } },
                 Quick(Icons.Rounded.ContentCopy, "Copy") { copy(link, "Link") },
                 Quick(Icons.Outlined.Share, "Share") { share(link) },
             ) else listOf(
-                Quick(Icons.Outlined.Image, "Open") { run { model.newTab(url = image, secure = tab.secure, pane = pane) } },
+                Quick(Icons.Outlined.Image, "Open") { run { model.newTab(url = image, secure = tab.secure, pane = pane, opener = tab.id) } },
                 Quick(Icons.Rounded.Download, "Download") { download(image!!) },
                 Quick(Icons.Rounded.ContentCopy, "Copy address") { copy(image!!, "Address") },
                 Quick(Icons.Outlined.Share, "Share") { share(image!!) },
@@ -112,7 +112,7 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                         if (image == null) add { MenuLine(Icons.Rounded.Download, "Download link", "Save what the link points to") { download(link) } }
                     }
                     if (link != null && image != null) {
-                        add { MenuLine(Icons.Outlined.Image, "Open picture in new tab", null) { run { model.newTab(url = image, secure = tab.secure, pane = pane) } } }
+                        add { MenuLine(Icons.Outlined.Image, "Open picture in new tab", null) { run { model.newTab(url = image, secure = tab.secure, pane = pane, opener = tab.id) } } }
                         add { MenuLine(Icons.Rounded.Download, "Download picture", null) { download(image) } }
                     }
                     if (link == null && model.canSplit) {

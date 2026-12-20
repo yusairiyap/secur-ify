@@ -65,6 +65,7 @@ fun BrowserScreen() {
     LaunchedEffect(Unit) { model.events.collect { app.onPageEvent(it) } }
     TorWatcher()
     // Closing the only tab closes the app, with a fresh tab ready for next time.
+    LaunchedEffect(Unit) { model.onBackgroundTab = { app.flights.launch(it) } }
     LaunchedEffect(Unit) { model.onLastTabClosed = { if (app.settings.lastTabCloses) app.activity.finish() } }
 
     // Only hold Back when the browser has a use for it, so leaving the app
@@ -76,20 +77,24 @@ fun BrowserScreen() {
         val tab = model.focusedTab
         // Back on a page with no history goes to the home page, so the swipe shows it.
         val peek = !model.fullscreen && !tab.findOpen && !tab.showHome
-        val home = !tab.canBack
+        val kind = model.backKind(tab)
+        val home = kind == "home"
         val peekAt = model.focusedPane
-        // The earlier page's name, shown behind the page while swiping and on the cover while it loads.
-        val prev = if (peek && !home) {
-            (runCatching { model.native.call("backItem", mapOf("id" to tab.id)) }.getOrNull() as? Map<*, *>)?.let {
+        // The earlier page's name (or the tab a link came from), shown behind the page
+        // while swiping and on the cover while it loads.
+        val prev = when {
+            !peek || home -> null
+            kind == "opener" -> model.openerOf(tab)?.let { it.title to it.url }
+            else -> (runCatching { model.native.call("backItem", mapOf("id" to tab.id)) }.getOrNull() as? Map<*, *>)?.let {
                 (it["title"] as? String).orEmpty() to (it["url"] as? String).orEmpty()
             }
-        } else null
+        }
         app.backPeek.earlier = prev
         try {
             progress.collect { e ->
                 if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT, home)
             }
-            if (peek && !home) tab.backTo = prev ?: ("" to "")
+            if (peek && kind == "history") tab.backTo = prev ?: ("" to "")
             if (!model.handleBack()) app.activity.moveTaskToBack(true)
             backScope.launch { app.backPeek.settle(committed = true) }
         } catch (c: CancellationException) {
@@ -134,6 +139,7 @@ fun BrowserScreen() {
     }
     }
     OverlayHost(ui)
+    TabFlightLayer(app.flights)
     NoticeHost(ui)
 }
 

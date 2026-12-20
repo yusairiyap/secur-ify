@@ -64,8 +64,8 @@ class Reorder {
 
     /** Lifts [id] from [order], with each tile's resting place in [bounds]. */
     fun start(order: List<String>, bounds: Map<String, Rect>, id: String, at: Offset): Boolean {
-        if (landing) return false
-        val s = order.map { bounds[it] ?: return false }
+        if (landing) { trace("start refused: landing"); return false }
+        val s = order.map { bounds[it] ?: run { trace("start refused: no place for $it"); return false } }
         val i = order.indexOf(id)
         if (i < 0) return false
         ids = order
@@ -76,6 +76,7 @@ class Reorder {
         pointer = at
         session++
         dragging = id
+        trace("start $id at $i")
         return true
     }
 
@@ -150,8 +151,8 @@ class Reorder {
      * glide can lose the move.
      */
     suspend fun drop(commit: (from: Int, to: Int) -> Unit) {
-        val id = dragging ?: return
-        if (landing) return
+        val id = dragging ?: run { trace("drop: nothing held"); return }
+        if (landing) { trace("drop: landing"); return }
         // Where the finger let go decides, the same rule as the gap shown.
         refresh()
         slotAt(pointer)?.let { target = it }
@@ -160,7 +161,10 @@ class Reorder {
         lastDrop = "from=$f target=$t pointer=$pointer slots=${slots.size} at=${slots.getOrNull(t)} live=${live != null}"
         val dest = slots.getOrNull(t) ?: return cancel()
         val startAt = pointer - grab - dest.center
-        if (f != t) commit(f, t)
+        if (f != t) {
+            commit(f, t)
+            trace("commit $f->$t")
+        }
         land.snapTo(startAt)
         landing = true
         landingId = id
@@ -176,10 +180,20 @@ class Reorder {
     companion object {
         /** What the last drop decided, for tests and diagnostics. */
         @Volatile var lastDrop = ""
+        private val log = ArrayDeque<String>()
+
+        /** A short record of recent drag steps, for tests. */
+        fun trace(step: String) = synchronized(log) {
+            log.addLast(step)
+            while (log.size > 40) log.removeFirst()
+        }
+
+        fun traceText(): String = synchronized(log) { log.joinToString(" | ") }
     }
 
     /** Lets go without moving anything. */
     fun cancel() {
+        trace("cancel")
         landing = false
         landingId = null
         dragging = null

@@ -198,6 +198,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                         if (drag.update(screen(change.position))) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
                                     onDragEnd = {
+                                        Reorder.trace("shortcut end ${link.title}")
                                         scope.launch { kotlinx.coroutines.delay(600); if (drag.held == link.url) drag.held = null }
                                         if (drag.link?.url != link.url || reorder.landing) return@detectDragGesturesAfterLongPress
                                         val moved = (drag.finger - drag.start).getDistance()
@@ -211,6 +212,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                                     val a = list.getOrNull(f)
                                                     val b = list.getOrNull(t)
                                                     if (a != null && b != null) app.library.moveShortcut(a, b)
+                                                    Reorder.trace("shortcuts now ${app.library.shortcuts.map { it.title }}")
                                                 }
                                                 drag.link = null
                                                 drag.spot = null

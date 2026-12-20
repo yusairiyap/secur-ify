@@ -410,6 +410,7 @@ class TabHolder(
             "title" to wv?.title,
             "canBack" to (wv?.canGoBack() ?: false),
             "canForward" to (wv?.canGoForward() ?: false),
+            "index" to (wv?.copyBackForwardList()?.currentIndex ?: -1),
             "secure" to secure,
         )
     }

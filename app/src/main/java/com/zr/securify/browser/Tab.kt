@@ -18,6 +18,16 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var desktop by mutableStateOf(false)
     var created by mutableStateOf(false)
     var showHome by mutableStateOf(true)
+    /** Where this tab is in its page history (0 is the first page). */
+    var historyIndex by mutableIntStateOf(-1)
+    /** The history entry that was opened from the home page: Back there goes home. */
+    var homeIndex: Int? = null
+    /** Waiting to learn which history entry the page opened from home becomes. */
+    var markFrom: Int? = null
+    /** Home was reached by going back from [homeIndex], so Back again goes further back. */
+    var homeBefore = false
+    /** The tab a link opened this one from: Back with no history returns there. */
+    var openerId: String? = null
     /** Leaving the home page for a link: home stays on top until the new page can be drawn. */
     var revealing by mutableStateOf(false)
     /** Stepping back in history: a cover shows the earlier page loading, like Chrome. */

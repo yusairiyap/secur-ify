@@ -121,6 +121,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
     fun drop() {
         val id = reorder.dragging ?: return
         if (hideZone.contains(reorder.pointer)) {
+            Reorder.trace("menu over hide zone ${reorder.pointer} $hideZone")
             reorder.cancel()
             setHidden(id, true)
             return
@@ -155,15 +156,15 @@ fun MenuEditGrid(onDone: () -> Unit) {
                     .onGloballyPositioned { gridAt[0] = it }
                     .pointerInput(Unit) {
                         detectDragGesturesAfterLongPress(
-                            onDragStart = { lift(it) },
+                            onDragStart = { Reorder.trace("menu lift"); lift(it) },
                             onDrag = { change, _ ->
                                 if (reorder.busy) {
                                     change.consume()
                                     follow(change.position)
                                 }
                             },
-                            onDragEnd = { drop() },
-                            onDragCancel = { drop() },
+                            onDragEnd = { Reorder.trace("menu end"); drop() },
+                            onDragCancel = { Reorder.trace("menu cancel"); drop() },
                         )
                     },
             ) {

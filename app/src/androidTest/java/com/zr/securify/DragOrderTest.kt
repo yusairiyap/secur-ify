@@ -117,7 +117,7 @@ class DragOrderTest {
         val shareAt = MenuItems.ordered(emptyList()).map { it.id }.indexOf("share")
         realDrag(iconOnScreen("Settings"), iconOnScreen("Share"))
         val order = MenuItems.ordered(app.settings.menuOrder).map { it.id }
-        println("menu after real drag: $order | ${Reorder.lastDrop}")
+        println("menu after real drag: $order | ${Reorder.lastDrop} | TRACE ${Reorder.traceText()}")
         assertEquals("Settings should take Share's place. ${Reorder.lastDrop} order=$order", shareAt, order.indexOf("settings"))
         onMain { settings.update { menuOrder = emptyList() }; ui.closeAll() }
     }
@@ -130,7 +130,7 @@ class DragOrderTest {
         val b = links[1]
         realDrag(iconOnScreen(a.title), iconOnScreen(b.title))
         val order = app.library.shortcuts.map { it.title }
-        println("shortcuts after real drag: $order | ${Reorder.lastDrop}")
+        println("shortcuts after real drag: $order | ${Reorder.lastDrop} | TRACE ${Reorder.traceText()}")
         assertEquals("${a.title} should take ${b.title}'s place. ${Reorder.lastDrop} order=$order", 1, order.indexOf(a.title))
     }
 

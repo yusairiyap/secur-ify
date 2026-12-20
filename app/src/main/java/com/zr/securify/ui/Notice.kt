@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -170,8 +171,11 @@ private fun NoticeCard(ui: Ui, n: Notice) {
     ) {
         Column(Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(badge), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, Modifier.size(20.dp), tint = Color.White)
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    if (dl != null) DownloadRing(dl)
+                    Box(Modifier.size(if (dl != null) 30.dp else 36.dp).clip(CircleShape).background(badge), contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(if (dl != null) 17.dp else 20.dp), tint = Color.White)
+                    }
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(
@@ -195,6 +199,25 @@ private fun NoticeCard(ui: Ui, n: Notice) {
     }
 }
 
+/** The same round progress ring as the downloads list, around the message's icon. */
+@Composable
+private fun DownloadRing(d: Map<String, Any?>) {
+    val cs = MaterialTheme.colorScheme
+    val received = (d["received"] as? Number)?.toLong() ?: 0L
+    val total = (d["total"] as? Number)?.toLong() ?: 0L
+    val status = d["status"] as? String ?: "running"
+    val value = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else null
+    val shown by animateFloatAsState(value ?: 0f, tween(300), label = "ring")
+    if (status == "running" && value == null) {
+        CircularProgressIndicator(Modifier.size(40.dp), color = cs.inversePrimary, strokeWidth = 3.dp, trackColor = cs.inverseOnSurface.copy(alpha = 0.2f))
+    } else {
+        CircularProgressIndicator(
+            { if (status == "done") 1f else shown }, Modifier.size(40.dp),
+            color = cs.inversePrimary, strokeWidth = 3.dp, trackColor = cs.inverseOnSurface.copy(alpha = 0.2f), gapSize = 0.dp,
+        )
+    }
+}
+
 /** Progress, size and speed of a running download, inside a notice. */
 @Composable
 private fun DownloadLine(d: Map<String, Any?>) {
@@ -204,19 +227,7 @@ private fun DownloadLine(d: Map<String, Any?>) {
     val speed = (d["speed"] as? Number)?.toLong() ?: 0L
     val status = d["status"] as? String ?: "running"
     val value = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else null
-    val shown by animateFloatAsState(value ?: 0f, tween(300), label = "dl")
-    Column(Modifier.padding(start = 48.dp, end = 8.dp, top = 6.dp)) {
-        if (status == "running" && value == null) {
-            LinearProgressIndicator(
-                Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                color = cs.inversePrimary, trackColor = cs.inverseOnSurface.copy(alpha = 0.2f),
-            )
-        } else {
-            LinearProgressIndicator(
-                { if (status == "done") 1f else shown }, Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                color = cs.inversePrimary, trackColor = cs.inverseOnSurface.copy(alpha = 0.2f), drawStopIndicator = {},
-            )
-        }
+    Column(Modifier.padding(start = 52.dp, end = 8.dp, top = 2.dp)) {
         Spacer(Modifier.height(4.dp))
         Text(
             downloadInfo(status, received, total, speed),

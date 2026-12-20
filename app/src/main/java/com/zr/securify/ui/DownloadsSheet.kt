@@ -327,13 +327,13 @@ fun OverlayScope.DownloadsSheet() {
             }
         }
         items(running, key = { "r" + it.id }, span = { GridItemSpan(maxLineSpan) }) { d ->
-            RunningCard(
+            Box(Modifier.animateItem()) { RunningCard(
                 d,
                 onPause = { actLater("downloadPause", d.id) },
                 onResume = { actLater("downloadResume", d.id) },
                 onCancel = { actLater("downloadCancel", d.id) },
                 onSource = if ((d["source"] as? String).isNullOrBlank()) null else ({ source(d) }),
-            )
+            ) }
         }
         if (items.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -354,8 +354,11 @@ fun OverlayScope.DownloadsSheet() {
                         else -> actLater(m, id)
                     }
                 }
-                if (grid) FileCard(d, model.native, { open(d, shown) }, onAction)
-                else FileRow(d, model.native, { open(d, shown) }, onAction)
+                // A finished download fades in and the others slide aside for it.
+                Box(Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))) {
+                    if (grid) FileCard(d, model.native, { open(d, shown) }, onAction)
+                    else FileRow(d, model.native, { open(d, shown) }, onAction)
+                }
             }
         }
         if (finished.isNotEmpty()) {
@@ -468,9 +471,12 @@ private fun RunningCard(d: Dl, onPause: () -> Unit, onResume: () -> Unit, onCanc
         Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 6.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        { if (value == null) 0f else shown }, Modifier.size(44.dp),
-                        color = color, strokeWidth = 3.dp, trackColor = color.copy(alpha = 0.2f),
+                    // The ring is the one progress bar: it spins while the size isn't known yet.
+                    if (value == null && !paused) androidx.compose.material3.CircularProgressIndicator(
+                        Modifier.size(44.dp), color = color, strokeWidth = 3.dp, trackColor = color.copy(alpha = 0.2f),
+                    ) else androidx.compose.material3.CircularProgressIndicator(
+                        { shown }, Modifier.size(44.dp),
+                        color = color, strokeWidth = 3.dp, trackColor = color.copy(alpha = 0.2f), gapSize = 0.dp,
                     )
                     Box(Modifier.size(32.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
                         Icon(icon, null, Modifier.size(18.dp), tint = Color.White)
@@ -487,9 +493,7 @@ private fun RunningCard(d: Dl, onPause: () -> Unit, onResume: () -> Unit, onCanc
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            if (value == null && !paused) LinearProgressIndicator(Modifier.fillMaxWidth().padding(end = 8.dp).height(6.dp).clip(RoundedCornerShape(4.dp)))
-            else LinearProgressIndicator({ shown }, Modifier.fillMaxWidth().padding(end = 8.dp).height(6.dp).clip(RoundedCornerShape(4.dp)))
+            Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (parts > 1) "$parts connections" else "",

@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.launch
@@ -144,7 +146,10 @@ fun TabsButton(paneId: String, fg: Color, fromBottom: Boolean = false) {
         }
     }
     val accent = App.colors.primary
-    IconButton(onClick = { app.openTabs(paneId, fromBottom) }) {
+    IconButton(
+        onClick = { app.openTabs(paneId, fromBottom) },
+        modifier = Modifier.onGloballyPositioned { app.flights.target = it.boundsInRoot() },
+    ) {
         Box(
             Modifier.size(24.dp)
                 .graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
