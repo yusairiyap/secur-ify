@@ -78,7 +78,7 @@ import kotlin.math.roundToInt
 
 /** The page menu for one pane: quick buttons on top, then the user's own items in pages you swipe between. */
 @Composable
-fun OverlayScope.MenuSheet(paneId: String) {
+fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false, floating: Boolean = false) {
     val app = LocalApp.current
     val model = app.model
     val library = app.library
@@ -86,14 +86,14 @@ fun OverlayScope.MenuSheet(paneId: String) {
     val tab = model.tabInPane(paneId)
     val hasPage = tab.created && !tab.showHome && tab.url.startsWith("http")
     val canBookmark = !tab.showHome && tab.url.startsWith("http")
-    var editing by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(startEditing) }
 
     fun run(action: () -> Unit) {
         close()
         action()
     }
 
-    val entries = MenuItems.forTab(app, paneId, tab, ::run)
+    val entries = MenuItems.forTab(app, paneId, tab, floating = floating, run = ::run)
 
     Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).navigationBarsPadding()) {
         Row(
@@ -111,19 +111,7 @@ fun OverlayScope.MenuSheet(paneId: String) {
             }
             val marked = library.isBookmarked(tab.url)
             IconButton(
-                onClick = {
-                    run {
-                        val added = library.toggleBookmark(tab.title, tab.url)
-                        if (added && !tab.secure) model.snapPage(tab)
-                        if (added) app.ui.notify(
-                            "Added to bookmarks", Icons.Rounded.Bookmark, tone = NoticeTone.GOOD,
-                            actions = listOf("Bookmarks" to { app.openLibrary(tab, 0); Unit }),
-                        ) else app.ui.notify(
-                            "Removed from bookmarks", Icons.Rounded.BookmarkRemove,
-                            actions = listOf("Undo" to { library.toggleBookmark(tab.title, tab.url); Unit }),
-                        )
-                    }
-                },
+                onClick = { run { app.toggleBookmarkFor(tab) } },
                 enabled = canBookmark,
             ) {
                 Icon(
@@ -142,7 +130,7 @@ fun OverlayScope.MenuSheet(paneId: String) {
             transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
             label = "menu",
         ) { edit ->
-            if (edit) MenuEditGrid(onDone = { editing = false })
+            if (edit) MenuEditGrid(floating = floating, onDone = { if (floating) close() else editing = false })
             else MenuPages(entries) { editing = true }
         }
     }
@@ -311,3 +299,89 @@ fun LayoutDrawing(node: LayoutNode, highlight: String? = null) {
 
 private fun Modifier.androidBorder(color: androidx.compose.ui.graphics.Color) =
     this.then(Modifier.border(1.5.dp, color, RoundedCornerShape(4.dp)))
+
+/** Adds the tab's page to bookmarks, or takes it out, with a message to match. */
+fun AppState.toggleBookmarkFor(tab: com.zr.securify.browser.BrowserTab) {
+    val folder = if (settings.bookmarkLastFolder) settings.lastBookmarkFolder else ""
+    val added = library.toggleBookmark(tab.title, tab.url, folder)
+    if (added && !tab.secure) model.snapPage(tab)
+    if (added) bookmarkAddedNotice(tab.url) else ui.notify(
+        "Removed from bookmarks", Icons.Rounded.BookmarkRemove,
+        actions = listOf("Undo" to { library.toggleBookmark(tab.title, tab.url, folder); Unit }),
+    )
+}
+
+/** "Added to bookmarks" with the folder it went to, and a Move button that picks another folder. */
+fun AppState.bookmarkAddedNotice(url: String) {
+    val link = library.bookmarks.firstOrNull { it.url == url } ?: return
+    val where = library.folder(link.folder)?.name
+    ui.notify(
+        if (where == null) "Added to bookmarks" else "Added to $where", Icons.Rounded.Bookmark, tone = NoticeTone.GOOD,
+        actions = listOf(
+            "Move" to {
+                ui.launch {
+                    val to = pickFolder(this@bookmarkAddedNotice, null) ?: return@launch
+                    val now = library.bookmarks.firstOrNull { it.url == url } ?: return@launch
+                    library.moveBookmark(now, to)
+                    settings.update { lastBookmarkFolder = to }
+                    ui.notify("Moved to " + (library.folder(to)?.name ?: "Bookmarks"), Icons.Rounded.Bookmark, tone = NoticeTone.GOOD)
+                }
+                Unit
+            },
+        ),
+    )
+}
+
+/** The page menu as a small floating list by the menu button. */
+@Composable
+fun OverlayScope.FloatingPageMenu(paneId: String) {
+    val app = LocalApp.current
+    val model = app.model
+    val cs = MaterialTheme.colorScheme
+    val tab = model.tabInPane(paneId)
+    val hasPage = tab.created && !tab.showHome && tab.url.startsWith("http")
+    val canBookmark = !tab.showHome && tab.url.startsWith("http")
+    fun run(action: () -> Unit) {
+        close()
+        action()
+    }
+    val entries = MenuItems.forTab(app, paneId, tab, floating = true, run = ::run)
+    FloatingCard(width = 280.dp) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            IconButton(onClick = { run { model.native.tab("back", tab.id) } }, enabled = tab.canBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
+            }
+            IconButton(onClick = { run { model.native.tab("forward", tab.id) } }, enabled = tab.canForward) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Forward")
+            }
+            IconButton(onClick = { run { model.native.tab("reload", tab.id) } }, enabled = hasPage) {
+                Icon(Icons.Rounded.Refresh, "Reload")
+            }
+            val marked = app.library.isBookmarked(tab.url)
+            IconButton(onClick = { run { app.toggleBookmarkFor(tab) } }, enabled = canBookmark) {
+                Icon(
+                    if (marked) Icons.Rounded.Star else Icons.Rounded.StarOutline, "Bookmark",
+                    tint = if (marked) cs.primary else androidx.compose.material3.LocalContentColor.current,
+                )
+            }
+            IconButton(onClick = { run { model.goHome(tab) } }, enabled = !tab.showHome) {
+                Icon(Icons.Outlined.Home, "Home")
+            }
+        }
+        FloatingDivider()
+        if (entries.isEmpty()) {
+            Text(
+                "Every item is hidden. Tap Edit menu to bring some back.",
+                Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+            )
+        }
+        for (e in entries) {
+            FloatingRow(e.icon, e.label, active = e.active, enabled = e.enabled) { e.onTap() }
+        }
+        FloatingDivider()
+        FloatingRow(Icons.Outlined.Edit, "Edit menu") {
+            run { app.ui.launch { app.ui.sheet<Unit> { MenuSheet(paneId, startEditing = true, floating = true) } } }
+        }
+    }
+}

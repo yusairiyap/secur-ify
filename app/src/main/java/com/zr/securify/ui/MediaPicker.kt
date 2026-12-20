@@ -1,5 +1,12 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -89,7 +96,7 @@ import kotlinx.coroutines.withContext
 /** What the page's file box will take. */
 private class PickRequest(val images: Boolean, val videos: Boolean, val multiple: Boolean)
 
-private class Picked(val uris: List<String> = emptyList(), val downloads: List<String> = emptyList(), val system: Boolean = false)
+private class Picked(val uris: List<String> = emptyList(), val downloads: List<String> = emptyList(), val system: Boolean = false, val shrink: Boolean = false)
 
 private const val ALL = ""
 private const val DOWNLOADS = "__downloads__"
@@ -111,7 +118,7 @@ fun AppState.runFilePicker(e: Map<String, Any?>) {
         when {
             picked == null -> model.native.call("filePick", mapOf("uris" to emptyList<String>()))
             picked.system -> model.native.call("filePick", mapOf("system" to true))
-            else -> model.native.call("filePick", mapOf("uris" to picked.uris, "downloads" to picked.downloads))
+            else -> model.native.call("filePick", mapOf("uris" to picked.uris, "downloads" to picked.downloads, "shrink" to picked.shrink))
         }
     }
 }
@@ -210,18 +217,26 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
         scope.launch { grid.scrollToItem(0); more() }
     }
     fun keyOf(d: Map<String, Any?>) = d["uri"] as? String ?: "dl:${d["id"]}"
-    fun finish(chosen: List<Map<String, Any?>>) = close(
+    // With smaller uploads on, picks wait for a choice of Add or Add smaller, even when the page takes one.
+    val twoWays = app.settings.shrinkUploads && req.images
+    val quality = app.settings.uploadQuality
+    fun finish(chosen: List<Map<String, Any?>>, shrink: Boolean) = close(
         Picked(
             uris = chosen.mapNotNull { it["uri"] as? String },
             downloads = chosen.filter { it["uri"] == null }.mapNotNull { it["id"] as? String },
+            shrink = shrink,
         ),
     )
     fun tap(d: Map<String, Any?>) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (!req.multiple) return finish(listOf(d))
+        if (!req.multiple && !twoWays) return finish(listOf(d), false)
         val key = keyOf(d)
         val i = selected.indexOfFirst { it.first == key }
-        if (i >= 0) selected.removeAt(i) else selected.add(key to d)
+        if (i >= 0) selected.removeAt(i)
+        else {
+            if (!req.multiple) selected.clear()
+            selected.add(key to d)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -240,13 +255,18 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
     val shown = if (album == DOWNLOADS) downloadItems else items
     fun preview(index: Int) = app.ui.launch {
         val list = shown.toList()
+        val shrink = twoWays
         val picked = app.showViewer(
             list.map { d ->
                 val uri = d["uri"] as? String
+                val chips = pickerChips(d, if (uri != null && shrink) quality else null)
                 if (uri != null) ViewerItem(keyOf(d), d["name"] as? String ?: "", load = {
                     native.call("mediaThumb", mapOf("uri" to uri, "size" to 2048)) as? ByteArray
-                }, video = d["video"] == true)
-                else ViewerItem(keyOf(d), d["name"] as? String ?: "", path = d["path"] as? String, video = (d["mime"] as? String ?: "").startsWith("video/"))
+                }, video = d["video"] == true, chips = chips)
+                else ViewerItem(
+                    keyOf(d), d["name"] as? String ?: "", path = d["path"] as? String,
+                    video = (d["mime"] as? String ?: "").startsWith("video/"), chips = chips,
+                )
             },
             index,
             pickLabel = if (req.multiple) "Select or unselect" else "Use this one",
@@ -259,12 +279,31 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
         else -> if (req.multiple) "Choose photos" else "Choose a photo"
     }
 
-    // Slide down to close: from the title bar, or by pulling down past the top of the pictures.
+    // Opens at the height of the downloads panel. Drag it up for the full screen, or down to close.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val screenH = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val restTop = screenH * 0.1f
+    var expanded by remember { mutableStateOf(false) }
     var pull by androidx.compose.runtime.mutableFloatStateOf(0f)
-    val closeAt = with(androidx.compose.ui.platform.LocalDensity.current) { 140.dp.toPx() }
+    val closeAt = with(density) { 140.dp.toPx() }
     fun release(velocity: Float) {
-        if (pull > closeAt || (pull > 0f && velocity > 2500f)) close()
-        else scope.launch { androidx.compose.animation.core.animate(pull, 0f) { v, _ -> pull = v } }
+        when {
+            !expanded && (pull < -restTop / 3f || (pull < 0f && velocity < -2000f)) -> {
+                val from = pull
+                expanded = true
+                // The panel's resting place moved up, so the same spot on screen is now a smaller pull.
+                pull = from + restTop
+                scope.launch { androidx.compose.animation.core.animate(pull, 0f) { v, _ -> pull = v } }
+            }
+            expanded && (pull > closeAt / 2f || (pull > 0f && velocity > 2000f)) -> {
+                val from = pull
+                expanded = false
+                pull = from - restTop
+                scope.launch { androidx.compose.animation.core.animate(pull, 0f) { v, _ -> pull = v } }
+            }
+            !expanded && (pull > closeAt || (pull > 0f && velocity > 2500f)) -> close()
+            else -> scope.launch { androidx.compose.animation.core.animate(pull, 0f) { v, _ -> pull = v } }
+        }
     }
     val pullDown = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
@@ -273,6 +312,14 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
                     val used = maxOf(available.y, -pull)
                     pull += used
                     return Offset(0f, used)
+                }
+                // Scrolling the pictures up first lifts the panel to the full screen.
+                if (available.y < 0f && !expanded && source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                    val used = maxOf(available.y, -restTop - pull)
+                    if (used < 0f) {
+                        pull += used
+                        return Offset(0f, used)
+                    }
                 }
                 return Offset.Zero
             }
@@ -286,7 +333,7 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
             }
 
             override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                if (pull > 0f) {
+                if (pull != 0f) {
                     release(available.y)
                     return available
                 }
@@ -295,17 +342,33 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
         }
     }
 
+    val top = (if (expanded) 0f else restTop) + pull
+    val statusPx = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density).toFloat()
+    val pinch = rememberPinchGrid("picker", false, 110.dp, min = 2, max = 8)
     Box(
         Modifier.fillMaxSize()
-            .graphicsLayer { translationY = pull }
+            .background(Color.Black.copy(alpha = (0.45f * (1f - (top / screenH))).coerceIn(0f, 0.45f)))
+            .pointerInput(Unit) { detectTapGestures { close() } },
+    ) {
+    Box(
+        Modifier.fillMaxSize()
+            .graphicsLayer { translationY = top.coerceAtLeast(0f) }
+            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            .pointerInput(Unit) { detectTapGestures { } }
             .nestedScroll(pullDown)
             .background(cs.surface),
     ) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(bottom = with(density) { top.coerceAtLeast(0f).toDp() })) {
+            Box(Modifier.fillMaxWidth().height(with(density) { (statusPx - top).coerceAtLeast(0f).toDp() }))
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(cs.onSurfaceVariant.copy(alpha = 0.4f)))
+            }
             Row(
-                Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 4.dp)
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp)
                     .draggable(
-                        androidx.compose.foundation.gestures.rememberDraggableState { d -> pull = (pull + d).coerceAtLeast(0f) },
+                        androidx.compose.foundation.gestures.rememberDraggableState { d ->
+                            pull = (pull + d).coerceAtLeast(if (expanded) 0f else -restTop)
+                        },
                         androidx.compose.foundation.gestures.Orientation.Vertical,
                         onDragStopped = { v -> release(v) },
                     ),
@@ -357,29 +420,112 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
                     shown.isEmpty() && (end || album == DOWNLOADS) ->
                         Text("Nothing here yet", Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyLarge)
                     else -> LazyVerticalGrid(
-                        GridCells.Adaptive(110.dp),
+                        pinch.cells(110.dp),
+                        Modifier.fillMaxSize().pinchGrid(pinch),
                         state = grid,
+                        userScrollEnabled = !pinch.pinching,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 4.dp, bottom = 96.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         itemsIndexed(shown, key = { _, d -> keyOf(d) }) { i, d ->
                             val order = selected.indexOfFirst { it.first == keyOf(d) }
-                            Tile(d, native, if (order < 0) null else order + 1, req.multiple, { tap(d) }, { preview(i) })
+                            Box(Modifier.animateItem()) {
+                                Tile(d, native, if (order < 0) null else order + 1, req.multiple || twoWays, app.settings.pickerSizes, if (twoWays) quality else null, { tap(d) }, { preview(i) })
+                            }
                         }
                     }
                 }
             }
         }
-        if (req.multiple && selected.isNotEmpty()) {
-            ExtendedFloatingActionButton(
-                onClick = { finish(selected.map { it.second }) },
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
-                icon = { Icon(Icons.Rounded.Check, null) },
-                text = { Text("Add ${selected.size}") },
-            )
+        if ((req.multiple || twoWays) && selected.isNotEmpty()) {
+            val n = selected.size
+            val chosen = selected.map { it.second }
+            Row(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(bottom = 16.dp + with(density) { top.coerceAtLeast(0f).toDp() }),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (twoWays) {
+                    val saved = chosen.sumOf { (it["size"] as? Number)?.toLong() ?: 0L } - chosen.sumOf { smallerSize(it, quality) ?: ((it["size"] as? Number)?.toLong() ?: 0L) }
+                    ExtendedFloatingActionButton(
+                        onClick = { finish(chosen, false) },
+                        containerColor = cs.surfaceContainerHighest,
+                        icon = { Icon(Icons.Rounded.Check, null) },
+                        text = { Text(if (req.multiple) "Add $n" else "Add") },
+                    )
+                    ExtendedFloatingActionButton(
+                        onClick = { finish(chosen, true) },
+                        icon = { Icon(Icons.Rounded.Compress, null) },
+                        text = {
+                            Column {
+                                Text(if (req.multiple) "Add $n smaller" else "Add smaller")
+                                if (saved > 0) Text("about ${fileSize(saved)} less", fontSize = 11.sp)
+                            }
+                        },
+                    )
+                } else {
+                    ExtendedFloatingActionButton(
+                        onClick = { finish(chosen, false) },
+                        icon = { Icon(Icons.Rounded.Check, null) },
+                        text = { Text("Add $n") },
+                    )
+                }
+            }
         }
     }
+    }
+}
+
+/**
+ * About how big a picture gets when it's saved again at [quality] for upload.
+ * A quick guess from its pixel count, never more than the file is now. Null
+ * for anything that isn't made smaller (videos, GIFs).
+ */
+private fun smallerSize(d: Map<String, Any?>, quality: Int): Long? {
+    val mime = d["mime"] as? String ?: ""
+    if (d["video"] == true || !mime.startsWith("image/") || mime == "image/gif" || mime == "image/svg+xml") return null
+    val w = (d["w"] as? Number)?.toInt() ?: 0
+    val h = (d["h"] as? Number)?.toInt() ?: 0
+    val now = (d["size"] as? Number)?.toLong() ?: (d["total"] as? Number)?.toLong() ?: return null
+    if (w <= 0 || h <= 0) return null
+    val long = maxOf(w, h)
+    val k = if (long > 4096) 4096.0 / long else 1.0
+    val px = w * k * h * k
+    val q = quality.coerceIn(10, 100) / 100.0
+    val perPixel = 0.04 + 0.3 * q * q
+    return minOf(now, (px * perPixel).toLong())
+}
+
+/** Size, resolution and length for the preview, plus what a picture uploads as when shrinking is on. */
+private fun pickerChips(d: Map<String, Any?>, quality: Int?): List<ViewerChip> {
+    val mime = d["mime"] as? String ?: ""
+    val video = d["video"] == true || mime.startsWith("video/")
+    val bytes = (d["size"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (d["total"] as? Number)?.toLong()?.takeIf { it > 0 }
+    var w = (d["w"] as? Number)?.toInt() ?: 0
+    var h = (d["h"] as? Number)?.toInt() ?: 0
+    val path = d["path"] as? String
+    if ((w <= 0 || h <= 0) && path != null && !video) {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { android.graphics.BitmapFactory.decodeFile(path, o) }
+        w = o.outWidth; h = o.outHeight
+    }
+    val out = ArrayList<ViewerChip>()
+    if (bytes != null) out += ViewerChip(fileSize(bytes), Icons.Rounded.Storage)
+    if (w > 0 && h > 0) out += ViewerChip("$w × $h", Icons.Rounded.AspectRatio)
+    val ms = (d["duration"] as? Number)?.toLong() ?: 0L
+    if (video && ms > 0) out += ViewerChip(formatTime(ms), Icons.Rounded.PlayArrow)
+    val shrinks = quality != null && mime.startsWith("image/") && mime != "image/gif" && mime != "image/svg+xml"
+    if (shrinks && w > 0 && h > 0) {
+        val long = maxOf(w, h)
+        val k = if (long > 4096) 4096f / long else 1f
+        val est = smallerSize(d, quality!!)
+        out += ViewerChip(
+            "Add smaller: ${(w * k).toInt()} × ${(h * k).toInt()} · $quality%" + (est?.let { " · about ${fileSize(it)}" } ?: ""),
+            Icons.Rounded.Upload, accent = true,
+        )
+    }
+    return out
 }
 
 @Composable
@@ -444,7 +590,7 @@ private fun AlbumCard(name: String, count: Int, selected: Boolean, cover: String
 }
 
 @Composable
-private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, multiple: Boolean, onTap: () -> Unit, onPreview: () -> Unit) {
+private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, multiple: Boolean, sizes: Boolean, quality: Int?, onTap: () -> Unit, onPreview: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val isSelected = number != null
     val uri = d["uri"] as? String
@@ -466,6 +612,17 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(14.dp), tint = Color.White)
                 if (ms > 0) Text("${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
+        }
+        val bytes = (d["size"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (d["total"] as? Number)?.toLong()?.takeIf { it > 0 }
+        if (sizes && bytes != null) {
+            // With smaller uploads on, the size it would upload at, as a quick guess.
+            val small = quality?.let { smallerSize(d, it) }
+            Text(
+                if (small != null) "≈" + fileSize(small) else fileSize(bytes),
+                Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            )
         }
         if (multiple) {
             Box(

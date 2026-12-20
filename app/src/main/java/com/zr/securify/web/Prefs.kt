@@ -22,6 +22,15 @@ object Prefs {
     @Volatile var forceZoom = false
     @Volatile var showNetErrors = false
     @Volatile var accentColor = 0xFF3D7BFF.toInt()
+    @Volatile var videoDownload = false
+    @Volatile var videoButton = true
+    @Volatile var videoButtonFullscreen = false
+    @Volatile var videoControls = false
+    /** Sites where ad and tracker blocking is off, by host. */
+    @Volatile var adAllow: Set<String> = emptySet()
+    @Volatile var videoPeek = false
+    @Volatile var protectAllTabs = false
+    @Volatile var strictPopups = true
 
     fun update(map: Map<*, *>) {
         (map["javaScript"] as? Boolean)?.let { javaScript = it }
@@ -44,6 +53,14 @@ object Prefs {
         (map["forceZoom"] as? Boolean)?.let { forceZoom = it }
         (map["showNetErrors"] as? Boolean)?.let { showNetErrors = it }
         (map["accentColor"] as? Number)?.let { accentColor = it.toInt() }
+        (map["videoDownload"] as? Boolean)?.let { videoDownload = it }
+        (map["videoButton"] as? Boolean)?.let { videoButton = it }
+        (map["videoButtonFullscreen"] as? Boolean)?.let { videoButtonFullscreen = it }
+        (map["videoControls"] as? Boolean)?.let { videoControls = it }
+        (map["adAllow"] as? List<*>)?.let { l -> adAllow = l.mapNotNull { it as? String }.toSet() }
+        (map["videoPeek"] as? Boolean)?.let { videoPeek = it }
+        (map["protectAllTabs"] as? Boolean)?.let { protectAllTabs = it }
+        (map["strictPopups"] as? Boolean)?.let { strictPopups = it }
     }
 
     private val trackingParams = setOf(

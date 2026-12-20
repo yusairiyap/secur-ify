@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WebAssetOff
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,6 +65,11 @@ fun BrowserScreen() {
     val ui = app.ui
 
     LaunchedEffect(Unit) { model.events.collect { app.onPageEvent(it) } }
+    // Pages keep full screen inside their pane while more than one pane is on screen.
+    LaunchedEffect(model.multiPane) {
+        model.native.send("splitPanes", mapOf("on" to model.multiPane))
+        if (!model.multiPane && model.paneFull) model.setPaneFull(false)
+    }
     TorWatcher()
     // Closing the only tab closes the app, with a fresh tab ready for next time.
     LaunchedEffect(Unit) { model.onBackgroundTab = { app.flights.launch(it) } }
@@ -108,6 +114,12 @@ fun BrowserScreen() {
     val captionTabs = captionTabsShown()
     // In a desktop window the tabs sit in the title bar, next to the window's own buttons.
     val dark = App.colors.isDark
+    LaunchedEffect(app.settings.captionTabs) {
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val t = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
+            app.activity.window.insetsController?.setSystemBarsAppearance(if (app.settings.captionTabs) t else 0, t)
+        }
+    }
     LaunchedEffect(dark) {
         // Status and navigation bar icons follow the app's own theme, not the phone's,
         // so they stay readable when the app is light and the phone is dark.
@@ -125,15 +137,15 @@ fun BrowserScreen() {
     Box(
         Modifier
             .fillMaxSize()
-            .windowInsetsPadding(if (model.fullscreen) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            .windowInsetsPadding(if (model.immersive) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
                 }
-                if (bottomBarShown() && !model.fullscreen) BottomToolbar()
-                if (!model.fullscreen) NavigationBarSpace()
+                if (bottomBarShown() && !model.immersive) BottomToolbar()
+                if (!model.immersive) NavigationBarSpace()
             }
         }
         DragBadge()
@@ -208,7 +220,31 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "external" -> external(e["url"] as? String ?: "")
         "contextMenu" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
-            showPageMenu(e["link"] as? String, e["image"] as? String, tab, model.paneOfTab(tab.id) ?: model.focusedPane)
+            val x = (e["x"] as? Number)?.toFloat()
+            val y = (e["y"] as? Number)?.toFloat()
+            showPageMenu(
+                e["link"] as? String, e["image"] as? String, tab, model.paneOfTab(tab.id) ?: model.focusedPane,
+                at = if (x != null && y != null) androidx.compose.ui.geometry.Offset(x, y) else null,
+                video = e["video"] as? String,
+            )
+        }
+        // Over a full-screen video the app's own notices are hidden, so the phone's toast shows instead.
+        "videoNote" -> (e["text"] as? String)?.let {
+            if (model.fullscreen) android.widget.Toast.makeText(activity, it, android.widget.Toast.LENGTH_SHORT).show() else ui.toast(it)
+        }
+        "popupBlocked" -> {
+            val url = e["url"] as? String ?: ""
+            val tab = model.tabById(e["tab"] as? String)
+            ui.notify(
+                "Pop-up blocked", Icons.Outlined.WebAssetOff,
+                actions = if (url.isEmpty()) emptyList() else listOf("Open" to {
+                    model.newTab(url = url, secure = tab?.secure == true, pane = tab?.let { model.paneOfTab(it.id) } ?: model.focusedPane, opener = tab?.id)
+                }),
+            )
+        }
+        "videoTap" -> {
+            val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
+            (e["info"] as? String)?.let { downloadVideo(tab, it) }
         }
         "download" -> {
             val name = e["name"] as? String ?: "file"
@@ -225,7 +261,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                     },
                     icon = Icons.Rounded.Check, download = id,
                     tone = NoticeTone.GOOD, long = true,
-                    actions = listOf("Open" to { openDownload(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
+                    actions = listOf("Open" to { openDownloadHere(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
                 )
                 "failed" -> ui.notify(
                     "Download failed: $name", tone = NoticeTone.BAD,

@@ -200,8 +200,8 @@ class MediaLibrary(private val activity: Activity) {
      * they upload smaller. GIFs, videos and anything that wouldn't get smaller
      * go as they are.
      */
-    fun shrinkForUpload(uris: List<Uri>, done: (List<Uri>) -> Unit) {
-        if (!Prefs.shrinkUploads || uris.isEmpty()) return done(uris)
+    fun shrinkForUpload(uris: List<Uri>, shrink: Boolean = Prefs.shrinkUploads, done: (List<Uri>) -> Unit) {
+        if (!shrink || uris.isEmpty()) return done(uris)
         work.execute {
             val dir = File(activity.cacheDir, "shared").apply { mkdirs() }
             val old = System.currentTimeMillis() - 3_600_000

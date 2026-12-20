@@ -111,7 +111,7 @@ fun BookmarkActions(folder: String) {
     }
 }
 
-private suspend fun askName(app: AppState, title: String, current: String, action: String): String? =
+internal suspend fun askName(app: AppState, title: String, current: String, action: String): String? =
     app.ui.dialog<String> {
         var text by remember { mutableStateOf(current) }
         val focus = remember { FocusRequester() }
@@ -172,7 +172,7 @@ private suspend fun exportBookmarks(app: AppState) {
 }
 
 /** Lets the person pick a folder to move [what] into. Returns the folder id, "" for the top. */
-private suspend fun pickFolder(app: AppState, exclude: String?): String? = app.ui.dialog<String> {
+internal suspend fun pickFolder(app: AppState, exclude: String?): String? = app.ui.dialog<String> {
     val lib = app.library
     @Composable
     fun Line(id: String, name: String, depth: Int) {
@@ -351,10 +351,11 @@ fun OverlayScope.BookmarksPane(
                     )
                 },
         ) {
+            val pinch = rememberPinchGrid("bookmarks", !grid, 160.dp, onList = { l -> app.settings.update { libraryGrid = !l } })
             LazyVerticalGrid(
-                if (grid) GridCells.Adaptive(160.dp) else GridCells.Fixed(1),
-                Modifier.fillMaxSize(),
-                userScrollEnabled = dragging == null,
+                pinch.cells(160.dp),
+                Modifier.fillMaxSize().pinchGrid(pinch),
+                userScrollEnabled = dragging == null && !pinch.pinching,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 2.dp),

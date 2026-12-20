@@ -1,0 +1,707 @@
+package com.zr.securify.web
+
+/**
+ * Runs in every page and frame. When video downloads are on, it puts a small
+ * round download button on the top right of each video on screen, and tells
+ * the app when you hold a video. It also notes when the page plays protected
+ * (DRM) media, so the app can say so instead of trying to save it.
+ */
+object VideoScript {
+    val SCRIPT = """
+        (function(){
+          var bridge = window.__sfvd; if (!bridge) return;
+          try { delete window.__sfvd; } catch (e) {}
+          var on = false, button = false, full = false, prot = false, ctl = false, peek = false;
+          function post(o) { try { bridge.postMessage(JSON.stringify(o)); } catch (e) {} }
+          try {
+            if (navigator.requestMediaKeySystemAccess) {
+              var rk = navigator.requestMediaKeySystemAccess.bind(navigator);
+              navigator.requestMediaKeySystemAccess = function () { prot = true; return rk.apply(null, arguments); };
+            }
+          } catch (e) {}
+          // ---- Full screen inside a pane --------------------------------------------
+          // With split panes, a page's full screen fills only its own pane, so the
+          // panes beside it keep playing. The page asks as usual; we answer here.
+          var split = false, fake = null, fullStyle = null;
+          var EP = Element.prototype, DP = Document.prototype;
+          var origReq = EP.requestFullscreen, origWReq = EP.webkitRequestFullscreen;
+          var origExit = DP.exitFullscreen, origWExit = DP.webkitExitFullscreen;
+          function desc(n) { try { return Object.getOwnPropertyDescriptor(DP, n); } catch (e) { return null; } }
+          var dFs = desc('fullscreenElement'), dWFs = desc('webkitFullscreenElement'), dWIs = desc('webkitIsFullScreen'), dIs = desc('fullscreen');
+          function realFs() {
+            try { return (dFs && dFs.get && dFs.get.call(document)) || (dWFs && dWFs.get && dWFs.get.call(document)) || null; } catch (e) { return null; }
+          }
+          function fire(el) {
+            ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (n) {
+              try { document.dispatchEvent(new Event(n, { bubbles: true })); } catch (e) {}
+              try { if (el) el.dispatchEvent(new Event(n, { bubbles: true })); } catch (e) {}
+            });
+          }
+          function addFullStyle() {
+            if (fullStyle) return;
+            fullStyle = document.createElement('style');
+            fullStyle.textContent =
+              '[data-sf-full]{position:fixed!important;left:0!important;top:0!important;right:auto!important;bottom:auto!important;width:100vw!important;height:100vh!important;' +
+              'max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;' +
+              'border-radius:0!important;z-index:2147483646!important;background:#000!important;transform:none!important;box-sizing:border-box!important}' +
+              '[data-sf-full] video,video[data-sf-full]{object-fit:contain!important}[data-sf-full] video{width:100%!important;height:100%!important;max-height:none!important}' +
+              '[data-sf-anc]{transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;z-index:2147483646!important}' +
+              'html[data-sf-page],html[data-sf-page] body{overflow:hidden!important}';
+            (document.head || document.documentElement).appendChild(fullStyle);
+          }
+          function fakeOn(el, tell) {
+            if (!el || fake === el) return;
+            if (fake) fakeOff(false);
+            addFullStyle();
+            fake = el;
+            el.setAttribute('data-sf-full', '');
+            for (var a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) a.setAttribute('data-sf-anc', '');
+            document.documentElement.setAttribute('data-sf-page', '');
+            fire(el);
+            if (tell) post({ kind: 'paneFull', on: true, frame: window !== window.top });
+            setTimeout(function () { try { scan(); } catch (e) {} }, 50);
+          }
+          function fakeOff(tell) {
+            var el = fake;
+            if (!el) return;
+            fake = null;
+            el.removeAttribute('data-sf-full');
+            var marked = document.querySelectorAll('[data-sf-anc]');
+            for (var i = 0; i < marked.length; i++) marked[i].removeAttribute('data-sf-anc');
+            document.documentElement.removeAttribute('data-sf-page');
+            fire(el);
+            if (tell) post({ kind: 'paneFull', on: false });
+            setTimeout(function () { try { scan(); } catch (e) {} }, 50);
+          }
+          function wantsPane() { return split && !realFs(); }
+          EP.requestFullscreen = function () {
+            if (wantsPane()) { fakeOn(this, true); return Promise.resolve(); }
+            return origReq ? origReq.apply(this, arguments) : Promise.reject(new Error('no fullscreen'));
+          };
+          if (origWReq) EP.webkitRequestFullscreen = function () {
+            if (wantsPane()) { fakeOn(this, true); return; }
+            return origWReq.apply(this, arguments);
+          };
+          DP.exitFullscreen = function () {
+            if (fake) { fakeOff(true); return Promise.resolve(); }
+            return origExit ? origExit.apply(this, arguments) : Promise.resolve();
+          };
+          if (origWExit) DP.webkitExitFullscreen = function () {
+            if (fake) { fakeOff(true); return; }
+            return origWExit.apply(this, arguments);
+          };
+          try {
+            Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: function () { return fake || realFs(); } });
+            Object.defineProperty(document, 'webkitFullscreenElement', { configurable: true, get: function () { return fake || realFs(); } });
+            Object.defineProperty(document, 'webkitIsFullScreen', { configurable: true, get: function () { return !!(fake || realFs()); } });
+            Object.defineProperty(document, 'fullscreen', { configurable: true, get: function () { return !!(fake || realFs()); } });
+          } catch (e) {}
+          /** For a pane that follows another into full screen: its biggest video, or the frame that holds one. */
+          function pickTarget() {
+            var best = null, area = 0, i, r, a;
+            function seen(r) { return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)); }
+            var vs = document.querySelectorAll('video');
+            for (i = 0; i < vs.length; i++) { r = vs[i].getBoundingClientRect(); a = seen(r); if (r.width >= 120 && a > area) { area = a; best = vs[i]; } }
+            var fs = document.querySelectorAll('iframe');
+            for (i = 0; i < fs.length; i++) { r = fs[i].getBoundingClientRect(); a = seen(r) * 0.9; if (r.width >= 200 && r.height >= 120 && a > area) { area = a; best = fs[i]; } }
+            if (best && best.tagName === 'VIDEO') {
+              // The player box around the video, so its own buttons come along.
+              var vr = best.getBoundingClientRect(), p = best.parentElement, n = 0;
+              while (p && p !== document.body && n < 4) {
+                var pr = p.getBoundingClientRect();
+                if (pr.width > vr.width * 1.15 + 20 || pr.height > vr.height * 1.3 + 40) break;
+                best = p; p = p.parentElement; n++;
+              }
+            }
+            return best;
+          }
+          function info(v) {
+            var s = [];
+            try {
+              if (v.currentSrc) s.push(v.currentSrc);
+              if (v.src && s.indexOf(v.src) < 0) s.push(v.src);
+              var ss = v.querySelectorAll('source');
+              for (var i = 0; i < ss.length; i++) if (ss[i].src && s.indexOf(ss[i].src) < 0) s.push(ss[i].src);
+            } catch (e) {}
+            return { sources: s, poster: v.poster || '', w: v.videoWidth || 0, h: v.videoHeight || 0,
+              title: (document.title || '').slice(0, 120), page: location.href,
+              prot: prot || !!v.mediaKeys, dur: isFinite(v.duration) ? v.duration : 0 };
+          }
+          function findVideo(t, x, y) {
+            var v = t && t.closest ? t.closest('video') : null;
+            if (v) return v;
+            try {
+              var els = document.elementsFromPoint(x, y);
+              for (var i = 0; i < els.length; i++) if (els[i].tagName === 'VIDEO') return els[i];
+            } catch (e) {}
+            return null;
+          }
+          window.addEventListener('contextmenu', function (e) {
+            if (!on) return;
+            var v = findVideo(e.target, e.clientX, e.clientY);
+            if (!v) return;
+            var o = info(v); o.kind = 'hold'; post(o);
+          }, true);
+
+          var host = null, root = null, items = [], pending = 0;
+          var ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="#fff"><path d="M12 3a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42l2.3 2.3V4a1 1 0 0 1 1-1zM5 18a1 1 0 0 1 1 1h12a1 1 0 1 1 0 2H6a2 2 0 0 1-2-2 1 1 0 0 1 1-1z"/></svg>';
+          function make(v) {
+            var b = document.createElement('button');
+            b.setAttribute('aria-label', 'Download video');
+            b.innerHTML = ICON;
+            b.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:38px;height:38px;border-radius:19px;' +
+              'display:none;align-items:center;justify-content:center;background:rgba(18,18,24,.62);' +
+              'backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 2px 10px rgba(0,0,0,.35);' +
+              'border:1px solid rgba(255,255,255,.22);cursor:pointer;pointer-events:auto;touch-action:manipulation;';
+            function stop(e) { e.stopPropagation(); }
+            b.addEventListener('pointerdown', stop, true);
+            b.addEventListener('touchstart', stop, { capture: true, passive: true });
+            b.addEventListener('click', function (e) {
+              e.preventDefault(); e.stopPropagation();
+              var o = info(v); o.kind = 'tap'; post(o);
+            }, true);
+            root.appendChild(b);
+            return b;
+          }
+          var CSS = '.sf-l{position:fixed;left:0;top:0;display:none;box-sizing:border-box;pointer-events:auto;touch-action:pan-x pan-y pinch-zoom;font:500 12px system-ui,-apple-system,Roboto,sans-serif;color:#fff;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;overflow:hidden}' +
+            '.sf-l *{box-sizing:border-box}' +
+            '.sf-l button{all:unset;display:flex;align-items:center;justify-content:center;width:42px;height:42px;flex:none;border-radius:21px;cursor:pointer}' +
+            '.sf-l button:active{background:rgba(255,255,255,.16)}' +
+            '.sf-bar{position:absolute;left:8px;right:8px;bottom:12px;margin:0 auto;max-width:1200px;display:flex;align-items:center;gap:2px;padding:6px;border-radius:24px;background:rgba(28,28,34,.85);border:.5px solid rgba(255,255,255,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s;pointer-events:none}' +
+            '.sf-on .sf-bar{opacity:1;transform:none;pointer-events:auto}' +
+            '.sf-t{flex:none;padding:0 4px;font-weight:600;font-variant-numeric:tabular-nums}.sf-d{flex:none;padding:0 4px;color:rgba(255,255,255,.7);font-variant-numeric:tabular-nums}' +
+            '.sf-strip{position:relative;flex:1;min-width:40px;height:40px;border-radius:10px;overflow:hidden;background:rgba(255,255,255,.2);touch-action:none;cursor:pointer}' +
+            '.sf-frames{position:absolute;left:0;top:0;right:0;bottom:0;display:flex}.sf-frames canvas{flex:1;width:10%;height:100%;object-fit:cover;display:block;background:rgba(255,255,255,.08)}' +
+            '.sf-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(168,199,250,.28)}' +
+            '.sf-knob{position:absolute;top:0;bottom:0;left:0;width:4px;margin-left:-2px;border-radius:2px;background:#fff;box-shadow:0 0 4px rgba(0,0,0,.5)}' +
+            '.sf-hint{position:absolute;left:50%;top:50%;display:flex;align-items:center;gap:10px;padding:14px 20px;border-radius:22px;background:rgba(28,28,34,.85);font-weight:700;font-size:16px;opacity:0;transform:translate(-50%,-50%) scale(.8);transition:opacity .22s,transform .22s;pointer-events:none;white-space:nowrap}' +
+            '.sf-hint.sf-go{opacity:1;transform:translate(-50%,-50%) scale(1);transition:opacity .16s,transform .25s cubic-bezier(.3,1.6,.5,1)}' +
+            '.sf-big{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:32px;display:flex;align-items:center;justify-content:center;background:rgba(28,28,34,.7);opacity:0;transition:opacity .2s;pointer-events:none}' +
+            '.sf-paused .sf-big{opacity:1}.sf-paused.sf-hinting .sf-big{opacity:0}' +
+            '.sf-prev{position:absolute;bottom:68px;left:0;width:168px;display:none;flex-direction:column;align-items:center;gap:4px;pointer-events:none}' +
+            '.sf-prev canvas{width:168px;height:94px;border-radius:14px;border:1px solid rgba(255,255,255,.6);background:#000;display:block}' +
+            '.sf-prev.sf-notime canvas{display:none}' +
+            '.sf-prev span{padding:2px 8px;border-radius:8px;background:rgba(28,28,34,.85);font-weight:600}' +
+            '.sf-menu{position:absolute;left:0;bottom:72px;min-width:170px;padding:6px 0;border-radius:16px;background:rgba(40,40,48,.97);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none}' +
+            '.sf-menu.sf-go{display:block}.sf-menu div{padding:11px 18px;font-size:14px;cursor:pointer}.sf-menu div:active{background:rgba(255,255,255,.1)}' +
+            '.sf-flash{position:absolute;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}.sf-flash.sf-go{opacity:.7;transition:none}' +
+            '.sf-back{position:absolute!important;top:8px;right:8px;width:34px!important;height:34px!important;background:rgba(28,28,34,.7);display:none!important}' +
+            '.sf-site{background:transparent!important;pointer-events:none!important}.sf-site>*{display:none!important}.sf-site>.sf-back{display:flex!important;pointer-events:auto}' +
+            '.sf-small .sf-d,.sf-small .sf-snap,.sf-small .sf-more{display:none}.sf-small .sf-bar{left:6px;right:6px;bottom:6px}';
+          function svg(p, s) { s = s || 24; return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="#fff"><path d="' + p + '"/></svg>'; }
+          var P = {
+            play: 'M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z',
+            pause: 'M7 5h3a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm7 0h3a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
+            vol: 'M3 10v4a1 1 0 0 0 1 1h3l4.3 3.6A1 1 0 0 0 13 18V6a1 1 0 0 0-1.7-.7L7 9H4a1 1 0 0 0-1 1zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z',
+            mute: 'M3 10v4a1 1 0 0 0 1 1h3l4.3 3.6A1 1 0 0 0 13 18V6a1 1 0 0 0-1.7-.7L7 9H4a1 1 0 0 0-1 1zm13.6-1.4L15.2 10l2 2-2 2 1.4 1.4 2-2 2 2 1.4-1.4-2-2 2-2-1.4-1.4-2 2z',
+            snap: 'M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 4.5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+            dl: 'M12 3a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42l2.3 2.3V4a1 1 0 0 1 1-1zM5 18a1 1 0 0 1 1 1h12a1 1 0 1 1 0 2H6a2 2 0 0 1-2-2 1 1 0 0 1 1-1z',
+            fs: 'M4 9V5a1 1 0 0 1 1-1h4v2H6v3H4zm11-5h4a1 1 0 0 1 1 1v4h-2V6h-3V4zM6 15v3h3v2H5a1 1 0 0 1-1-1v-4h2zm12 0h2v4a1 1 0 0 1-1 1h-4v-2h3v-3z',
+            unfs: 'M7 4h2v4a1 1 0 0 1-1 1H4V7h3V4zm8 0h2v3h3v2h-4a1 1 0 0 1-1-1V4zM4 15h4a1 1 0 0 1 1 1v4H7v-3H4v-2zm11 1a1 1 0 0 1 1-1h4v2h-3v3h-2v-4z',
+            more: 'M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+            fwd: 'M18 13a6 6 0 1 1-6-6v3l4-4-4-4v3a8 8 0 1 0 8 8h-2z',
+            back: 'M6 13a6 6 0 1 0 6-6v3L8 6l4-4v3a8 8 0 1 1-8 8h2z'
+          };
+          function fmt(t) {
+            if (!isFinite(t) || t < 0) t = 0;
+            t = Math.floor(t);
+            var h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+            return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
+          }
+          function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
+          var snapWait = null, hideStyle = null;
+          function addHideStyle() {
+            if (hideStyle) return;
+            hideStyle = document.createElement('style');
+            hideStyle.textContent = '[data-sf-hide]{opacity:0!important;pointer-events:none!important}';
+            (document.head || document.documentElement).appendChild(hideStyle);
+          }
+          var fsVideo = null, fsStyle = null;
+          function toggleFull(v) {
+            if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} return; }
+            var p = v.parentElement || v, req = p.requestFullscreen || p.webkitRequestFullscreen;
+            if (!req) return;
+            fsVideo = v; fsStyle = v.getAttribute('style');
+            try { var pr = req.call(p); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+          }
+          function fullChanged() {
+            if (!fsVideo) return;
+            if (fsEl()) {
+              fsVideo.style.setProperty('width', '100%', 'important');
+              fsVideo.style.setProperty('height', '100%', 'important');
+              fsVideo.style.setProperty('object-fit', 'contain', 'important');
+            } else {
+              if (fsStyle == null) fsVideo.removeAttribute('style'); else fsVideo.setAttribute('style', fsStyle);
+              fsVideo = null;
+            }
+          }
+          /**
+           * Our own controls over a page's video, drawn like the app's player: a floating bar
+           * with a frame strip timeline, a frame preview while you drag, and a hint in the middle.
+           */
+          function skin(v) {
+            var L = document.createElement('div');
+            L.className = 'sf-l';
+            var strip = '';
+            for (var i = 0; i < 10; i++) strip += '<canvas width="64" height="36"></canvas>';
+            L.innerHTML = '<div class="sf-flash"></div><div class="sf-big">' + svg(P.play, 34) + '</div>' +
+              '<div class="sf-hint"><span class="sf-hi"></span><b></b></div>' +
+              '<div class="sf-prev"><canvas width="320" height="180"></canvas><span>0:00</span></div>' +
+              '<div class="sf-menu"><div class="sf-loop">Loop</div><div data-s="0.5">Speed 0.5×</div><div data-s="1">Speed 1×</div>' +
+              '<div data-s="1.25">Speed 1.25×</div><div data-s="1.5">Speed 1.5×</div><div data-s="2">Speed 2×</div>' +
+              '<div class="sf-orig">Show site player</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 18) + '</button>' +
+              '<div class="sf-bar"><button class="sf-play" aria-label="Play"></button><span class="sf-t">0:00</span>' +
+              '<div class="sf-strip"><div class="sf-frames">' + strip + '</div><div class="sf-fill"></div><div class="sf-knob"></div></div>' +
+              '<span class="sf-d">0:00</span>' +
+              '<button class="sf-snap" aria-label="Snap picture">' + svg(P.snap, 22) + '</button>' +
+              '<button class="sf-mute" aria-label="Mute"></button>' +
+              '<button class="sf-dl" aria-label="Download video">' + svg(P.dl, 22) + '</button>' +
+              '<button class="sf-fs" aria-label="Full screen"></button>' +
+              '<button class="sf-more" aria-label="More">' + svg(P.more, 22) + '</button></div>';
+            root.appendChild(L);
+            function q(c) { return L.querySelector(c); }
+            var play = q('.sf-play'), cur = q('.sf-t'), dur = q('.sf-d'), stripEl = q('.sf-strip'), fill = q('.sf-fill'), knob = q('.sf-knob'),
+              frames = L.querySelectorAll('.sf-frames canvas'), mute = q('.sf-mute'), snapB = q('.sf-snap'), dl = q('.sf-dl'),
+              full = q('.sf-fs'), moreB = q('.sf-more'), menu = q('.sf-menu'), hint = q('.sf-hint'), prev = q('.sf-prev'),
+              prevC = prev.querySelector('canvas'), prevT = prev.querySelector('span'), flash = q('.sf-flash');
+            var hideT = 0, hintT = 0, tapT = 0, lastTap = 0, lastZone = 9, scrub = -1, sx = 0, sy = 0, seekAt = 0;
+            var pv = null, pvSrc = '', framesDone = false, wantPrev = -1, busy = false, frameQ = [];
+            function show() {
+              L.classList.add('sf-on');
+              clearTimeout(hideT);
+              if (!v.paused && scrub < 0) hideT = setTimeout(hide, 3000);
+            }
+            function hide() { if (scrub < 0 && !menu.classList.contains('sf-go')) L.classList.remove('sf-on'); }
+            function showHint(p, text) {
+              q('.sf-hi').innerHTML = svg(p, 24);
+              hint.querySelector('b').textContent = text;
+              hint.classList.add('sf-go');
+              L.classList.add('sf-hinting');
+              clearTimeout(hintT);
+              hintT = setTimeout(function () { hint.classList.remove('sf-go'); L.classList.remove('sf-hinting'); }, 700);
+            }
+            function frac() {
+              var d = v.duration;
+              if (scrub >= 0) return scrub;
+              return isFinite(d) && d > 0 ? Math.min(1, v.currentTime / d) : 0;
+            }
+            function update() {
+              var d = v.duration;
+              L.classList.toggle('sf-paused', v.paused);
+              play.innerHTML = svg(v.paused ? P.play : P.pause, 24);
+              q('.sf-big').innerHTML = svg(P.play, 34);
+              mute.innerHTML = svg((v.muted || v.volume === 0) ? P.mute : P.vol, 22);
+              full.innerHTML = svg(fsEl() ? P.unfs : P.fs, 22);
+              dl.style.display = on ? '' : 'none';
+              q('.sf-loop').textContent = v.loop ? 'Loop is on' : 'Loop';
+              if (scrub < 0) cur.textContent = fmt(v.currentTime);
+              dur.textContent = isFinite(d) ? fmt(d) : 'Live';
+              var f = frac() * 100;
+              fill.style.width = f + '%';
+              knob.style.left = f + '%';
+              if (!framesDone) startFrames();
+            }
+            ['play', 'pause', 'timeupdate', 'durationchange', 'volumechange', 'loadedmetadata', 'seeked', 'ratechange'].forEach(function (n) {
+              v.addEventListener(n, function () { update(); if (n === 'play' || n === 'pause') show(); });
+            });
+            function toggle() { try { if (v.paused) { if (v.ended) v.currentTime = 0; var p = v.play(); if (p && p.catch) p.catch(function () {}); } else v.pause(); } catch (e) {} }
+            function jump(d) {
+              var t = v.currentTime + d;
+              if (isFinite(v.duration)) t = Math.min(t, v.duration - 0.1);
+              v.currentTime = Math.max(0, t);
+              showHint(d > 0 ? P.fwd : P.back, (d > 0 ? '+' : '') + d + 's');
+            }
+            // Frames for the strip and the drag preview come from a second, silent copy of the
+            // video, so they show only for plain video files (not streams) and only when turned on.
+            function source() { var s = v.currentSrc || ''; return /^https?:/.test(s) ? s : ''; }
+            function startFrames() {
+              if (!peek || pv) return;
+              var src = source(), d = v.duration;
+              if (!src || !isFinite(d) || d <= 0) return;
+              pv = document.createElement('video');
+              pv.muted = true; pv.preload = 'auto'; pv.playsInline = true; pvSrc = src;
+              pv.addEventListener('seeked', drawNext);
+              pv.addEventListener('loadeddata', function () { pump(); });
+              pv.src = src;
+              for (var i = 0; i < 10; i++) frameQ.push(i);
+            }
+            function pump() {
+              if (!pv || busy || pv.readyState < 1) return;
+              var d = v.duration;
+              if (!isFinite(d) || d <= 0) return;
+              if (wantPrev >= 0) { busy = 'p'; pv.__p = wantPrev; wantPrev = -1; try { pv.currentTime = pv.__p; } catch (e) { busy = false; } return; }
+              if (frameQ.length) { var i = frameQ.shift(); busy = 'f' + i; try { pv.currentTime = d * (2 * i + 1) / 20; } catch (e) { busy = false; } return; }
+              framesDone = true;
+            }
+            function drawNext() {
+              try {
+                if (busy === 'p') prevC.getContext('2d').drawImage(pv, 0, 0, prevC.width, prevC.height);
+                else if (busy) { var c = frames[+busy.slice(1)]; c.getContext('2d').drawImage(pv, 0, 0, c.width, c.height); }
+              } catch (e) {}
+              busy = false;
+              pump();
+            }
+            function scrubAt(clientX, done) {
+              var r = stripEl.getBoundingClientRect(), d = v.duration;
+              var f = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+              scrub = done ? -1 : f;
+              if (isFinite(d) && d > 0) {
+                var now = Date.now();
+                if (done || now - seekAt > 90) { seekAt = now; v.currentTime = f * d; }
+                cur.textContent = fmt(f * d);
+                prevT.textContent = fmt(f * d);
+                if (!done) {
+                  var lr = L.getBoundingClientRect();
+                  var x = r.left - lr.left + f * r.width;
+                  prev.style.left = Math.max(8, Math.min(lr.width - 176, x - 84)) + 'px';
+                  prev.style.display = 'flex';
+                  prev.classList.toggle('sf-notime', !pv);
+                  if (pv) { wantPrev = f * d; pump(); }
+                }
+              }
+              fill.style.width = f * 100 + '%';
+              knob.style.left = f * 100 + '%';
+              if (done) prev.style.display = 'none';
+              show();
+            }
+            function stop(e) { e.stopPropagation(); }
+            ['pointerdown', 'mousedown', 'click', 'dblclick'].forEach(function (n) { L.addEventListener(n, stop); });
+            L.addEventListener('touchstart', stop, { passive: true });
+            L.addEventListener('pointerdown', function (e) { sx = e.clientX; sy = e.clientY; });
+            L.addEventListener('pointerup', function (e) {
+              if (e.target.closest && (e.target.closest('.sf-bar') || e.target.closest('.sf-menu')) && L.classList.contains('sf-on')) return;
+              if (menu.classList.contains('sf-go')) { menu.classList.remove('sf-go'); show(); return; }
+              if (Math.abs(e.clientX - sx) > 12 || Math.abs(e.clientY - sy) > 12) return;
+              var r = L.getBoundingClientRect(), fx = (e.clientX - r.left) / Math.max(1, r.width), now = Date.now();
+              var zone = fx < 0.34 ? -1 : (fx > 0.66 ? 1 : 0);
+              if (zone !== 0 && zone === lastZone && now - lastTap < 320) {
+                clearTimeout(tapT); lastTap = now; jump(zone * 10); return;
+              }
+              lastZone = zone; lastTap = now;
+              if (zone === 0) { toggle(); show(); }
+              else tapT = setTimeout(function () { if (L.classList.contains('sf-on')) hide(); else show(); }, 320);
+            });
+            L.addEventListener('contextmenu', function (e) {
+              e.stopPropagation();
+              if (!on) return;
+              e.preventDefault();
+              var o = info(v); o.kind = 'hold'; post(o);
+            });
+            stripEl.addEventListener('pointerdown', function (e) {
+              e.stopPropagation();
+              try { stripEl.setPointerCapture(e.pointerId); } catch (x) {}
+              scrubAt(e.clientX, false);
+            });
+            stripEl.addEventListener('pointermove', function (e) { if (scrub >= 0) scrubAt(e.clientX, false); });
+            stripEl.addEventListener('pointerup', function (e) { if (scrub >= 0) scrubAt(e.clientX, true); });
+            stripEl.addEventListener('pointercancel', function () { scrub = -1; prev.style.display = 'none'; update(); });
+            play.addEventListener('click', function () { toggle(); show(); });
+            mute.addEventListener('click', function () {
+              var m = !(v.muted || v.volume === 0);
+              v.muted = m; if (!m && v.volume === 0) v.volume = 1;
+              showHint(m ? P.mute : P.vol, m ? 'Muted' : 'Sound on');
+              show();
+            });
+            full.addEventListener('click', function () { toggleFull(v); show(); });
+            dl.addEventListener('click', function () { var o = info(v); o.kind = 'tap'; post(o); show(); });
+            moreB.addEventListener('click', function () {
+              menu.classList.toggle('sf-go');
+              if (menu.classList.contains('sf-go')) {
+                // Right above the button, kept inside the video.
+                var lr = L.getBoundingClientRect(), br = moreB.getBoundingClientRect();
+                var mw = menu.offsetWidth || 180;
+                menu.style.left = Math.max(8, Math.min(lr.width - mw - 8, br.right - lr.left - mw)) + 'px';
+                menu.style.bottom = Math.max(8, lr.bottom - br.top + 8) + 'px';
+              }
+              show();
+            });
+            menu.addEventListener('click', function (e) {
+              var t = e.target;
+              if (t.classList.contains('sf-orig')) { siteMode(true); menu.classList.remove('sf-go'); return; }
+              if (t.classList.contains('sf-loop')) { v.loop = !v.loop; showHint(P.fwd, v.loop ? 'Loop on' : 'Loop off'); }
+              else if (t.getAttribute('data-s')) { v.playbackRate = parseFloat(t.getAttribute('data-s')); showHint(P.fwd, t.getAttribute('data-s') + '×'); }
+              menu.classList.remove('sf-go');
+              update(); show();
+            });
+            snapB.addEventListener('click', function () {
+              show();
+              if (prot || v.mediaKeys) { post({ kind: 'snapFail', why: 'drm' }); return; }
+              try {
+                var w = v.videoWidth, h = v.videoHeight;
+                if (!w || !h) throw 0;
+                var c = document.createElement('canvas');
+                c.width = w; c.height = h;
+                c.getContext('2d').drawImage(v, 0, 0, w, h);
+                var data = c.toDataURL('image/jpeg', 0.92);
+                post({ kind: 'snap', data: data, title: (document.title || '').slice(0, 80), t: v.currentTime });
+                flash.classList.add('sf-go');
+                setTimeout(function () { flash.classList.remove('sf-go'); }, 60);
+                showHint(P.snap, 'Picture saved');
+              } catch (e) {
+                // The page can't read video from another site, so the app copies the screen at the video instead.
+                var r = v.getBoundingClientRect(), vw = v.videoWidth, vh = v.videoHeight, x = r.left, y = r.top, w = r.width, h = r.height;
+                if (vw && vh) {
+                  var k = Math.min(r.width / vw, r.height / vh);
+                  w = vw * k; h = vh * k; x = r.left + (r.width - w) / 2; y = r.top + (r.height - h) / 2;
+                }
+                L.style.visibility = 'hidden';
+                var back = setTimeout(function () { L.style.visibility = ''; }, 1500);
+                snapWait = function (ok) {
+                  clearTimeout(back);
+                  L.style.visibility = '';
+                  if (ok) {
+                    flash.classList.add('sf-go');
+                    setTimeout(function () { flash.classList.remove('sf-go'); }, 60);
+                    showHint(P.snap, 'Picture saved');
+                  }
+                };
+                post({ kind: 'snapScreen', x: x, y: y, w: w, h: h, dpr: window.devicePixelRatio || 1,
+                  title: (document.title || '').slice(0, 80), t: v.currentTime });
+              }
+            });
+            // The site's own player buttons sit on top of the video; they're hidden while ours show.
+            var site = false, hidden = [];
+            function hideSite() {
+              if (site) return;
+              var r = v.getBoundingClientRect();
+              if (!r.width || !r.height) return;
+              var a = v, steps = 0;
+              while (a.parentElement && steps < 6) {
+                var p = a.parentElement, pr = p.getBoundingClientRect();
+                // Only containers about the size of the video: the player, not the page.
+                if (pr.width > r.width * 1.25 + 40 || pr.height > r.height * 1.35 + 80) break;
+                for (var i = 0; i < p.children.length; i++) {
+                  var c = p.children[i];
+                  if (c === a || c.hasAttribute('data-sf-hide') || c.tagName === 'SF-VIDEO-TOOLS') continue;
+                  var cr = c.getBoundingClientRect();
+                  if (!cr.width || !cr.height) continue;
+                  var ox = Math.min(cr.right, r.right) - Math.max(cr.left, r.left), oy = Math.min(cr.bottom, r.bottom) - Math.max(cr.top, r.top);
+                  if (ox > 0 && oy > 0) { c.setAttribute('data-sf-hide', ''); hidden.push(c); }
+                }
+                a = p; steps++;
+              }
+            }
+            function showSite() {
+              for (var i = 0; i < hidden.length; i++) { try { hidden[i].removeAttribute('data-sf-hide'); } catch (e) {} }
+              hidden = [];
+            }
+            function siteMode(on2) {
+              site = on2;
+              L.classList.toggle('sf-site', on2);
+              if (on2) { showSite(); if (v.__sfControls) v.controls = true; }
+              else { if (v.__sfControls) v.controls = false; hideSite(); update(); show(); }
+            }
+            q('.sf-back').addEventListener('click', function () { siteMode(false); });
+            update();
+            return {
+              el: L,
+              fits: function (r) {
+                if (!(r.width >= 200 && r.height >= 110)) return false;
+                // Muted looping clips without controls are decoration, not something to watch.
+                if (v.muted && v.loop && !v.controls && !L.__used) return false;
+                return true;
+              },
+              place: function (r) {
+                L.style.transform = 'translate(' + Math.round(r.left) + 'px,' + Math.round(r.top) + 'px)';
+                L.style.width = Math.round(r.width) + 'px';
+                L.style.height = Math.round(r.height) + 'px';
+                L.classList.toggle('sf-small', r.width < 380);
+                if (!site) hideSite();
+                if (L.style.display !== 'block') {
+                  L.style.display = 'block';
+                  L.__used = true;
+                  // The page's own controls would sit under ours, so they go away while ours are on.
+                  if (v.controls) { v.controls = false; v.__sfControls = true; }
+                  update();
+                  if (v.paused) show();
+                }
+              },
+              hide: function () { L.style.display = 'none'; showSite(); },
+              remove: function () { try { L.remove(); } catch (e) {} showSite(); if (v.__sfControls) v.controls = true; if (pv) { try { pv.removeAttribute('src'); pv.load(); } catch (e) {} } }
+            };
+          }
+          function place() {
+            pending = 0;
+            var inFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
+            for (var i = 0; i < items.length; i++) {
+              var it = items[i], r = it.v.getBoundingClientRect();
+              var seen = it.v.isConnected && r.bottom > 40 && r.top < innerHeight - 40 && r.right > 40 && r.left < innerWidth;
+              var skinned = false;
+              if (it.s) {
+                if (seen && it.s.fits(r)) { it.s.place(r); skinned = true; } else it.s.hide();
+              }
+              if (it.b) {
+                var show = seen && !skinned && r.width >= 120 && r.height >= 68 && !(inFull && !full);
+                if (show) {
+                  var x = Math.min(r.right, innerWidth) - 46, y = Math.max(r.top, 0) + 8;
+                  it.b.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+                  it.b.style.display = 'flex';
+                } else {
+                  it.b.style.display = 'none';
+                }
+              }
+            }
+          }
+          function schedule() { if (!pending) pending = requestAnimationFrame(place); }
+          function scan() {
+            if (!host) return;
+            var fs = document.fullscreenElement || document.webkitFullscreenElement;
+            var parent = fs && fs.tagName !== 'VIDEO' ? fs : document.documentElement;
+            if (host.parentNode !== parent) { try { parent.appendChild(host); } catch (e) {} }
+            var vs = document.querySelectorAll('video');
+            items = items.filter(function (it) {
+              if (it.v.isConnected) return true;
+              try { if (it.b) it.b.remove(); } catch (e) {}
+              if (it.s) it.s.remove();
+              return false;
+            });
+            for (var i = 0; i < vs.length; i++) {
+              var known = false;
+              for (var k = 0; k < items.length; k++) if (items[k].v === vs[i]) { known = true; break; }
+              if (!known) items.push({ v: vs[i], b: (on && button) ? make(vs[i]) : null, s: ctl ? skin(vs[i]) : null });
+            }
+            schedule();
+          }
+          function start() {
+            if (host) return;
+            if (!document.documentElement) { document.addEventListener('DOMContentLoaded', start); return; }
+            host = document.createElement('sf-video-tools');
+            host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
+            root = host.attachShadow({ mode: 'closed' });
+            var st = document.createElement('style');
+            st.textContent = CSS;
+            root.appendChild(st);
+            document.documentElement.appendChild(host);
+            window.addEventListener('scroll', schedule, true);
+            window.addEventListener('resize', schedule, true);
+            document.addEventListener('fullscreenchange', function () { fullChanged(); scan(); });
+            document.addEventListener('webkitfullscreenchange', function () { fullChanged(); scan(); });
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+            scan();
+            setInterval(scan, 1200);
+          }
+          bridge.onmessage = function (ev) {
+            try {
+              var o = JSON.parse(ev.data);
+              if (o.snapDone !== undefined) { if (snapWait) { var f = snapWait; snapWait = null; f(!!o.snapDone); } return; }
+              if (o.split !== undefined && o.on === undefined) { split = !!o.split; if (!split && fake) fakeOff(true); return; }
+              if (o.paneFull !== undefined) {
+                if (!o.paneFull) fakeOff(false);
+                else if (!fake && window === window.top) fakeOn(pickTarget(), false);
+                return;
+              }
+              on = !!o.on; button = !!o.button; full = !!o.full; ctl = !!o.ctl; peek = !!o.peek; split = !!o.split;
+              if (ctl) addHideStyle();
+              if ((on && button) || ctl) start();
+            } catch (e) {}
+          };
+          post({ kind: 'hello' });
+        })();
+    """.trimIndent()
+
+    /**
+     * Run on demand in the page: every picture of a useful size (photos, not
+     * icons) and every video, as JSON text.
+     */
+    val COLLECT = """
+        (function(){
+          var out = [], seen = {};
+          function add(o) { if (!o.url || seen[o.url]) return; seen[o.url] = 1; out.push(o); }
+          function abs(u) { try { return new URL(u, location.href).href; } catch (e) { return ''; } }
+          var imgs = document.images;
+          for (var i = 0; i < imgs.length && out.length < 300; i++) {
+            var im = imgs[i], u = im.currentSrc || im.src || '';
+            if (!/^(https?|data):/i.test(u)) continue;
+            var w = im.naturalWidth || 0, h = im.naturalHeight || 0;
+            if (w && h && (w < 160 || h < 160)) continue;
+            if (!w) { var r = im.getBoundingClientRect(); if (r.width < 120 || r.height < 120) continue; }
+            if (/^data:/i.test(u) && u.length > 2000000) continue;
+            add({ kind: 'image', url: u, w: w, h: h, alt: (im.alt || '').slice(0, 80) });
+          }
+          var og = document.querySelector('meta[property="og:image"], meta[name="og:image"]');
+          if (og && og.content) add({ kind: 'image', url: abs(og.content), w: 0, h: 0, alt: 'Page picture' });
+          var big = document.querySelectorAll('div, section, figure, a, span');
+          var checked = 0;
+          for (var k = 0; k < big.length && checked < 400; k++) {
+            var el = big[k], r2 = el.getBoundingClientRect();
+            if (r2.width < 200 || r2.height < 150) continue;
+            checked++;
+            var bg = getComputedStyle(el).backgroundImage || '';
+            var m = bg.match(/url\(["']?([^"')]+)["']?\)/);
+            if (m && !/^data:image\/svg/i.test(m[1])) add({ kind: 'image', url: abs(m[1]), w: Math.round(r2.width), h: Math.round(r2.height), alt: 'Background picture' });
+          }
+          var vs = document.querySelectorAll('video');
+          for (var j = 0; j < vs.length; j++) {
+            var v = vs[j], s = [];
+            if (v.currentSrc) s.push(v.currentSrc);
+            if (v.src && s.indexOf(v.src) < 0) s.push(v.src);
+            var ss = v.querySelectorAll('source');
+            for (var q = 0; q < ss.length; q++) if (ss[q].src && s.indexOf(ss[q].src) < 0) s.push(ss[q].src);
+            var info = { sources: s, poster: v.poster || '', w: v.videoWidth || 0, h: v.videoHeight || 0,
+              title: (document.title || '').slice(0, 120), page: location.href, prot: !!v.mediaKeys, dur: isFinite(v.duration) ? v.duration : 0 };
+            add({ kind: 'video', url: s[0] || ('video:' + j), poster: v.poster || '', w: info.w, h: info.h, dur: info.dur, info: JSON.stringify(info) });
+          }
+          return JSON.stringify(out);
+        })();
+    """.trimIndent()
+
+    /**
+     * Ad hiding: asks the app for the site's hiding rules, then
+     * for the general ones matching the classes and ids the page uses, as
+     * they appear. Also tells the app whether a tap was on a real link or
+     * button, so pop-ups opened by tapping plain page content can be stopped.
+     */
+    val ADS = """
+        (function(){
+          var bridge = window.__sfad; if (!bridge) return;
+          try { delete window.__sfad; } catch (e) {}
+          function post(o) { try { bridge.postMessage(JSON.stringify(o)); } catch (e) {} }
+          function put(css) {
+            if (!css) return;
+            var s = document.createElement('style');
+            s.textContent = css;
+            (document.head || document.documentElement).appendChild(s);
+          }
+          bridge.onmessage = function (ev) { put(ev.data); };
+          post({ k: 'site', h: location.hostname });
+          var sent = {}, pend = [], timer = 0;
+          function flush() {
+            timer = 0;
+            if (!pend.length) return;
+            var b = pend.splice(0, 1500);
+            post({ k: 'keys', h: location.hostname, keys: b });
+            if (pend.length) timer = setTimeout(flush, 40);
+          }
+          function schedule() { if (!timer) timer = setTimeout(flush, 80); }
+          function scanEl(el) {
+            if (el.id && typeof el.id === 'string') { var k = 'i:' + el.id; if (!sent[k]) { sent[k] = 1; pend.push(k); } }
+            var cl = el.classList;
+            if (cl) for (var i = 0; i < cl.length; i++) { var k2 = 'c:' + cl[i]; if (!sent[k2]) { sent[k2] = 1; pend.push(k2); } }
+          }
+          function scanTree(n) {
+            if (!n || n.nodeType !== 1) return;
+            scanEl(n);
+            var all = n.querySelectorAll('[id],[class]');
+            for (var i = 0; i < all.length; i++) scanEl(all[i]);
+          }
+          function start() {
+            scanTree(document.documentElement);
+            schedule();
+            new MutationObserver(function (ms) {
+              for (var i = 0; i < ms.length; i++) {
+                var m = ms[i];
+                if (m.type === 'attributes') scanEl(m.target);
+                else for (var j = 0; j < m.addedNodes.length; j++) scanTree(m.addedNodes[j]);
+              }
+              schedule();
+            }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
+          }
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+          window.addEventListener('click', function (e) {
+            var t = e.target;
+            var real = t && t.closest && t.closest('a[href],button,input[type=submit],input[type=button],[role=button],[role=link],select,label,summary');
+            post({ k: 'tap', real: !!real });
+          }, true);
+        })();
+    """.trimIndent()
+}

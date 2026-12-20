@@ -112,7 +112,11 @@ fun BottomToolbar() {
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Add, "New tab", tint = cs.onPrimaryContainer) }
             TabsButton(paneId, cs.onSurface, fromBottom = true)
-            IconButton(onClick = { app.openMenu(paneId) }) {
+            var menuAt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            IconButton(
+                onClick = { app.openMenu(paneId, androidx.compose.ui.geometry.Offset(menuAt.right - 8f, menuAt.top + 6f)) },
+                modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot() },
+            ) {
                 Icon(Icons.Rounded.MoreVert, "Menu", tint = cs.onSurface)
             }
         }

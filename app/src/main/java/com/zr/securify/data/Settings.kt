@@ -29,6 +29,8 @@ class Settings(private val sp: SavedPrefs) {
     /** Links opened in a new tab stay behind the one you're reading. */
     var newTabsInBackground by mutableStateOf<Boolean>(false)
     var tabStrip by mutableStateOf<Boolean>(true)
+    /** In a desktop window, tabs in the title bar, like Chrome. */
+    var captionTabs by mutableStateOf<Boolean>(true)
     var liveResize by mutableStateOf<Boolean>(true)
     var fastPages by mutableStateOf<Boolean>(true)
     var highRefresh by mutableStateOf<Boolean>(true)
@@ -40,7 +42,7 @@ class Settings(private val sp: SavedPrefs) {
     var siteIcons by mutableStateOf<Boolean>(true)
     var menuOrder by mutableStateOf<List<String>>(emptyList())
     /** The buttons after the address bar, in order. */
-    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload"))
+    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload", "resetIdentity", "pageMedia"))
     /** What the button before the address bar does: site, home or back. */
     var barLead by mutableStateOf("site")
     var menuHidden by mutableStateOf<Set<String>>(emptySet())
@@ -90,6 +92,40 @@ class Settings(private val sp: SavedPrefs) {
     var httpsOnlySecure by mutableStateOf<Boolean>(true)
     var latitude by mutableStateOf<Double>(51.5072)
     var longitude by mutableStateOf<Double>(-0.1276)
+    /** Lets you save videos from pages: a button on each video and "Download video" when you hold one. Off at first. */
+    var videoDownload by mutableStateOf<Boolean>(false)
+    /** The round download button on videos, when [videoDownload] is on. */
+    var videoButton by mutableStateOf<Boolean>(true)
+    /** The page menu opens as a small floating menu by the button instead of a sheet at the bottom. */
+    var floatingMenu by mutableStateOf<Boolean>(false)
+    /** The floating page menu keeps its own order, hidden items and names. */
+    var floatMenuOrder by mutableStateOf<List<String>>(emptyList())
+    var floatMenuHidden by mutableStateOf<Set<String>>(emptySet())
+    var floatMenuLabels by mutableStateOf<Map<String, String>>(emptyMap())
+    /** The video download button also shows while a video fills the screen. */
+    var videoButtonFullscreen by mutableStateOf<Boolean>(false)
+    var videoControls by mutableStateOf<Boolean>(false)
+    /** Sites where ad and tracker blocking is turned off. */
+    var adAllowSites by mutableStateOf<List<String>>(emptyList())
+    /** Columns picked by pinching, per panel. */
+    var gridCols by mutableStateOf<Map<String, Int>>(emptyMap())
+    var pickerSizes by mutableStateOf<Boolean>(false)
+    var videoPeek by mutableStateOf<Boolean>(false)
+    /** Normal tabs get every secure-tab protection too, but keep their history, logins and storage. */
+    var protectAllTabs by mutableStateOf<Boolean>(false)
+    /** Stops new windows that open when you tap plain page content and go to another site. */
+    var strictPopups by mutableStateOf<Boolean>(true)
+    /** New bookmarks go into the folder you last put one in. */
+    var bookmarkLastFolder by mutableStateOf<Boolean>(false)
+    var lastBookmarkFolder by mutableStateOf<String>("")
+    /** How the home background photo is zoomed and moved: scale and offset as parts of the screen. */
+    var homeBgScale by mutableStateOf<Double>(1.0)
+    var homeBgX by mutableStateOf<Double>(0.0)
+    var homeBgY by mutableStateOf<Double>(0.0)
+    /** Holding a link, picture or video opens a small floating menu where you pressed. */
+    var floatingHoldMenu by mutableStateOf<Boolean>(false)
+    /** The bookmark bar under the address bar: "always", "tablet" or "off". */
+    var bookmarkBar by mutableStateOf<String>("tablet")
     var locationName by mutableStateOf<String>("London")
 
     val searchTemplate: String
@@ -120,7 +156,24 @@ class Settings(private val sp: SavedPrefs) {
             "showNetErrors" to showNetErrors,
             "saveToPhone" to true,
             "downloadThreads" to downloadThreads,
+            "videoDownload" to videoDownload,
+            "videoButton" to videoButton,
+            "videoButtonFullscreen" to videoButtonFullscreen,
+            "videoControls" to videoControls,
+            "adAllow" to adAllowSites,
+            "videoPeek" to videoPeek,
+            "protectAllTabs" to protectAllTabs,
+            "strictPopups" to strictPopups,
         )
+
+    /** The page menu's order, hidden items and names: the floating menu's or the panel's. */
+    fun menuOrderOf(floating: Boolean) = if (floating) floatMenuOrder else menuOrder
+    fun menuHiddenOf(floating: Boolean) = if (floating) floatMenuHidden else menuHidden
+    fun menuLabelsOf(floating: Boolean) = if (floating) floatMenuLabels else menuLabels
+
+    fun setMenuOrder(floating: Boolean, v: List<String>) = update { if (floating) floatMenuOrder = v else menuOrder = v }
+    fun setMenuHidden(floating: Boolean, v: Set<String>) = update { if (floating) floatMenuHidden = v else menuHidden = v }
+    fun setMenuLabels(floating: Boolean, v: Map<String, String>) = update { if (floating) floatMenuLabels = v else menuLabels = v }
 
     /** The network for normal or secure tabs: "direct", "tor", "socks" or "http". */
     fun networkFor(secure: Boolean): String = if (secure) networkSecure else networkMode
@@ -167,6 +220,22 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("siteIcons")?.let { siteIcons = it }
         sp.getStringList("menuOrder")?.let { menuOrder = it }
         sp.getStringList("barButtons")?.let { barButtons = it }
+        // The "Save from page" button joins the top bar once, for people who had their own buttons before it existed.
+        if (sp.getBool("pageMediaAdded") != true && "pageMedia" !in barButtons) {
+            val at = barButtons.indexOf("reload").takeIf { it >= 0 }?.plus(1) ?: barButtons.size
+            barButtons = barButtons.toMutableList().apply { add(at, "pageMedia") }
+        }
+        // It sits after reload (reset identity in secure tabs), moved once for builds that put it before.
+        if (sp.getBool("pageMediaMoved") != true) {
+            val r = barButtons.indexOf("reload")
+            val m = barButtons.indexOf("pageMedia")
+            if (r >= 0 && m >= 0 && m == r - 1) barButtons = barButtons.toMutableList().apply { removeAt(m); add(r, "pageMedia") }
+        }
+        // Reset identity used to live in the reload slot in secure tabs; it gets its own button, right after reload.
+        if (sp.getBool("resetSplit") != true && "resetIdentity" !in barButtons) {
+            val r = barButtons.indexOf("reload")
+            if (r >= 0) barButtons = barButtons.toMutableList().apply { add(r + 1, "resetIdentity") }
+        }
         sp.getString("barLead")?.let { barLead = it }
         sp.getStringList("menuHidden")?.let { menuHidden = it.toSet() }
         sp.getString("menuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); menuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
@@ -199,7 +268,8 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("shrinkUploads")?.let { shrinkUploads = it }
         sp.getInt("uploadQuality")?.let { uploadQuality = it }
         sp.getBool("forceZoom")?.let { forceZoom = it }
-        sp.getBool("showNetErrors")?.let { showNetErrors = it }
+        // Turned off once when it moved to Diagnostics.
+        if (sp.getBool("netErrorsMoved") == true) sp.getBool("showNetErrors")?.let { showNetErrors = it }
         sp.getInt("downloadThreads")?.let { downloadThreads = it }
         sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("darkPages")?.let { darkPages = it }
@@ -211,6 +281,28 @@ class Settings(private val sp: SavedPrefs) {
         sp.getDouble("latitude")?.let { latitude = it }
         sp.getDouble("longitude")?.let { longitude = it }
         sp.getString("locationName")?.let { locationName = it }
+        sp.getBool("videoDownload")?.let { videoDownload = it }
+        sp.getBool("videoButton")?.let { videoButton = it }
+        sp.getBool("floatingMenu")?.let { floatingMenu = it }
+        sp.getStringList("floatMenuOrder")?.let { floatMenuOrder = it }
+        sp.getStringList("floatMenuHidden")?.let { floatMenuHidden = it.toSet() }
+        sp.getString("floatMenuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); floatMenuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
+        sp.getBool("videoButtonFullscreen")?.let { videoButtonFullscreen = it }
+        sp.getBool("videoControls")?.let { videoControls = it }
+        sp.getBool("captionTabs2")?.let { captionTabs = it }
+        sp.getStringList("adAllowSites")?.let { adAllowSites = it }
+        sp.getString("gridCols")?.let { raw -> runCatching { val o = JSONObject(raw); gridCols = o.keys().asSequence().associateWith { o.optInt(it) } } }
+        sp.getBool("pickerSizes")?.let { pickerSizes = it }
+        sp.getBool("videoPeek")?.let { videoPeek = it }
+        sp.getBool("protectAllTabs")?.let { protectAllTabs = it }
+        sp.getBool("strictPopups")?.let { strictPopups = it }
+        sp.getBool("bookmarkLastFolder")?.let { bookmarkLastFolder = it }
+        sp.getString("lastBookmarkFolder")?.let { lastBookmarkFolder = it }
+        sp.getDouble("homeBgScale")?.let { homeBgScale = it }
+        sp.getDouble("homeBgX")?.let { homeBgX = it }
+        sp.getDouble("homeBgY")?.let { homeBgY = it }
+        sp.getBool("floatingHoldMenu")?.let { floatingHoldMenu = it }
+        sp.getString("bookmarkBar")?.takeIf { it in setOf("always", "tablet", "off") }?.let { bookmarkBar = it }
         themeMode = themeMode.coerceIn(0, 2)
     }
 
@@ -242,6 +334,9 @@ class Settings(private val sp: SavedPrefs) {
             putBool("siteIcons", siteIcons)
             putStringList("menuOrder", menuOrder)
             putStringList("barButtons", barButtons)
+            putBool("pageMediaAdded", true)
+            putBool("pageMediaMoved", true)
+            putBool("resetSplit", true)
             putString("barLead", barLead)
             putStringList("menuHidden", menuHidden.toList())
             putString("menuLabels", JSONObject(menuLabels).toString())
@@ -274,6 +369,7 @@ class Settings(private val sp: SavedPrefs) {
             putInt("uploadQuality", uploadQuality)
             putBool("forceZoom", forceZoom)
             putBool("showNetErrors", showNetErrors)
+            putBool("netErrorsMoved", true)
             putInt("downloadThreads", downloadThreads)
             putString("openWith", JSONObject(openWith).toString())
             putBool("darkPages", darkPages)
@@ -285,6 +381,28 @@ class Settings(private val sp: SavedPrefs) {
             putDouble("latitude", latitude)
             putDouble("longitude", longitude)
             putString("locationName", locationName)
+            putBool("videoDownload", videoDownload)
+            putBool("videoButton", videoButton)
+            putBool("floatingMenu", floatingMenu)
+            putStringList("floatMenuOrder", floatMenuOrder)
+            putStringList("floatMenuHidden", floatMenuHidden.toList())
+            putString("floatMenuLabels", JSONObject(floatMenuLabels).toString())
+            putBool("videoButtonFullscreen", videoButtonFullscreen)
+            putBool("videoControls", videoControls)
+            putBool("captionTabs2", captionTabs)
+            putStringList("adAllowSites", adAllowSites)
+            putString("gridCols", JSONObject(gridCols).toString())
+            putBool("pickerSizes", pickerSizes)
+            putBool("videoPeek", videoPeek)
+            putBool("protectAllTabs", protectAllTabs)
+            putBool("strictPopups", strictPopups)
+            putBool("bookmarkLastFolder", bookmarkLastFolder)
+            putString("lastBookmarkFolder", lastBookmarkFolder)
+            putDouble("homeBgScale", homeBgScale)
+            putDouble("homeBgX", homeBgX)
+            putDouble("homeBgY", homeBgY)
+            putBool("floatingHoldMenu", floatingHoldMenu)
+            putString("bookmarkBar", bookmarkBar)
         }
     }
 }

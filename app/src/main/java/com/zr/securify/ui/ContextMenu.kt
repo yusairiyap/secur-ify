@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.VerticalSplit
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -43,42 +45,114 @@ import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
 import com.zr.securify.core.UrlUtil
 
-private class Quick(val icon: ImageVector, val label: String, val tint: Color? = null, val onTap: () -> Unit)
+private class Quick(val icon: ImageVector, val label: String, val secure: Boolean = false, val onTap: () -> Unit)
+
+/** One more action under the big buttons. */
+private class Extra(val icon: ImageVector, val title: String, val subtitle: String? = null, val onTap: () -> Unit)
+
+private val MEDIA_FILE = Regex("\\.(jpe?g|png|gif|webp|avif|bmp|heic)([?#]|$)", RegexOption.IGNORE_CASE)
 
 /**
- * The hold menu for a link or picture on a page: what was pressed at the
- * top, the four most used actions as big buttons, the rest in a group.
- * Nothing here loads the picture again, so a press never leaks past Tor.
+ * The hold menu for a link, picture or video on a page: what was pressed at
+ * the top, the four most used actions as big buttons, the rest in a group.
+ * With the floating style on, the same actions show as a small menu where you
+ * pressed. Nothing here loads the picture again, so a press never leaks past Tor.
  */
-fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: String) {
-    val target = link ?: image ?: ""
-    if (target.isEmpty()) return
+fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: String, at: Offset? = null, video: String? = null) {
+    val target = link ?: image ?: videoAddress(video) ?: ""
+    if (target.isEmpty() && video == null) return
     val app = this
     ui.launch {
-        ui.sheet<Unit> {
-            val cs = MaterialTheme.colorScheme
-            val clipboard = LocalClipboardManager.current
-            val host = UrlUtil.host(target)
-            fun run(f: () -> Unit) { close(); f() }
-            fun copy(text: String, what: String) = run {
-                clipboard.setText(AnnotatedString(text))
-                app.ui.toast("$what copied")
-            }
-            fun share(text: String) = run { model.native.send("share", mapOf("text" to text)) }
-            fun download(url: String) = run { model.native.tab("download", tab.id, mapOf("url" to url)) }
+        var closer: (() -> Unit)? = null
+        lateinit var clipboardSet: (String) -> Unit
+        fun run(f: () -> Unit) { closer?.invoke(); f() }
+        fun copy(text: String, what: String) = run {
+            clipboardSet(text)
+            app.ui.toast("$what copied")
+        }
+        fun share(text: String) = run { model.native.send("share", mapOf("text" to text)) }
+        fun download(url: String) = run { model.native.tab("download", tab.id, mapOf("url" to url)) }
+        fun openTab(url: String, secure: Boolean = tab.secure) = run {
+            model.newTab(url = url, secure = secure, pane = pane, show = !app.settings.newTabsInBackground, opener = tab.id)
+        }
+        val videoUrl = videoAddress(video)
 
-            val quick = if (link != null) listOf(
-                Quick(Icons.Rounded.Tab, "New tab") { run { model.newTab(url = link, secure = tab.secure, pane = pane, show = !app.settings.newTabsInBackground, opener = tab.id) } },
-                Quick(Icons.Rounded.Shield, "Secure tab", App.colors.secondary) { run { model.newTab(url = link, secure = true, pane = pane, show = !app.settings.newTabsInBackground, opener = tab.id) } },
+        val quick = when {
+            link != null -> listOf(
+                Quick(Icons.Rounded.Tab, "New tab") { openTab(link) },
+                Quick(Icons.Rounded.Shield, "Secure tab", secure = true) { openTab(link, secure = true) },
                 Quick(Icons.Rounded.ContentCopy, "Copy") { copy(link, "Link") },
                 Quick(Icons.Outlined.Share, "Share") { share(link) },
-            ) else listOf(
-                Quick(Icons.Outlined.Image, "Open") { run { model.newTab(url = image, secure = tab.secure, pane = pane, opener = tab.id) } },
-                Quick(Icons.Rounded.Download, "Download") { download(image!!) },
-                Quick(Icons.Rounded.ContentCopy, "Copy address") { copy(image!!, "Address") },
-                Quick(Icons.Outlined.Share, "Share") { share(image!!) },
             )
+            image != null -> listOf(
+                Quick(Icons.Outlined.Image, "Open") { run { app.openImageViewer(image, tab, pane) } },
+                Quick(Icons.Rounded.Download, "Download") { download(image) },
+                Quick(Icons.Rounded.ContentCopy, "Copy address") { copy(image, "Address") },
+                Quick(Icons.Outlined.Share, "Share") { share(image) },
+            )
+            else -> listOfNotNull(
+                Quick(Icons.Rounded.VideoLibrary, "Download video") { run { app.downloadVideo(tab, video!!) } },
+                videoUrl?.let { u -> Quick(Icons.Rounded.ContentCopy, "Copy address") { copy(u, "Address") } },
+                videoUrl?.let { u -> Quick(Icons.Outlined.Share, "Share") { share(u) } },
+            )
+        }
+        val rows = buildList {
+            if (video != null && (link != null || image != null)) {
+                add(Extra(Icons.Rounded.VideoLibrary, "Download video", "Pick a quality") { run { app.downloadVideo(tab, video) } })
+            }
+            if (link != null) {
+                if (MEDIA_FILE.containsMatchIn(link) && image == null) {
+                    add(Extra(Icons.Outlined.Image, "Open in viewer", "See it here without a new tab") { run { app.openImageViewer(link, tab, pane) } })
+                }
+                if (model.canSplit) add(Extra(Icons.Rounded.VerticalSplit, "Open beside this page", "Pick a side for a new pane") { run { app.showSplitPicker(pane, link, tab.secure) } })
+                if (image == null) add(Extra(Icons.Rounded.Download, "Download link", "Save what the link points to") { download(link) })
+            }
+            if (link != null && image != null) {
+                add(Extra(Icons.Outlined.Image, "Open picture", "In the viewer") { run { app.openImageViewer(image, tab, pane) } })
+                add(Extra(Icons.Rounded.Tab, "Open picture in new tab") { openTab(image) })
+                add(Extra(Icons.Rounded.Download, "Download picture") { download(image) })
+            }
+            if (link == null && image != null) {
+                add(Extra(Icons.Rounded.Tab, "Open picture in new tab") { openTab(image) })
+                if (model.canSplit) add(Extra(Icons.Rounded.VerticalSplit, "Open picture beside this page", "Pick a side for a new pane") { run { app.showSplitPicker(pane, image, tab.secure) } })
+            }
+        }
+        val host = UrlUtil.host(target)
+        val title = host.ifEmpty { if (link != null) "Link" else if (image != null) "Picture" else "Video" }
+        val isPicture = image != null && link == null
 
+        if (settings.floatingHoldMenu && at != null) {
+            ui.popup<Unit>(at) {
+                closer = { close() }
+                val clipboard = LocalClipboardManager.current
+                clipboardSet = { clipboard.setText(AnnotatedString(it)) }
+                FloatingCard(width = 300.dp) {
+                    FloatingHeader(title, target.ifEmpty { null }) {
+                        Box(
+                            Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                video != null && link == null && image == null -> Icon(Icons.Rounded.VideoLibrary, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                isPicture -> Icon(Icons.Rounded.Image, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                else -> SiteIcon(target, 22.dp)
+                            }
+                        }
+                    }
+                    FloatingDivider()
+                    for (q in quick) FloatingRow(q.icon, q.label, tint = if (q.secure) App.colors.secondary else null) { q.onTap() }
+                    if (rows.isNotEmpty()) FloatingDivider()
+                    for (r in rows) FloatingRow(r.icon, r.title) { r.onTap() }
+                }
+            }
+            return@launch
+        }
+
+        ui.sheet<Unit> {
+            closer = { close() }
+            val cs = MaterialTheme.colorScheme
+            val clipboard = LocalClipboardManager.current
+            clipboardSet = { clipboard.setText(AnnotatedString(it)) }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerHigh).padding(14.dp),
@@ -88,17 +162,19 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                         Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(cs.secondaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (image != null && link == null) Icon(Icons.Rounded.Image, null, tint = cs.onSecondaryContainer)
-                        else SiteIcon(target, 28.dp)
+                        when {
+                            video != null && link == null && image == null -> Icon(Icons.Rounded.VideoLibrary, null, tint = cs.onSecondaryContainer)
+                            isPicture -> Icon(Icons.Rounded.Image, null, tint = cs.onSecondaryContainer)
+                            else -> SiteIcon(target, 28.dp)
+                        }
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            host.ifEmpty { if (link != null) "Link" else "Picture" },
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(target, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        if (target.isNotEmpty()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(target, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -106,22 +182,9 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                     for (q in quick) QuickButton(q, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(14.dp))
-                val rows = buildList<@Composable () -> Unit> {
-                    if (link != null) {
-                        if (model.canSplit) add { MenuLine(Icons.Rounded.VerticalSplit, "Open beside this page", "Pick a side for a new pane") { run { app.showSplitPicker(pane, link, tab.secure) } } }
-                        if (image == null) add { MenuLine(Icons.Rounded.Download, "Download link", "Save what the link points to") { download(link) } }
-                    }
-                    if (link != null && image != null) {
-                        add { MenuLine(Icons.Outlined.Image, "Open picture in new tab", null) { run { model.newTab(url = image, secure = tab.secure, pane = pane, opener = tab.id) } } }
-                        add { MenuLine(Icons.Rounded.Download, "Download picture", null) { download(image) } }
-                    }
-                    if (link == null && model.canSplit) {
-                        add { MenuLine(Icons.Rounded.VerticalSplit, "Open picture beside this page", "Pick a side for a new pane") { run { app.showSplitPicker(pane, image, tab.secure) } } }
-                    }
-                }
                 if (rows.isNotEmpty()) {
                     Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(24.dp)) {
-                        Column { rows.forEach { it() } }
+                        Column { rows.forEach { r -> MenuLine(r.icon, r.title, r.subtitle, r.onTap) } }
                     }
                 }
             }
@@ -129,17 +192,26 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
     }
 }
 
+/** The first web address a video message names, if any. */
+private fun videoAddress(video: String?): String? = video?.let {
+    runCatching {
+        val a = org.json.JSONObject(it).optJSONArray("sources") ?: return@runCatching null
+        (0 until a.length()).map { i -> a.optString(i) }.firstOrNull { s -> s.startsWith("http") }
+    }.getOrNull()
+}
+
 @Composable
 private fun QuickButton(q: Quick, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
+    val tint = if (q.secure) App.colors.secondary else null
     Surface(
         onClick = q.onTap,
         modifier = modifier,
-        color = q.tint?.copy(alpha = 0.16f) ?: cs.primaryContainer,
+        color = tint?.copy(alpha = 0.16f) ?: cs.primaryContainer,
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(vertical = 14.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(q.icon, null, tint = q.tint ?: cs.onPrimaryContainer)
+            Icon(q.icon, null, tint = tint ?: cs.onPrimaryContainer)
             Spacer(Modifier.height(6.dp))
             Text(q.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = cs.onSurface)
         }

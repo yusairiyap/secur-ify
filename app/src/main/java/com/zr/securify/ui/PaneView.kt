@@ -119,10 +119,13 @@ fun PaneView(paneId: String) {
             },
     ) {
         Column(Modifier.fillMaxSize()) {
-            if (tabStripShown()) TabStrip(paneId)
-            PaneToolbar(paneId, tab)
-            ProgressLine(tab)
-            if (tab.findOpen) FindBar(tab)
+            // In split full screen each pane is just its page.
+            val bars = !model.paneFull
+            if (bars && tabStripShown()) TabStrip(paneId)
+            if (bars) PaneToolbar(paneId, tab)
+            if (bars && bookmarkBarShown() && !app.model.fullscreen) BookmarkBar(paneId, tab)
+            if (bars) ProgressLine(tab)
+            if (bars && tab.findOpen) FindBar(tab)
             Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
         if (dropHere) {
@@ -375,7 +378,8 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             // The user's own buttons, as many as fit, sliding in and out as they change.
             val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
             val room = ((barWidth - 48.dp - 150.dp - 48.dp * fixed) / 48.dp).toInt().coerceAtLeast(0)
-            val buttons = app.settings.barButtons.filter { BarButtons.byId(it) != null }.take(room)
+            val resetShown = tab.secure && tab.created && !tab.showHome
+            val buttons = app.settings.barButtons.filter { BarButtons.byId(it) != null && (it != "resetIdentity" || resetShown) }.take(room)
             Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
                 for (id in buttons) androidx.compose.runtime.key(id) {
                     PopIn { BarButton(id, paneId, tab, fg) { ResetButton(tab) } }
@@ -384,7 +388,11 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             // With the tab strip on screen, the tab count button isn't needed.
             if (!strip && !bottomBar) TabsButton(paneId, fg)
             if (!bottomBar) {
-                IconButton(onClick = { app.openMenu(paneId) }) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
+                var menuAt by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+                IconButton(
+                    onClick = { app.openMenu(paneId, Offset(menuAt.right - 8f, menuAt.bottom - 6f)) },
+                    modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot() },
+                ) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
             }
         }
     }

@@ -41,6 +41,8 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var favicon by mutableStateOf<ImageBitmap?>(null)
     var thumbnail by mutableStateOf<ImageBitmap?>(null)
     var blocked by mutableIntStateOf(0)
+    /** Pictures and videos found on the page, shown as a badge on the Save from page button. */
+    var mediaCount by mutableIntStateOf(0)
 
     /** The tab group this tab is in, if any. */
     var groupId by mutableStateOf<String?>(null)

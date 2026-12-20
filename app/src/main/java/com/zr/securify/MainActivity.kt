@@ -51,14 +51,13 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        // In a desktop window, draw the title bar ourselves so the tabs can sit in it.
-        if (android.os.Build.VERSION.SDK_INT >= 35) {
-            val t = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
-            window.insetsController?.setSystemBarsAppearance(t, t)
-        }
-
         val prefs = SavedPrefs(this)
         val settings = Settings(prefs).apply { load() }
+        // In a desktop window, draw the title bar ourselves so the tabs can sit in it, when that's turned on.
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val t = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
+            window.insetsController?.setSystemBarsAppearance(if (settings.captionTabs) t else 0, t)
+        }
         val library = Library(prefs).apply { load() }
         Diagnostics.load(this, prefs)
         Diag.enabled = Diagnostics.enabled
@@ -132,7 +131,13 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
-    override fun onDestroy() {
+    override fun onStop() {
+        super.onStop()
+        // The app can be swiped away from here, so the pane layout is saved now.
+        app?.model?.saveLayoutNow()
+    }
+
+        override fun onDestroy() {
         app?.model?.dispose()
         host?.dispose()
         host = null

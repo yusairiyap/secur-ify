@@ -1,5 +1,8 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GppGood
+import androidx.compose.material.icons.outlined.GppBad
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.UrlUtil
 import kotlinx.coroutines.launch
@@ -29,9 +32,11 @@ fun AppState.openTabs(paneId: String, fromBottom: Boolean = false) = ui.launch {
     ui.screen<Unit>(if (fromBottom) Enter.BOTTOM else Enter.TOP) { TabSwitcher(paneId) }
 }
 
-fun AppState.openMenu(paneId: String) = ui.launch {
+/** Opens the page menu: a sheet, or a floating menu by the button at [at] when that style is on. */
+fun AppState.openMenu(paneId: String, at: androidx.compose.ui.geometry.Offset? = null) = ui.launch {
     model.focusPane(paneId)
-    ui.sheet<Unit> { MenuSheet(paneId) }
+    if (settings.floatingMenu && at != null) ui.popup<Unit>(at) { FloatingPageMenu(paneId) }
+    else ui.sheet<Unit> { MenuSheet(paneId) }
 }
 
 fun AppState.openLibrary(tab: BrowserTab, page: Int) = ui.launch {
@@ -39,7 +44,7 @@ fun AppState.openLibrary(tab: BrowserTab, page: Int) = ui.launch {
     if (url != null) model.navigate(tab, url)
 }
 
-fun AppState.openDownloads() = ui.launch { ui.sheet<Unit> { DownloadsSheet() } }
+fun AppState.openDownloads(restore: Boolean = false) = ui.launch { ui.sheet<Unit> { DownloadsSheet(restore) } }
 
 fun AppState.openSettings() = ui.launch { ui.screen<Unit> { SettingsScreen() } }
 
@@ -57,6 +62,40 @@ suspend fun AppState.resetTab(tab: BrowserTab) {
     ui.toast(
         if (settings.networkFor(tab.secure) == "tor") "New identity: data wiped, new fingerprint and new Tor exit IP"
         else "New identity: data wiped and new fingerprint",
+    )
+}
+
+/** The site part of a page address that ad blocking is turned off for, like "example.com" for "www.example.com". */
+fun adSiteOf(url: String): String = com.zr.securify.core.UrlUtil.host(url).lowercase().removePrefix("www.")
+
+fun AppState.adBlockedOn(url: String): Boolean {
+    val site = adSiteOf(url)
+    if (!settings.blockTrackers) return false
+    return settings.adAllowSites.none { site == it || site.endsWith(".$it") }
+}
+
+/** Turns ad and tracker blocking off or back on for the tab's site, then reloads it. */
+fun AppState.toggleAdBlock(tab: BrowserTab) {
+    val site = adSiteOf(tab.url)
+    if (site.isEmpty()) return
+    if (!settings.blockTrackers) {
+        ui.toast("Ad blocking is off for every site. Turn it on in Settings, Security")
+        return
+    }
+    val wasOn = adBlockedOn(tab.url)
+    fun apply(off: Boolean) {
+        settings.update {
+            adAllowSites = if (off) (adAllowSites + site).distinct().sorted()
+            else adAllowSites.filter { site != it && !site.endsWith(".$it") }
+        }
+        model.applyPrefs()
+        model.native.tab("reload", tab.id)
+    }
+    apply(wasOn)
+    ui.notify(
+        if (wasOn) "Ad blocking off for $site" else "Ad blocking on for $site",
+        if (wasOn) Icons.Outlined.GppBad else Icons.Rounded.GppGood,
+        actions = listOf("Undo" to { apply(!wasOn) }),
     )
 }
 

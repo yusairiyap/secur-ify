@@ -5,3 +5,6 @@
 -keep class org.torproject.jni.** { *; }
 -keep class net.freehaven.tor.control.** { *; }
 -keepattributes Exceptions
+
+# junrar logs through slf4j, which has no backend in the app.
+-dontwarn org.slf4j.**

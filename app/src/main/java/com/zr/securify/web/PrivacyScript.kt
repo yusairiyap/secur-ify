@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 /**
  * JavaScript injected at document start (before any page script) in every
- * frame. It follows Brave's approach: "farble" (add tiny, stable noise to)
+ * frame. It follows the common approach: "farble" (add tiny, stable noise to)
  * APIs that fingerprinting scripts read, with a seed that changes per tab
  * identity and per site, so the same tab looks different on every site and
  * after every reset; and normalise or remove APIs that only identify you.
@@ -39,7 +39,7 @@ object PrivacyScript {
   try { Object.defineProperty(window, '__securify', { value: true }); } catch (e) { return; }
   var O = __OPTIONS__;
 
-  // Seed per tab identity and per site (last two host labels), like Brave.
+  // Seed per tab identity and per site (last two host labels).
   var host = (location.hostname || '').split('.');
   var site = host.slice(-2).join('.');
   var S = O.seed >>> 0;

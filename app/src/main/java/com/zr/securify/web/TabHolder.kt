@@ -85,6 +85,66 @@ class TabHolder(
     @Volatile private var pageScrolled = false
     private val main = Handler(Looper.getMainLooper())
 
+    /** Where the last touch on the page went down, in window pixels, for menus that open there. */
+    private var touchX = 0f
+    private var touchY = 0f
+
+    /** Video and stream addresses this page loaded, newest last, for "Download video". */
+    private val media = ArrayList<String>()
+
+    /** A video the page said was held, waiting to join the hold menu. */
+    private var heldVideo: String? = null
+    private var heldAt = 0L
+    private var menuAt = 0L
+
+    /** Secure-tab protections are on for this tab: it's secure, or normal tabs are set to get them too. */
+    private val shielded: Boolean get() = secure || Prefs.protectAllTabs
+
+    /** The page's own host and whether the filter lists let it through whole, for ad blocking. */
+    @Volatile private var pageHost = ""
+    @Volatile private var pageAllowed = false
+    @Volatile private var siteExcluded = false
+
+    /** The last tap on the page: when, and whether it was on a real link or button. */
+    @Volatile private var tapAt = 0L
+    @Volatile private var tapReal = false
+
+    private fun setPage(url: String) {
+        pageHost = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: ""
+        siteExcluded = excluded(pageHost)
+        pageAllowed = siteExcluded || com.zr.securify.net.AdFilter.pageAllowed(url)
+    }
+
+    /** True for a site you turned ad blocking off for, or a page on it. */
+    private fun excluded(host: String): Boolean {
+        val list = Prefs.adAllow
+        if (list.isEmpty() || host.isEmpty()) return false
+        var h = host.removePrefix("www.")
+        while (true) {
+            if (h in list) return true
+            val dot = h.indexOf('.')
+            if (dot < 0 || h.indexOf('.', dot + 1) < 0) return false
+            h = h.substring(dot + 1)
+        }
+    }
+
+    /** Media addresses this page loaded, newest first. */
+    fun sniffedMedia(): List<String> = synchronized(media) { media.reversed() }
+
+    private fun noteMedia(url: String) {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        val stream = path.endsWith(".m3u8") || path.endsWith(".mpd") || url.contains("format=m3u8", true)
+        val file = Regex("\\.(mp4|webm|m4v|mov|mkv)$").containsMatchIn(path) &&
+            // Parts of a stream look like files; skip the ones named like parts.
+            !Regex("(seg|chunk|frag|fragment|part)[-_]?\\d+|init[-_.]|/range/|bytes=", RegexOption.IGNORE_CASE).containsMatchIn(url)
+        if (!stream && !file) return
+        synchronized(media) {
+            media.remove(url)
+            media.add(url)
+            while (media.size > 40) media.removeAt(0)
+        }
+    }
+
     init {
         frame.setBackgroundColor(Color.WHITE)
         frame.addView(refresh, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -125,7 +185,7 @@ class TabHolder(
         applyUserAgent(wv)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
             // Safe Browsing checks URL hashes with Google; secure tabs skip it.
-            WebSettingsCompat.setSafeBrowsingEnabled(wv.settings, !secure)
+            WebSettingsCompat.setSafeBrowsingEnabled(wv.settings, !shielded)
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             // Don't tell sites which app is browsing (X-Requested-With header).
@@ -134,14 +194,14 @@ class TabHolder(
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages)
         }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !(secure || Prefs.blockThirdPartyCookies))
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !(shielded || Prefs.blockThirdPartyCookies))
 
         if (Features.documentStart) {
             val options = PrivacyScript.Options(
                 seed = Random.nextInt(),
                 fingerprint = secure || Prefs.fingerprintAllTabs,
-                blockWebRtc = secure && Prefs.blockWebRtcSecure,
-                spoofLocation = secure && Prefs.spoofLocationSecure,
+                blockWebRtc = shielded && Prefs.blockWebRtcSecure,
+                spoofLocation = shielded && Prefs.spoofLocationSecure,
                 latitude = Prefs.latitude,
                 longitude = Prefs.longitude,
                 cores = if (Random.nextBoolean()) 4 else 8,
@@ -158,6 +218,21 @@ class TabHolder(
                     pageScrolled = message.data == "1"
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, SCROLL_SCRIPT, setOf("*"))
+                // Videos: a download button on each one, and "Download video" when you hold one.
+                WebViewCompat.addWebMessageListener(wv, VIDEO_BRIDGE, setOf("*")) { _, message, _, isMain, reply ->
+                    if (message.data?.contains("\"hello\"") == true) {
+                        if (isMain) videoMain = reply
+                        videoReplies.add(reply)
+                        if (videoReplies.size > 24) videoReplies.removeAt(0)
+                    }
+                    onVideoMessage(message.data, reply)
+                }
+                WebViewCompat.addDocumentStartJavaScript(wv, VideoScript.SCRIPT, setOf("*"))
+                // Ad hiding and the tap check for pop-ups.
+                WebViewCompat.addWebMessageListener(wv, AD_BRIDGE, setOf("*")) { _, message, _, _, reply ->
+                    onAdMessage(message.data, reply)
+                }
+                WebViewCompat.addDocumentStartJavaScript(wv, VideoScript.ADS, setOf("*"))
             }
         }
 
@@ -170,6 +245,15 @@ class TabHolder(
             host.downloads.start(id, url, userAgent, disposition, mime, length, cookieFor(url))
         }
         wv.setOnCreateContextMenuListener { _, _, _ -> onContextMenu(wv) }
+        val where = IntArray(2)
+        wv.setOnTouchListener { v, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                v.getLocationInWindow(where)
+                touchX = where[0] + ev.x
+                touchY = where[1] + ev.y
+            }
+            false
+        }
         val pageDrop = PageDrop(host, wv)
         wv.setOnDragListener { _, event -> pageDrop.onDrag(event) }
         refresh.addView(wv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -415,22 +499,186 @@ class TabHolder(
         )
     }
 
+    /**
+     * A new window is taken for a pop-up ad when the filter lists name it, or
+     * when it goes to another site and the tap that opened it wasn't on a real
+     * link or button (the "tap anywhere opens an ad" trick).
+     */
+    private fun popupLooksLikeAd(url: String): Boolean {
+        if (com.zr.securify.net.AdFilter.popupBlocked(url, pageHost)) return true
+        if (!Prefs.strictPopups) return false
+        val to = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return false
+        if (pageHost.isEmpty() || com.zr.securify.net.AdFilter.site(to) == com.zr.securify.net.AdFilter.site(pageHost)) return false
+        val recent = System.currentTimeMillis() - tapAt < 2000
+        // No tap seen at all: the page couldn't report it, so let it through.
+        if (tapAt == 0L) return false
+        return !(recent && tapReal)
+    }
+
+    private fun touchPoint(): Map<String, Any?> = mapOf("x" to touchX.toDouble(), "y" to touchY.toDouble())
+
+    /** The video the page reported as held just now, if any. */
+    private fun recentVideo(): String? = heldVideo?.takeIf { System.currentTimeMillis() - heldAt < 1500 }
+
     private fun onContextMenu(wv: WebView) {
         val hit = wv.hitTestResult
+        val video = recentVideo()
+        fun send(data: Map<String, Any?>) {
+            menuAt = System.currentTimeMillis()
+            heldVideo = null
+            host.emit(id, "contextMenu", data + touchPoint() + (if (video != null) mapOf("video" to video) else emptyMap()))
+        }
         when (hit.type) {
-            WebView.HitTestResult.SRC_ANCHOR_TYPE ->
-                host.emit(id, "contextMenu", mapOf("link" to hit.extra))
-            WebView.HitTestResult.IMAGE_TYPE ->
-                host.emit(id, "contextMenu", mapOf("image" to hit.extra))
+            WebView.HitTestResult.SRC_ANCHOR_TYPE -> send(mapOf("link" to hit.extra))
+            WebView.HitTestResult.IMAGE_TYPE -> send(mapOf("image" to hit.extra))
             WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
                 val image = hit.extra
+                menuAt = System.currentTimeMillis()
                 val handler = Handler(Looper.getMainLooper()) { msg ->
-                    host.emit(id, "contextMenu", mapOf("link" to msg.data.getString("url"), "image" to image))
+                    send(mapOf("link" to msg.data.getString("url"), "image" to image))
                     true
                 }
                 wv.requestFocusNodeHref(handler.obtainMessage())
             }
             else -> {}
+        }
+    }
+
+    private fun onAdMessage(data: String?, reply: androidx.webkit.JavaScriptReplyProxy) {
+        data ?: return
+        val o = try { org.json.JSONObject(data) } catch (_: Exception) { return }
+        when (o.optString("k")) {
+            "tap" -> { tapAt = System.currentTimeMillis(); tapReal = o.optBoolean("real") }
+            "site", "keys" -> {
+                if (!Blocklist.enabled || pageAllowed) return
+                val h = o.optString("h")
+                val keys = o.optJSONArray("keys")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                cssPool.execute {
+                    val css = runCatching {
+                        if (keys == null) com.zr.securify.net.AdFilter.siteCss(h) else com.zr.securify.net.AdFilter.genericCss(h, keys)
+                    }.getOrDefault("")
+                    if (css.isNotEmpty()) main.post { runCatching { reply.postMessage(css) } }
+                }
+            }
+        }
+    }
+
+    /** Messages from the page's video script: hello, a tap on the download button, or a hold on a video. */
+    /**
+     * When a page may not read its own video's pixels (video from another site),
+     * copies what the screen shows at the video's place instead. The page hides
+     * our controls first and gets told when it can show them again.
+     */
+    private fun snapScreen(o: org.json.JSONObject, reply: androidx.webkit.JavaScriptReplyProxy) {
+        fun done(ok: Boolean) = runCatching { reply.postMessage("{\"snapDone\":$ok}") }
+        val wv = webView ?: return
+        val dpr = o.optDouble("dpr", 1.0).toFloat().coerceAtLeast(0.1f)
+        val view = host.fullscreenShown ?: wv
+        val at = IntArray(2)
+        view.getLocationInWindow(at)
+        val left = (at[0] + o.optDouble("x") * dpr).toInt()
+        val top = (at[1] + o.optDouble("y") * dpr).toInt()
+        val w = (o.optDouble("w") * dpr).toInt()
+        val h = (o.optDouble("h") * dpr).toInt()
+        if (w < 8 || h < 8) { done(false); return }
+        val window = host.activity.window
+        val rect = android.graphics.Rect(left, top, left + w, top + h)
+        rect.intersect(0, 0, window.decorView.width, window.decorView.height)
+        if (rect.width() < 8 || rect.height() < 8) { done(false); return }
+        // A frame for the page to draw itself without our controls.
+        main.postDelayed({
+            val bmp = android.graphics.Bitmap.createBitmap(rect.width(), rect.height(), android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                android.view.PixelCopy.request(window, rect, bmp, { result ->
+                    done(true)
+                    if (result != android.view.PixelCopy.SUCCESS) {
+                        bmp.recycle()
+                        host.emit(id, "videoNote", mapOf("text" to "Couldn't take a picture of this video"))
+                        return@request
+                    }
+                    Thread {
+                        val out = java.io.ByteArrayOutputStream()
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+                        bmp.recycle()
+                        val bytes = out.toByteArray()
+                        // Saving reads the tab's address, which only works on the main thread.
+                        main.post { saveSnapBytes(o, bytes) }
+                    }.start()
+                }, main)
+            } catch (e: Exception) {
+                bmp.recycle()
+                done(false)
+                host.emit(id, "videoNote", mapOf("text" to "Couldn't take a picture of this video"))
+            }
+        }, 120)
+    }
+
+    private fun saveSnapBytes(o: org.json.JSONObject, bytes: ByteArray) {
+        val base = o.optString("title").replace(Regex("[\\/:*?\"<>|\n\r\t]"), " ").trim().take(60).ifBlank { "Video" }
+        val at = o.optDouble("t", 0.0).toLong()
+        host.downloads.saveBytes(id, "$base %d-%02d.jpg".format(at / 60, at % 60), "image/jpeg", bytes)
+    }
+
+    // The page scripts' answer lines: the main page's and every frame's.
+    private var videoMain: androidx.webkit.JavaScriptReplyProxy? = null
+    private val videoReplies = ArrayList<androidx.webkit.JavaScriptReplyProxy>()
+
+    /** Tells every frame of the page whether panes are split, so full screen stays inside the pane. */
+    fun tellSplit(on: Boolean) {
+        for (r in videoReplies.toList()) runCatching { r.postMessage("{\"split\":$on}") }
+    }
+
+    /** Puts the page's main video full screen in its pane, or takes every frame out of it. */
+    fun paneFull(on: Boolean) {
+        if (on) runCatching { videoMain?.postMessage("{\"paneFull\":true}") }
+        else for (r in videoReplies.toList()) runCatching { r.postMessage("{\"paneFull\":false}") }
+    }
+
+    /** Saves a frame grabbed from a page's video as a JPEG in downloads. */
+    private fun saveSnap(o: org.json.JSONObject) {
+        val data = o.optString("data")
+        val comma = data.indexOf(',')
+        if (!data.startsWith("data:image/") || comma < 0) return
+        val bytes = runCatching { android.util.Base64.decode(data.substring(comma + 1), android.util.Base64.DEFAULT) }.getOrNull() ?: return
+        val base = o.optString("title").replace(Regex("[\\/:*?\"<>|\n\r\t]"), " ").trim().take(60).ifBlank { "Video" }
+        val at = o.optDouble("t", 0.0).toLong()
+        val stamp = "%d-%02d".format(at / 60, at % 60)
+        host.downloads.saveBytes(id, "$base $stamp.jpg", "image/jpeg", bytes)
+    }
+
+    private fun onVideoMessage(data: String?, reply: androidx.webkit.JavaScriptReplyProxy) {
+        data ?: return
+        val o = try { org.json.JSONObject(data) } catch (_: Exception) { return }
+        when (o.optString("kind")) {
+            "hello" -> {
+                val on = Prefs.videoDownload
+                runCatching {
+                    reply.postMessage(
+                        "{\"on\":$on,\"button\":${on && Prefs.videoButton},\"full\":${Prefs.videoButtonFullscreen}," +
+                            "\"ctl\":${Prefs.videoControls},\"peek\":${Prefs.videoPeek},\"split\":${host.splitPanes}}",
+                    )
+                }
+            }
+            "snap" -> saveSnap(o)
+            "paneFull" -> host.emit(id, "paneFull", mapOf("on" to o.optBoolean("on"), "frame" to o.optBoolean("frame")))
+            "snapScreen" -> snapScreen(o, reply)
+            "snapFail" -> host.emit(id, "videoNote", mapOf(
+                "text" to if (o.optString("why") == "drm") "This video is protected, so its picture can't be saved"
+                else "This site doesn't let pictures be taken from its video",
+            ))
+            "tap" -> if (Prefs.videoDownload) host.emit(id, "videoTap", mapOf("info" to data) + touchPoint())
+            "hold" -> if (Prefs.videoDownload) {
+                heldVideo = data
+                heldAt = System.currentTimeMillis()
+                // A video on its own gets its own hold menu; one inside a link joins the link's.
+                main.postDelayed({
+                    if (heldVideo == data && System.currentTimeMillis() - menuAt > 600) {
+                        heldVideo = null
+                        menuAt = System.currentTimeMillis()
+                        host.emit(id, "contextMenu", mapOf("video" to data) + touchPoint())
+                    }
+                }, 350)
+            }
         }
     }
 
@@ -448,7 +696,7 @@ class TabHolder(
                 return true
             }
             if (!request.isForMainFrame) return false
-            if (secure && Prefs.httpsOnlySecure && scheme == "http") {
+            if (shielded && Prefs.httpsOnlySecure && scheme == "http") {
                 view.loadUrl("https" + url.substring(4))
                 return true
             }
@@ -466,6 +714,10 @@ class TabHolder(
             lastUrl = url
             blockedOnPage = 0
             pageScrolled = false
+            synchronized(media) { media.clear() }
+            videoReplies.clear()
+            videoMain = null
+            setPage(url)
             host.emit(id, "pageStarted", mapOf("url" to url))
         }
 
@@ -479,6 +731,19 @@ class TabHolder(
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
             host.emit(id, "pageFinished", navState())
+            countMedia(view, url)
+        }
+
+        /** Counts pictures and videos a little after the page settles, and again later for late loaders. */
+        private fun countMedia(view: WebView, url: String) {
+            for (delay in longArrayOf(1500L, 6000L)) main.postDelayed({
+                if (view.url != url) return@postDelayed
+                view.evaluateJavascript(VideoScript.COLLECT) { raw ->
+                    val text = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull() ?: return@evaluateJavascript
+                    val n = runCatching { org.json.JSONArray(text).length() }.getOrDefault(0)
+                    host.emit(id, "mediaCount", mapOf("count" to n))
+                }
+            }, delay)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -486,8 +751,31 @@ class TabHolder(
             host.emit(id, "nav", navState())
         }
 
+        /** What a request is for, told from what it accepts and its file type, for the ad filter rules. */
+        private fun kindOf(request: WebResourceRequest): Int {
+            val accept = request.requestHeaders.entries.firstOrNull { it.key.equals("Accept", true) }?.value?.lowercase() ?: ""
+            val path = (request.url.path ?: "").lowercase()
+            val ext = path.substringAfterLast('.', "").take(6)
+            return when {
+                accept.startsWith("text/css") || ext == "css" -> com.zr.securify.net.AdFilter.T_CSS
+                accept.startsWith("text/html") -> com.zr.securify.net.AdFilter.T_FRAME
+                accept.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico") -> com.zr.securify.net.AdFilter.T_IMAGE
+                ext in setOf("woff", "woff2", "ttf", "otf", "eot") -> com.zr.securify.net.AdFilter.T_FONT
+                ext in setOf("mp4", "webm", "m3u8", "mpd", "mp3", "m4a", "m4s", "ts", "aac") -> com.zr.securify.net.AdFilter.T_MEDIA
+                ext == "js" || ext == "mjs" -> com.zr.securify.net.AdFilter.T_SCRIPT
+                accept.contains("json") -> com.zr.securify.net.AdFilter.T_XHR
+                else -> com.zr.securify.net.AdFilter.T_UNKNOWN
+            }
+        }
+
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (!request.isForMainFrame && Blocklist.isBlocked(request.url.host)) {
+            if (Prefs.videoDownload && !request.isForMainFrame) {
+                val u = request.url.toString()
+                if (u.startsWith("http")) noteMedia(u)
+            }
+            if (!request.isForMainFrame && ((!siteExcluded && Blocklist.isBlocked(request.url.host)) ||
+                    (Blocklist.enabled && !pageAllowed && com.zr.securify.net.AdFilter.shouldBlock(request.url.toString(), pageHost, kindOf(request))))
+            ) {
                 blockedOnPage++
                 val count = blockedOnPage
                 main.post { host.emit(id, "blocked", mapOf("count" to count)) }
@@ -539,8 +827,12 @@ class TabHolder(
                 fun send(url: String) {
                     if (sent) return
                     sent = true
-                    host.emit(id, "newTab", mapOf("url" to url, "secure" to secure))
                     main.post { temp.destroy() }
+                    if (Prefs.blockPopups && popupLooksLikeAd(url)) {
+                        host.emit(id, "popupBlocked", mapOf("url" to url))
+                        return
+                    }
+                    host.emit(id, "newTab", mapOf("url" to url, "secure" to secure))
                 }
 
                 override fun onReceivedHttpAuthRequest(v: WebView, handler: HttpAuthHandler, authHost: String?, realm: String?) {
@@ -579,7 +871,7 @@ class TabHolder(
         ): Boolean = host.showFileChooser(filePathCallback, fileChooserParams)
 
         override fun onPermissionRequest(request: PermissionRequest) {
-            if (secure) {
+            if (shielded) {
                 request.deny()
                 return
             }
@@ -587,7 +879,7 @@ class TabHolder(
         }
 
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
-            if (secure) {
+            if (shielded) {
                 // Secure tabs never share the real location (the page gets the spoofed one).
                 callback.invoke(origin, false, false)
                 return
@@ -605,6 +897,9 @@ class TabHolder(
         const val PROXY_REALM = "secur-ify"
         const val DOWNLOAD_BRIDGE = "__sfdl"
         const val SCROLL_BRIDGE = "__sfsc"
+        const val VIDEO_BRIDGE = "__sfvd"
+        const val AD_BRIDGE = "__sfad"
+        private val cssPool = java.util.concurrent.Executors.newSingleThreadExecutor()
 
         /** Undoes a page's "no zooming" setting, so you can always pinch to zoom. */
         val FORCE_ZOOM_SCRIPT = """

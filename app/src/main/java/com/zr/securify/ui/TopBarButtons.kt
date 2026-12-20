@@ -2,6 +2,7 @@ package com.zr.securify.ui
 
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -42,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +80,7 @@ object BarButtons {
     private val own = listOf(
         BarDef("secureToggle", Icons.Rounded.Shield, "Secure mode"),
         BarDef("reload", Icons.Rounded.Refresh, "Reload"),
+        BarDef("resetIdentity", Icons.Rounded.CleaningServices, "Reset identity (secure tabs)"),
         BarDef("back", Icons.AutoMirrored.Rounded.ArrowBack, "Back"),
         BarDef("forward", Icons.AutoMirrored.Rounded.ArrowForward, "Forward"),
         BarDef("home", Icons.Rounded.Home, "Home"),
@@ -86,7 +90,7 @@ object BarButtons {
     /** Every button: the bar's own ones, then anything from the menu. */
     val all: List<BarDef> = own + MenuItems.all.filter { m -> own.none { it.id == m.id } }.map { BarDef(it.id, it.icon, it.label) }
 
-    val defaults = listOf("secureToggle", "reload")
+    val defaults = listOf("secureToggle", "reload", "resetIdentity", "pageMedia")
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
 
@@ -135,8 +139,9 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
                 }
             }
         }
+        // Only in secure tabs with a page open; reload has its own button now.
+        "resetIdentity" -> if (tab.secure && tab.created && !tab.showHome) reset()
         "reload" -> when {
-            tab.secure && tab.created && !tab.showHome -> reset()
             !tab.showHome -> IconButton(onClick = { model.native.tab(if (tab.loading) "stop" else "reload", tab.id) }) {
                 Icon(
                     if (tab.loading) Icons.Rounded.Close else Icons.Rounded.Refresh,
@@ -156,15 +161,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             val page = !tab.showHome && tab.url.startsWith("http")
             val marked = page && lib.isBookmarked(tab.url)
             IconButton(
-                onClick = {
-                    val added = lib.toggleBookmark(tab.title, tab.url)
-                    if (added && !tab.secure) model.snapPage(tab)
-                    if (added) app.ui.notify("Added to bookmarks", Icons.Rounded.Star, tone = NoticeTone.GOOD)
-                    else app.ui.notify(
-                        "Removed from bookmarks", Icons.Rounded.StarOutline,
-                        actions = listOf("Undo" to { lib.toggleBookmark(tab.title, tab.url); Unit }),
-                    )
-                },
+                onClick = { app.toggleBookmarkFor(tab) },
                 enabled = page,
             ) {
                 Icon(
@@ -178,9 +175,34 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
         else -> {
-            val entry = MenuItems.forTab(app, paneId, tab) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
-            IconButton(onClick = entry.onTap) {
-                Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
+            val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
+            val count = if (id == "pageMedia") tab.mediaCount else 0
+            // The badge sits beside the button, not inside it, so the button's round edge doesn't cut it.
+            Box {
+                IconButton(onClick = entry.onTap) {
+                    Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
+                }
+                if (count > 0) Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp)
+                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp))
+                        .background(cs.primary)
+                        .padding(horizontal = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (count > 99) "99+" else count.toString(),
+                        color = cs.onPrimary, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        style = androidx.compose.ui.text.TextStyle(
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                            ),
+                        ),
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

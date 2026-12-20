@@ -1,6 +1,9 @@
 package com.zr.securify.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.GppGood
+import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -13,6 +16,7 @@ import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -38,12 +42,14 @@ object MenuItems {
         MenuDef("split", Icons.Rounded.VerticalSplit, "Split"),
         MenuDef("bookmarks", Icons.Outlined.Bookmarks, "Bookmarks"),
         MenuDef("history", Icons.Rounded.History, "History", "Hidden in secure tabs"),
-        MenuDef("downloads", Icons.Rounded.Download, "Downloads"),
+        MenuDef("pageMedia", Icons.Rounded.Download, "Save from page", "Pictures and videos on this page"),
+        MenuDef("downloads", DownloadListIcon, "Downloads"),
         MenuDef("find", Icons.Outlined.FindInPage, "Find in page", "When a page is open"),
         MenuDef("share", Icons.Outlined.Share, "Share", "When a page is open"),
         MenuDef("desktop", Icons.Outlined.DesktopWindows, "Desktop site"),
         MenuDef("zoom", Icons.Rounded.ZoomIn, "Zoom", "When a page is open"),
         MenuDef("identity", Icons.Rounded.CleaningServices, "Clear site data", "New identity in secure tabs"),
+        MenuDef("adblock", Icons.Rounded.GppGood, "Ad blocker", "On or off for this site"),
         MenuDef("addHome", Icons.Rounded.AddToHomeScreen, "Add to home", "When a page is open"),
         MenuDef("print", Icons.Outlined.Print, "Print or PDF", "When a page is open"),
         MenuDef("layouts", Icons.Outlined.DashboardCustomize, "Pane layouts"),
@@ -64,16 +70,21 @@ object MenuItems {
     }
 
     /** The items to show right now for [tab] in [paneId], in the user's order. [run] shuts the menu before an action runs. */
-    fun forTab(app: AppState, paneId: String, tab: BrowserTab, run: (() -> Unit) -> Unit): List<MenuEntry> {
+    fun forTab(
+        app: AppState, paneId: String, tab: BrowserTab,
+        floating: Boolean = false,
+        includeHidden: Boolean = false,
+        run: (() -> Unit) -> Unit,
+    ): List<MenuEntry> {
         val model = app.model
         val settings = app.settings
         val hasPage = tab.created && !tab.showHome && tab.url.startsWith("http")
 
         fun build(d: MenuDef): MenuEntry? {
             fun e(icon: ImageVector? = null, label: String? = null, active: Boolean = false, action: () -> Unit) =
-                MenuEntry(d, icon ?: d.icon, settings.menuLabels[d.id] ?: label ?: d.label, active) { run(action) }
+                MenuEntry(d, icon ?: d.icon, settings.menuLabelsOf(floating)[d.id] ?: label ?: d.label, active) { run(action) }
             // Shown dimmed in its place, so items never move around as pages open and close.
-            fun off(why: String? = null) = MenuEntry(d, d.icon, settings.menuLabels[d.id] ?: d.label, false, enabled = false) {
+            fun off(why: String? = null) = MenuEntry(d, d.icon, settings.menuLabelsOf(floating)[d.id] ?: d.label, false, enabled = false) {
                 app.ui.toast(why ?: d.note ?: "Not available here")
             }
             return when (d.id) {
@@ -100,15 +111,37 @@ object MenuItems {
                     model.newIdentity()
                     app.ui.toast("New Tor circuits for new connections")
                 } else off()
+                "adblock" -> when {
+                    !hasPage -> off("When a page is open")
+                    app.adBlockedOn(tab.url) -> e(label = "Ad blocker on", active = true) { app.toggleAdBlock(tab) }
+                    else -> e(icon = Icons.Outlined.GppBad, label = "Ad blocker off") { app.toggleAdBlock(tab) }
+                }
                 "bookmarks" -> e { app.openLibrary(tab, 0) }
                 "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
                 "downloads" -> e { app.openDownloads() }
+                "pageMedia" -> if (hasPage) e { app.openPageMedia(tab) } else off("When a page is open")
                 "settings" -> e { app.openSettings() }
                 "exit" -> e { model.exitApp() }
                 else -> null
             }
         }
 
-        return ordered(settings.menuOrder).filter { it.id !in settings.menuHidden }.mapNotNull { build(it) }
+        return ordered(settings.menuOrderOf(floating)).filter { includeHidden || it.id !in settings.menuHiddenOf(floating) }.mapNotNull { build(it) }
     }
+}
+
+/** The downloads list: lines of a list beside a download arrow, so it reads apart from Save from page. */
+val DownloadListIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("DownloadList", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M3,5h9a1,1 0 0 1 0,2H3a1,1 0 0 1 0,-2z" +
+                    "M3,10h7a1,1 0 0 1 0,2H3a1,1 0 0 1 0,-2z" +
+                    "M3,15h5a1,1 0 0 1 0,2H3a1,1 0 0 1 0,-2z" +
+                    "M17,3a1,1 0 0 1 1,1v8.6l1.8,-1.8a1,1 0 1 1 1.4,1.4l-3.5,3.5a1,1 0 0 1 -1.4,0l-3.5,-3.5a1,1 0 1 1 1.4,-1.4L16,12.6V4a1,1 0 0 1 1,-1z" +
+                    "M11,19h12a1,1 0 0 1 0,2H11a1,1 0 0 1 0,-2z",
+            ).toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
+        )
+    }.build()
 }

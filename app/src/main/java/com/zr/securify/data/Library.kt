@@ -70,6 +70,8 @@ class Library(private val sp: SavedPrefs) {
     val history = mutableStateListOf<SiteLink>()
     val shortcuts = mutableStateListOf<SiteLink>()
     var openTabs: List<String> = emptyList()
+    /** The panes, their sizes and which tab each showed, as JSON, for reopening the same layout. */
+    var openLayout: String = ""
         private set
 
     /** True when the last start never reached [markStarted] (it failed or hung). */
@@ -88,6 +90,7 @@ class Library(private val sp: SavedPrefs) {
         shortcuts.clear()
         shortcuts.addAll(if (sp.contains("shortcuts")) read("shortcuts") else defaults)
         openTabs = sp.getStringList("openTabs") ?: emptyList()
+        openLayout = sp.getString("openLayout") ?: ""
         lastStartUnfinished = sp.getBool("starting") ?: false
         sp.edit { putBool("starting", true) }
     }
@@ -102,10 +105,15 @@ class Library(private val sp: SavedPrefs) {
     fun isBookmarked(url: String) = bookmarks.any { it.url == url }
 
     /** Adds or removes a bookmark. Returns true when it was added. */
-    fun toggleBookmark(title: String, url: String): Boolean {
+    fun toggleBookmark(title: String, url: String, folder: String = ""): Boolean {
         val adding = !isBookmarked(url)
+        val into = folder.takeIf { it.isEmpty() || folder(it) != null } ?: ""
         if (!adding) bookmarks.removeAll { it.url == url }
-        else bookmarks.add(0, SiteLink(title.ifEmpty { url }, url))
+        else {
+            // A new bookmark goes to the top of its folder.
+            val first = bookmarks.indexOfFirst { it.folder == into }
+            bookmarks.add(if (first < 0) (if (into.isEmpty()) 0 else bookmarks.size) else first, SiteLink(title.ifEmpty { url }, url, folder = into))
+        }
         write("bookmarks", bookmarks)
         return adding
     }
@@ -113,6 +121,15 @@ class Library(private val sp: SavedPrefs) {
     fun removeBookmark(link: SiteLink) {
         bookmarks.remove(link)
         write("bookmarks", bookmarks)
+    }
+
+    /** Changes a bookmark's name or address, keeping its place and folder. */
+    fun updateBookmark(link: SiteLink, title: String, url: String) {
+        val i = bookmarks.indexOfFirst { it.url == link.url }
+        if (i < 0 || url.isBlank()) return
+        if (url != link.url && bookmarks.any { it.url == url }) return
+        bookmarks[i] = bookmarks[i].copy(title = title.trim().ifEmpty { url }, url = url.trim())
+        saveBookmarks()
     }
 
     /** Puts [link] back where it was, for Undo after a remove. */
@@ -294,6 +311,11 @@ class Library(private val sp: SavedPrefs) {
         if (i < 0) return
         shortcuts[i] = SiteLink(title, url, link.time, icon)
         write("shortcuts", shortcuts)
+    }
+
+    fun saveLayout(json: String) {
+        openLayout = json
+        sp.edit { putString("openLayout", json) }
     }
 
     fun saveOpenTabs(urls: List<String>) {

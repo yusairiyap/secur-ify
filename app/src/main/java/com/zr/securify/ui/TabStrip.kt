@@ -1,6 +1,7 @@
 package com.zr.securify.ui
 
 import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -82,7 +83,7 @@ fun tabStripShown(): Boolean = isTablet() && LocalApp.current.settings.tabStrip 
 fun captionTabsShown(): Boolean {
     if (android.os.Build.VERSION.SDK_INT < 35) return false
     val app = LocalApp.current
-    if (app.model.multiPane || app.model.fullscreen) return false
+    if (!app.settings.captionTabs || app.model.multiPane || app.model.immersive) return false
     return WindowInsets.captionBar.getTop(androidx.compose.ui.platform.LocalDensity.current) > 0
 }
 
@@ -153,7 +154,8 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             Modifier.fillMaxWidth().height(44.dp).background(tabStripBackground()).padding(start = 6.dp, top = 6.dp)
         },
     ) {
-        val buttons = 48.dp * 2
+        // In the window's title bar only + shows; All tabs is a swipe down on the address bar.
+        val buttons = if (caption != null) 48.dp else 48.dp * 2
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
         // The tabs take only the room they need, so the + sits right after the last one.
         val stripWidth by animateDpAsState(
@@ -162,7 +164,10 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             label = "stripWidth",
         )
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-            LazyRow(Modifier.width(stripWidth).fillMaxHeight(), state = state) {
+            // In the window's title bar the system takes touches for moving the window,
+            // so the tabs and buttons ask for their own touches; the empty part still moves it.
+            val own = if (caption != null) Modifier.systemGestureExclusion() else Modifier
+            LazyRow(Modifier.width(stripWidth).fillMaxHeight().then(own), state = state) {
                 itemsIndexed(list, key = { _, t -> t.id }) { _, tab ->
                     StripTab(
                         paneId, tab, width, tab.id == active,
@@ -174,7 +179,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     )
                 }
             }
-            IconButton(onClick = { model.newTab(pane = paneId) }) { Icon(Icons.Rounded.Add, "New tab", tint = fg) }
+            IconButton(onClick = { model.newTab(pane = paneId) }, own) { Icon(Icons.Rounded.Add, "New tab", tint = fg) }
             // Double tap the empty part of the strip for a new tab. In the window's
             // title bar the empty part is left alone, so the window can still be moved.
             Box(
@@ -185,7 +190,9 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     })
                 },
             )
-            IconButton(onClick = { app.openTabs(paneId) }) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+            if (caption == null) {
+                IconButton(onClick = { app.openTabs(paneId) }) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+            }
         }
     }
 }

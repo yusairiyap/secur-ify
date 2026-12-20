@@ -226,9 +226,11 @@ private fun OverlayScope.LinkGrid(links: List<SiteLink>, grid: Boolean, byDay: B
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val groups = if (byDay) links.groupBy { dayLabel(it.time) } else mapOf("" to links)
+    val pinch = rememberPinchGrid("history", !grid, 160.dp, onList = { l -> app.settings.update { libraryGrid = !l } })
     LazyVerticalGrid(
-        if (grid) GridCells.Adaptive(160.dp) else GridCells.Fixed(1),
-        Modifier.fillMaxSize(),
+        pinch.cells(160.dp),
+        Modifier.fillMaxSize().pinchGrid(pinch),
+        userScrollEnabled = !pinch.pinching,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 2.dp),

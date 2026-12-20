@@ -54,6 +54,10 @@ class BrowserHost(val activity: Activity) {
     private var pendingDeny: (() -> Unit)? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var fullscreenView: View? = null
+    /** More than one pane on screen: a page's full screen then stays inside its pane. */
+    @Volatile var splitPanes = false
+    /** The page part showing full screen, if any. */
+    val fullscreenShown: View? get() = fullscreenView
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var pendingUrl: String? = null
 
@@ -100,6 +104,11 @@ class BrowserHost(val activity: Activity) {
                 main.postDelayed({ cleanUpOldProfiles() }, 2000)
                 thread(isDaemon = true, name = "blocklist-load") {
                     runCatching { Blocklist.load(activity) }
+                    // Ad filter lists: read the saved ones, and fetch fresh ones when they're old.
+                    val had = runCatching { com.zr.securify.net.AdFilter.load(activity) }.getOrDefault(false)
+                    if (Blocklist.enabled && (!had || com.zr.securify.net.AdFilter.stale(activity))) {
+                        runCatching { com.zr.securify.net.AdFilter.update(activity) }
+                    }
                 }
                 call.argument<Map<*, *>>("prefs")?.let { Prefs.update(it) }
                 LocalProxy.start()
@@ -195,6 +204,23 @@ class BrowserHost(val activity: Activity) {
                 result.success(null)
             }
             "exitFullscreen" -> result.success(hideFullscreen())
+            "splitPanes" -> {
+                splitPanes = call.argument<Boolean>("on") == true
+                tabs.values.forEach { it.tellSplit(splitPanes) }
+                result.success(null)
+            }
+            "paneFull" -> { tab(call)?.paneFull(call.argument<Boolean>("on") == true); result.success(null) }
+            "immersive" -> {
+                val decor = activity.window.decorView
+                val ctl = WindowCompat.getInsetsController(activity.window, decor)
+                if (call.argument<Boolean>("on") == true) {
+                    ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    ctl.hide(WindowInsetsCompat.Type.systemBars())
+                } else if (fullscreenView == null) {
+                    ctl.show(WindowInsetsCompat.Type.systemBars())
+                }
+                result.success(null)
+            }
             "diagnosticsTake" -> result.success(com.zr.securify.Diag.take())
             "diagnosticsEnabled" -> {
                 com.zr.securify.Diag.enabled = call.arguments as? Boolean ?: true
@@ -246,7 +272,19 @@ class BrowserHost(val activity: Activity) {
                 }
             }
             "blocklistClear" -> { Blocklist.clearExtra(activity); result.success(null) }
-            "blockedTotal" -> result.success(Blocklist.blockedCount.get())
+            "blockedTotal" -> result.success(Blocklist.blockedCount.get() + com.zr.securify.net.AdFilter.blocked.get())
+            "adFilterInfo" -> result.success(mapOf(
+                "rules" to com.zr.securify.net.AdFilter.ruleCount,
+                "updated" to com.zr.securify.net.AdFilter.loadedAt,
+            ))
+            "adFilterUpdate" -> io.execute {
+                try {
+                    val n = com.zr.securify.net.AdFilter.update(activity)
+                    main.post { result.success(n) }
+                } catch (e: Exception) {
+                    main.post { result.error("filters", e.message, null) }
+                }
+            }
             "download" -> {
                 val t = tab(call)
                 val url = call.argument<String>("url")!!
@@ -259,6 +297,28 @@ class BrowserHost(val activity: Activity) {
                 result.success(it)
             }
             "downloadOpen" -> { downloads.open(call.argument<String>("id")!!); result.success(null) }
+            "pageMedia" -> {
+                val wv = tab(call)?.webView
+                if (wv == null) result.success("[]")
+                else wv.evaluateJavascript(VideoScript.COLLECT) { raw ->
+                    // The page answers with JSON text inside a JSON string.
+                    val text = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull() ?: "[]"
+                    result.success(text)
+                }
+            }
+            "saveSnapshot" -> {
+                val bytes = call.argument<ByteArray>("bytes")
+                if (bytes != null) downloads.saveBytes("", call.argument<String>("name") ?: "Snapshot.jpg", "image/jpeg", bytes)
+                result.success(null)
+            }
+            "downloadShowInFiles" -> { downloads.showInFiles(call.argument<String>("id")!!); result.success(null) }
+            "fetchMedia" -> downloads.fetchBytes(call.argument<String>("id") ?: "", call.argument<String>("url")!!) { result.success(it) }
+            "videoOptions" -> downloads.videoOptions(call.argument<String>("id") ?: "", call.argument<String>("info") ?: "{}") { result.success(it) }
+            "videoDownload" -> {
+                val choice = call.argument<Map<*, *>>("choice")
+                if (choice != null) downloads.startVideo(call.argument<String>("id") ?: "", VideoGrab.Choice.fromMap(choice), call.argument<String>("title") ?: "video")
+                result.success(null)
+            }
             "downloadShare" -> { downloads.share(call.argument<String>("id")!!); result.success(null) }
             "downloadDelete" -> {
                 val id = call.argument<String>("id")!!
@@ -283,6 +343,20 @@ class BrowserHost(val activity: Activity) {
             "downloadOpenWith" -> result.success(
                 downloads.openWith(call.argument<String>("id")!!, call.argument<String>("pkg")!!, call.argument<String>("cls")!!),
             )
+            "fileApps" -> {
+                val file = java.io.File(call.argument<String>("path")!!)
+                val mime = call.argument<String>("mime") ?: "*/*"
+                io.execute {
+                    val list = runCatching { downloads.appsFor(downloads.fileUri(file), mime) }.getOrDefault(emptyList())
+                    main.post { result.success(list) }
+                }
+            }
+            "fileOpenWith" -> result.success(
+                runCatching {
+                    val file = java.io.File(call.argument<String>("path")!!)
+                    downloads.openUriWith(downloads.fileUri(file), call.argument<String>("mime") ?: "*/*", call.argument<String>("pkg")!!, call.argument<String>("cls")!!)
+                }.getOrDefault(false),
+            )
             "downloadDrag" -> result.success(downloads.startDrag(call.argument<String>("id")!!))
             "filePick" -> {
                 val cb = fileCallback
@@ -302,7 +376,7 @@ class BrowserHost(val activity: Activity) {
                     fileCallback = null
                     chooserIntent = null
                     if (picked.isEmpty()) cb?.onReceiveValue(null)
-                    else media.shrinkForUpload(picked) { cb?.onReceiveValue(it.toTypedArray()) }
+                    else media.shrinkForUpload(picked, call.argument<Boolean>("shrink") ?: Prefs.shrinkUploads) { cb?.onReceiveValue(it.toTypedArray()) }
                 }
                 result.success(null)
             }
@@ -360,7 +434,7 @@ class BrowserHost(val activity: Activity) {
         Router.upstreamPort = (map["port"] as? Number)?.toInt() ?: 0
         Router.upstreamUser = (map["user"] as? String).orEmpty()
         Router.upstreamPass = (map["pass"] as? String).orEmpty()
-        (map["blocklist"] as? Boolean)?.let { Blocklist.enabled = it }
+        (map["blocklist"] as? Boolean)?.let { Blocklist.enabled = it; com.zr.securify.net.AdFilter.enabled = it }
         (map["perTab"] as? Boolean)?.let { Router.perTab = it }
         Router.canTellTabs = Features.multiProfile
         Router.secureMode = secureMode

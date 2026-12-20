@@ -71,6 +71,30 @@ class BrowserModel(
     var fullscreen by mutableStateOf(false)
         private set
 
+    /** Split panes in full screen: each pane's video fills its own pane, with no bars. */
+    var paneFull by mutableStateOf(false)
+        private set
+
+    /** Bars and system bars hidden, for either kind of full screen. */
+    val immersive get() = fullscreen || paneFull
+
+    /** Turns full screen on or off in every pane on screen, after one pane's page asked. */
+    fun setPaneFull(on: Boolean, fromTab: String? = null, fromFrame: Boolean = false) {
+        if (on == paneFull) {
+            if (on && fromFrame && fromTab != null) native.tab("paneFull", fromTab, mapOf("on" to true))
+            return
+        }
+        paneFull = on
+        native.send("immersive", mapOf("on" to on))
+        for (p in panes) {
+            val t = tabInPane(p)
+            if (!t.created || t.showHome) continue
+            // The page that asked is already full screen, unless the ask came from a frame inside it.
+            if (on && t.id == fromTab && !fromFrame) continue
+            native.tab("paneFull", t.id, mapOf("on" to on))
+        }
+    }
+
     // A channel keeps what arrives before the screen starts listening.
     private val ui = Channel<Map<String, Any?>>(capacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -143,7 +167,7 @@ class BrowserModel(
                     "secur-ify didn't finish starting last time, so your tabs weren't reopened. " +
                         "They're in History, and Settings > Diagnostics shows what happened.",
                 )
-            } else {
+            } else if (!restoreLayout(library.openLayout)) {
                 restore(library.openTabs)
             }
         }
@@ -230,6 +254,7 @@ class BrowserModel(
         paneTabs[paneId] = tabId
         owner[tabId] = paneId
         focusedPane = paneId
+        saveLayoutSoon()
     }
 
     fun focusPane(paneId: String) {
@@ -481,7 +506,7 @@ class BrowserModel(
      */
     val canHandleBack: Boolean
         get() {
-            if (fullscreen) return true
+            if (fullscreen || paneFull) return true
             val tab = focusedTab
             if (tab.findOpen) return true
             // On the home page Back closes the tab; the only tab leaves it to Android.
@@ -492,6 +517,10 @@ class BrowserModel(
     fun handleBack(): Boolean {
         if (fullscreen) {
             native.send("exitFullscreen")
+            return true
+        }
+        if (paneFull) {
+            setPaneFull(false)
             return true
         }
         val tab = focusedTab
@@ -588,6 +617,7 @@ class BrowserModel(
         val tab = addHiddenTab(secure ?: source.secure, newPane)
         root = Layouts.split(root, paneId, newPane, axis, before)
         layoutTick++
+        saveLayoutSoon()
         paneTabs[newPane] = tab.id
         focusedPane = newPane
         if (url != null) navigate(tab, url)
@@ -599,6 +629,7 @@ class BrowserModel(
         val newPane = newPaneId()
         root = Layouts.split(root, fromPane, newPane, axis, before)
         layoutTick++
+        saveLayoutSoon()
         showTab(tabId, newPane)
     }
 
@@ -608,6 +639,7 @@ class BrowserModel(
         if (!multiPane) return
         root = Layouts.remove(root, paneId)
         layoutTick++
+        saveLayoutSoon()
         paneTabs.remove(paneId)
         if (focusedPane == paneId) focusedPane = panes.first()
         // Its tabs join the strip of the pane that's now focused.
@@ -624,6 +656,7 @@ class BrowserModel(
         }
         root = Layouts.build(preset, keep)
         layoutTick++
+        saveLayoutSoon()
         if (focusedPane !in keep) focusedPane = keep.first()
         for ((k, v) in owner.toMap()) if (v !in keep) owner[k] = focusedPane
     }
@@ -631,17 +664,20 @@ class BrowserModel(
     fun evenOutPanes() {
         Layouts.even(root)
         layoutTick++
+        saveLayoutSoon()
     }
 
     /** Moves a divider (see [Layouts.resize]) and redraws the panes. */
     fun resizeSplit(node: SplitNode, i: Int, fraction: Double) {
         Layouts.resize(node, i, fraction)
         layoutTick++
+        saveLayoutSoon()
     }
 
     fun evenSplit(node: SplitNode) {
         for (i in node.weights.indices) node.weights[i] = 1.0
         layoutTick++
+        saveLayoutSoon()
     }
 
     // ---- Settings and network -------------------------------------------------
@@ -680,7 +716,95 @@ class BrowserModel(
 
     private fun saveOpenTabs() {
         library.saveOpenTabs(tabs.filter { !it.secure && it.url.startsWith("http") }.map { it.url })
+        saveLayoutSoon()
     }
+
+    // ---- Keeping the pane layout ----------------------------------------------
+
+    private val saver = android.os.Handler(android.os.Looper.getMainLooper())
+    private val saveRunnable = Runnable { saveLayoutNow() }
+
+    /** Saves the panes a moment after they change, so a drag of a divider saves once. */
+    private fun saveLayoutSoon() {
+        saver.removeCallbacks(saveRunnable)
+        saver.postDelayed(saveRunnable, 500)
+    }
+
+    private fun nodeJson(n: LayoutNode): org.json.JSONObject = when (n) {
+        is PaneNode -> org.json.JSONObject().put("p", n.id)
+        is SplitNode -> org.json.JSONObject()
+            .put("a", if (n.axis == Axis.HORIZONTAL) "h" else "v")
+            .put("c", org.json.JSONArray().apply { n.children.forEach { put(nodeJson(it)) } })
+            .put("w", org.json.JSONArray().apply { n.weights.forEach { put(it) } })
+    }
+
+    private fun nodeFrom(o: org.json.JSONObject): LayoutNode? {
+        o.optString("p").takeIf { it.isNotEmpty() }?.let { return PaneNode(it) }
+        val c = o.optJSONArray("c") ?: return null
+        val kids = (0 until c.length()).mapNotNull { nodeFrom(c.getJSONObject(it)) }
+        if (kids.size < 2) return kids.firstOrNull()
+        val w = o.optJSONArray("w")
+        val weights = (0 until kids.size).map { w?.optDouble(it, 1.0)?.takeIf { v -> v > 0 } ?: 1.0 }
+        return SplitNode(if (o.optString("a") == "v") Axis.VERTICAL else Axis.HORIZONTAL, kids.toMutableList(), weights.toMutableList())
+    }
+
+    /** Secure tabs are never kept, so a pane that showed one opens a new tab when it comes back. */
+    fun saveLayoutNow() {
+        val kept = tabs.filter { !it.secure && it.url.startsWith("http") }
+        val list = org.json.JSONArray()
+        kept.forEach { t -> list.put(org.json.JSONObject().put("u", t.url).put("t", t.title).put("p", ownerOf(t))) }
+        val show = org.json.JSONObject()
+        for ((p, id) in paneTabs) {
+            val i = kept.indexOfFirst { it.id == id }
+            if (i >= 0) show.put(p, i)
+        }
+        val o = org.json.JSONObject().put("tree", nodeJson(root)).put("tabs", list).put("show", show).put("focus", focusedPane)
+        library.saveLayout(o.toString())
+    }
+
+    /** Opens the panes and tabs as they were when the app last closed. False when there's nothing usable saved. */
+    private fun restoreLayout(raw: String): Boolean = runCatching {
+        if (raw.isEmpty()) return false
+        val o = org.json.JSONObject(raw)
+        val tree = nodeFrom(o.getJSONObject("tree")) ?: return false
+        val ids = tree.panes
+        if (ids.isEmpty() || ids.size > MAX_PANES || ids.toSet().size != ids.size) return false
+        val saved = o.optJSONArray("tabs") ?: org.json.JSONArray()
+        if (saved.length() == 0 && ids.size == 1) return false
+        val first = tabs.first()
+        val made = ArrayList<BrowserTab>()
+        for (i in 0 until saved.length()) {
+            val t = saved.getJSONObject(i)
+            val url = t.optString("u")
+            if (!url.startsWith("http")) continue
+            val tab = if (made.isEmpty()) first else BrowserTab(newTabId())
+            tab.url = url
+            tab.title = t.optString("t").ifEmpty { UrlUtil.host(url) }
+            tab.showHome = false
+            tab.secure = false
+            if (tab !== first) tabs.add(tab)
+            made.add(tab)
+            owner[tab.id] = t.optString("p").takeIf { it in ids } ?: ids.first()
+        }
+        paneTabs.clear()
+        var spare: BrowserTab? = if (made.isEmpty()) first else null
+        val show = o.optJSONObject("show")
+        for (p in ids) {
+            val wanted = show?.optInt(p, -1) ?: -1
+            val tab = made.getOrNull(wanted)?.takeIf { paneOfTab(it.id) == null }
+                ?: made.firstOrNull { owner[it.id] == p && paneOfTab(it.id) == null }
+                ?: spare?.also { spare = null }
+                ?: addHiddenTab(settings.newTabsSecure, p)
+            paneTabs[p] = tab.id
+            owner[tab.id] = p
+        }
+        root = tree
+        paneSeq = maxOf(paneSeq, ids.mapNotNull { it.removePrefix("p").toIntOrNull() }.maxOrNull() ?: 1)
+        focusedPane = o.optString("focus").takeIf { it in ids } ?: ids.first()
+        layoutTick++
+        saveLayoutSoon()
+        true
+    }.getOrDefault(false)
 
     // ---- Events from the native side ------------------------------------------
 
@@ -688,10 +812,12 @@ class BrowserModel(
         val tab = tabById(tabId)
         when (type) {
             "fullscreen" -> fullscreen = e["on"] == true
+            "paneFull" -> if (multiPane || e["on"] != true) setPaneFull(e["on"] == true, tabId, e["frame"] == true)
             "pageStarted" -> tab?.apply {
                 url = e["url"] as? String ?: url
                 progress = 10
                 blocked = 0
+                mediaCount = 0
                 favicon = null
             }
             "progress" -> tab?.apply { progress = (e["value"] as? Number)?.toInt() ?: 100 }
@@ -725,6 +851,7 @@ class BrowserModel(
                 }
             }
             "blocked" -> tab?.apply { blocked = (e["count"] as? Number)?.toInt() ?: blocked }
+            "mediaCount" -> tab?.apply { mediaCount = (e["count"] as? Number)?.toInt() ?: 0 }
             "find" -> tab?.apply {
                 findActive = (e["active"] as? Number)?.toInt() ?: 0
                 findCount = (e["count"] as? Number)?.toInt() ?: 0
@@ -745,6 +872,7 @@ class BrowserModel(
     /** Closes every window, ends Tor and the app's process. Secure tabs are wiped as they close. */
     fun exitApp() {
         saveOpenTabs()
+        saveLayoutNow()
         native.send("exit")
     }
 

@@ -1,5 +1,10 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -43,6 +48,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HistoryToggleOff
 import androidx.compose.material.icons.rounded.Image
@@ -108,6 +114,118 @@ private val Dl.mime get() = this["mime"] as? String ?: ""
 private val Dl.status get() = this["status"] as? String ?: "done"
 private val Dl.total get() = (this["total"] as? Number)?.toLong() ?: 0L
 private val Dl.time get() = (this["time"] as? Number)?.toLong() ?: 0L
+/** Pictures and videos open in the app's own viewer. */
+private val Dl.isViewable get() = mime.startsWith("image/") || mime.startsWith("video/")
+/** Zip and RAR files open in the app's own archive viewer. */
+private val Dl.isArchive get() = this["path"] != null && isArchiveName(name, mime)
+
+/**
+ * Hold a file, then move your finger: the file is picked up for dropping
+ * somewhere else. A quick move is a scroll, and holding without moving is
+ * left to the file's own hold action.
+ */
+private fun Modifier.dragOut(enabled: Boolean, start: () -> Unit): Modifier = if (!enabled) this else pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        var ended = false
+        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val c = ev.changes.firstOrNull { it.id == down.id }
+                if (c == null || !c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop || ev.changes.size > 1) {
+                    ended = true
+                    break
+                }
+            }
+        }
+        if (ended) return@awaitEachGesture
+        val far = 20.dp.toPx()
+        while (true) {
+            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if (!c.pressed) break
+            if ((c.position - down.position).getDistance() > far) {
+                c.consume()
+                start()
+                break
+            }
+        }
+    }
+}
+
+/**
+ * Starts a system drag of a finished download, with a card of its picture (or
+ * its kind) and its name under your finger, like zrGallery's. Returns false
+ * when it couldn't start.
+ */
+private fun startFileDrag(view: android.view.View, app: AppState, d: Dl): Boolean {
+    val uri = app.model.native.host.downloads.contentUri(d.id) ?: return false
+    val clip = android.content.ClipData(d.name, arrayOf(d.mime.ifEmpty { "application/octet-stream" }), android.content.ClipData.Item(uri))
+    val thumb = FileThumbs.cache.entries.firstOrNull { it.key.startsWith("${d.id}|") && it.value != null }?.value
+    val pic = thumb?.let { runCatching { it.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false) }.getOrNull() }
+    val density = view.resources.displayMetrics.density
+    val accent = look(d.mime).second.toArgb()
+    val label = if (d.name.length > 24) d.name.take(21) + "..." else d.name
+    val shadow = object : android.view.View.DragShadowBuilder(view) {
+        val card = 112 * density
+        val pad = 18 * density
+        val textH = 30 * density
+        val w = (card + pad * 2).toInt()
+        val h = (card + pad * 2 + textH).toInt()
+        override fun onProvideShadowMetrics(size: android.graphics.Point, touch: android.graphics.Point) {
+            size.set(w, h)
+            touch.set(w / 2, (pad + card / 2).toInt())
+        }
+        override fun onDrawShadow(canvas: android.graphics.Canvas) {
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            val r = 18 * density
+            val rect = android.graphics.RectF(pad, pad, pad + card, pad + card)
+            p.color = android.graphics.Color.argb(70, 0, 0, 0)
+            canvas.drawRoundRect(android.graphics.RectF(rect).apply { offset(0f, 4 * density) }, r, r, p)
+            p.color = android.graphics.Color.WHITE
+            canvas.drawRoundRect(android.graphics.RectF(rect).apply { inset(-2 * density, -2 * density) }, r + 2 * density, r + 2 * density, p)
+            canvas.save()
+            canvas.clipPath(android.graphics.Path().apply { addRoundRect(rect, r, r, android.graphics.Path.Direction.CW) })
+            if (pic != null) {
+                val k = maxOf(card / pic.width, card / pic.height)
+                val dw = pic.width * k
+                val dh = pic.height * k
+                val cx = rect.centerX()
+                val cy = rect.centerY()
+                canvas.drawBitmap(pic, null, android.graphics.RectF(cx - dw / 2, cy - dh / 2, cx + dw / 2, cy + dh / 2), p)
+            } else {
+                p.color = accent
+                canvas.drawRect(rect, p)
+                p.color = android.graphics.Color.WHITE
+                p.textSize = 22 * density
+                p.textAlign = android.graphics.Paint.Align.CENTER
+                p.isFakeBoldText = true
+                val ext = d.name.substringAfterLast('.', "").uppercase().take(4).ifEmpty { "FILE" }
+                canvas.drawText(ext, rect.centerX(), rect.centerY() + 8 * density, p)
+            }
+            canvas.restore()
+            // The file's name on a pill under the card.
+            p.textSize = 12 * density
+            p.isFakeBoldText = false
+            p.textAlign = android.graphics.Paint.Align.CENTER
+            val tw = p.measureText(label) + 20 * density
+            val top = pad + card + 6 * density
+            val pill = android.graphics.RectF(w / 2f - tw / 2, top, w / 2f + tw / 2, top + 22 * density)
+            p.color = android.graphics.Color.argb(220, 28, 28, 34)
+            canvas.drawRoundRect(pill, 11 * density, 11 * density, p)
+            p.color = android.graphics.Color.WHITE
+            canvas.drawText(label, w / 2f, pill.centerY() - (p.ascent() + p.descent()) / 2, p)
+        }
+    }
+    return view.startDragAndDrop(clip, shadow, null, android.view.View.DRAG_FLAG_GLOBAL or android.view.View.DRAG_FLAG_GLOBAL_URI_READ)
+}
+
+/** Where the downloads list was scrolled to, kept while the app runs. */
+private object DownloadsSpot {
+    var index = 0
+    var offset = 0
+    var kind = Kind.ALL
+}
 
 private fun kindOf(d: Dl): Kind {
     val m = d.mime
@@ -213,7 +331,7 @@ private fun ext(name: String): String {
     return name.substring(dot + 1).uppercase().take(4)
 }
 
-private fun look(mime: String): Pair<ImageVector, Color> = when {
+internal fun look(mime: String): Pair<ImageVector, Color> = when {
     mime.startsWith("image/") -> Icons.Rounded.Image to Color(0xFF3D7BFF)
     mime.startsWith("video/") -> Icons.Rounded.Movie to Color(0xFFE0457B)
     mime.startsWith("audio/") -> Icons.Rounded.MusicNote to Color(0xFF9C5BFF)
@@ -246,13 +364,17 @@ object FileThumbs {
  * way the person picks. Hold a file to drag it into another app.
  */
 @Composable
-fun OverlayScope.DownloadsSheet() {
+fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<String, String, String>? = null) {
     val app = LocalApp.current
     val model = app.model
     val s = app.settings
     val cs = MaterialTheme.colorScheme
     val items = remember { mutableStateListOf<Dl>() }
-    var kind by remember { mutableStateOf(Kind.ALL) }
+    var kind by remember { mutableStateOf(if (restore) DownloadsSpot.kind else Kind.ALL) }
+    // A zip or RAR being looked into: id, name and path.
+    var archive by remember { mutableStateOf(startArchive) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    var ready by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<String>() }
     val folded = remember { mutableStateMapOf<String, Boolean>() }
     val selecting = picked.isNotEmpty()
@@ -262,6 +384,7 @@ fun OverlayScope.DownloadsSheet() {
         val list = runCatching { model.native.call("downloads") as? List<*> }.getOrNull()
         items.clear()
         list?.forEach { m -> (m as? Map<*, *>)?.let { items.add(it.entries.associate { e -> e.key.toString() to e.value }) } }
+        ready = true
         // Keep up with downloads that change while the sheet is open.
         snapshotFlow { model.downloadUpdates.toMap() }.collect { all ->
             for ((id, e) in all) {
@@ -300,21 +423,24 @@ fun OverlayScope.DownloadsSheet() {
     fun toggle(id: String) { if (id in picked) picked.remove(id) else picked.add(id) }
 
     fun open(d: Dl, shown: List<Dl>) {
-        val pictures = shown.filter { it.status == "done" && it.mime.startsWith("image/") && it["path"] != null }
-        val i = pictures.indexOfFirst { it.id == d.id }
-        // Opening a file puts the downloads panel away, so the file is in front.
-        close()
-        if (d.mime.startsWith("image/") && i >= 0) {
-            app.ui.launch {
-                app.showViewer(
-                    pictures.map { ViewerItem(it.id, it.name, it["path"] as String) },
-                    i,
-                    onShare = { actLater("downloadShare", it) },
-                    onOpenElsewhere = { actLater("downloadOpen", it) },
-                    onDelete = { act("downloadDelete", it) },
-                )
+        val media = shown.filter { it.status == "done" && it.isViewable && it["path"] != null }
+        val i = media.indexOfFirst { it.id == d.id }
+        when {
+            // The viewer takes the screen; closing it brings the panel back where it was.
+            i >= 0 -> {
+                close()
+                app.ui.launch {
+                    app.showDownloadViewer(media, i)
+                    app.openDownloads(restore = true)
+                }
             }
-        } else app.openDownload(d.id, d.name, d.mime)
+            // Archives open right here in the panel.
+            d.isArchive -> archive = Triple(d.id, d.name, d["path"] as? String ?: "")
+            else -> {
+                close()
+                app.openDownload(d.id, d.name, d.mime)
+            }
+        }
     }
 
     fun source(d: Dl) {
@@ -344,9 +470,30 @@ fun OverlayScope.DownloadsSheet() {
     val totalBytes = finished.filter { it.status == "done" }.sumOf { it.total }
     val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) finished.size else finished.count { kindOf(it) == k } }
 
+    // Remember where the list was, so coming back from the viewer lands at the same spot.
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        if (restore) runCatching { gridState.scrollToItem(DownloadsSpot.index, DownloadsSpot.offset) }
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }.collect { (i, o) ->
+            DownloadsSpot.index = i
+            DownloadsSpot.offset = o
+        }
+    }
+    LaunchedEffect(kind) { DownloadsSpot.kind = kind }
+
+    archive?.let { (id, name, path) ->
+        ArchivePanel(id, name, path, onClose = { archive = null }, Modifier.fillMaxWidth().fillMaxHeight(0.9f))
+        return
+    }
+
+    val pinch = rememberPinchGrid("downloads", !grid, 150.dp, onList = { l -> s.update { downloadGrid = !l } })
+    val dragView = androidx.compose.ui.platform.LocalView.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LazyVerticalGrid(
-        if (grid) GridCells.Adaptive(150.dp) else GridCells.Fixed(1),
-        Modifier.fillMaxWidth().fillMaxHeight(0.9f),
+        pinch.cells(150.dp),
+        Modifier.fillMaxWidth().fillMaxHeight(0.9f).pinchGrid(pinch),
+        state = gridState,
+        userScrollEnabled = !pinch.pinching,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 4.dp),
@@ -476,9 +623,21 @@ fun OverlayScope.DownloadsSheet() {
                     val isPicked = d.id in picked
                     val tap: () -> Unit = { if (selecting) toggle(d.id) else if (d.status == "done") open(d, shown) }
                     // Hold to pick. Holding a picked file drags it into another app.
-                    val hold: () -> Unit = { if (isPicked) model.native.send("downloadDrag", mapOf("id" to d.id)) else toggle(d.id) }
+                    val hold: () -> Unit = { toggle(d.id) }
                     // A finished download fades in and the others slide aside for it.
-                    Box(Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))) {
+                    Box(
+                        Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))
+                            .dragOut(d.status == "done") {
+                                // Picked up from this panel's own window, which has the touch; then the panel
+                                // slides away so the file can be dropped on the page behind it.
+                                if (startFileDrag(dragView, app, d)) {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    app.ui.launch { kotlinx.coroutines.delay(150); close() }
+                                } else {
+                                    app.ui.toast("Couldn't pick up ${d.name}")
+                                }
+                            },
+                    ) {
                         if (grid) FileCard(d, model.native, isPicked, tap, hold, onAction)
                         else FileRow(d, model.native, isPicked, tap, hold, onAction)
                     }
@@ -488,7 +647,7 @@ fun OverlayScope.DownloadsSheet() {
         if (finished.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    "Hold a file to pick it. Hold a picked file to drag it into an app beside this one",
+                    "Hold a file to pick it. Hold and drag a file to drop it on a page or into an app beside this one",
                     Modifier.fillMaxWidth().padding(top = 12.dp),
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
@@ -685,28 +844,47 @@ fun fileKindLabel(key: String): String = when {
  * to use, with a switch to always use it for files like this.
  */
 fun AppState.openDownload(id: String, name: String, mime: String, choose: Boolean = false) = ui.launch {
+    openWithApps(name, mime, choose,
+        apps = { model.native.call("downloadApps", mapOf("id" to id)) as? List<*> },
+        open = { pkg, cls -> model.native.call("downloadOpenWith", mapOf("id" to id, "pkg" to pkg, "cls" to cls)) == true },
+    )
+}
+
+/** Opens a file in the app's own folders (like one taken out of a zip) in the app picked for its type. */
+fun AppState.openLocalFile(path: String, name: String, mime: String, choose: Boolean = false) = ui.launch {
+    openWithApps(name, mime, choose,
+        apps = { model.native.call("fileApps", mapOf("path" to path, "mime" to mime)) as? List<*> },
+        open = { pkg, cls -> model.native.call("fileOpenWith", mapOf("path" to path, "mime" to mime, "pkg" to pkg, "cls" to cls)) == true },
+    )
+}
+
+private suspend fun AppState.openWithApps(
+    name: String,
+    mime: String,
+    choose: Boolean,
+    apps: suspend () -> List<*>?,
+    open: suspend (String, String) -> Boolean,
+) {
     val key = mime.ifBlank { name.substringAfterLast('.', "").lowercase() }.ifBlank { "file" }
     val saved = settings.openWith[key]
     if (!choose && saved != null) {
-        val ok = runCatching {
-            model.native.call("downloadOpenWith", mapOf("id" to id, "pkg" to saved.substringBefore('/'), "cls" to saved.substringAfter('/')))
-        }.getOrNull() == true
-        if (ok) return@launch
+        val ok = runCatching { open(saved.substringBefore('/'), saved.substringAfter('/')) }.getOrNull() == true
+        if (ok) return
         settings.update { openWith = openWith - key }
     }
-    val apps = runCatching { model.native.call("downloadApps", mapOf("id" to id)) as? List<*> }.getOrNull()
+    val list = runCatching { apps() }.getOrNull()
         ?.mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } }
         ?: emptyList()
-    if (apps.isEmpty()) {
+    if (list.isEmpty()) {
         ui.notify("No app on this phone can open $name", tone = NoticeTone.BAD)
-        return@launch
+        return
     }
-    val picked = ui.sheet<Pair<Map<String, Any?>, Boolean>> { OpenWithSheet(name, key, apps) } ?: return@launch
+    val picked = ui.sheet<Pair<Map<String, Any?>, Boolean>> { OpenWithSheet(name, key, list) } ?: return
     val (target, always) = picked
     val pkg = target["pkg"] as String
     val cls = target["cls"] as String
     if (always) settings.update { openWith = openWith + (key to "$pkg/$cls") }
-    val ok = runCatching { model.native.call("downloadOpenWith", mapOf("id" to id, "pkg" to pkg, "cls" to cls)) }.getOrNull() == true
+    val ok = runCatching { open(pkg, cls) }.getOrNull() == true
     if (!ok) ui.notify("That app could not open $name", tone = NoticeTone.BAD)
     else if (always) ui.notify("${fileKindLabel(key)} will open in ${target["label"]}. Change it in Settings, Downloads", tone = NoticeTone.GOOD)
 }
@@ -761,4 +939,49 @@ private fun OverlayScope.OpenWithSheet(name: String, key: String, apps: List<Map
             }
         }
     }
+}
+
+/**
+ * Shows downloaded pictures and videos in the viewer, with Share, Show in
+ * Files, Open in another app and Delete in its menu.
+ */
+suspend fun AppState.showDownloadViewer(list: List<Map<String, Any?>>, index: Int) {
+    showViewer(
+        list.map { d ->
+            val mime = d.mime
+            ViewerItem(d.id, d.name, d["path"] as? String, video = mime.startsWith("video/"))
+        },
+        index,
+        onShare = { id -> model.native.send("downloadShare", mapOf("id" to id)) },
+        onDelete = { id ->
+            runCatching { model.native.call("downloadDelete", mapOf("id" to id)) }
+            FileThumbs.forget(id)
+            model.downloadUpdates.remove(id)
+        },
+        actions = listOf(
+            ViewerAction(Icons.Rounded.FolderOpen, "Show in Files") { item ->
+                model.native.send("downloadShowInFiles", mapOf("id" to item.id))
+            },
+            ViewerAction(Icons.AutoMirrored.Rounded.OpenInNew, "Open in another app") { item ->
+                val mime = list.firstOrNull { it.id == item.id }?.mime ?: ""
+                openDownload(item.id, item.name, mime, choose = true)
+            },
+        ),
+    )
+}
+
+/** Opens a finished download: pictures and videos in the viewer, anything else in its app. */
+fun AppState.openDownloadHere(id: String, name: String, mime: String) = ui.launch {
+    if (mime.startsWith("image/") || mime.startsWith("video/") || isArchiveName(name, mime)) {
+        val all = runCatching { model.native.call("downloads") as? List<*> }.getOrNull()
+            ?.mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } }
+            ?: emptyList()
+        val d = all.firstOrNull { it.id == id && it["path"] != null }
+        if (d != null) {
+            if (isArchiveName(name, mime)) ui.sheet<Unit> { DownloadsSheet(startArchive = Triple(id, name, d["path"] as String)) }
+            else showDownloadViewer(listOf(d), 0)
+            return@launch
+        }
+    }
+    openDownload(id, name, mime)
 }
