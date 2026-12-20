@@ -580,8 +580,9 @@ class TabHolder(
                         val out = java.io.ByteArrayOutputStream()
                         bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
                         bmp.recycle()
-                        o.put("data", "")
-                        saveSnapBytes(o, out.toByteArray())
+                        val bytes = out.toByteArray()
+                        // Saving reads the tab's address, which only works on the main thread.
+                        main.post { saveSnapBytes(o, bytes) }
                     }.start()
                 }, main)
             } catch (e: Exception) {

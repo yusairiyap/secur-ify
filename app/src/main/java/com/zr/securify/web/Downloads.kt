@@ -140,7 +140,8 @@ class Downloads(private val host: BrowserHost) {
         notifier.askPermission()
         val file = uniqueFile(name)
         val item = Item(file.name, file, mime, "", bytes.size.toLong(), 0, "running")
-        item.source = host.tabs[tabId]?.currentUrl?.takeIf { it.startsWith("http") } ?: ""
+        // The tab's address can only be read on the main thread.
+        item.source = if (Looper.myLooper() == Looper.getMainLooper()) host.tabs[tabId]?.currentUrl?.takeIf { it.startsWith("http") } ?: "" else ""
         items[item.id] = item
         emit(item)
         pool.execute {
