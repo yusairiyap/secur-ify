@@ -124,8 +124,15 @@ fun DiagnosticsPage(onBack: (() -> Unit)?) {
                 SettingsGroup {
                     SwitchRow(
                         Icons.Rounded.ReceiptLong, "Keep a diagnostic log",
-                        "Errors from the app, pages, Tor and downloads, with times. Stays on this phone", Diagnostics.enabled,
+                        "Errors from the app, Tor and downloads, with times. Stays on this phone", Diagnostics.enabled,
                     ) { Diagnostics.turnOn(it) }
+                    SwitchRow(
+                        Icons.Outlined.ErrorOutline, "Show page load errors",
+                        "A message when a page can't be reached, for checking a proxy or Tor. Page errors aren't logged", app.settings.showNetErrors,
+                    ) { v ->
+                        app.settings.update { showNetErrors = v }
+                        app.model.applyPrefs()
+                    }
                     SwitchRow(
                         Icons.Outlined.Timer, "Log each startup step",
                         "Adds how long starting takes, to find slow or stuck starts", Diagnostics.detailed,

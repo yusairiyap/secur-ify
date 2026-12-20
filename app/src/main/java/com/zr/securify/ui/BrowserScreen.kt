@@ -114,6 +114,12 @@ fun BrowserScreen() {
     val captionTabs = captionTabsShown()
     // In a desktop window the tabs sit in the title bar, next to the window's own buttons.
     val dark = App.colors.isDark
+    LaunchedEffect(app.settings.captionTabs) {
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val t = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
+            app.activity.window.insetsController?.setSystemBarsAppearance(if (app.settings.captionTabs) t else 0, t)
+        }
+    }
     LaunchedEffect(dark) {
         // Status and navigation bar icons follow the app's own theme, not the phone's,
         // so they stay readable when the app is light and the phone is dark.

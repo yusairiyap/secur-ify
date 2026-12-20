@@ -401,7 +401,8 @@ class Downloads(private val host: BrowserHost) {
                     items.remove(item.id)
                 }
                 else -> {
-                    com.zr.securify.Diag.error("download", "Download of ${item.file.name} failed", e)
+                    // A site refusing or dropping a file is about that site, so only app faults are logged.
+                    if (e !is java.io.IOException) com.zr.securify.Diag.error("download", "Download of ${item.file.name} failed", e)
                     // Keep what arrived if it can carry on later.
                     if (!item.resumable) part.delete()
                     item.status = "failed"

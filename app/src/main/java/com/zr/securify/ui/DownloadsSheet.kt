@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -149,6 +151,73 @@ private fun Modifier.dragOut(enabled: Boolean, start: () -> Unit): Modifier = if
             }
         }
     }
+}
+
+/**
+ * Starts a system drag of a finished download, with a card of its picture (or
+ * its kind) and its name under your finger, like zrGallery's. Returns false
+ * when it couldn't start.
+ */
+private fun startFileDrag(view: android.view.View, app: AppState, d: Dl): Boolean {
+    val uri = app.model.native.host.downloads.contentUri(d.id) ?: return false
+    val clip = android.content.ClipData(d.name, arrayOf(d.mime.ifEmpty { "application/octet-stream" }), android.content.ClipData.Item(uri))
+    val thumb = FileThumbs.cache.entries.firstOrNull { it.key.startsWith("${d.id}|") && it.value != null }?.value
+    val pic = thumb?.let { runCatching { it.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false) }.getOrNull() }
+    val density = view.resources.displayMetrics.density
+    val accent = look(d.mime).second.toArgb()
+    val label = if (d.name.length > 24) d.name.take(21) + "..." else d.name
+    val shadow = object : android.view.View.DragShadowBuilder(view) {
+        val card = 112 * density
+        val pad = 18 * density
+        val textH = 30 * density
+        val w = (card + pad * 2).toInt()
+        val h = (card + pad * 2 + textH).toInt()
+        override fun onProvideShadowMetrics(size: android.graphics.Point, touch: android.graphics.Point) {
+            size.set(w, h)
+            touch.set(w / 2, (pad + card / 2).toInt())
+        }
+        override fun onDrawShadow(canvas: android.graphics.Canvas) {
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            val r = 18 * density
+            val rect = android.graphics.RectF(pad, pad, pad + card, pad + card)
+            p.color = android.graphics.Color.argb(70, 0, 0, 0)
+            canvas.drawRoundRect(android.graphics.RectF(rect).apply { offset(0f, 4 * density) }, r, r, p)
+            p.color = android.graphics.Color.WHITE
+            canvas.drawRoundRect(android.graphics.RectF(rect).apply { inset(-2 * density, -2 * density) }, r + 2 * density, r + 2 * density, p)
+            canvas.save()
+            canvas.clipPath(android.graphics.Path().apply { addRoundRect(rect, r, r, android.graphics.Path.Direction.CW) })
+            if (pic != null) {
+                val k = maxOf(card / pic.width, card / pic.height)
+                val dw = pic.width * k
+                val dh = pic.height * k
+                val cx = rect.centerX()
+                val cy = rect.centerY()
+                canvas.drawBitmap(pic, null, android.graphics.RectF(cx - dw / 2, cy - dh / 2, cx + dw / 2, cy + dh / 2), p)
+            } else {
+                p.color = accent
+                canvas.drawRect(rect, p)
+                p.color = android.graphics.Color.WHITE
+                p.textSize = 22 * density
+                p.textAlign = android.graphics.Paint.Align.CENTER
+                p.isFakeBoldText = true
+                val ext = d.name.substringAfterLast('.', "").uppercase().take(4).ifEmpty { "FILE" }
+                canvas.drawText(ext, rect.centerX(), rect.centerY() + 8 * density, p)
+            }
+            canvas.restore()
+            // The file's name on a pill under the card.
+            p.textSize = 12 * density
+            p.isFakeBoldText = false
+            p.textAlign = android.graphics.Paint.Align.CENTER
+            val tw = p.measureText(label) + 20 * density
+            val top = pad + card + 6 * density
+            val pill = android.graphics.RectF(w / 2f - tw / 2, top, w / 2f + tw / 2, top + 22 * density)
+            p.color = android.graphics.Color.argb(220, 28, 28, 34)
+            canvas.drawRoundRect(pill, 11 * density, 11 * density, p)
+            p.color = android.graphics.Color.WHITE
+            canvas.drawText(label, w / 2f, pill.centerY() - (p.ascent() + p.descent()) / 2, p)
+        }
+    }
+    return view.startDragAndDrop(clip, shadow, null, android.view.View.DRAG_FLAG_GLOBAL or android.view.View.DRAG_FLAG_GLOBAL_URI_READ)
 }
 
 /** Where the downloads list was scrolled to, kept while the app runs. */
@@ -418,6 +487,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     }
 
     val pinch = rememberPinchGrid("downloads", !grid, 150.dp, onList = { l -> s.update { downloadGrid = !l } })
+    val dragView = androidx.compose.ui.platform.LocalView.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LazyVerticalGrid(
         pinch.cells(150.dp),
         Modifier.fillMaxWidth().fillMaxHeight(0.9f).pinchGrid(pinch),
@@ -552,14 +623,19 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                     val isPicked = d.id in picked
                     val tap: () -> Unit = { if (selecting) toggle(d.id) else if (d.status == "done") open(d, shown) }
                     // Hold to pick. Holding a picked file drags it into another app.
-                    val hold: () -> Unit = { if (isPicked) model.native.send("downloadDrag", mapOf("id" to d.id)) else toggle(d.id) }
+                    val hold: () -> Unit = { toggle(d.id) }
                     // A finished download fades in and the others slide aside for it.
                     Box(
                         Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))
                             .dragOut(d.status == "done") {
-                                // The panel slides away so the file can be dropped on the page behind it.
-                                model.native.send("downloadDrag", mapOf("id" to d.id))
-                                close()
+                                // Picked up from this panel's own window, which has the touch; then the panel
+                                // slides away so the file can be dropped on the page behind it.
+                                if (startFileDrag(dragView, app, d)) {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    app.ui.launch { kotlinx.coroutines.delay(150); close() }
+                                } else {
+                                    app.ui.toast("Couldn't pick up ${d.name}")
+                                }
                             },
                     ) {
                         if (grid) FileCard(d, model.native, isPicked, tap, hold, onAction)

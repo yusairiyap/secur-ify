@@ -598,9 +598,6 @@ private fun PageGroups(page: SettingsPage) {
                     prefs { pullToRefresh = v }
                 }
                 SwitchRow(Icons.Outlined.ZoomIn, "Force zoom", "Pinch to zoom on pages that block it", s.forceZoom) { v -> prefs { forceZoom = v } }
-                SwitchRow(Icons.Outlined.ErrorOutline, "Show page load errors", "A message when a page can't be reached", s.showNetErrors) { v ->
-                    prefs { showNetErrors = v }
-                }
                 SwitchRow(Icons.Rounded.Javascript, "JavaScript", "Most sites need it. Applies to new tabs.", s.javaScript) { v -> prefs { javaScript = v } }
             }
             SettingsGroup("Display") {
@@ -735,6 +732,13 @@ private fun PageGroups(page: SettingsPage) {
                         Icons.Rounded.Tab, "Tab strip above each pane",
                         "Chrome-style tabs on tablets. Turn off to use the tab button instead", s.tabStrip,
                     ) { v -> s.update { tabStrip = v } }
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 35) {
+                    SwitchRow(
+                        Icons.Rounded.Tab, "Tabs in the window's title bar",
+                        "In a desktop or pop-up window, show tabs beside the window buttons. Some phones keep taps there for moving the window, so it's off by default",
+                        s.captionTabs,
+                    ) { v -> s.update { captionTabs = v } }
                 }
                 SwitchRow(
                     Icons.Outlined.VerticalSplit, "Live resize of split panes",

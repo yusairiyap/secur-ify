@@ -1,6 +1,7 @@
 package com.zr.securify.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -42,7 +43,7 @@ object MenuItems {
         MenuDef("bookmarks", Icons.Outlined.Bookmarks, "Bookmarks"),
         MenuDef("history", Icons.Rounded.History, "History", "Hidden in secure tabs"),
         MenuDef("pageMedia", Icons.Rounded.Download, "Save from page", "Pictures and videos on this page"),
-        MenuDef("downloads", Icons.AutoMirrored.Rounded.List, "Downloads"),
+        MenuDef("downloads", DownloadListIcon, "Downloads"),
         MenuDef("find", Icons.Outlined.FindInPage, "Find in page", "When a page is open"),
         MenuDef("share", Icons.Outlined.Share, "Share", "When a page is open"),
         MenuDef("desktop", Icons.Outlined.DesktopWindows, "Desktop site"),
@@ -127,4 +128,20 @@ object MenuItems {
 
         return ordered(settings.menuOrderOf(floating)).filter { includeHidden || it.id !in settings.menuHiddenOf(floating) }.mapNotNull { build(it) }
     }
+}
+
+/** The downloads list: lines of a list beside a download arrow, so it reads apart from Save from page. */
+val DownloadListIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("DownloadList", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M3,5h9a1,1 0 0 1 0,2H3a1,1 0 0 1 0,-2z" +
+                    "M3,10h7a1,1 0 0 1 0,2H3a1,1 0 0 1 0,-2z" +
+                    "M3,15h5a1,1 0 0 1 0,2H3a1,1 0 0 1 0,-2z" +
+                    "M17,3a1,1 0 0 1 1,1v8.6l1.8,-1.8a1,1 0 1 1 1.4,1.4l-3.5,3.5a1,1 0 0 1 -1.4,0l-3.5,-3.5a1,1 0 1 1 1.4,-1.4L16,12.6V4a1,1 0 0 1 1,-1z" +
+                    "M11,19h12a1,1 0 0 1 0,2H11a1,1 0 0 1 0,-2z",
+            ).toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
+        )
+    }.build()
 }

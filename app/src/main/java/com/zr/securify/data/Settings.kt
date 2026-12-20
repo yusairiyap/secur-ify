@@ -29,6 +29,8 @@ class Settings(private val sp: SavedPrefs) {
     /** Links opened in a new tab stay behind the one you're reading. */
     var newTabsInBackground by mutableStateOf<Boolean>(false)
     var tabStrip by mutableStateOf<Boolean>(true)
+    /** In a desktop window, tabs in the title bar. Off by default: some phones keep taps there for the window. */
+    var captionTabs by mutableStateOf<Boolean>(false)
     var liveResize by mutableStateOf<Boolean>(true)
     var fastPages by mutableStateOf<Boolean>(true)
     var highRefresh by mutableStateOf<Boolean>(true)
@@ -266,7 +268,8 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("shrinkUploads")?.let { shrinkUploads = it }
         sp.getInt("uploadQuality")?.let { uploadQuality = it }
         sp.getBool("forceZoom")?.let { forceZoom = it }
-        sp.getBool("showNetErrors")?.let { showNetErrors = it }
+        // Turned off once when it moved to Diagnostics.
+        if (sp.getBool("netErrorsMoved") == true) sp.getBool("showNetErrors")?.let { showNetErrors = it }
         sp.getInt("downloadThreads")?.let { downloadThreads = it }
         sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("darkPages")?.let { darkPages = it }
@@ -286,6 +289,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("floatMenuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); floatMenuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("videoButtonFullscreen")?.let { videoButtonFullscreen = it }
         sp.getBool("videoControls")?.let { videoControls = it }
+        sp.getBool("captionTabs")?.let { captionTabs = it }
         sp.getStringList("adAllowSites")?.let { adAllowSites = it }
         sp.getString("gridCols")?.let { raw -> runCatching { val o = JSONObject(raw); gridCols = o.keys().asSequence().associateWith { o.optInt(it) } } }
         sp.getBool("pickerSizes")?.let { pickerSizes = it }
@@ -365,6 +369,7 @@ class Settings(private val sp: SavedPrefs) {
             putInt("uploadQuality", uploadQuality)
             putBool("forceZoom", forceZoom)
             putBool("showNetErrors", showNetErrors)
+            putBool("netErrorsMoved", true)
             putInt("downloadThreads", downloadThreads)
             putString("openWith", JSONObject(openWith).toString())
             putBool("darkPages", darkPages)
@@ -384,6 +389,7 @@ class Settings(private val sp: SavedPrefs) {
             putString("floatMenuLabels", JSONObject(floatMenuLabels).toString())
             putBool("videoButtonFullscreen", videoButtonFullscreen)
             putBool("videoControls", videoControls)
+            putBool("captionTabs", captionTabs)
             putStringList("adAllowSites", adAllowSites)
             putString("gridCols", JSONObject(gridCols).toString())
             putBool("pickerSizes", pickerSizes)
