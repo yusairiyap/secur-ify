@@ -212,7 +212,20 @@ class TabHolder(
             val disposition = name?.let { "attachment; filename=\"$it\"" }
             val mime = if (url.startsWith("data:")) url.substring(5).substringBefore(',').substringBefore(';').ifBlank { null } else null
             val cookie = if (url.startsWith("http")) cookieFor(url) else null
-            host.downloads.start(id, url, view.settings.userAgentString, disposition, mime, -1, cookie)
+            val ua = view.settings.userAgentString
+            if (o.optBoolean("maybe")) {
+                val blank = o.optBoolean("blank")
+                host.downloads.whatIs(url, ua, cookie, proxyKey) { type ->
+                    if (type == null || type.startsWith("text/html") || type.startsWith("application/xhtml")) {
+                        // A page after all: open it the way the link meant.
+                        if (blank) host.emit(id, "newTab", mapOf("url" to url, "secure" to secure)) else load(url)
+                    } else {
+                        host.downloads.start(id, url, ua, disposition, type.substringBefore(';').trim(), -1, cookie)
+                    }
+                }
+                return
+            }
+            host.downloads.start(id, url, ua, disposition, mime, -1, cookie)
         } catch (_: Exception) {
         }
     }
@@ -455,6 +468,10 @@ class TabHolder(
             host.emit(id, "pageStarted", mapOf("url" to url))
         }
 
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            host.emit(id, "visible", mapOf("url" to url))
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
             lastUrl = url
             refresh.isRefreshing = false
@@ -632,7 +649,7 @@ class TabHolder(
             (function(){
               var bridge = window.__sfdl; if (!bridge) return;
               try { delete window.__sfdl; } catch (e) {}
-              function send(url, name) { try { bridge.postMessage(JSON.stringify({url: url, name: name || ''})); } catch (e) {} }
+              function send(url, name, maybe, blank) { try { bridge.postMessage(JSON.stringify({url: url, name: name || '', maybe: !!maybe, blank: !!blank})); } catch (e) {} }
               var FILE = /\.(jpe?g|png|gif|webp|avif|bmp|heic|svg|mp4|webm|mov|mkv|mp3|m4a|ogg|wav|flac|pdf|zip|rar|7z|apk|docx?|xlsx?|pptx?|csv|txt)([?#]|$)/i;
               function says(el) {
                 for (var i = 0; el && i < 4; i++, el = el.parentElement) {
@@ -646,6 +663,12 @@ class TabHolder(
                 if (!a || !a.href || !/^(https?|blob|data):/i.test(a.href)) return false;
                 if (a.hasAttribute && a.hasAttribute('download')) return true;
                 return /^https?:/i.test(a.href) && FILE.test(a.href) && says(a);
+              }
+              // A "Download" link to another site with no file name, like an image server:
+              // the app asks the server what it is first, and only saves it if it isn't a page.
+              function maybe(a) {
+                if (!a || !a.href || !/^https?:/i.test(a.href) || !says(a)) return false;
+                try { return new URL(a.href).host !== location.host; } catch (e) { return false; }
               }
               function grab(a) {
                 var href = a.href, name = a.getAttribute('download') || '';
@@ -666,17 +689,25 @@ class TabHolder(
                 lastPress = Date.now();
                 lastSays = says(e.target);
                 var a = e.target && e.target.closest ? e.target.closest('a') : null;
-                if (!want(a)) return;
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                grab(a);
+                if (want(a)) {
+                  e.preventDefault();
+                  e.stopImmediatePropagation();
+                  grab(a);
+                } else if (maybe(a)) {
+                  e.preventDefault();
+                  e.stopImmediatePropagation();
+                  send(a.href, a.getAttribute('download') || '', true, a.target === '_blank');
+                }
               }, true);
               // A "Download" button that opens the file in a new window: download it instead.
               var open = window.open;
               window.open = function (url) {
                 try {
                   var abs = url ? new URL(url, location.href).href : '';
-                  if (abs && lastSays && Date.now() - lastPress < 1500 && FILE.test(abs)) { send(abs, ''); return null; }
+                  if (abs && lastSays && Date.now() - lastPress < 1500 && /^https?:/i.test(abs)) {
+                    if (FILE.test(abs)) send(abs, ''); else send(abs, '', true, true);
+                    return null;
+                  }
                 } catch (e) {}
                 return open.apply(window, arguments);
               };

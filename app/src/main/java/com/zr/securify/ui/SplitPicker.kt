@@ -123,19 +123,14 @@ private fun OverlayScope.SplitPicker(paneId: String, moving: BrowserTab?) {
         if (picked) return
         picked = true
         hot = side
-        scope.launch {
-            delay(380)
-            close(side)
-        }
+        // Straight in: the pane opens as the picker fades, with no preview first.
+        close(side)
     }
     fun pickPane(id: String) {
         if (picked) return
         picked = true
         hotPane = id
-        scope.launch {
-            delay(260)
-            close(id)
-        }
+        close(id)
     }
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) }

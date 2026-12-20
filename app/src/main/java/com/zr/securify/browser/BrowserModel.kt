@@ -178,6 +178,9 @@ class BrowserModel(
     fun navigate(tab: BrowserTab, input: String) {
         val url = UrlUtil.fromInput(input, settings.searchTemplate)
         if (url.isEmpty()) return
+        // From the home page, home stays on top until the new page is ready, so the
+        // last page this tab showed never flashes up first.
+        if (tab.showHome) tab.revealing = true
         tab.showHome = false
         tab.url = url
         tab.progress = 5
@@ -420,6 +423,8 @@ class BrowserModel(
     }
 
     fun goHome(tab: BrowserTab) {
+        tab.revealing = false
+        tab.backTo = null
         tab.showHome = true
     }
 
@@ -644,6 +649,7 @@ class BrowserModel(
                 favicon = null
             }
             "progress" -> tab?.apply { progress = (e["value"] as? Number)?.toInt() ?: 100 }
+            "visible" -> tab?.apply { revealing = false; backTo = null }
             "title" -> tab?.apply { title = e["title"] as? String ?: "" }
             "favicon" -> tab?.apply { favicon = (e["bytes"] as? ByteArray)?.let { decode(it) } }
             "nav", "pageFinished" -> tab?.apply {
@@ -653,6 +659,8 @@ class BrowserModel(
                 canForward = e["canForward"] == true
                 if (type == "pageFinished") {
                     progress = 100
+                    revealing = false
+                    backTo = null
                     if (!secure && settings.history) {
                         library.addHistory(title, url)
                         snapPage(this)
@@ -667,7 +675,7 @@ class BrowserModel(
             }
             "newTab" -> {
                 val pane = tab?.let { paneOfTab(it.id) }
-                newTab(url = e["url"] as? String, secure = e["secure"] == true, pane = pane ?: focusedPane)
+                newTab(url = e["url"] as? String, secure = e["secure"] == true, pane = pane ?: focusedPane, show = !settings.newTabsInBackground)
             }
             "openUrl" -> (e["url"] as? String)?.let { openUrl(it) }
             "tor" -> applyTor(e)

@@ -121,6 +121,32 @@ class Downloads(private val host: BrowserHost) {
         launch(item)
     }
 
+    /**
+     * Asks the server what [url] is (its content type) without fetching it,
+     * through the same route as the tab. Answers on the main thread; null when
+     * it can't tell.
+     */
+    fun whatIs(url: String, userAgent: String?, cookie: String?, proxyKey: String, done: (String?) -> Unit) {
+        pool.execute {
+            LocalProxy.loginName.set(proxyKey)
+            val type = try {
+                val probe = Item("probe", File(dir, ".probe"), "", url, -1, 0, "probe")
+                probe.userAgent = userAgent
+                probe.cookie = cookie
+                probe.proxyKey = proxyKey
+                val conn = connect(probe, 0L, 0L)
+                val t = conn.contentType
+                conn.disconnect()
+                t
+            } catch (_: Exception) {
+                null
+            } finally {
+                LocalProxy.loginName.remove()
+            }
+            main.post { done(type) }
+        }
+    }
+
     private fun launch(item: Item) {
         pool.execute {
             LocalProxy.loginName.set(item.proxyKey)

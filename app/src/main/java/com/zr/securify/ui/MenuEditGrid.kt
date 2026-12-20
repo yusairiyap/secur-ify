@@ -169,7 +169,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
             ) {
                 shown.forEach { d -> androidx.compose.runtime.key(d.id) {
                     val label = settings.menuLabels[d.id] ?: d.label
-                    val lifted = dragging == d.id
+                    val lifted = reorder.isLifted(d.id)
                     val shift by rememberShift(reorder, d.id)
                     val scale by animateFloatAsState(if (lifted && !reorder.landing) 1.12f else 1f, tween(160), label = "s")
                     Box(

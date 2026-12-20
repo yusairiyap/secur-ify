@@ -1,5 +1,9 @@
 package com.zr.securify.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -118,16 +122,45 @@ fun BottomToolbar() {
 fun TabsButton(paneId: String, fg: Color, fromBottom: Boolean = false) {
     val app = LocalApp.current
     val count = app.model.tabs.size
+    // A new tab drops into the counter: it bounces, fills with colour for a moment,
+    // and the number rolls up. Closing one rolls it down.
+    val bounce = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    val glow = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    var last by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(count) }
+    androidx.compose.runtime.LaunchedEffect(count) {
+        val grew = count > last
+        last = count
+        if (grew) {
+            kotlinx.coroutines.coroutineScope {
+                launch {
+                    bounce.snapTo(0.7f)
+                    bounce.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f))
+                }
+                launch {
+                    glow.snapTo(1f)
+                    glow.animateTo(0f, androidx.compose.animation.core.tween(700))
+                }
+            }
+        }
+    }
+    val accent = App.colors.primary
     IconButton(onClick = { app.openTabs(paneId, fromBottom) }) {
-        AnimatedContent(
-            count,
-            transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) },
-            label = "tabs",
-        ) { n ->
-            Box(
-                Modifier.size(24.dp).border(2.dp, fg, RoundedCornerShape(7.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
+        Box(
+            Modifier.size(24.dp)
+                .graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
+                .background(accent.copy(alpha = 0.35f * glow.value), RoundedCornerShape(7.dp))
+                .border(2.dp, androidx.compose.ui.graphics.lerp(fg, accent, glow.value), RoundedCornerShape(7.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                count,
+                transitionSpec = {
+                    val up = targetState > initialState
+                    (androidx.compose.animation.slideInVertically { if (up) it else -it } + fadeIn()) togetherWith
+                        (androidx.compose.animation.slideOutVertically { if (up) -it else it } + fadeOut())
+                },
+                label = "tabs",
+            ) { n ->
                 Text(
                     if (n > 99) ":)" else "$n",
                     color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 12.sp,

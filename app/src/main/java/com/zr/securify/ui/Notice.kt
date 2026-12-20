@@ -99,15 +99,17 @@ fun NoticeHost(ui: Ui) {
         ) {
             AnimatedVisibility(
                 current != null,
-                enter = slideInVertically(spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) { -it } +
-                    fadeIn(tween(160)) + scaleIn(spring(stiffness = Spring.StiffnessMediumLow), 0.92f),
+                enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { -it } + fadeIn(tween(160)),
                 exit = slideOutVertically(tween(220)) { -it / 2 } + fadeOut(tween(180)),
             ) {
                 AnimatedContent(
                     last,
                     contentKey = { it?.key },
+                    // A plain crossfade that keeps the card's size steady, so a new message
+                    // doesn't make the card jump or flicker.
                     transitionSpec = {
-                        (fadeIn(tween(180)) + scaleIn(tween(220), 0.96f)) togetherWith fadeOut(tween(120))
+                        (fadeIn(tween(200, delayMillis = 60)) togetherWith fadeOut(tween(100))) using
+                            androidx.compose.animation.SizeTransform(clip = false)
                     },
                     label = "notice",
                 ) { n -> if (n != null) NoticeCard(ui, n) }
@@ -138,8 +140,8 @@ private fun NoticeCard(ui: Ui, n: Notice) {
             .widthIn(max = 520.dp)
             .fillMaxWidth()
             .offset { IntOffset(0, drag.value.roundToInt()) }
-            .graphicsLayer { alpha = 1f - (-drag.value / 300f).coerceIn(0f, 0.8f) }
-            .shadow(14.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.3f))
+            .then(if (drag.value != 0f) Modifier.graphicsLayer { alpha = 1f - (-drag.value / 300f).coerceIn(0f, 0.8f) } else Modifier)
+            .shadow(6.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.22f))
             .semantics { liveRegion = LiveRegionMode.Polite }
             .pointerInput(n.key) {
                 detectVerticalDragGestures(
@@ -162,8 +164,9 @@ private fun NoticeCard(ui: Ui, n: Notice) {
                 }
             },
         shape = RoundedCornerShape(22.dp),
-        color = cs.surfaceContainerHighest,
-        contentColor = cs.onSurface,
+        // High contrast in both themes, like Android's own snackbars.
+        color = cs.inverseSurface,
+        contentColor = cs.inverseOnSurface,
     ) {
         Column(Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -177,14 +180,14 @@ private fun NoticeCard(ui: Ui, n: Notice) {
                 )
                 if (n.actions.size == 1) {
                     val (label, act) = n.actions[0]
-                    TextButton({ ui.dismissNotice(); act() }) { Text(label) }
+                    TextButton({ ui.dismissNotice(); act() }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.inversePrimary)) { Text(label) }
                 }
             }
             if (dl != null) DownloadLine(dl)
             if (n.actions.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
                     for ((label, act) in n.actions) {
-                        TextButton({ ui.dismissNotice(); act() }) { Text(label) }
+                        TextButton({ ui.dismissNotice(); act() }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.inversePrimary)) { Text(label) }
                     }
                 }
             }
@@ -204,14 +207,20 @@ private fun DownloadLine(d: Map<String, Any?>) {
     val shown by animateFloatAsState(value ?: 0f, tween(300), label = "dl")
     Column(Modifier.padding(start = 48.dp, end = 8.dp, top = 6.dp)) {
         if (status == "running" && value == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)))
+            LinearProgressIndicator(
+                Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                color = cs.inversePrimary, trackColor = cs.inverseOnSurface.copy(alpha = 0.2f),
+            )
         } else {
-            LinearProgressIndicator({ if (status == "done") 1f else shown }, Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)))
+            LinearProgressIndicator(
+                { if (status == "done") 1f else shown }, Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                color = cs.inversePrimary, trackColor = cs.inverseOnSurface.copy(alpha = 0.2f), drawStopIndicator = {},
+            )
         }
         Spacer(Modifier.height(4.dp))
         Text(
             downloadInfo(status, received, total, speed),
-            style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1,
+            style = MaterialTheme.typography.labelSmall, color = cs.inverseOnSurface.copy(alpha = 0.75f), maxLines = 1,
         )
     }
 }

@@ -90,6 +90,9 @@ class ShortcutDrag {
     /** Each shortcut's own layout, read live while dragging. */
     val tileAt = HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>()
     var link by mutableStateOf<SiteLink?>(null)
+    /** A shortcut that was just held: the tap that ends the hold mustn't open it. */
+    var held: String? = null
+    var heldAt = 0L
     var start = Offset.Zero
     var spot by mutableStateOf<String?>(null)
     val tiles = HashMap<String, Rect>()
@@ -100,7 +103,8 @@ class ShortcutDrag {
     /** Where the held tile's centre is drawn right now. */
     fun centre(): Offset? {
         val l = link ?: return null
-        val rest = reorder.restOf(l.url) ?: return null
+        reorder.restOf(l.url) ?: return null
+        val rest = reorder.liftedRest() ?: return null
         return rest.center + reorder.liftedOffset()
     }
 
@@ -177,6 +181,8 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                             if (editing) Modifier else Modifier.pointerInput(link.url) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { p ->
+                                        drag.held = link.url
+                                        drag.heldAt = android.os.SystemClock.uptimeMillis()
                                         if (reorder.busy) return@detectDragGesturesAfterLongPress
                                         val root = screen(p)
                                         val order = links.map { it.url }
@@ -192,6 +198,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                         if (drag.update(screen(change.position))) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
                                     onDragEnd = {
+                                        scope.launch { kotlinx.coroutines.delay(600); if (drag.held == link.url) drag.held = null }
                                         if (drag.link?.url != link.url || reorder.landing) return@detectDragGesturesAfterLongPress
                                         val moved = (drag.finger - drag.start).getDistance()
                                         when {
@@ -210,11 +217,19 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                             }
                                         }
                                     },
-                                    onDragCancel = { if (drag.link?.url == link.url) drag.clear() },
+                                    onDragCancel = {
+                                        scope.launch { kotlinx.coroutines.delay(600); if (drag.held == link.url) drag.held = null }
+                                        if (drag.link?.url == link.url) drag.clear()
+                                    },
                                 )
                             },
                         ),
-                    onTap = if (editing) null else ({ app.model.navigate(tab, link.url) }),
+                    onTap = if (editing) null else ({
+                        // A hold that ends where it began still counts as a tap to Android; skip it.
+                        val wasHeld = drag.held == link.url && android.os.SystemClock.uptimeMillis() - drag.heldAt < 10_000
+                        drag.held = null
+                        if (!wasHeld) app.model.navigate(tab, link.url)
+                    }),
                 )
             }
             ShortcutTile(

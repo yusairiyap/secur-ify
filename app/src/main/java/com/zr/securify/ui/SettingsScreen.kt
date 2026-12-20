@@ -665,6 +665,12 @@ private fun PageGroups(page: SettingsPage) {
             ) { v -> s.update { highRefresh = v } }
         }
         SettingsPage.TABS -> SettingsGroup {
+            SwitchRow(Icons.Rounded.Tab, "Open links in the background", "A link opened in a new tab waits behind this one", s.newTabsInBackground) { v ->
+                prefs { newTabsInBackground = v }
+            }
+            SwitchRow(Icons.Rounded.Close, "Closing the last tab closes the app", "Off: a fresh tab opens instead", s.lastTabCloses) { v ->
+                prefs { lastTabCloses = v }
+            }
             SwitchRow(Icons.Rounded.Restore, "Reopen normal tabs on start", "Secure tabs are never reopened", s.restoreTabs) { v ->
                 s.update { restoreTabs = v }
             }

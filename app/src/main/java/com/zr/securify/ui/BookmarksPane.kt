@@ -360,7 +360,7 @@ fun OverlayScope.BookmarksPane(
                 verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 2.dp),
             ) {
                 items(entries, key = { it.key }) { e ->
-                    val lifted = dragging == e.key
+                    val lifted = reorder.isLifted(e.key)
                     val shift by rememberShift(reorder, e.key)
                     val scale by animateFloatAsState(
                         when {

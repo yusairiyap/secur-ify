@@ -165,6 +165,11 @@ class BrowserHost(val activity: Activity) {
             "reload" -> { tab(call)?.webView?.reload(); result.success(null) }
             "stop" -> { tab(call)?.webView?.stopLoading(); result.success(null) }
             "navState" -> result.success(tab(call)?.navState())
+            "backItem" -> result.success(
+                tab(call)?.webView?.copyBackForwardList()?.let { l ->
+                    l.getItemAtIndex(l.currentIndex - 1)?.let { mapOf("title" to (it.title ?: ""), "url" to (it.url ?: "")) }
+                },
+            )
             "reset" -> {
                 val t = tab(call) ?: return result.success(null)
                 t.reset(call.argument<Boolean>("reload") ?: true) { result.success(null) }

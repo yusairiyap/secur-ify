@@ -261,7 +261,7 @@ private fun TopBarEditor() {
             ) {
                 for (id in chosen) key(id) {
                     val def = BarButtons.byId(id)!!
-                    val lifted = reorder.dragging == id
+                    val lifted = reorder.isLifted(id)
                     val shift by rememberShift(reorder, id)
                     EditRow(
                         def, added = true,

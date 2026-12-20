@@ -24,6 +24,10 @@ class Settings(private val sp: SavedPrefs) {
     var homeBackground by mutableStateOf<String?>(null)
     var homeDim by mutableStateOf<Double>(0.25)
     var restoreTabs by mutableStateOf<Boolean>(true)
+    /** Closing the only tab closes the app; off opens a fresh tab instead. */
+    var lastTabCloses by mutableStateOf<Boolean>(true)
+    /** Links opened in a new tab stay behind the one you're reading. */
+    var newTabsInBackground by mutableStateOf<Boolean>(false)
     var tabStrip by mutableStateOf<Boolean>(true)
     var liveResize by mutableStateOf<Boolean>(true)
     var fastPages by mutableStateOf<Boolean>(true)
@@ -148,6 +152,8 @@ class Settings(private val sp: SavedPrefs) {
         homeBackground = sp.getString("homeBackground")
         sp.getDouble("homeDim")?.let { homeDim = it }
         sp.getBool("restoreTabs")?.let { restoreTabs = it }
+        sp.getBool("lastTabCloses")?.let { lastTabCloses = it }
+        sp.getBool("newTabsInBackground")?.let { newTabsInBackground = it }
         sp.getBool("tabStrip")?.let { tabStrip = it }
         sp.getBool("liveResize")?.let { liveResize = it }
         sp.getBool("fastPages")?.let { fastPages = it }
@@ -220,6 +226,8 @@ class Settings(private val sp: SavedPrefs) {
             homeBackground.let { if (it == null) remove("homeBackground") else putString("homeBackground", it) }
             putDouble("homeDim", homeDim)
             putBool("restoreTabs", restoreTabs)
+            putBool("lastTabCloses", lastTabCloses)
+            putBool("newTabsInBackground", newTabsInBackground)
             putBool("tabStrip", tabStrip)
             putBool("liveResize", liveResize)
             putBool("fastPages", fastPages)

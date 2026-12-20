@@ -170,7 +170,11 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
         val colPx = with(density) { colW.toPx() }
         val rowPx = with(density) { rowH.toPx() }
         val rows = HomeLayout.rows(shown) + if (editing) 4 else 0
-        val topPad = if (editing) 72.dp else if (compact) 12.dp else maxHeight * 0.08f
+        // Editing makes room for its bar at the top, sliding the widgets down with it.
+        val topPad by androidx.compose.animation.core.animateDpAsState(
+            if (editing) 72.dp else if (compact) 12.dp else maxHeight * 0.08f,
+            androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f), label = "topPad",
+        )
 
         // Positions are the finger's place on screen, so the widget stays under the
         // finger however it has moved or grown since the drag began.
@@ -234,7 +238,11 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
             Box(Modifier.width(gridW).height(maxOf(rowH * rows, viewH - topPad - 96.dp))) {
                 // Holding an empty spot starts editing.
                 Box(Modifier.matchParentSize().pointerInput(editing) { if (!editing) detectTapGestures(onLongPress = { setEditing(true) }) })
-                if (editing) {
+                androidx.compose.animation.AnimatedVisibility(
+                    editing, Modifier.matchParentSize(),
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260)),
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
+                ) {
                     val dot = onBg.copy(alpha = 0.22f)
                     Canvas(Modifier.fillMaxSize()) {
                         var y = 0f
@@ -318,9 +326,16 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
             }
         }
 
-        if (editing) {
+        androidx.compose.animation.AnimatedVisibility(
+            editing,
+            Modifier.align(Alignment.TopCenter),
+            enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) { -it } +
+                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
+            exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(200)) { -it } +
+                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
+        ) {
             Surface(
-                Modifier.align(Alignment.TopCenter).padding(8.dp).fillMaxWidth(),
+                Modifier.padding(8.dp).fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(28.dp),
                 shadowElevation = 4.dp,
@@ -379,8 +394,13 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
             }
         }
 
-        if (!editing) {
-            FilledTonalIconButton({ setEditing(true) }, Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
+        androidx.compose.animation.AnimatedVisibility(
+            !editing,
+            Modifier.align(Alignment.BottomEnd),
+            enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f)) + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
+        ) {
+            FilledTonalIconButton({ setEditing(true) }, Modifier.padding(12.dp)) {
                 Icon(Icons.Outlined.DashboardCustomize, "Edit home")
             }
         }

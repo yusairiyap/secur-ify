@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -143,10 +144,70 @@ fun PaneView(paneId: String) {
 @Composable
 private fun PaneContent(paneId: String, tab: BrowserTab) {
     val app = LocalApp.current
-    when {
-        tab.showHome -> HomePage(tab, paneId)
-        !tab.created -> LaunchedEffect(tab.id) { app.model.ensureCreated(tab) }
-        else -> WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))
+    // The home page sits on top of the page and fades in or out over it, so going home
+    // (or leaving it) animates, and a page only shows once it's ready to be drawn.
+    val homeState = remember(tab.id) { androidx.compose.animation.core.MutableTransitionState(tab.showHome || tab.revealing) }
+    homeState.targetState = tab.showHome || tab.revealing
+    val needWeb = !tab.showHome || !homeState.isIdle
+    LaunchedEffect(tab.revealing) {
+        if (tab.revealing) {
+            kotlinx.coroutines.delay(8000)
+            tab.revealing = false
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (needWeb) {
+            if (!tab.created) LaunchedEffect(tab.id) { app.model.ensureCreated(tab) }
+            else WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            homeState,
+            enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(tween(280, easing = FastOutSlowInEasing), 0.94f),
+            exit = androidx.compose.animation.fadeOut(tween(200)) + androidx.compose.animation.scaleOut(tween(240), 1.04f),
+        ) { HomePage(tab, paneId) }
+        BackCover(tab)
+    }
+}
+
+/**
+ * After a back swipe, while the earlier page loads: its name and a spinner over the
+ * page, the way Chrome shows the page it's going back to. Pages that come back at
+ * once never show it.
+ */
+@Composable
+private fun BackCover(tab: BrowserTab) {
+    val cover = tab.backTo
+    var shown by remember { mutableStateOf(false) }
+    val last = remember { arrayOfNulls<Pair<String, String>>(1) }
+    if (cover != null) last[0] = cover
+    LaunchedEffect(cover) {
+        shown = false
+        if (cover != null) {
+            kotlinx.coroutines.delay(150)
+            shown = true
+            kotlinx.coroutines.delay(8000)
+            tab.backTo = null
+        }
+    }
+    val cs = MaterialTheme.colorScheme
+    androidx.compose.animation.AnimatedVisibility(
+        shown && cover != null,
+        enter = androidx.compose.animation.fadeIn(tween(180)),
+        exit = androidx.compose.animation.fadeOut(tween(220)),
+    ) {
+        val (title, url) = last[0] ?: ("" to "")
+        Box(Modifier.fillMaxSize().background(cs.surface), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+                if (url.isNotEmpty()) SiteIcon(url, 48.dp, title = title)
+                Spacer(Modifier.height(16.dp))
+                if (title.isNotEmpty()) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+                if (url.isNotEmpty()) Text(UrlUtil.host(url), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                Spacer(Modifier.height(20.dp))
+                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+            }
+        }
     }
 }
 
@@ -384,6 +445,8 @@ class BackPeek {
         private set
     var fromLeft by mutableStateOf(true)
         private set
+    /** The earlier page's title and address, shown behind the page while swiping back. */
+    var earlier by mutableStateOf<Pair<String, String>?>(null)
     /** True when this back leaves the page for the home page, which shows behind it. */
     var toHome by mutableStateOf(false)
         private set
@@ -427,6 +490,18 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
         } else if (mine) {
             Box(Modifier.fillMaxSize().background(cs.surfaceContainer)) {
                 val p = peek.progress.value
+                // Where the swipe goes back to.
+                peek.earlier?.let { (title, url) ->
+                    if (url.isNotEmpty()) Column(
+                        Modifier.align(Alignment.Center).padding(32.dp).graphicsLayer { alpha = (p * 2f).coerceAtMost(1f) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        SiteIcon(url, 40.dp, title = title)
+                        Spacer(Modifier.height(10.dp))
+                        Text(title.ifEmpty { UrlUtil.host(url) }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(UrlUtil.host(url), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                }
                 Box(
                     Modifier
                         .align(if (peek.fromLeft) Alignment.CenterStart else Alignment.CenterEnd)

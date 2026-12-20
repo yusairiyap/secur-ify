@@ -126,35 +126,56 @@ class Reorder {
         return slots[k].topLeft - slots[j].topLeft
     }
 
-    /** Where the lifted tile is drawn, from its resting place. */
+    /** The tile gliding into place after a drop, or null. */
+    var landingId by mutableStateOf<String?>(null)
+        private set
+
+    /** Where the lifted tile is drawn: from its resting place while held, from its new place while landing. */
     fun liftedOffset(): Offset {
+        if (landing) return land.value
         val r = slots.getOrNull(from) ?: return Offset.Zero
-        return if (landing) land.value else pointer - grab - r.center
+        return pointer - grab - r.center
     }
 
+    /** True for the tile being held or gliding into its place. */
+    fun isLifted(id: String) = dragging == id || landingId == id
+
+    /** Where the held tile sits as laid out: its old place while held, its new one while landing. */
+    fun liftedRest(): Rect? = if (landing) slots.getOrNull(target) else slots.getOrNull(from)
+
     /**
-     * Glides the lifted tile into its landing place, then calls [commit] with
-     * the old and new index (in the same frame the tiles stop being moved aside).
+     * Drops the held tile. The new order is saved at once, with [commit] given
+     * the old and new index, and only then does the tile glide from the finger
+     * into its new place. Saving first means nothing that happens during the
+     * glide can lose the move.
      */
     suspend fun drop(commit: (from: Int, to: Int) -> Unit) {
-        if (dragging == null || landing) return
+        val id = dragging ?: return
+        if (landing) return
         // Where the finger let go decides, the same rule as the gap shown.
         refresh()
         slotAt(pointer)?.let { target = it }
         val f = from
         val t = target
-        val r = slots.getOrNull(f) ?: return cancel()
-        landing = true
-        land.snapTo(pointer - grab - r.center)
-        land.animateTo(slots[t].center - r.center, spring(dampingRatio = 0.8f, stiffness = 500f))
+        val dest = slots.getOrNull(t) ?: return cancel()
+        val startAt = pointer - grab - dest.center
         if (f != t) commit(f, t)
-        landing = false
+        land.snapTo(startAt)
+        landing = true
+        landingId = id
         dragging = null
+        try {
+            land.animateTo(Offset.Zero, spring(dampingRatio = 0.8f, stiffness = 500f))
+        } finally {
+            landing = false
+            landingId = null
+        }
     }
 
     /** Lets go without moving anything. */
     fun cancel() {
         landing = false
+        landingId = null
         dragging = null
     }
 }

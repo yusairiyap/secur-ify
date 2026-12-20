@@ -65,7 +65,7 @@ fun BrowserScreen() {
     LaunchedEffect(Unit) { model.events.collect { app.onPageEvent(it) } }
     TorWatcher()
     // Closing the only tab closes the app, with a fresh tab ready for next time.
-    LaunchedEffect(Unit) { model.onLastTabClosed = { app.activity.finish() } }
+    LaunchedEffect(Unit) { model.onLastTabClosed = { if (app.settings.lastTabCloses) app.activity.finish() } }
 
     // Only hold Back when the browser has a use for it, so leaving the app
     // keeps Android's predictive back animation.
@@ -78,10 +78,18 @@ fun BrowserScreen() {
         val peek = !model.fullscreen && !tab.findOpen && !tab.showHome
         val home = !tab.canBack
         val peekAt = model.focusedPane
+        // The earlier page's name, shown behind the page while swiping and on the cover while it loads.
+        val prev = if (peek && !home) {
+            (runCatching { model.native.call("backItem", mapOf("id" to tab.id)) }.getOrNull() as? Map<*, *>)?.let {
+                (it["title"] as? String).orEmpty() to (it["url"] as? String).orEmpty()
+            }
+        } else null
+        app.backPeek.earlier = prev
         try {
             progress.collect { e ->
                 if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT, home)
             }
+            if (peek && !home) tab.backTo = prev ?: ("" to "")
             if (!model.handleBack()) app.activity.moveTaskToBack(true)
             backScope.launch { app.backPeek.settle(committed = true) }
         } catch (c: CancellationException) {
@@ -204,7 +212,11 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                     actions = listOf("Downloads" to { openDownloads(); Unit }),
                 )
                 "done" -> ui.notify(
-                    "Downloaded $name", tone = NoticeTone.GOOD, long = true,
+                    run {
+                        val size = ((e["total"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (e["received"] as? Number)?.toLong() ?: 0L)
+                        if (size > 0) "Downloaded $name (${fileSize(size)})" else "Downloaded $name"
+                    },
+                    tone = NoticeTone.GOOD, long = true,
                     actions = listOf("Open" to { openDownload(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
                 )
                 "failed" -> ui.notify(

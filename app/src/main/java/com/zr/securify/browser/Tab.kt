@@ -18,6 +18,10 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var desktop by mutableStateOf(false)
     var created by mutableStateOf(false)
     var showHome by mutableStateOf(true)
+    /** Leaving the home page for a link: home stays on top until the new page can be drawn. */
+    var revealing by mutableStateOf(false)
+    /** Stepping back in history: a cover shows the earlier page loading, like Chrome. */
+    var backTo by mutableStateOf<Pair<String, String>?>(null)
 
     var url by mutableStateOf("")
     var title by mutableStateOf("")

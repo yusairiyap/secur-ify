@@ -68,8 +68,8 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
             fun download(url: String) = run { model.native.tab("download", tab.id, mapOf("url" to url)) }
 
             val quick = if (link != null) listOf(
-                Quick(Icons.Rounded.Tab, "New tab") { run { model.newTab(url = link, secure = tab.secure, pane = pane) } },
-                Quick(Icons.Rounded.Shield, "Secure tab", App.colors.secondary) { run { model.newTab(url = link, secure = true, pane = pane) } },
+                Quick(Icons.Rounded.Tab, "New tab") { run { model.newTab(url = link, secure = tab.secure, pane = pane, show = !app.settings.newTabsInBackground) } },
+                Quick(Icons.Rounded.Shield, "Secure tab", App.colors.secondary) { run { model.newTab(url = link, secure = true, pane = pane, show = !app.settings.newTabsInBackground) } },
                 Quick(Icons.Rounded.ContentCopy, "Copy") { copy(link, "Link") },
                 Quick(Icons.Outlined.Share, "Share") { share(link) },
             ) else listOf(
