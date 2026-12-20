@@ -313,8 +313,8 @@ fun VideoPlayer(
                 Row(
                     Modifier.align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 18.dp + controlsLift)
-                        .widthIn(max = 760.dp)
+                        .padding(start = 8.dp, end = 8.dp, bottom = 18.dp + controlsLift)
+                        .widthIn(max = 1200.dp)
                         .fillMaxWidth()
                         .onGloballyPositioned { rowAt = it.boundsInParent() }
                         .clip(RoundedCornerShape(24.dp))

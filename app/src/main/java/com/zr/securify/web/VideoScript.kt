@@ -71,7 +71,7 @@ object VideoScript {
             '.sf-l *{box-sizing:border-box}' +
             '.sf-l button{all:unset;display:flex;align-items:center;justify-content:center;width:42px;height:42px;flex:none;border-radius:21px;cursor:pointer}' +
             '.sf-l button:active{background:rgba(255,255,255,.16)}' +
-            '.sf-bar{position:absolute;left:12px;right:12px;bottom:14px;margin:0 auto;max-width:760px;display:flex;align-items:center;gap:2px;padding:6px;border-radius:24px;background:rgba(28,28,34,.85);border:.5px solid rgba(255,255,255,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s;pointer-events:none}' +
+            '.sf-bar{position:absolute;left:8px;right:8px;bottom:12px;margin:0 auto;max-width:1200px;display:flex;align-items:center;gap:2px;padding:6px;border-radius:24px;background:rgba(28,28,34,.85);border:.5px solid rgba(255,255,255,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s;pointer-events:none}' +
             '.sf-on .sf-bar{opacity:1;transform:none;pointer-events:auto}' +
             '.sf-t{flex:none;padding:0 4px;font-weight:600;font-variant-numeric:tabular-nums}.sf-d{flex:none;padding:0 4px;color:rgba(255,255,255,.7);font-variant-numeric:tabular-nums}' +
             '.sf-strip{position:relative;flex:1;min-width:40px;height:40px;border-radius:10px;overflow:hidden;background:rgba(255,255,255,.2);touch-action:none;cursor:pointer}' +
