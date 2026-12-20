@@ -19,6 +19,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Rotate90DegreesCw
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -343,21 +349,21 @@ fun AppState.showDividerMenu(node: SplitNode, i: Int, at: Offset) {
                 FloatingHeader("Panes", if (horizontal) "Side by side" else "Top and bottom")
                 FloatingDivider()
                 FloatingRow(
-                    if (horizontal) androidx.compose.material.icons.Icons.Rounded.SwapHoriz else androidx.compose.material.icons.Icons.Rounded.SwapVert,
+                    if (horizontal) Icons.Rounded.SwapHoriz else Icons.Rounded.SwapVert,
                     "Swap $first and $second",
                 ) { close("swap") }
                 FloatingRow(
-                    androidx.compose.material.icons.Icons.Rounded.Rotate90DegreesCw,
+                    Icons.Rounded.Rotate90DegreesCw,
                     if (horizontal) "Put them top and bottom" else "Put them side by side",
                 ) { close("flip") }
-                FloatingRow(androidx.compose.material.icons.Icons.Rounded.DragHandle, "Make them even", "Or double tap the bar") { close("even") }
+                FloatingRow(Icons.Rounded.DragHandle, "Make them even", "Or double tap the bar") { close("even") }
                 val canClose = node.children[i] is PaneNode || node.children[i + 1] is PaneNode
                 if (canClose) FloatingDivider()
                 if (node.children[i] is PaneNode) {
-                    FloatingRow(androidx.compose.material.icons.Icons.Rounded.Close, "Close the $first pane") { close("closeFirst") }
+                    FloatingRow(Icons.Rounded.Close, "Close the $first pane") { close("closeFirst") }
                 }
                 if (node.children[i + 1] is PaneNode) {
-                    FloatingRow(androidx.compose.material.icons.Icons.Rounded.Close, "Close the $second pane") { close("closeSecond") }
+                    FloatingRow(Icons.Rounded.Close, "Close the $second pane") { close("closeSecond") }
                 }
             }
         }
