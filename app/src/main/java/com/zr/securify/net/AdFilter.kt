@@ -44,6 +44,31 @@ object AdFilter {
         val popup: Boolean,
         val popupOnly: Boolean,
         val document: Boolean,
+        /** Kinds of request the rule is for (0 = all), and kinds it says it isn't for. */
+        val types: Int,
+        val notTypes: Int,
+    )
+
+    // Kinds of request, as the lists name them.
+    const val T_DOC = 1
+    const val T_FRAME = 2
+    const val T_CSS = 4
+    const val T_SCRIPT = 8
+    const val T_IMAGE = 16
+    const val T_FONT = 32
+    const val T_MEDIA = 64
+    const val T_XHR = 128
+    const val T_OTHER = 256
+    const val T_PING = 512
+    const val T_SOCKET = 1024
+    /** A request whose kind can't be told apart from the address. */
+    const val T_UNKNOWN = T_SCRIPT or T_XHR or T_OTHER or T_PING
+
+    private val typeNames = mapOf(
+        "document" to T_DOC, "doc" to T_DOC, "subdocument" to T_FRAME, "frame" to T_FRAME,
+        "stylesheet" to T_CSS, "css" to T_CSS, "script" to T_SCRIPT, "image" to T_IMAGE, "font" to T_FONT,
+        "media" to T_MEDIA, "xmlhttprequest" to T_XHR, "xhr" to T_XHR, "other" to T_OTHER, "object" to T_OTHER,
+        "object-subrequest" to T_OTHER, "ping" to T_PING, "beacon" to T_PING, "websocket" to T_SOCKET,
     )
 
     private class Engine {
@@ -180,8 +205,9 @@ object AdFilter {
         var notDomains: Array<String>? = null
         var popup = false
         var document = false
-        var typed = false
         var typedOther = false
+        var types = 0
+        var notTypes = 0
         if (options.isNotEmpty()) {
             for (o0 in options.split(',')) {
                 val o = o0.trim().lowercase()
@@ -195,11 +221,12 @@ object AdFilter {
                         domains = list.filter { !it.startsWith("~") }.toTypedArray().takeIf { it.isNotEmpty() }
                         notDomains = list.filter { it.startsWith("~") }.map { it.substring(1) }.toTypedArray().takeIf { it.isNotEmpty() }
                     }
-                    o == "popup" -> { popup = true; typed = true }
-                    o == "document" || o == "doc" -> { document = true; typed = true }
+                    o == "popup" -> popup = true
+                    o == "document" || o == "doc" -> { document = true; types = types or T_DOC }
                     o == "important" || o == "match-case" || o == "all" -> {}
-                    o.startsWith("~") -> {}
-                    else -> { typed = true; typedOther = true }
+                    o.startsWith("~") -> typeNames[o.substring(1)]?.let { notTypes = notTypes or it }
+                    typeNames.containsKey(o) -> { typedOther = true; types = types or typeNames.getValue(o) }
+                    else -> typedOther = true
                 }
             }
         }
@@ -214,7 +241,11 @@ object AdFilter {
         if (p.isEmpty() || p == "*") {
             if (!exception || !document) return
         }
-        val rule = Rule(p, hostAnchor, start, end, third, domains, notDomains, popup, popupOnly, document && exception && !typedOther)
+        // A rule only for pop-ups or for whole pages never blocks what a page loads.
+        if (!exception && (popupOnly || (types == T_DOC && !popup))) {
+            if (!popup) return
+        }
+        val rule = Rule(p, hostAnchor, start, end, third, domains, notDomains, popup, popupOnly, document && exception && !typedOther, types, notTypes)
         // A plain "||host^" is the common case: kept by host.
         val plainHost = hostAnchor && Regex("^[a-z0-9.-]+\\^?$").matches(p)
         if (plainHost) {
@@ -319,8 +350,14 @@ object AdFilter {
 
     private fun domainMatches(page: String, d: String) = page == d || page.endsWith(".$d")
 
-    private fun optionsMatch(r: Rule, reqHost: String, pageHost: String, popup: Boolean): Boolean {
-        if (popup) { if (!r.popup) return false } else if (r.popupOnly) return false
+    private fun optionsMatch(r: Rule, reqHost: String, pageHost: String, popup: Boolean, kind: Int): Boolean {
+        if (popup) { if (!r.popup) return false } else {
+            if (r.popupOnly) return false
+            if (r.types != 0 && (r.types and kind) == 0) return false
+            if (r.notTypes != 0 && (kind and r.notTypes.inv()) == 0) return false
+            // Untyped rules don't block whole pages, the way ad blockers read them.
+            if (r.types == 0 && kind == T_DOC) return false
+        }
         if (r.thirdParty != 0 && pageHost.isNotEmpty()) {
             val third = site(reqHost) != site(pageHost)
             if ((r.thirdParty == 1) != third) return false
@@ -331,14 +368,14 @@ object AdFilter {
     }
 
     private fun find(
-        url: String, reqHost: String, pageHost: String, popup: Boolean,
+        url: String, reqHost: String, pageHost: String, popup: Boolean, kind: Int,
         hosts: Map<String, List<Rule>>, tokens: Map<String, List<Rule>>, loose: List<Rule>,
     ): Boolean {
         val hs = url.indexOf("://").let { if (it < 0) 0 else it + 3 }
         val he = hs + reqHost.length
         var h = reqHost
         while (true) {
-            hosts[h]?.forEach { r -> if (optionsMatch(r, reqHost, pageHost, popup)) return true }
+            hosts[h]?.forEach { r -> if (optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost)) return true }
             val dot = h.indexOf('.')
             if (dot < 0) break
             h = h.substring(dot + 1)
@@ -347,10 +384,19 @@ object AdFilter {
         for (m in tokenRx.findAll(url)) {
             val t = m.value
             if (!seen.add(t)) continue
-            tokens[t]?.forEach { r -> if (optionsMatch(r, reqHost, pageHost, popup) && matchPattern(r, url, hs, he)) return true }
+            tokens[t]?.forEach { r -> if (optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost) && matchPattern(r, url, hs, he)) return true }
         }
-        for (r in loose) if (optionsMatch(r, reqHost, pageHost, popup) && matchPattern(r, url, hs, he)) return true
+        for (r in loose) if (optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost) && matchPattern(r, url, hs, he)) return true
         return false
+    }
+
+    /**
+     * A site's own stylesheets are only blocked by a rule that names stylesheets,
+     * so a broad rule can't leave a page as bare text.
+     */
+    private fun cssOk(r: Rule, kind: Int, reqHost: String, pageHost: String): Boolean {
+        if (kind != T_CSS || (r.types and T_CSS) != 0) return true
+        return pageHost.isNotEmpty() && site(reqHost) != site(pageHost)
     }
 
     /** Whether a page at [pageUrl] is let through whole by a "document" exception. */
@@ -369,15 +415,15 @@ object AdFilter {
     }
 
     /** Whether a request for [url] made by a page on [pageHost] should be blocked. */
-    fun shouldBlock(url: String, pageHost: String): Boolean {
+    fun shouldBlock(url: String, pageHost: String, kind: Int = T_UNKNOWN): Boolean {
         if (!enabled) return false
         val e = engine
         if (e.count == 0) return false
         val lower = url.lowercase()
         val reqHost = runCatching { URL(url).host.lowercase() }.getOrDefault("")
         if (reqHost.isEmpty()) return false
-        if (!find(lower, reqHost, pageHost, false, e.hostRules, e.tokenRules, e.looseRules)) return false
-        if (find(lower, reqHost, pageHost, false, e.hostExceptions, e.tokenExceptions, e.looseExceptions)) return false
+        if (!find(lower, reqHost, pageHost, false, kind, e.hostRules, e.tokenRules, e.looseRules)) return false
+        if (find(lower, reqHost, pageHost, false, kind, e.hostExceptions, e.tokenExceptions, e.looseExceptions)) return false
         blocked.incrementAndGet()
         return true
     }
@@ -390,8 +436,8 @@ object AdFilter {
         val reqHost = runCatching { URL(url).host.lowercase() }.getOrDefault("")
         if (reqHost.isEmpty()) return false
         if (Blocklist.isBlocked(reqHost)) return true
-        if (!find(lower, reqHost, pageHost, true, e.hostRules, e.tokenRules, e.looseRules)) return false
-        return !find(lower, reqHost, pageHost, true, e.hostExceptions, e.tokenExceptions, e.looseExceptions)
+        if (!find(lower, reqHost, pageHost, true, T_DOC, e.hostRules, e.tokenRules, e.looseRules)) return false
+        return !find(lower, reqHost, pageHost, true, T_DOC, e.hostExceptions, e.tokenExceptions, e.looseExceptions)
     }
 
     /** The hiding rules for a site's pages, plus the general ones that need no class or id. */

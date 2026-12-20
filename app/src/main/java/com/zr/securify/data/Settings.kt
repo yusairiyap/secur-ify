@@ -40,7 +40,7 @@ class Settings(private val sp: SavedPrefs) {
     var siteIcons by mutableStateOf<Boolean>(true)
     var menuOrder by mutableStateOf<List<String>>(emptyList())
     /** The buttons after the address bar, in order. */
-    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload", "pageMedia"))
+    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload", "resetIdentity", "pageMedia"))
     /** What the button before the address bar does: site, home or back. */
     var barLead by mutableStateOf("site")
     var menuHidden by mutableStateOf<Set<String>>(emptySet())
@@ -226,6 +226,11 @@ class Settings(private val sp: SavedPrefs) {
             val m = barButtons.indexOf("pageMedia")
             if (r >= 0 && m >= 0 && m == r - 1) barButtons = barButtons.toMutableList().apply { removeAt(m); add(r, "pageMedia") }
         }
+        // Reset identity used to live in the reload slot in secure tabs; it gets its own button, right after reload.
+        if (sp.getBool("resetSplit") != true && "resetIdentity" !in barButtons) {
+            val r = barButtons.indexOf("reload")
+            if (r >= 0) barButtons = barButtons.toMutableList().apply { add(r + 1, "resetIdentity") }
+        }
         sp.getString("barLead")?.let { barLead = it }
         sp.getStringList("menuHidden")?.let { menuHidden = it.toSet() }
         sp.getString("menuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); menuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
@@ -323,6 +328,7 @@ class Settings(private val sp: SavedPrefs) {
             putStringList("barButtons", barButtons)
             putBool("pageMediaAdded", true)
             putBool("pageMediaMoved", true)
+            putBool("resetSplit", true)
             putString("barLead", barLead)
             putStringList("menuHidden", menuHidden.toList())
             putString("menuLabels", JSONObject(menuLabels).toString())

@@ -657,13 +657,30 @@ class TabHolder(
             host.emit(id, "nav", navState())
         }
 
+        /** What a request is for, told from what it accepts and its file type, for the ad filter rules. */
+        private fun kindOf(request: WebResourceRequest): Int {
+            val accept = request.requestHeaders.entries.firstOrNull { it.key.equals("Accept", true) }?.value?.lowercase() ?: ""
+            val path = (request.url.path ?: "").lowercase()
+            val ext = path.substringAfterLast('.', "").take(6)
+            return when {
+                accept.startsWith("text/css") || ext == "css" -> com.zr.securify.net.AdFilter.T_CSS
+                accept.startsWith("text/html") -> com.zr.securify.net.AdFilter.T_FRAME
+                accept.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico") -> com.zr.securify.net.AdFilter.T_IMAGE
+                ext in setOf("woff", "woff2", "ttf", "otf", "eot") -> com.zr.securify.net.AdFilter.T_FONT
+                ext in setOf("mp4", "webm", "m3u8", "mpd", "mp3", "m4a", "m4s", "ts", "aac") -> com.zr.securify.net.AdFilter.T_MEDIA
+                ext == "js" || ext == "mjs" -> com.zr.securify.net.AdFilter.T_SCRIPT
+                accept.contains("json") -> com.zr.securify.net.AdFilter.T_XHR
+                else -> com.zr.securify.net.AdFilter.T_UNKNOWN
+            }
+        }
+
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             if (Prefs.videoDownload && !request.isForMainFrame) {
                 val u = request.url.toString()
                 if (u.startsWith("http")) noteMedia(u)
             }
             if (!request.isForMainFrame && (Blocklist.isBlocked(request.url.host) ||
-                    (Blocklist.enabled && !pageAllowed && com.zr.securify.net.AdFilter.shouldBlock(request.url.toString(), pageHost)))
+                    (Blocklist.enabled && !pageAllowed && com.zr.securify.net.AdFilter.shouldBlock(request.url.toString(), pageHost, kindOf(request))))
             ) {
                 blockedOnPage++
                 val count = blockedOnPage

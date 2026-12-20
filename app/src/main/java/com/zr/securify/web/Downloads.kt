@@ -124,6 +124,8 @@ class Downloads(private val host: BrowserHost) {
         val item = Item(file.name, file, mime ?: mimeOf(file.name), url, length, 0, "running")
         val holder = host.tabs[tabId]
         item.source = holder?.currentUrl?.takeIf { it.startsWith("http") } ?: ""
+        // Image hosts often refuse a file unless the request says which page it came from.
+        item.referer = item.source.ifEmpty { null }
         item.userAgent = userAgent
         item.cookie = cookie
         // Same Tor circuits as the tab the download came from.

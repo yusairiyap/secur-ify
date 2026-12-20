@@ -355,7 +355,7 @@ class BrowserHost(val activity: Activity) {
                     fileCallback = null
                     chooserIntent = null
                     if (picked.isEmpty()) cb?.onReceiveValue(null)
-                    else media.shrinkForUpload(picked) { cb?.onReceiveValue(it.toTypedArray()) }
+                    else media.shrinkForUpload(picked, call.argument<Boolean>("shrink") ?: Prefs.shrinkUploads) { cb?.onReceiveValue(it.toTypedArray()) }
                 }
                 result.success(null)
             }

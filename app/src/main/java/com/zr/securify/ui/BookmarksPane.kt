@@ -355,7 +355,7 @@ fun OverlayScope.BookmarksPane(
             LazyVerticalGrid(
                 pinch.cells(160.dp),
                 Modifier.fillMaxSize().pinchGrid(pinch),
-                userScrollEnabled = dragging == null,
+                userScrollEnabled = dragging == null && !pinch.pinching,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 2.dp),

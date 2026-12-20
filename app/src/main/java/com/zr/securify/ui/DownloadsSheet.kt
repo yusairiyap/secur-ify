@@ -385,6 +385,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         pinch.cells(150.dp),
         Modifier.fillMaxWidth().fillMaxHeight(0.9f).pinchGrid(pinch),
         state = gridState,
+        userScrollEnabled = !pinch.pinching,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 4.dp),
