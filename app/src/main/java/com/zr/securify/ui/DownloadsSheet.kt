@@ -35,6 +35,11 @@ import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderZip
@@ -156,6 +161,52 @@ private fun ago(ms: Long): String {
     }
 }
 
+/** Today, Yesterday, Last 7 days, Last 30 days or Older, for a file's time. */
+private val groupNames = listOf("Today", "Yesterday", "Last 7 days", "Last 30 days", "Older")
+
+private fun groupOf(ms: Long): String {
+    val day = 24L * 60 * 60 * 1000
+    val start = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    return when {
+        ms >= start -> "Today"
+        ms >= start - day -> "Yesterday"
+        ms >= start - 6 * day -> "Last 7 days"
+        ms >= start - 29 * day -> "Last 30 days"
+        else -> "Older"
+    }
+}
+
+/** Asks whether to delete [count] downloads, and whether their copies on the phone go too. */
+@Composable
+private fun OverlayScope.DeleteDialog(count: Int, phoneBefore: Boolean) {
+    var phone by remember { mutableStateOf(phoneBefore) }
+    val what = if (count == 1) "this download" else "$count downloads"
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { close() },
+        title = { Text("Delete $what?") },
+        text = {
+            Column {
+                Text("${if (count == 1) "It" else "They"} will be taken off this list.")
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { phone = !phone }).padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(phone, { phone = it })
+                    Spacer(Modifier.width(4.dp))
+                    Text("Also delete the ${if (count == 1) "file" else "files"} from the phone's Downloads folder")
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton({ close(phone) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton({ close() }) { Text("Cancel") } },
+    )
+}
+
 private fun ext(name: String): String {
     val dot = name.lastIndexOf('.')
     if (dot < 0 || dot == name.length - 1) return "FILE"
@@ -202,6 +253,9 @@ fun OverlayScope.DownloadsSheet() {
     val cs = MaterialTheme.colorScheme
     val items = remember { mutableStateListOf<Dl>() }
     var kind by remember { mutableStateOf(Kind.ALL) }
+    val picked = remember { mutableStateListOf<String>() }
+    val folded = remember { mutableStateMapOf<String, Boolean>() }
+    val selecting = picked.isNotEmpty()
 
     LaunchedEffect(Unit) {
         val list = runCatching { model.native.call("downloads") as? List<*> }.getOrNull()
@@ -216,8 +270,8 @@ fun OverlayScope.DownloadsSheet() {
         }
     }
 
-    suspend fun act(method: String, id: String) {
-        runCatching { model.native.call(method, mapOf("id" to id)) }
+    suspend fun act(method: String, id: String, extra: Map<String, Any?> = emptyMap()) {
+        runCatching { model.native.call(method, mapOf("id" to id) + extra) }
         if (method == "downloadDelete" || method == "downloadCancel") {
             FileThumbs.forget(id)
             items.removeAll { it.id == id }
@@ -225,6 +279,17 @@ fun OverlayScope.DownloadsSheet() {
         }
     }
     fun actLater(method: String, id: String) = app.ui.launch { act(method, id) }
+
+    fun askDelete(ids: List<String>) = app.ui.launch {
+        if (ids.isEmpty()) return@launch
+        val phone = app.ui.dialog<Boolean> { DeleteDialog(ids.size, s.downloadDeletePhone) } ?: return@launch
+        s.update { downloadDeletePhone = phone }
+        for (id in ids) act("downloadDelete", id, mapOf("phone" to phone))
+        picked.removeAll(ids)
+        app.ui.toast(if (ids.size == 1) "Deleted 1 download" else "Deleted ${ids.size} downloads")
+    }
+
+    fun toggle(id: String) { if (id in picked) picked.remove(id) else picked.add(id) }
 
     fun open(d: Dl, shown: List<Dl>) {
         val pictures = shown.filter { it.status == "done" && it.mime.startsWith("image/") && it["path"] != null }
@@ -285,14 +350,23 @@ fun OverlayScope.DownloadsSheet() {
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Downloads", style = MaterialTheme.typography.titleLarge)
+                    Text(if (selecting) "${picked.size} picked" else "Downloads", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        if (finished.isEmpty()) "Saved files and anything you drop here"
+                        if (selecting) "Tap files to pick more"
+                        else if (finished.isEmpty()) "Saved files and anything you drop here"
                         else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                     )
                 }
-                if (finished.isNotEmpty()) {
+                if (selecting) {
+                    IconButton({
+                        val all = shown.map { it.id }
+                        if (picked.containsAll(all)) picked.clear() else { picked.clear(); picked.addAll(all) }
+                    }) { Icon(Icons.Rounded.SelectAll, "Pick all") }
+                    IconButton({ askDelete(picked.toList()) }) { Icon(Icons.Outlined.DeleteOutline, "Delete picked", tint = cs.error) }
+                    IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
+                } else if (finished.isNotEmpty()) {
+                    IconButton({ askDelete(finished.map { it.id }) }) { Icon(Icons.Rounded.DeleteSweep, "Clear all downloads") }
                     IconButton({ pickSort(sort) }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
                     IconButton({ s.update { downloadGrid = !downloadGrid } }) {
                         Icon(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Show as list" else "Show as grid")
@@ -346,25 +420,51 @@ fun OverlayScope.DownloadsSheet() {
                 }
             }
         } else {
-            items(shown, key = { it.id }) { d ->
-                val onAction: (String, String) -> Unit = { m, id ->
-                    when (m) {
-                        "openWith" -> app.openDownload(id, d.name, d.mime, choose = true)
-                        "source" -> source(d)
-                        else -> actLater(m, id)
+            val groups = shown.groupBy { groupOf(it.time) }
+            val order = if (sort == "oldest") groupNames.reversed() else groupNames
+            for (g in order) {
+                val list = groups[g] ?: continue
+                val shut = folded[g] == true
+                item(key = "group-$g", span = { GridItemSpan(maxLineSpan) }) {
+                    val turn by animateFloatAsState(if (shut) -90f else 0f, tween(200), label = "fold")
+                    Row(
+                        Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .combinedClickable(onClick = { folded[g] = !shut })
+                            .padding(start = 4.dp, top = 8.dp, bottom = 4.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(g, style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("${list.size}", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.Rounded.ExpandMore, if (shut) "Show $g" else "Hide $g", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
                     }
                 }
-                // A finished download fades in and the others slide aside for it.
-                Box(Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))) {
-                    if (grid) FileCard(d, model.native, { open(d, shown) }, onAction)
-                    else FileRow(d, model.native, { open(d, shown) }, onAction)
+                if (!shut) items(list, key = { it.id }) { d ->
+                    val onAction: (String, String) -> Unit = { m, id ->
+                        when (m) {
+                            "openWith" -> app.openDownload(id, d.name, d.mime, choose = true)
+                            "source" -> source(d)
+                            "downloadDelete" -> askDelete(listOf(id))
+                            else -> actLater(m, id)
+                        }
+                    }
+                    val isPicked = d.id in picked
+                    val tap: () -> Unit = { if (selecting) toggle(d.id) else if (d.status == "done") open(d, shown) }
+                    // Hold to pick. Holding a picked file drags it into another app.
+                    val hold: () -> Unit = { if (isPicked) model.native.send("downloadDrag", mapOf("id" to d.id)) else toggle(d.id) }
+                    // A finished download fades in and the others slide aside for it.
+                    Box(Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))) {
+                        if (grid) FileCard(d, model.native, isPicked, tap, hold, onAction)
+                        else FileRow(d, model.native, isPicked, tap, hold, onAction)
+                    }
                 }
             }
         }
         if (finished.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    "Hold a file to drag it into an app beside this one",
+                    "Hold a file to pick it. Hold a picked file to drag it into an app beside this one",
                     Modifier.fillMaxWidth().padding(top = 12.dp),
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
@@ -392,17 +492,16 @@ private fun FileMenu(d: Dl, onAction: (String, String) -> Unit, icon: @Composabl
 }
 
 @Composable
-private fun FileCard(d: Dl, native: NativeBrowser, onOpen: () -> Unit, onAction: (String, String) -> Unit) {
+private fun FileCard(d: Dl, native: NativeBrowser, picked: Boolean, onTap: () -> Unit, onHold: () -> Unit, onAction: (String, String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val done = d.status == "done"
     val info = if (done) "${fileSize(d.total)} · ${ago(d.time)}" else if (d.status == "failed") "Failed" else "Cancelled"
-    Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp)) {
+    Surface(
+        color = if (picked) cs.primaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp),
+        border = if (picked) androidx.compose.foundation.BorderStroke(2.dp, cs.primary) else null,
+    ) {
         Column(
-            Modifier.combinedClickable(
-                enabled = done,
-                onClick = onOpen,
-                onLongClick = { native.send("downloadDrag", mapOf("id" to d.id)) },
-            ),
+            Modifier.combinedClickable(onClick = onTap, onLongClick = onHold),
         ) {
             Box(Modifier.fillMaxWidth().aspectRatio(1.05f)) {
                 FileThumb(native, d)
@@ -417,6 +516,9 @@ private fun FileCard(d: Dl, native: NativeBrowser, onOpen: () -> Unit, onAction:
                         .background(Color(0xB3000000)).padding(horizontal = 7.dp, vertical = 3.dp),
                     color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp,
                 )
+                if (picked) Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(26.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = cs.onPrimary)
+                }
                 Box(Modifier.align(Alignment.TopEnd)) {
                     FileMenu(d, onAction) {
                         Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
@@ -435,17 +537,23 @@ private fun FileCard(d: Dl, native: NativeBrowser, onOpen: () -> Unit, onAction:
 }
 
 @Composable
-private fun FileRow(d: Dl, native: NativeBrowser, onOpen: () -> Unit, onAction: (String, String) -> Unit) {
+private fun FileRow(d: Dl, native: NativeBrowser, picked: Boolean, onTap: () -> Unit, onHold: () -> Unit, onAction: (String, String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val done = d.status == "done"
     val info = if (done) "${ext(d.name)} · ${fileSize(d.total)} · ${ago(d.time)}" else if (d.status == "failed") "Failed" else "Cancelled"
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .combinedClickable(enabled = done, onClick = onOpen, onLongClick = { native.send("downloadDrag", mapOf("id" to d.id)) })
+            .background(if (picked) cs.primaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onTap, onLongClick = onHold)
             .padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))) { FileThumb(native, d) }
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))) {
+            FileThumb(native, d)
+            if (picked) Box(Modifier.fillMaxSize().background(cs.primary.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Check, null, tint = cs.onPrimary)
+            }
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)

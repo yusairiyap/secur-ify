@@ -34,10 +34,13 @@ class SlotGridState {
     var finger by mutableStateOf(Offset.Zero)
         internal set
     internal var grab = Offset.Zero
-    internal var cellW = 0
-    internal var cellH = 0
+    var cellW = 0
+        internal set
+    var cellH = 0
+        internal set
     internal var cols = 1
     internal var count = 0
+    internal var clamp = true
     internal val pos = HashMap<String, Animatable<Offset, AnimationVector2D>>()
     internal var lifts = 0
     internal var moves = 0
@@ -48,6 +51,11 @@ class SlotGridState {
     /** The cell under [p], or the nearest one when the finger is past the edge. */
     fun indexAt(p: Offset): Int {
         if (cellW <= 0 || cellH <= 0 || count == 0) return -1
+        if (!clamp) {
+            // Only while the finger is over the grid itself.
+            val rows = (count + cols - 1) / cols
+            if (p.x < 0 || p.y < 0 || p.x >= cols * cellW || p.y >= rows * cellH) return -1
+        }
         val c = (p.x / cellW).toInt().coerceIn(0, cols - 1)
         val r = (p.y / cellH).toInt().coerceIn(0, (count - 1) / cols)
         return (r * cols + c).coerceIn(0, count - 1)
@@ -73,7 +81,10 @@ fun SlotGrid(
     ids: List<String>,
     cols: Int,
     modifier: Modifier = Modifier,
-    onLift: (String) -> Unit = {},
+    enabled: Boolean = true,
+    clampOutside: Boolean = true,
+    canLift: (String) -> Boolean = { true },
+    onLift: (String, Offset) -> Unit = { _, _ -> },
     onMove: (from: Int, to: Int) -> Unit,
     onFinger: (Offset) -> Unit = {},
     onDrop: (String) -> Boolean = { true },
@@ -85,6 +96,8 @@ fun SlotGrid(
     val lift by rememberUpdatedState(onLift)
     val finger by rememberUpdatedState(onFinger)
     val drop by rememberUpdatedState(onDrop)
+    val liftable by rememberUpdatedState(canLift)
+    state.clamp = clampOutside
     // Composed in a fixed order, so moving a tile never rebuilds it. Only where it's placed changes.
     val stable = remember(ids.toSet()) { ids.sorted() }
 
@@ -101,18 +114,20 @@ fun SlotGrid(
 
     Layout(
         content = { stable.forEach { id -> key(id) { tile(id) } } },
-        modifier = modifier.pointerInput(Unit) {
+        modifier = modifier.pointerInput(enabled) {
+            if (!enabled) return@pointerInput
             detectDragGesturesAfterLongPress(
                 onDragStart = { p ->
                     val i = state.hitAt(p)
                     val id = order.getOrNull(i) ?: return@detectDragGesturesAfterLongPress
+                    if (!liftable(id)) return@detectDragGesturesAfterLongPress
                     state.grab = p - state.slotOf(i)
                     state.finger = p
                     state.held = id
                     state.lifts++
                     state.moves = 0
                     state.startNote = "lift ${id.takeLast(12)} at cell $i of ${order.size}, ${state.cols} across"
-                    lift(id)
+                    lift(id, p)
                     finger(p)
                 },
                 onDrag = { change, _ ->

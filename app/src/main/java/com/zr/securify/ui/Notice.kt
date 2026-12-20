@@ -170,31 +170,26 @@ private fun NoticeCard(ui: Ui, n: Notice) {
         contentColor = cs.onSurface,
         border = androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant.copy(alpha = if (App.colors.isDark) 0.25f else 0.5f)),
     ) {
-        Column(Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    if (dl != null) DownloadRing(dl)
-                    Box(Modifier.size(if (dl != null) 30.dp else 36.dp).clip(CircleShape).background(badge), contentAlignment = Alignment.Center) {
-                        Icon(icon, null, Modifier.size(if (dl != null) 17.dp else 20.dp), tint = Color.White)
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    n.text, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (n.actions.size == 1) {
-                    val (label, act) = n.actions[0]
-                    TextButton({ ui.dismissNotice(); act() }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.primary)) { Text(label) }
+        Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                if (dl != null) DownloadRing(dl)
+                Box(Modifier.size(if (dl != null) 28.dp else 34.dp).clip(CircleShape).background(badge), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(if (dl != null) 16.dp else 19.dp), tint = Color.White)
                 }
             }
-            if (dl != null) DownloadLine(dl)
-            if (n.actions.size > 1) {
-                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
-                    for ((label, act) in n.actions) {
-                        TextButton({ ui.dismissNotice(); act() }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.primary)) { Text(label) }
-                    }
-                }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(n.text, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                // Progress only while it's still coming; a finished one already says its size.
+                if (dl != null && (dl["status"] as? String ?: "running") != "done") DownloadLine(dl)
+            }
+            // Buttons sit beside the message, so the card stays one short line.
+            for ((label, act) in n.actions) {
+                TextButton(
+                    { ui.dismissNotice(); act() },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.primary),
+                ) { Text(label, maxLines = 1) }
             }
         }
     }
@@ -228,8 +223,7 @@ private fun DownloadLine(d: Map<String, Any?>) {
     val speed = (d["speed"] as? Number)?.toLong() ?: 0L
     val status = d["status"] as? String ?: "running"
     val value = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else null
-    Column(Modifier.padding(start = 52.dp, end = 8.dp, top = 2.dp)) {
-        Spacer(Modifier.height(4.dp))
+    Column(Modifier.padding(top = 2.dp)) {
         Text(
             downloadInfo(status, received, total, speed),
             style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1,
@@ -245,8 +239,9 @@ fun downloadInfo(status: String, received: Long, total: Long, speed: Long): Stri
         "done" -> parts += "Done"
         "failed" -> parts += "Failed"
     }
-    if (total > 0) {
-        if (status != "done") parts += "${(received * 100 / total).toInt()}%"
+    if (status == "done") parts += fileSize(if (total > 0) total else received)
+    else if (total > 0) {
+        parts += "${(received * 100 / total).toInt()}%"
         parts += "${fileSize(received)} of ${fileSize(total)}"
     } else parts += fileSize(received)
     if (status == "running" && speed > 0) {

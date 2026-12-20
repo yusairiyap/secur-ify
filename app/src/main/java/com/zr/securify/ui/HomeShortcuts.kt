@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -78,13 +79,13 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * A shortcut being held and moved. The grid stays still while the other
- * shortcuts slide aside to show where it will land, and the order only
- * changes when it's dropped. The drop spots (Edit, Remove) sit at the top of
- * the home page.
+ * A shortcut being held and moved. The shortcuts sit in a grid of equal cells, so the
+ * finger always points at one cell and the others slide aside at once. The held tile
+ * is drawn above the home page, so it can reach the Edit and Remove spots at the top.
  */
 class ShortcutDrag {
-    val reorder = LiveReorder()
+    val grid = SlotGridState()
+    var coords: androidx.compose.ui.layout.LayoutCoordinates? = null
     var link by mutableStateOf<SiteLink?>(null)
     /** A shortcut that was just held: the tap that ends the hold mustn't open it. */
     var held: String? = null
@@ -94,29 +95,40 @@ class ShortcutDrag {
     val spots = HashMap<String, Rect>()
     /** The finger on screen, for the Edit and Remove spots. */
     var finger = Offset.Zero
+    var landing by mutableStateOf(false)
+        private set
+    private val land = androidx.compose.animation.core.Animatable(Offset.Zero, Offset.VectorConverter)
 
-    /** Where the held tile's centre is drawn right now. */
-    fun centre(): Offset? = reorder.heldCentre()
+    private fun at() = coords?.takeIf { it.isAttached }
+    private fun half() = Offset(grid.cellW / 2f, grid.cellH / 2f)
 
-    /**
-     * The finger moved: [p] on screen, [local] in the grid. Over another
-     * shortcut, the held one takes its place at once (and is saved).
-     */
-    fun update(p: Offset, local: Offset, library: com.zr.securify.data.Library): Boolean {
-        finger = p
-        spot = spots.entries.firstOrNull { it.value.contains(p) }?.key
-        val ids = library.shortcuts.map { it.url }
-        if (spot != null) return false
-        return reorder.move(local, ids) { from, to ->
-            val list = library.shortcuts
-            val a = list.getOrNull(from)
-            val b = list.getOrNull(to)
-            if (a != null && b != null) library.moveShortcut(a, b)
+    /** Where the held tile's centre is drawn right now, on screen. */
+    fun centre(): Offset? {
+        if (landing) return land.value
+        val c = at() ?: return null
+        return c.localToRoot(grid.finger - grid.grab + half())
+    }
+
+    fun toScreen(local: Offset): Offset = at()?.localToRoot(local) ?: local
+
+    /** Lets go: the tile glides from the finger into cell [index]. */
+    suspend fun glideTo(index: Int) {
+        val from = centre()
+        val to = at()?.localToRoot(grid.slotOf(index.coerceAtLeast(0)) + half())
+        if (from == null || to == null) { clear(); return }
+        land.snapTo(from)
+        landing = true
+        try {
+            land.animateTo(to, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f))
+        } finally {
+            landing = false
+            link = null
+            spot = null
         }
     }
 
     fun clear() {
-        reorder.cancel()
+        landing = false
         link = null
         spot = null
     }
@@ -142,104 +154,99 @@ fun ShortcutIcon(link: SiteLink, size: Dp = 30.dp) {
  * The shortcuts widget. Hold an icon to drag it: drop it on another icon to
  * swap places, or on Edit or Remove at the top. Hold without moving for options.
  */
-@OptIn(ExperimentalLayoutApi::class)
+private const val ADD = "+add"
+
 @Composable
 fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolean, drag: ShortcutDrag) {
     val app = LocalApp.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
     val links = app.library.shortcuts
-    val reorder = drag.reorder
-    Box(Modifier.verticalScroll(rememberScrollState(), enabled = !editing && drag.link == null)) {
-        FlowRow(
-            Modifier.fillMaxWidth().onGloballyPositioned { reorder.container = it },
-            horizontalArrangement = Arrangement.Center,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            for (link in links) androidx.compose.runtime.key(link.url) {
-                val lifted = drag.link?.url == link.url
-                val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
-                fun screen(p: Offset) = at[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
-                fun inGrid(p: Offset): Offset {
-                    val c = reorder.container?.takeIf { it.isAttached } ?: return p
-                    val t = at[0]?.takeIf { it.isAttached } ?: return p
-                    return c.localPositionOf(t, p)
-                }
-                ShortcutTile(
-                    onBg, shadow, link.title, { ShortcutIcon(link) },
-                    modifier = Modifier
-                        .onGloballyPositioned {
-                            at[0] = it
-                            reorder.coords[link.url] = it
+    val ids = links.map { it.url } + ADD
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = (maxWidth.value / 84f).toInt().coerceIn(3, 8)
+        Box(Modifier.verticalScroll(rememberScrollState(), enabled = !editing && drag.link == null)) {
+            SlotGrid(
+                state = drag.grid,
+                ids = ids,
+                cols = cols,
+                modifier = Modifier.fillMaxWidth().onGloballyPositioned { drag.coords = it },
+                enabled = !editing,
+                clampOutside = false,
+                canLift = { it != ADD },
+                onLift = { id, p ->
+                    val link = app.library.shortcuts.firstOrNull { it.url == id }
+                    drag.held = id
+                    drag.heldAt = android.os.SystemClock.uptimeMillis()
+                    val root = drag.toScreen(p)
+                    drag.start = root
+                    drag.finger = root
+                    drag.spot = null
+                    drag.link = link
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onFinger = { p ->
+                    val root = drag.toScreen(p)
+                    drag.finger = root
+                    drag.spot = drag.spots.entries.firstOrNull { it.value.contains(root) }?.key
+                },
+                onMove = { from, to ->
+                    val list = app.library.shortcuts
+                    val t = to.coerceAtMost(list.size - 1)
+                    if (drag.spot == null && from in list.indices && t in list.indices && t != from) {
+                        app.library.moveShortcut(list[from], list[t])
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                },
+                onDrop = { id ->
+                    scope.launch { kotlinx.coroutines.delay(600); if (drag.held == id) drag.held = null }
+                    val link = drag.link
+                    val moved = (drag.finger - drag.start).getDistance()
+                    when {
+                        link == null -> drag.clear()
+                        drag.spot == "edit" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.editShortcut(link) }
+                        drag.spot == "remove" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.removeShortcutWithUndo(link) }
+                        moved < 14f * density && drag.grid.moves == 0 -> { drag.clear(); app.showShortcutOptions(link) }
+                        else -> {
+                            val now = app.library.shortcuts.indexOfFirst { it.url == id }
+                            com.zr.securify.Diag.drag(
+                                "shortcut drop: ${drag.grid.moves} moves",
+                                "${drag.grid.startNote} | now at $now | order ${app.library.shortcuts.joinToString(" ") { it.title.takeLast(10) }}",
+                            )
+                            scope.launch { drag.glideTo(now) }
                         }
-                        .slidePlacement(enabled = !lifted)
-                        .graphicsLayer { alpha = if (lifted) 0f else 1f }
-                        .then(
-                            if (editing) Modifier else Modifier.pointerInput(link.url) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { p ->
-                                        drag.held = link.url
-                                        drag.heldAt = android.os.SystemClock.uptimeMillis()
-                                        if (reorder.busy) return@detectDragGesturesAfterLongPress
-                                        val root = screen(p)
-                                        if (!reorder.start(link.url, links.map { it.url }, inGrid(p))) {
-                                            com.zr.securify.Diag.drag("shortcut lift refused for ${link.title}")
-                                            return@detectDragGesturesAfterLongPress
-                                        }
-                                        drag.finger = root
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        drag.start = root
-                                        drag.link = link
-                                        drag.spot = null
-                                    },
-                                    onDrag = { change, _ ->
-                                        if (drag.link?.url != link.url || reorder.landing) return@detectDragGesturesAfterLongPress
-                                        change.consume()
-                                        if (drag.update(screen(change.position), inGrid(change.position), app.library)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    },
-                                    onDragEnd = {
-                                        scope.launch { kotlinx.coroutines.delay(600); if (drag.held == link.url) drag.held = null }
-                                        if (drag.link?.url != link.url || reorder.landing) return@detectDragGesturesAfterLongPress
-                                        val moved = (drag.finger - drag.start).getDistance()
-                                        when {
-                                            drag.spot == "edit" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.editShortcut(link) }
-                                            drag.spot == "remove" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.removeShortcutWithUndo(link) }
-                                            moved < 14f * density && !reorder.moved -> { drag.clear(); app.showShortcutOptions(link) }
-                                            else -> scope.launch {
-                                                reorder.record("shortcut drop", app.library.shortcuts.map { it.title })
-                                                reorder.drop()
-                                                drag.link = null
-                                                drag.spot = null
-                                            }
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        scope.launch { kotlinx.coroutines.delay(600); if (drag.held == link.url) drag.held = null }
-                                        // Any move made is already saved; just let the tile settle.
-                                        if (drag.link?.url == link.url) scope.launch {
-                                            reorder.record("shortcut cancel", app.library.shortcuts.map { it.title })
-                                            reorder.drop()
-                                            drag.link = null
-                                            drag.spot = null
-                                        }
-                                    },
-                                )
-                            },
-                        ),
-                    onTap = if (editing) null else ({
-                        // A hold that ends where it began still counts as a tap to Android; skip it.
-                        val wasHeld = drag.held == link.url && android.os.SystemClock.uptimeMillis() - drag.heldAt < 10_000
-                        drag.held = null
-                        if (!wasHeld) app.model.navigate(tab, link.url)
-                    }),
-                )
+                    }
+                    // The tile above the page glides home, so the one in the grid stays put.
+                    false
+                },
+            ) { id ->
+                if (id == ADD) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+                        ShortcutTile(
+                            onBg, shadow, "Add",
+                            { Icon(Icons.Rounded.Add, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary) },
+                            modifier = Modifier.graphicsLayer { alpha = if (drag.link != null) 0.35f else 1f },
+                            onTap = if (editing) null else ({ app.editShortcut(null) }),
+                        )
+                    }
+                    return@SlotGrid
+                }
+                val link = links.firstOrNull { it.url == id } ?: return@SlotGrid
+                val lifted = drag.link?.url == id
+                Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+                    ShortcutTile(
+                        onBg, shadow, link.title, { ShortcutIcon(link) },
+                        modifier = Modifier.graphicsLayer { alpha = if (lifted) 0f else 1f },
+                        onTap = if (editing) null else ({
+                            // A hold that ends where it began still counts as a tap to Android; skip it.
+                            val wasHeld = drag.held == link.url && android.os.SystemClock.uptimeMillis() - drag.heldAt < 10_000
+                            drag.held = null
+                            if (!wasHeld) app.model.navigate(tab, link.url)
+                        }),
+                    )
+                }
             }
-            ShortcutTile(
-                onBg, shadow, "Add",
-                { Icon(Icons.Rounded.Add, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary) },
-                modifier = Modifier.graphicsLayer { alpha = if (reorder.busy) 0.35f else 1f },
-                onTap = if (editing) null else ({ app.editShortcut(null) }),
-            )
         }
     }
 }

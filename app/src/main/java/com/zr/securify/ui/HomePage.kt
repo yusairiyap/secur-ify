@@ -381,7 +381,7 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
             var origin by remember { mutableStateOf(Offset.Zero) }
             Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
                 var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize(0, 0)) }
-                val landing = shortcutDrag.reorder.landing
+                val landing = shortcutDrag.landing
                 val lift by androidx.compose.animation.core.animateFloatAsState(if (landing) 1f else 1.12f, label = "lift")
                 Box(
                     Modifier.offset {

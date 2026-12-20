@@ -113,7 +113,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                 ids = shown.map { it.id },
                 cols = cols,
                 modifier = Modifier.fillMaxWidth().testTag("menuEditGrid").onGloballyPositioned { gridAt[0] = it },
-                onLift = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                onLift = { _, _ -> haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
                 onFinger = { p -> rootPointer = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: rootPointer },
                 onMove = { from, to ->
                     // Saved as it moves, so what you see is the order you get.

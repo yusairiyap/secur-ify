@@ -421,6 +421,18 @@ class Downloads(private val host: BrowserHost) {
         }
     }
 
+    private fun deleteFromPhone(name: String) {
+        try {
+            host.activity.contentResolver.delete(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                arrayOf(name, Environment.DIRECTORY_DOWNLOADS + "/secur-ify%"),
+            )
+        } catch (e: Exception) {
+            com.zr.securify.Diag.error("download", "Couldn't delete $name from the phone's Downloads folder", e)
+        }
+    }
+
     private fun emit(item: Item) {
         val data = item.toMap()
         main.post { host.emitGlobal("download", data) }
@@ -533,9 +545,11 @@ class Downloads(private val host: BrowserHost) {
         host.activity.startActivity(Intent.createChooser(intent, item.file.name))
     }
 
-    fun delete(id: String) {
+    /** Takes a file off the list. With [phone], its copy in the phone's Downloads folder goes too. */
+    fun delete(id: String, phone: Boolean = false) {
         val item = items.remove(id) ?: return
         item.cancelled = true
+        if (phone) deleteFromPhone(item.file.name)
         item.file.delete()
         File(item.file.path + ".part").delete()
     }

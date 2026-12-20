@@ -260,7 +260,7 @@ class BrowserHost(val activity: Activity) {
             }
             "downloadOpen" -> { downloads.open(call.argument<String>("id")!!); result.success(null) }
             "downloadShare" -> { downloads.share(call.argument<String>("id")!!); result.success(null) }
-            "downloadDelete" -> { downloads.delete(call.argument<String>("id")!!); result.success(null) }
+            "downloadDelete" -> { downloads.delete(call.argument<String>("id")!!, call.argument<Boolean>("phone") == true); result.success(null) }
             "downloadCancel" -> { downloads.cancel(call.argument<String>("id")!!); result.success(null) }
             "downloadPause" -> { downloads.pause(call.argument<String>("id")!!); result.success(null) }
             "downloadResume" -> { downloads.resume(call.argument<String>("id")!!); result.success(null) }

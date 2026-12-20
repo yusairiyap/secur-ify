@@ -146,7 +146,9 @@ class Ui(val scope: CoroutineScope) {
     ) {
         if (text.isBlank()) return
         noticeJob?.cancel()
-        val n = Notice(text, icon, actions, download, tone)
+        val same = notice?.takeIf { download != null && it.download == download && it.text == text }
+        // The same download message again just stays up longer, so it doesn't flicker.
+        val n = same ?: Notice(text, icon, actions, download, tone)
         notice = n
         noticeJob = scope.launch {
             delay(if (long || actions.isNotEmpty() || download != null) 5000 else 2800)
