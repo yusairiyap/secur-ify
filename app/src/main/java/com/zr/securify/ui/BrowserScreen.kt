@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Check
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -222,6 +223,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                         val size = ((e["total"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (e["received"] as? Number)?.toLong() ?: 0L)
                         if (size > 0) "Downloaded $name (${fileSize(size)})" else "Downloaded $name"
                     },
+                    icon = Icons.Rounded.Check, download = id,
                     tone = NoticeTone.GOOD, long = true,
                     actions = listOf("Open" to { openDownload(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
                 )

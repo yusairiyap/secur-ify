@@ -142,7 +142,7 @@ private fun NoticeCard(ui: Ui, n: Notice) {
             .fillMaxWidth()
             .offset { IntOffset(0, drag.value.roundToInt()) }
             .then(if (drag.value != 0f) Modifier.graphicsLayer { alpha = 1f - (-drag.value / 300f).coerceIn(0f, 0.8f) } else Modifier)
-            .shadow(6.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.22f))
+            .shadow(12.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.3f))
             .semantics { liveRegion = LiveRegionMode.Polite }
             .pointerInput(n.key) {
                 detectVerticalDragGestures(
@@ -165,9 +165,10 @@ private fun NoticeCard(ui: Ui, n: Notice) {
                 }
             },
         shape = RoundedCornerShape(22.dp),
-        // High contrast in both themes, like Android's own snackbars.
-        color = cs.inverseSurface,
-        contentColor = cs.inverseOnSurface,
+        // A card in the app's own theme: white with a shadow in light mode, raised grey in dark.
+        color = if (App.colors.isDark) cs.surfaceContainerHigh else cs.surfaceContainerLowest,
+        contentColor = cs.onSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant.copy(alpha = if (App.colors.isDark) 0.25f else 0.5f)),
     ) {
         Column(Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -184,14 +185,14 @@ private fun NoticeCard(ui: Ui, n: Notice) {
                 )
                 if (n.actions.size == 1) {
                     val (label, act) = n.actions[0]
-                    TextButton({ ui.dismissNotice(); act() }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.inversePrimary)) { Text(label) }
+                    TextButton({ ui.dismissNotice(); act() }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.primary)) { Text(label) }
                 }
             }
             if (dl != null) DownloadLine(dl)
             if (n.actions.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
                     for ((label, act) in n.actions) {
-                        TextButton({ ui.dismissNotice(); act() }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.inversePrimary)) { Text(label) }
+                        TextButton({ ui.dismissNotice(); act() }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.primary)) { Text(label) }
                     }
                 }
             }
@@ -209,11 +210,11 @@ private fun DownloadRing(d: Map<String, Any?>) {
     val value = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else null
     val shown by animateFloatAsState(value ?: 0f, tween(300), label = "ring")
     if (status == "running" && value == null) {
-        CircularProgressIndicator(Modifier.size(40.dp), color = cs.inversePrimary, strokeWidth = 3.dp, trackColor = cs.inverseOnSurface.copy(alpha = 0.2f))
+        CircularProgressIndicator(Modifier.size(40.dp), color = cs.primary, strokeWidth = 3.dp, trackColor = cs.primary.copy(alpha = 0.18f))
     } else {
         CircularProgressIndicator(
             { if (status == "done") 1f else shown }, Modifier.size(40.dp),
-            color = cs.inversePrimary, strokeWidth = 3.dp, trackColor = cs.inverseOnSurface.copy(alpha = 0.2f), gapSize = 0.dp,
+            color = cs.primary, strokeWidth = 3.dp, trackColor = cs.primary.copy(alpha = 0.18f), gapSize = 0.dp,
         )
     }
 }
@@ -231,7 +232,7 @@ private fun DownloadLine(d: Map<String, Any?>) {
         Spacer(Modifier.height(4.dp))
         Text(
             downloadInfo(status, received, total, speed),
-            style = MaterialTheme.typography.labelSmall, color = cs.inverseOnSurface.copy(alpha = 0.75f), maxLines = 1,
+            style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1,
         )
     }
 }

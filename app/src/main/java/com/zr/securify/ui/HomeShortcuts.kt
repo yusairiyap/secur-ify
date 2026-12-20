@@ -196,6 +196,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                             drag.spot == "remove" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.removeShortcutWithUndo(link) }
                                             moved < 14f * density && !reorder.moved -> { drag.clear(); app.showShortcutOptions(link) }
                                             else -> scope.launch {
+                                                reorder.record("shortcut drop", app.library.shortcuts.map { it.title })
                                                 reorder.drop()
                                                 drag.link = null
                                                 drag.spot = null
@@ -206,6 +207,7 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                                         scope.launch { kotlinx.coroutines.delay(600); if (drag.held == link.url) drag.held = null }
                                         // Any move made is already saved; just let the tile settle.
                                         if (drag.link?.url == link.url) scope.launch {
+                                            reorder.record("shortcut cancel", app.library.shortcuts.map { it.title })
                                             reorder.drop()
                                             drag.link = null
                                             drag.spot = null

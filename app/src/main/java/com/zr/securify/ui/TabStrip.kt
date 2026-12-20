@@ -208,7 +208,11 @@ private fun StripTab(paneId: String, tab: BrowserTab, width: Dp, active: Boolean
             Modifier
                 .fillMaxHeight()
                 .tabDragSource(tab, paneId) { menu = true }
-                .clickable {
+                // A plain tap, like a desktop browser's tabs: no ripple.
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) {
                     if (active) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         menu = true
@@ -259,7 +263,7 @@ fun TabFace(tab: BrowserTab, active: Boolean, onClose: (() -> Unit)?, floating: 
     val cs = MaterialTheme.colorScheme
     val text = if (active) cs.onSurface else cs.onSurfaceVariant
     val home = tab.showHome || tab.url.isEmpty()
-    val bg by animateColorAsState(if (active || floating) App.colors.bar else Color.Transparent, label = "face")
+    val bg = if (active || floating) App.colors.bar else Color.Transparent
     val divider = cs.outlineVariant.copy(alpha = 0.4f)
     Row(
         Modifier

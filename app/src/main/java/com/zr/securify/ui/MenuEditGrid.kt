@@ -127,6 +127,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
             setHidden(id, true)
             return
         }
+        reorder.record("menu drop", visibleOrder())
         scope.launch { reorder.drop() }
     }
 

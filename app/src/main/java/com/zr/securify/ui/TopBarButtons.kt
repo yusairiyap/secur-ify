@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -78,6 +80,7 @@ object BarButtons {
         BarDef("back", Icons.AutoMirrored.Rounded.ArrowBack, "Back"),
         BarDef("forward", Icons.AutoMirrored.Rounded.ArrowForward, "Forward"),
         BarDef("home", Icons.Rounded.Home, "Home"),
+        BarDef("bookmark", Icons.Rounded.StarOutline, "Bookmark"),
     )
 
     /** Every button: the bar's own ones, then anything from the menu. */
@@ -146,6 +149,30 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
         }
         "forward" -> IconButton(onClick = { model.native.tab("forward", tab.id) }, enabled = tab.canForward && !tab.showHome) {
             Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Forward", tint = fg.copy(alpha = if (tab.canForward && !tab.showHome) 1f else 0.38f))
+        }
+        "bookmark" -> {
+            // A star to add or remove this page from bookmarks, like other browsers.
+            val lib = app.library
+            val page = !tab.showHome && tab.url.startsWith("http")
+            val marked = page && lib.isBookmarked(tab.url)
+            IconButton(
+                onClick = {
+                    val added = lib.toggleBookmark(tab.title, tab.url)
+                    if (added && !tab.secure) model.snapPage(tab)
+                    if (added) app.ui.notify("Added to bookmarks", Icons.Rounded.Star, tone = NoticeTone.GOOD)
+                    else app.ui.notify(
+                        "Removed from bookmarks", Icons.Rounded.StarOutline,
+                        actions = listOf("Undo" to { lib.toggleBookmark(tab.title, tab.url); Unit }),
+                    )
+                },
+                enabled = page,
+            ) {
+                Icon(
+                    if (marked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    if (marked) "Remove bookmark" else "Bookmark this page",
+                    tint = if (marked) cs.primary else fg.copy(alpha = if (page) 1f else 0.38f),
+                )
+            }
         }
         "home" -> IconButton(onClick = { model.goHome(tab) }, enabled = !tab.showHome) {
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))

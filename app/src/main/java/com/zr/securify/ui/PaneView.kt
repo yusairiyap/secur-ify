@@ -119,7 +119,7 @@ fun PaneView(paneId: String) {
             PaneToolbar(paneId, tab)
             ProgressLine(tab)
             if (tab.findOpen) FindBar(tab)
-            Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { PaneContent(paneId, tab) } }
+            Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
         if (dropHere) {
             val cs = MaterialTheme.colorScheme
@@ -137,6 +137,34 @@ fun PaneView(paneId: String) {
                     leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(18.dp)) },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun OpeningTab(paneId: String, tab: BrowserTab) {
+    val model = LocalApp.current.model
+    // A newly opened tab rises in over the tab it came from; switching tabs is instant.
+    AnimatedContent(
+        tab.id,
+        transitionSpec = {
+            if (model.justOpened == targetState) {
+                (androidx.compose.animation.slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 6 } +
+                    fadeIn(tween(220)) + scaleIn(tween(320, easing = FastOutSlowInEasing), 0.92f)) togetherWith
+                    (fadeOut(tween(260)) + androidx.compose.animation.scaleOut(tween(320), 0.96f))
+            } else {
+                androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+            }
+        },
+        label = "tab",
+    ) { id ->
+        val t = model.tabById(id) ?: return@AnimatedContent
+        PaneContent(paneId, t)
+    }
+    LaunchedEffect(tab.id) {
+        if (model.justOpened == tab.id) {
+            kotlinx.coroutines.delay(400)
+            if (model.justOpened == tab.id) model.justOpened = null
         }
     }
 }
@@ -301,12 +329,8 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                 }
                 TorMark(secure)
             }
-            AnimatedContent(
-                tab.id,
-                modifier = Modifier.weight(1f),
-                transitionSpec = { (fadeIn(tween(220)) + scaleIn(tween(220), 0.96f)) togetherWith fadeOut(tween(220)) },
-                label = "pill",
-            ) { id -> model.tabById(id)?.let { AddressPill(it, fg, siteButton = lead != "site") } }
+            // Switching tabs just swaps the address, with no zoom or bounce.
+            Box(Modifier.weight(1f)) { AddressPill(tab, fg, siteButton = lead != "site") }
             // The user's own buttons, as many as fit, sliding in and out as they change.
             val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
             val room = ((barWidth - 48.dp - 150.dp - 48.dp * fixed) / 48.dp).toInt().coerceAtLeast(0)

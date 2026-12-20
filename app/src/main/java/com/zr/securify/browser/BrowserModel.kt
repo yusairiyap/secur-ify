@@ -201,7 +201,10 @@ class BrowserModel(
         tabs.add(if (at < 0) tabs.size else at + 1, tab)
         owner[tab.id] = target
         if (!url.isNullOrEmpty()) tab.url = url
-        if (show) showTab(tab.id, target) else onBackgroundTab?.invoke(tab)
+        if (show) {
+            justOpened = tab.id
+            showTab(tab.id, target)
+        } else onBackgroundTab?.invoke(tab)
         if (!url.isNullOrEmpty()) navigate(tab, url, fromHome = false)
         return tab
     }
@@ -232,6 +235,9 @@ class BrowserModel(
     fun focusPane(paneId: String) {
         if (focusedPane != paneId) focusedPane = paneId
     }
+
+    /** The tab that was just opened and shown, so its pane can play the opening animation once. */
+    var justOpened by androidx.compose.runtime.mutableStateOf<String?>(null)
 
     /** Called when a tab opens without being shown, so the screen can show it arriving. */
     var onBackgroundTab: ((BrowserTab) -> Unit)? = null
@@ -478,11 +484,8 @@ class BrowserModel(
             if (fullscreen) return true
             val tab = focusedTab
             if (tab.findOpen) return true
-            if (tab.showHome) {
-                if (!tab.created || tab.url.isEmpty()) return openerOf(tab) != null
-                if (tab.homeBefore) return tab.canBack || openerOf(tab) != null
-                return true
-            }
+            // On the home page Back closes the tab; the only tab leaves it to Android.
+            if (tab.showHome) return tabs.size > 1 || multiPane
             return true
         }
 
@@ -497,22 +500,11 @@ class BrowserModel(
             return true
         }
         if (tab.showHome) {
-            if (tab.created && tab.url.isNotEmpty()) {
-                if (tab.homeBefore) {
-                    // Home came before the page opened from it: Back goes to the page before home.
-                    if (tab.canBack) {
-                        tab.homeBefore = false
-                        tab.homeIndex = null
-                        tab.showHome = false
-                        native.tab("back", tab.id)
-                        return true
-                    }
-                    return backToOpener(tab)
-                }
-                tab.showHome = false
-                return true
-            }
-            return backToOpener(tab)
+            // Home is the start of a tab: Back closes it, returning to the tab it came from if any.
+            if (backToOpener(tab)) return true
+            if (tabs.size <= 1 && !multiPane) return false
+            closeTab(tab.id)
+            return true
         }
         when (backKind(tab)) {
             "home" -> {

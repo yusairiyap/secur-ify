@@ -57,6 +57,15 @@ class LiveReorder {
     private var waitFrom: Rect? = null
     private var waitSince = 0L
 
+    // A record of this drag for Diagnostics: how many moves came in and what each one did.
+    private var moves = 0
+    private var outside = 0
+    private var overNone = 0
+    private var waited = 0
+    private var swaps = 0
+    private var startNote = ""
+    private var lastOverNote = ""
+
     fun rectOf(id: String): Rect? = coords[id]?.takeIf { it.isAttached }?.wholeBoundsInRoot()
 
     fun isLifted(id: String) = dragging == id || landingId == id
@@ -68,6 +77,8 @@ class LiveReorder {
         pointer = at
         moved = false
         waitFrom = null
+        moves = 0; outside = 0; overNone = 0; waited = 0; swaps = 0; lastOverNote = ""
+        startNote = "lift $id at ${at.short()} tile ${r.short()}
         dragging = id
         return true
     }
@@ -81,22 +92,28 @@ class LiveReorder {
         val d = dragging ?: return false
         if (landing) return false
         pointer = p
-        if (area != null && !area.inflate(64f).contains(p)) return false
+        moves++
+        if (area != null && !area.inflate(64f).contains(p)) { outside++; return false }
         waitFrom?.let { w ->
             val now = android.os.SystemClock.uptimeMillis()
-            if (rectOf(d) == w && now - waitSince < 300) return false
+            if (rectOf(d) == w && now - waitSince < 300) { waited++; return false }
             waitFrom = null
         }
         // Only the middle of a tile counts, so the edge between two can't flip back and forth.
         val over = ids.firstOrNull { id ->
             id != d && rectOf(id)?.let { r -> r.deflate(minOf(r.width, r.height) * 0.12f).contains(p) } == true
-        } ?: return false
+        } ?: run {
+            overNone++
+            lastOverNote = "at ${p.short()}: " + ids.take(6).joinToString(" ") { "${it.takeLast(8)}=${rectOf(it)?.short() ?: "none"}" }
+            return false
+        }
         val from = ids.indexOf(d)
         val to = ids.indexOf(over)
         if (from < 0 || to < 0 || from == to) return false
         waitFrom = rectOf(d)
         waitSince = android.os.SystemClock.uptimeMillis()
         swap(from, to)
+        swaps++
         moved = true
         return true
     }
@@ -116,6 +133,14 @@ class LiveReorder {
     }
 
     /** Lets go: the held tile glides from the finger into its place. */
+    /** Writes this drag's record to Diagnostics. */
+    fun record(how: String, order: List<String>) {
+        com.zr.securify.Diag.drag(
+            "$how: $swaps swaps from $moves moves",
+            "$startNote | outside $outside, over nothing $overNone, waited $waited | pointer ${pointer.short()} | $lastOverNote | order ${order.joinToString(" ") { it.takeLast(10) }}",
+        )
+    }
+
     suspend fun drop() {
         val id = dragging ?: return
         if (landing) return
@@ -155,3 +180,6 @@ fun Modifier.animatePlacement(): Modifier = composed {
             a.value - t
         }
 }
+
+private fun Offset.short() = "(${x.toInt()},${y.toInt()})"
+private fun Rect.short() = "[${left.toInt()},${top.toInt()} ${width.toInt()}x${height.toInt()}]"

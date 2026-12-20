@@ -25,6 +25,9 @@ object Diag {
         }
     }
 
+    /** A drag and drop record, always kept so it can be checked on the phone. */
+    fun drag(message: String, detail: String? = null) = write("info", "drag", message, detail, force = true)
+
     fun log(level: String, source: String, message: String, detail: String? = null) =
         write(level, source, message, detail, force = false)
 
