@@ -2,6 +2,9 @@ package com.zr.securify
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
@@ -56,9 +59,12 @@ class DragOrderTest {
      * Sent through the tile's own node, so it also works inside a sheet's window.
      */
     private fun dragText(fromText: String, toText: String) {
-        val src = rule.onAllNodesWithText(fromText)[0]
+        // Only the tiles inside the editor, so a tab named the same on a tablet's strip is never picked.
+        fun inGrid(text: String) = rule.onAllNodes(hasText(text) and hasAnyAncestor(hasTestTag("menuEditGrid")))[0]
+        println("matches for $toText: ${rule.onAllNodesWithText(toText).fetchSemanticsNodes().size}")
+        val src = inGrid(fromText)
         val from = src.fetchSemanticsNode().boundsInRoot
-        val to = centreOf(toText)
+        val to = inGrid(toText).fetchSemanticsNode().boundsInRoot.center
         src.performTouchInput {
             down(center)
             advanceEventTime(900)

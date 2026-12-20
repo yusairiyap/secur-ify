@@ -58,6 +58,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
@@ -150,6 +151,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
             // that stays still while the tiles move around under it.
             FlowRow(
                 Modifier.fillMaxWidth()
+                    .testTag("menuEditGrid")
                     .onGloballyPositioned { gridAt[0] = it }
                     .pointerInput(Unit) {
                         detectDragGesturesAfterLongPress(
