@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -38,7 +39,8 @@ object MenuItems {
         MenuDef("split", Icons.Rounded.VerticalSplit, "Split"),
         MenuDef("bookmarks", Icons.Outlined.Bookmarks, "Bookmarks"),
         MenuDef("history", Icons.Rounded.History, "History", "Hidden in secure tabs"),
-        MenuDef("downloads", Icons.Rounded.Download, "Downloads"),
+        MenuDef("pageMedia", Icons.Rounded.Download, "Save from page", "Pictures and videos on this page"),
+        MenuDef("downloads", Icons.AutoMirrored.Rounded.List, "Downloads"),
         MenuDef("find", Icons.Outlined.FindInPage, "Find in page", "When a page is open"),
         MenuDef("share", Icons.Outlined.Share, "Share", "When a page is open"),
         MenuDef("desktop", Icons.Outlined.DesktopWindows, "Desktop site"),
@@ -64,16 +66,21 @@ object MenuItems {
     }
 
     /** The items to show right now for [tab] in [paneId], in the user's order. [run] shuts the menu before an action runs. */
-    fun forTab(app: AppState, paneId: String, tab: BrowserTab, run: (() -> Unit) -> Unit): List<MenuEntry> {
+    fun forTab(
+        app: AppState, paneId: String, tab: BrowserTab,
+        floating: Boolean = false,
+        includeHidden: Boolean = false,
+        run: (() -> Unit) -> Unit,
+    ): List<MenuEntry> {
         val model = app.model
         val settings = app.settings
         val hasPage = tab.created && !tab.showHome && tab.url.startsWith("http")
 
         fun build(d: MenuDef): MenuEntry? {
             fun e(icon: ImageVector? = null, label: String? = null, active: Boolean = false, action: () -> Unit) =
-                MenuEntry(d, icon ?: d.icon, settings.menuLabels[d.id] ?: label ?: d.label, active) { run(action) }
+                MenuEntry(d, icon ?: d.icon, settings.menuLabelsOf(floating)[d.id] ?: label ?: d.label, active) { run(action) }
             // Shown dimmed in its place, so items never move around as pages open and close.
-            fun off(why: String? = null) = MenuEntry(d, d.icon, settings.menuLabels[d.id] ?: d.label, false, enabled = false) {
+            fun off(why: String? = null) = MenuEntry(d, d.icon, settings.menuLabelsOf(floating)[d.id] ?: d.label, false, enabled = false) {
                 app.ui.toast(why ?: d.note ?: "Not available here")
             }
             return when (d.id) {
@@ -103,12 +110,13 @@ object MenuItems {
                 "bookmarks" -> e { app.openLibrary(tab, 0) }
                 "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
                 "downloads" -> e { app.openDownloads() }
+                "pageMedia" -> if (hasPage) e { app.openPageMedia(tab) } else off("When a page is open")
                 "settings" -> e { app.openSettings() }
                 "exit" -> e { model.exitApp() }
                 else -> null
             }
         }
 
-        return ordered(settings.menuOrder).filter { it.id !in settings.menuHidden }.mapNotNull { build(it) }
+        return ordered(settings.menuOrderOf(floating)).filter { includeHidden || it.id !in settings.menuHiddenOf(floating) }.mapNotNull { build(it) }
     }
 }

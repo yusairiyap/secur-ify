@@ -494,7 +494,7 @@ class TabHolder(
         when (o.optString("kind")) {
             "hello" -> {
                 val on = Prefs.videoDownload
-                runCatching { reply.postMessage("{\"on\":$on,\"button\":${on && Prefs.videoButton}}") }
+                runCatching { reply.postMessage("{\"on\":$on,\"button\":${on && Prefs.videoButton},\"full\":${Prefs.videoButtonFullscreen}}") }
             }
             "tap" -> if (Prefs.videoDownload) host.emit(id, "videoTap", mapOf("info" to data) + touchPoint())
             "hold" -> if (Prefs.videoDownload) {

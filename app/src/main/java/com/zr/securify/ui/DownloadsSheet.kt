@@ -111,6 +111,8 @@ private val Dl.total get() = (this["total"] as? Number)?.toLong() ?: 0L
 private val Dl.time get() = (this["time"] as? Number)?.toLong() ?: 0L
 /** Pictures and videos open in the app's own viewer. */
 private val Dl.isViewable get() = mime.startsWith("image/") || mime.startsWith("video/")
+/** Zip and RAR files open in the app's own archive viewer. */
+private val Dl.isArchive get() = this["path"] != null && isArchiveName(name, mime)
 
 private fun kindOf(d: Dl): Kind {
     val m = d.mime
@@ -216,7 +218,7 @@ private fun ext(name: String): String {
     return name.substring(dot + 1).uppercase().take(4)
 }
 
-private fun look(mime: String): Pair<ImageVector, Color> = when {
+internal fun look(mime: String): Pair<ImageVector, Color> = when {
     mime.startsWith("image/") -> Icons.Rounded.Image to Color(0xFF3D7BFF)
     mime.startsWith("video/") -> Icons.Rounded.Movie to Color(0xFFE0457B)
     mime.startsWith("audio/") -> Icons.Rounded.MusicNote to Color(0xFF9C5BFF)
@@ -307,8 +309,18 @@ fun OverlayScope.DownloadsSheet() {
         val i = media.indexOfFirst { it.id == d.id }
         // Opening a file puts the downloads panel away, so the file is in front.
         close()
-        if (i >= 0) app.ui.launch { app.showDownloadViewer(media, i) }
-        else app.openDownload(d.id, d.name, d.mime)
+        when {
+            // Closing the viewer brings the downloads panel back.
+            i >= 0 -> app.ui.launch {
+                app.showDownloadViewer(media, i)
+                app.openDownloads()
+            }
+            d.isArchive -> app.ui.launch {
+                app.showArchive(d.id, d.name, d["path"] as? String ?: "")
+                app.openDownloads()
+            }
+            else -> app.openDownload(d.id, d.name, d.mime)
+        }
     }
 
     fun source(d: Dl) {
@@ -679,28 +691,47 @@ fun fileKindLabel(key: String): String = when {
  * to use, with a switch to always use it for files like this.
  */
 fun AppState.openDownload(id: String, name: String, mime: String, choose: Boolean = false) = ui.launch {
+    openWithApps(name, mime, choose,
+        apps = { model.native.call("downloadApps", mapOf("id" to id)) as? List<*> },
+        open = { pkg, cls -> model.native.call("downloadOpenWith", mapOf("id" to id, "pkg" to pkg, "cls" to cls)) == true },
+    )
+}
+
+/** Opens a file in the app's own folders (like one taken out of a zip) in the app picked for its type. */
+fun AppState.openLocalFile(path: String, name: String, mime: String, choose: Boolean = false) = ui.launch {
+    openWithApps(name, mime, choose,
+        apps = { model.native.call("fileApps", mapOf("path" to path, "mime" to mime)) as? List<*> },
+        open = { pkg, cls -> model.native.call("fileOpenWith", mapOf("path" to path, "mime" to mime, "pkg" to pkg, "cls" to cls)) == true },
+    )
+}
+
+private suspend fun AppState.openWithApps(
+    name: String,
+    mime: String,
+    choose: Boolean,
+    apps: suspend () -> List<*>?,
+    open: suspend (String, String) -> Boolean,
+) {
     val key = mime.ifBlank { name.substringAfterLast('.', "").lowercase() }.ifBlank { "file" }
     val saved = settings.openWith[key]
     if (!choose && saved != null) {
-        val ok = runCatching {
-            model.native.call("downloadOpenWith", mapOf("id" to id, "pkg" to saved.substringBefore('/'), "cls" to saved.substringAfter('/')))
-        }.getOrNull() == true
-        if (ok) return@launch
+        val ok = runCatching { open(saved.substringBefore('/'), saved.substringAfter('/')) }.getOrNull() == true
+        if (ok) return
         settings.update { openWith = openWith - key }
     }
-    val apps = runCatching { model.native.call("downloadApps", mapOf("id" to id)) as? List<*> }.getOrNull()
+    val list = runCatching { apps() }.getOrNull()
         ?.mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } }
         ?: emptyList()
-    if (apps.isEmpty()) {
+    if (list.isEmpty()) {
         ui.notify("No app on this phone can open $name", tone = NoticeTone.BAD)
-        return@launch
+        return
     }
-    val picked = ui.sheet<Pair<Map<String, Any?>, Boolean>> { OpenWithSheet(name, key, apps) } ?: return@launch
+    val picked = ui.sheet<Pair<Map<String, Any?>, Boolean>> { OpenWithSheet(name, key, list) } ?: return
     val (target, always) = picked
     val pkg = target["pkg"] as String
     val cls = target["cls"] as String
     if (always) settings.update { openWith = openWith + (key to "$pkg/$cls") }
-    val ok = runCatching { model.native.call("downloadOpenWith", mapOf("id" to id, "pkg" to pkg, "cls" to cls)) }.getOrNull() == true
+    val ok = runCatching { open(pkg, cls) }.getOrNull() == true
     if (!ok) ui.notify("That app could not open $name", tone = NoticeTone.BAD)
     else if (always) ui.notify("${fileKindLabel(key)} will open in ${target["label"]}. Change it in Settings, Downloads", tone = NoticeTone.GOOD)
 }
@@ -788,13 +819,13 @@ suspend fun AppState.showDownloadViewer(list: List<Map<String, Any?>>, index: In
 
 /** Opens a finished download: pictures and videos in the viewer, anything else in its app. */
 fun AppState.openDownloadHere(id: String, name: String, mime: String) = ui.launch {
-    if (mime.startsWith("image/") || mime.startsWith("video/")) {
+    if (mime.startsWith("image/") || mime.startsWith("video/") || isArchiveName(name, mime)) {
         val all = runCatching { model.native.call("downloads") as? List<*> }.getOrNull()
             ?.mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } }
             ?: emptyList()
         val d = all.firstOrNull { it.id == id && it["path"] != null }
         if (d != null) {
-            showDownloadViewer(listOf(d), 0)
+            if (isArchiveName(name, mime)) showArchive(id, name, d["path"] as String) else showDownloadViewer(listOf(d), 0)
             return@launch
         }
     }

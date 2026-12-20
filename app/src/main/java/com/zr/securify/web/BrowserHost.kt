@@ -259,6 +259,15 @@ class BrowserHost(val activity: Activity) {
                 result.success(it)
             }
             "downloadOpen" -> { downloads.open(call.argument<String>("id")!!); result.success(null) }
+            "pageMedia" -> {
+                val wv = tab(call)?.webView
+                if (wv == null) result.success("[]")
+                else wv.evaluateJavascript(VideoScript.COLLECT) { raw ->
+                    // The page answers with JSON text inside a JSON string.
+                    val text = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull() ?: "[]"
+                    result.success(text)
+                }
+            }
             "downloadShowInFiles" -> { downloads.showInFiles(call.argument<String>("id")!!); result.success(null) }
             "fetchMedia" -> downloads.fetchBytes(call.argument<String>("id") ?: "", call.argument<String>("url")!!) { result.success(it) }
             "videoOptions" -> downloads.videoOptions(call.argument<String>("id") ?: "", call.argument<String>("info") ?: "{}") { result.success(it) }
@@ -290,6 +299,20 @@ class BrowserHost(val activity: Activity) {
             }
             "downloadOpenWith" -> result.success(
                 downloads.openWith(call.argument<String>("id")!!, call.argument<String>("pkg")!!, call.argument<String>("cls")!!),
+            )
+            "fileApps" -> {
+                val file = java.io.File(call.argument<String>("path")!!)
+                val mime = call.argument<String>("mime") ?: "*/*"
+                io.execute {
+                    val list = runCatching { downloads.appsFor(downloads.fileUri(file), mime) }.getOrDefault(emptyList())
+                    main.post { result.success(list) }
+                }
+            }
+            "fileOpenWith" -> result.success(
+                runCatching {
+                    val file = java.io.File(call.argument<String>("path")!!)
+                    downloads.openUriWith(downloads.fileUri(file), call.argument<String>("mime") ?: "*/*", call.argument<String>("pkg")!!, call.argument<String>("cls")!!)
+                }.getOrDefault(false),
             )
             "downloadDrag" -> result.success(downloads.startDrag(call.argument<String>("id")!!))
             "filePick" -> {

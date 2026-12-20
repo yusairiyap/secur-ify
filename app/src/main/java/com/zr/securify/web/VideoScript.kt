@@ -11,7 +11,7 @@ object VideoScript {
         (function(){
           var bridge = window.__sfvd; if (!bridge) return;
           try { delete window.__sfvd; } catch (e) {}
-          var on = false, button = false, prot = false;
+          var on = false, button = false, full = false, prot = false;
           function post(o) { try { bridge.postMessage(JSON.stringify(o)); } catch (e) {} }
           try {
             if (navigator.requestMediaKeySystemAccess) {
@@ -69,6 +69,8 @@ object VideoScript {
           }
           function place() {
             pending = 0;
+            var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+            if (host) host.style.display = (fsEl && !full) ? 'none' : 'block';
             for (var i = 0; i < items.length; i++) {
               var it = items[i], r = it.v.getBoundingClientRect();
               var show = it.v.isConnected && r.width >= 120 && r.height >= 68 && r.bottom > 40 && r.top < innerHeight - 40 &&
@@ -119,11 +121,57 @@ object VideoScript {
           bridge.onmessage = function (ev) {
             try {
               var o = JSON.parse(ev.data);
-              on = !!o.on; button = !!o.button;
+              on = !!o.on; button = !!o.button; full = !!o.full;
               if (on && button) start();
             } catch (e) {}
           };
           post({ kind: 'hello' });
+        })();
+    """.trimIndent()
+
+    /**
+     * Run on demand in the page: every picture of a useful size (photos, not
+     * icons) and every video, as JSON text.
+     */
+    val COLLECT = """
+        (function(){
+          var out = [], seen = {};
+          function add(o) { if (!o.url || seen[o.url]) return; seen[o.url] = 1; out.push(o); }
+          function abs(u) { try { return new URL(u, location.href).href; } catch (e) { return ''; } }
+          var imgs = document.images;
+          for (var i = 0; i < imgs.length && out.length < 300; i++) {
+            var im = imgs[i], u = im.currentSrc || im.src || '';
+            if (!/^(https?|data):/i.test(u)) continue;
+            var w = im.naturalWidth || 0, h = im.naturalHeight || 0;
+            if (w && h && (w < 160 || h < 160)) continue;
+            if (!w) { var r = im.getBoundingClientRect(); if (r.width < 120 || r.height < 120) continue; }
+            if (/^data:/i.test(u) && u.length > 2000000) continue;
+            add({ kind: 'image', url: u, w: w, h: h, alt: (im.alt || '').slice(0, 80) });
+          }
+          var og = document.querySelector('meta[property="og:image"], meta[name="og:image"]');
+          if (og && og.content) add({ kind: 'image', url: abs(og.content), w: 0, h: 0, alt: 'Page picture' });
+          var big = document.querySelectorAll('div, section, figure, a, span');
+          var checked = 0;
+          for (var k = 0; k < big.length && checked < 400; k++) {
+            var el = big[k], r2 = el.getBoundingClientRect();
+            if (r2.width < 200 || r2.height < 150) continue;
+            checked++;
+            var bg = getComputedStyle(el).backgroundImage || '';
+            var m = bg.match(/url\(["']?([^"')]+)["']?\)/);
+            if (m && !/^data:image\/svg/i.test(m[1])) add({ kind: 'image', url: abs(m[1]), w: Math.round(r2.width), h: Math.round(r2.height), alt: 'Background picture' });
+          }
+          var vs = document.querySelectorAll('video');
+          for (var j = 0; j < vs.length; j++) {
+            var v = vs[j], s = [];
+            if (v.currentSrc) s.push(v.currentSrc);
+            if (v.src && s.indexOf(v.src) < 0) s.push(v.src);
+            var ss = v.querySelectorAll('source');
+            for (var q = 0; q < ss.length; q++) if (ss[q].src && s.indexOf(ss[q].src) < 0) s.push(ss[q].src);
+            var info = { sources: s, poster: v.poster || '', w: v.videoWidth || 0, h: v.videoHeight || 0,
+              title: (document.title || '').slice(0, 120), page: location.href, prot: !!v.mediaKeys, dur: isFinite(v.duration) ? v.duration : 0 };
+            add({ kind: 'video', url: s[0] || ('video:' + j), poster: v.poster || '', w: info.w, h: info.h, dur: info.dur, info: JSON.stringify(info) });
+          }
+          return JSON.stringify(out);
         })();
     """.trimIndent()
 }

@@ -1,0 +1,249 @@
+package com.zr.securify.ui
+
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.zr.securify.core.App
+import com.zr.securify.core.Archives
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** Zip and RAR files, by name or type. */
+internal fun isArchiveName(name: String, mime: String): Boolean {
+    val n = name.lowercase()
+    return n.endsWith(".zip") || n.endsWith(".rar") || n.endsWith(".cbz") || n.endsWith(".cbr") ||
+        mime.contains("zip") || mime.contains("rar")
+}
+
+private fun mimeFor(name: String): String =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+
+/**
+ * Opens a zip or RAR file in a window: folders you can go into and back out
+ * of, and files that open in the app picked for their type. Files taken out
+ * to open are deleted when the window closes.
+ */
+suspend fun AppState.showArchive(id: String, name: String, path: String) {
+    val temp = File(activity.cacheDir, "archive")
+    withContext(Dispatchers.IO) { temp.deleteRecursively() }
+    ui.screen<Unit>(Enter.SIDE) { ArchiveScreen(name, File(path), File(temp, id.hashCode().toUInt().toString(36))) }
+    withContext(Dispatchers.IO) { temp.deleteRecursively() }
+}
+
+private class Node(val name: String, val path: String, val dir: Boolean, val size: Long, val locked: Boolean, val count: Int)
+
+@Composable
+private fun OverlayScope.ArchiveScreen(title: String, file: File, temp: File) {
+    val app = LocalApp.current
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var entries by remember { mutableStateOf<List<Archives.Entry>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var folder by remember { mutableStateOf("") }
+    var opening by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        try {
+            entries = withContext(Dispatchers.IO) { Archives.list(file) }
+        } catch (e: Archives.Problem) {
+            problem = e.message
+        } catch (e: Exception) {
+            problem = "This file couldn't be opened."
+        }
+    }
+    // Back goes up a folder first, then closes.
+    BackHandler(enabled = folder.isNotEmpty()) { folder = folder.substringBeforeLast('/', "") }
+
+    fun open(n: Node, choose: Boolean) {
+        if (opening != null) return
+        opening = n.path
+        scope.launch {
+            try {
+                val safe = n.path.split('/').filter { it.isNotEmpty() && it != ".." && it != "." }.joinToString("/")
+                val out = File(temp, safe)
+                if (!out.canonicalPath.startsWith(temp.canonicalPath)) throw Archives.Problem("This file's name isn't safe to open")
+                withContext(Dispatchers.IO) { if (!out.exists()) Archives.extract(file, n.path, out) }
+                app.openLocalFile(out.path, n.name, mimeFor(n.name), choose)
+            } catch (e: Archives.Problem) {
+                app.ui.notify(e.message ?: "Couldn't open it", tone = NoticeTone.BAD)
+            } catch (e: Exception) {
+                app.ui.notify("Couldn't take ${n.name} out of the archive", tone = NoticeTone.BAD)
+            } finally {
+                opening = null
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ if (folder.isEmpty()) close() else folder = folder.substringBeforeLast('/', "") }) {
+                Icon(if (folder.isEmpty()) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (folder.isEmpty()) "Close" else "Back")
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                entries?.let { list ->
+                    Text(
+                        "${list.count { !it.dir }} files",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        // Where you are: tap a step to go back to it.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Crumb(title.substringBeforeLast('.'), folder.isEmpty()) { folder = "" }
+            val parts = folder.split('/').filter { it.isNotEmpty() }
+            parts.forEachIndexed { i, p ->
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                Crumb(p, i == parts.size - 1) { folder = parts.take(i + 1).joinToString("/") }
+            }
+        }
+        val list = entries
+        when {
+            problem != null -> Row(Modifier.fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.Top) {
+                Icon(Icons.Rounded.FolderZip, null, tint = cs.onSurfaceVariant)
+                Spacer(Modifier.width(14.dp))
+                Text(problem!!, style = MaterialTheme.typography.bodyMedium)
+            }
+            list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            else -> AnimatedContent(
+                folder,
+                transitionSpec = {
+                    val deeper = targetState.length > initialState.length
+                    (slideInHorizontally { if (deeper) it / 5 else -it / 5 } + fadeIn()) togetherWith
+                        (slideOutHorizontally { if (deeper) -it / 5 else it / 5 } + fadeOut())
+                },
+                label = "folder",
+            ) { here ->
+                val nodes = remember(list, here) { childrenOf(list, here) }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+                    if (nodes.isEmpty()) item {
+                        Text("This folder is empty", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    }
+                    items(nodes, key = { it.path }) { n ->
+                        NodeRow(n, busy = opening == n.path, onTap = { if (n.dir) folder = n.path else open(n, false) }, onHold = { if (!n.dir) open(n, true) })
+                    }
+                    item { Spacer(Modifier.navigationBarsPadding()) }
+                }
+            }
+        }
+    }
+}
+
+/** What sits directly inside [folder]: folders first, then files, each by name. */
+private fun childrenOf(all: List<Archives.Entry>, folder: String): List<Node> {
+    val prefix = if (folder.isEmpty()) "" else "$folder/"
+    val dirs = LinkedHashMap<String, Int>()
+    val files = ArrayList<Node>()
+    for (e in all) {
+        val p = e.path.trimEnd('/')
+        if (!p.startsWith(prefix) || p.length == prefix.length) continue
+        val rest = p.substring(prefix.length)
+        val slash = rest.indexOf('/')
+        if (slash >= 0) {
+            val d = rest.substring(0, slash)
+            dirs[d] = (dirs[d] ?: 0) + if (e.dir) 0 else 1
+        } else if (e.dir) {
+            dirs.getOrPut(rest) { 0 }
+        } else {
+            files += Node(rest, p, false, e.size, e.locked, 0)
+        }
+    }
+    return dirs.map { (d, n) -> Node(d, prefix + d, true, 0, false, n) }.sortedBy { it.name.lowercase() } +
+        files.sortedBy { it.name.lowercase() }
+}
+
+@Composable
+private fun Crumb(text: String, current: Boolean, onTap: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Text(
+        text,
+        Modifier.clip(RoundedCornerShape(10.dp)).combinedClickable(onClick = onTap).padding(horizontal = 8.dp, vertical = 6.dp),
+        maxLines = 1,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (current) cs.primary else cs.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun NodeRow(n: Node, busy: Boolean, onTap: () -> Unit, onHold: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onClick = onTap, onLongClick = onHold).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val (icon, color) = if (n.dir) Icons.Rounded.Folder to App.colors.primary else look(mimeFor(n.name))
+        Box(
+            Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
+                .background(Brush.linearGradient(listOf(color.copy(alpha = 0.85f), color.copy(alpha = 0.55f)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = androidx.compose.ui.graphics.Color.White)
+            else Icon(icon, null, Modifier.size(24.dp), tint = androidx.compose.ui.graphics.Color.White)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(n.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (n.dir) "${n.count} ${if (n.count == 1) "file" else "files"}" else fileSize(n.size),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            )
+        }
+        if (n.locked) Icon(Icons.Outlined.Lock, "Locked with a password", Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+        if (n.dir) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+    }
+}

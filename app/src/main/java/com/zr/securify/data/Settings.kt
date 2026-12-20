@@ -40,7 +40,7 @@ class Settings(private val sp: SavedPrefs) {
     var siteIcons by mutableStateOf<Boolean>(true)
     var menuOrder by mutableStateOf<List<String>>(emptyList())
     /** The buttons after the address bar, in order. */
-    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload"))
+    var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "pageMedia", "reload"))
     /** What the button before the address bar does: site, home or back. */
     var barLead by mutableStateOf("site")
     var menuHidden by mutableStateOf<Set<String>>(emptySet())
@@ -96,6 +96,12 @@ class Settings(private val sp: SavedPrefs) {
     var videoButton by mutableStateOf<Boolean>(true)
     /** The page menu opens as a small floating menu by the button instead of a sheet at the bottom. */
     var floatingMenu by mutableStateOf<Boolean>(false)
+    /** The floating page menu keeps its own order, hidden items and names. */
+    var floatMenuOrder by mutableStateOf<List<String>>(emptyList())
+    var floatMenuHidden by mutableStateOf<Set<String>>(emptySet())
+    var floatMenuLabels by mutableStateOf<Map<String, String>>(emptyMap())
+    /** The video download button also shows while a video fills the screen. */
+    var videoButtonFullscreen by mutableStateOf<Boolean>(false)
     /** Holding a link, picture or video opens a small floating menu where you pressed. */
     var floatingHoldMenu by mutableStateOf<Boolean>(false)
     /** The bookmark bar under the address bar: "always", "tablet" or "off". */
@@ -132,7 +138,17 @@ class Settings(private val sp: SavedPrefs) {
             "downloadThreads" to downloadThreads,
             "videoDownload" to videoDownload,
             "videoButton" to videoButton,
+            "videoButtonFullscreen" to videoButtonFullscreen,
         )
+
+    /** The page menu's order, hidden items and names: the floating menu's or the panel's. */
+    fun menuOrderOf(floating: Boolean) = if (floating) floatMenuOrder else menuOrder
+    fun menuHiddenOf(floating: Boolean) = if (floating) floatMenuHidden else menuHidden
+    fun menuLabelsOf(floating: Boolean) = if (floating) floatMenuLabels else menuLabels
+
+    fun setMenuOrder(floating: Boolean, v: List<String>) = update { if (floating) floatMenuOrder = v else menuOrder = v }
+    fun setMenuHidden(floating: Boolean, v: Set<String>) = update { if (floating) floatMenuHidden = v else menuHidden = v }
+    fun setMenuLabels(floating: Boolean, v: Map<String, String>) = update { if (floating) floatMenuLabels = v else menuLabels = v }
 
     /** The network for normal or secure tabs: "direct", "tor", "socks" or "http". */
     fun networkFor(secure: Boolean): String = if (secure) networkSecure else networkMode
@@ -179,6 +195,11 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("siteIcons")?.let { siteIcons = it }
         sp.getStringList("menuOrder")?.let { menuOrder = it }
         sp.getStringList("barButtons")?.let { barButtons = it }
+        // The "Save from page" button joins the top bar once, for people who had their own buttons before it existed.
+        if (sp.getBool("pageMediaAdded") != true && "pageMedia" !in barButtons) {
+            val at = barButtons.indexOf("reload").takeIf { it >= 0 } ?: barButtons.size
+            barButtons = barButtons.toMutableList().apply { add(at, "pageMedia") }
+        }
         sp.getString("barLead")?.let { barLead = it }
         sp.getStringList("menuHidden")?.let { menuHidden = it.toSet() }
         sp.getString("menuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); menuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
@@ -226,6 +247,10 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("videoDownload")?.let { videoDownload = it }
         sp.getBool("videoButton")?.let { videoButton = it }
         sp.getBool("floatingMenu")?.let { floatingMenu = it }
+        sp.getStringList("floatMenuOrder")?.let { floatMenuOrder = it }
+        sp.getStringList("floatMenuHidden")?.let { floatMenuHidden = it.toSet() }
+        sp.getString("floatMenuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); floatMenuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
+        sp.getBool("videoButtonFullscreen")?.let { videoButtonFullscreen = it }
         sp.getBool("floatingHoldMenu")?.let { floatingHoldMenu = it }
         sp.getString("bookmarkBar")?.takeIf { it in setOf("always", "tablet", "off") }?.let { bookmarkBar = it }
         themeMode = themeMode.coerceIn(0, 2)
@@ -259,6 +284,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("siteIcons", siteIcons)
             putStringList("menuOrder", menuOrder)
             putStringList("barButtons", barButtons)
+            putBool("pageMediaAdded", true)
             putString("barLead", barLead)
             putStringList("menuHidden", menuHidden.toList())
             putString("menuLabels", JSONObject(menuLabels).toString())
@@ -305,6 +331,10 @@ class Settings(private val sp: SavedPrefs) {
             putBool("videoDownload", videoDownload)
             putBool("videoButton", videoButton)
             putBool("floatingMenu", floatingMenu)
+            putStringList("floatMenuOrder", floatMenuOrder)
+            putStringList("floatMenuHidden", floatMenuHidden.toList())
+            putString("floatMenuLabels", JSONObject(floatMenuLabels).toString())
+            putBool("videoButtonFullscreen", videoButtonFullscreen)
             putBool("floatingHoldMenu", floatingHoldMenu)
             putString("bookmarkBar", bookmarkBar)
         }

@@ -13,6 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -178,6 +180,7 @@ fun OverlayScope.ImageViewer(
                     onLockChanged = { l -> locks[it.id] = l },
                     onDismissDrag = ::dismissDrag,
                     onDismissEnd = ::dismissEnd,
+                    controlsLift = if (items.size > 1) 76.dp else 0.dp,
                 )
             } else {
                 ZoomImage(it, zoomOf(it), onTap = { chrome = !chrome }, onLock = { l -> locks[it.id] = l }, onDismissDrag = ::dismissDrag, onDismissEnd = ::dismissEnd)
@@ -238,10 +241,15 @@ fun OverlayScope.ImageViewer(
                     }
                 }
                 Spacer(Modifier.weight(1f))
+                if (items.size > 1) {
+                    FileStrip(items, index, Modifier.navigationBarsPadding().padding(bottom = if (pickLabel != null) 0.dp else 12.dp)) { i ->
+                        scope.launch { pager.animateScrollToPage(i) }
+                    }
+                }
                 if (pickLabel != null) {
                     Button(
                         { close(source.indexOf(item)) },
-                        Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
+                        Modifier.fillMaxWidth().padding(16.dp).height(52.dp),
                     ) {
                         Icon(Icons.Rounded.Check, null)
                         Spacer(Modifier.size(8.dp))
@@ -332,4 +340,53 @@ private fun ZoomImage(
             }
         }
     }
+}
+
+/** Small previews of every file in the viewer, along the bottom. Tap one to go to it. */
+@Composable
+private fun FileStrip(list: List<ViewerItem>, current: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+    val context = LocalContext.current
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(current) {
+        val visible = state.layoutInfo.visibleItemsInfo
+        if (visible.none { it.index == current && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) {
+            state.animateScrollToItem((current - 2).coerceAtLeast(0))
+        }
+    }
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier.fillMaxWidth().height(64.dp),
+        state = state,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(list.size, key = { list[it].id }) { i ->
+            val it = list[i]
+            var thumb by remember(it.id) { mutableStateOf(stripCache[it.id]) }
+            LaunchedEffect(it.id) {
+                if (thumb == null) {
+                    thumb = decodeViewerItem(context, it, 240)
+                    thumb?.let { b -> stripCache[it.id] = b }
+                }
+            }
+            val on = i == current
+            Box(
+                Modifier
+                    .size(if (on) 60.dp else 50.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .then(if (on) Modifier.border(2.dp, Color.White, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)) else Modifier)
+                    .clickable { onPick(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                thumb?.let { b -> Image(b, null, Modifier.fillMaxSize().graphicsLayer { alpha = if (on) 1f else 0.7f }, contentScale = ContentScale.Crop) }
+                if (it.video) Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp), tint = Color.White)
+            }
+        }
+    }
+}
+
+/** Strip previews already made while the app runs. */
+private val stripCache = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 120
 }

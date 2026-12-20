@@ -24,6 +24,7 @@ object Prefs {
     @Volatile var accentColor = 0xFF3D7BFF.toInt()
     @Volatile var videoDownload = false
     @Volatile var videoButton = true
+    @Volatile var videoButtonFullscreen = false
 
     fun update(map: Map<*, *>) {
         (map["javaScript"] as? Boolean)?.let { javaScript = it }
@@ -48,6 +49,7 @@ object Prefs {
         (map["accentColor"] as? Number)?.let { accentColor = it.toInt() }
         (map["videoDownload"] as? Boolean)?.let { videoDownload = it }
         (map["videoButton"] as? Boolean)?.let { videoButton = it }
+        (map["videoButtonFullscreen"] as? Boolean)?.let { videoButtonFullscreen = it }
     }
 
     private val trackingParams = setOf(

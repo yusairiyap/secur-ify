@@ -140,9 +140,8 @@ private fun uriOf(item: ViewerItem): Uri {
 }
 
 /**
- * The video player, the same way zrGallery's works: pinch to zoom, swipe
- * across to seek, up or down on the right for volume and on the left for
- * brightness, down in the middle to close, double tap the sides to jump 10
+ * The video player, like zrGallery's: pinch to zoom, swipe across for the
+ * next file, swipe up or down to close, double tap the sides to jump 10
  * seconds, a film strip timeline with a frame preview, mute, loop and speed.
  */
 @Composable
@@ -155,6 +154,7 @@ fun VideoPlayer(
     onLockChanged: (Boolean) -> Unit,
     onDismissDrag: (Float) -> Unit,
     onDismissEnd: (Float) -> Unit,
+    controlsLift: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -181,7 +181,8 @@ fun VideoPlayer(
 
     fun showHint(icon: ImageVector, text: String) { hint = icon to text; lastHint = icon to text; hintId++ }
     LaunchedEffect(hintId) { if (hint != null) { delay(700); hint = null } }
-    fun lock() = onLockChanged(zoomed || playing)
+    // Only zooming holds the swipe; a swipe across always goes to the next file.
+    fun lock() = onLockChanged(zoomed)
 
     LaunchedEffect(item.id) {
         still = decodeViewerItem(ctx, item, 1280)
@@ -256,50 +257,12 @@ fun VideoPlayer(
         showHint(if (m) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (m) "Muted" else "Sound on")
     }
 
-    var seekTarget by remember { mutableLongStateOf(0L) }
-    var level by remember { mutableFloatStateOf(0.5f) }
-    val playingNow by rememberUpdatedState(playing)
+    // A swipe across changes file (left to the pager); a swipe up or down closes the player.
     val handler = remember {
         object : DragHandler {
-            override fun classify(start: Offset, horizontal: Boolean, size: Size): Int {
-                if (player == null) return if (horizontal) 0 else DRAG_DISMISS
-                // While paused, a swipe across goes to the next item; while playing it seeks.
-                if (horizontal) return if (playingNow) DRAG_SEEK else 0
-                val x = start.x / size.width
-                return when {
-                    x > 0.65f -> { level = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC); DRAG_VOLUME }
-                    x < 0.35f -> { level = activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0 } ?: 0.5f; DRAG_BRIGHTNESS }
-                    else -> DRAG_DISMISS
-                }
-            }
-            override fun drag(kind: Int, total: Offset, delta: Offset) {
-                val h = zoom.size.height.coerceAtLeast(1f)
-                val w = zoom.size.width.coerceAtLeast(1f)
-                when (kind) {
-                    DRAG_DISMISS -> onDismissDrag(total.y)
-                    DRAG_SEEK -> {
-                        val range = if (duration < 90_000) duration else 90_000L
-                        val d = (total.x / w * range).toLong()
-                        seekTarget = ((player?.currentPosition ?: 0L) + d).coerceIn(0L, duration.coerceAtLeast(0L))
-                        showHint(if (d >= 0) Icons.Rounded.FastForward else Icons.Rounded.FastRewind, "${formatTime(seekTarget)} / ${formatTime(duration)}")
-                    }
-                    DRAG_VOLUME -> {
-                        level = (level - delta.y / (h * 0.7f)).coerceIn(0f, 1f)
-                        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).roundToInt(), 0)
-                        showHint(if (level == 0f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, "${(level * 100).roundToInt()}%")
-                    }
-                    DRAG_BRIGHTNESS -> {
-                        level = (level - delta.y / (h * 0.7f)).coerceIn(0.02f, 1f)
-                        activity?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = level } }
-                        showHint(Icons.Rounded.Brightness6, "${(level * 100).roundToInt()}%")
-                    }
-                }
-            }
-            override fun end(kind: Int, velocityY: Float) {
-                if (kind == DRAG_SEEK) player?.seekTo(seekTarget)
-                if (kind == DRAG_DISMISS) onDismissEnd(velocityY)
-            }
+            override fun classify(start: Offset, horizontal: Boolean, size: Size): Int = if (horizontal) 0 else DRAG_DISMISS
+            override fun drag(kind: Int, total: Offset, delta: Offset) { if (kind == DRAG_DISMISS) onDismissDrag(total.y) }
+            override fun end(kind: Int, velocityY: Float) { if (kind == DRAG_DISMISS) onDismissEnd(velocityY) }
         }
     }
 
@@ -348,7 +311,7 @@ fun VideoPlayer(
                 Row(
                     Modifier.align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 18.dp)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 18.dp + controlsLift)
                         .widthIn(max = 760.dp)
                         .fillMaxWidth()
                         .onGloballyPositioned { rowAt = it.boundsInParent() }

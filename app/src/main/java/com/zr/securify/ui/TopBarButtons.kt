@@ -86,7 +86,7 @@ object BarButtons {
     /** Every button: the bar's own ones, then anything from the menu. */
     val all: List<BarDef> = own + MenuItems.all.filter { m -> own.none { it.id == m.id } }.map { BarDef(it.id, it.icon, it.label) }
 
-    val defaults = listOf("secureToggle", "reload")
+    val defaults = listOf("secureToggle", "pageMedia", "reload")
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
 
@@ -178,7 +178,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
         else -> {
-            val entry = MenuItems.forTab(app, paneId, tab) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
+            val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
             IconButton(onClick = entry.onTap) {
                 Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
             }

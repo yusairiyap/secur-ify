@@ -74,14 +74,14 @@ import androidx.compose.ui.zIndex
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MenuEditGrid(onDone: () -> Unit) {
+fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
     val app = LocalApp.current
     val settings = app.settings
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    val items = MenuItems.ordered(settings.menuOrder)
-    val shown = items.filter { it.id !in settings.menuHidden }
-    val hidden = items.filter { it.id in settings.menuHidden }
+    val items = MenuItems.ordered(settings.menuOrderOf(floating))
+    val shown = items.filter { it.id !in settings.menuHiddenOf(floating) }
+    val hidden = items.filter { it.id in settings.menuHiddenOf(floating) }
     val grid = remember { SlotGridState() }
     val dragging = grid.held
     // The finger on screen, for the hide strip below the grid.
@@ -90,13 +90,14 @@ fun MenuEditGrid(onDone: () -> Unit) {
 
     fun setHidden(id: String, hide: Boolean) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        settings.update { menuHidden = if (hide) menuHidden + id else menuHidden - id }
+        val h = settings.menuHiddenOf(floating)
+        settings.setMenuHidden(floating, if (hide) h + id else h - id)
     }
 
     var hideZone by remember { mutableStateOf(Rect.Zero) }
     val overHide = dragging != null && hideZone.contains(rootPointer)
 
-    fun visibleOrder() = MenuItems.ordered(settings.menuOrder).map { it.id }.filter { it !in settings.menuHidden }
+    fun visibleOrder() = MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it !in settings.menuHiddenOf(floating) }
 
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -120,7 +121,7 @@ fun MenuEditGrid(onDone: () -> Unit) {
                     val visible = visibleOrder().toMutableList()
                     if (from in visible.indices && to in visible.indices) {
                         visible.add(to, visible.removeAt(from))
-                        settings.update { menuOrder = visible + MenuItems.ordered(menuOrder).map { it.id }.filter { it in menuHidden } }
+                        settings.setMenuOrder(floating, visible + MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it in settings.menuHiddenOf(floating) })
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 },
@@ -129,12 +130,12 @@ fun MenuEditGrid(onDone: () -> Unit) {
                 },
             ) { id ->
                 val d = shown.firstOrNull { it.id == id } ?: return@SlotGrid
-                val label = settings.menuLabels[d.id] ?: d.label
+                val label = settings.menuLabelsOf(floating)[d.id] ?: d.label
                 val lifted = dragging == d.id
                 val scale by animateFloatAsState(if (lifted) 1.12f else 1f, tween(160), label = "s")
                 Box(Modifier.width(w).graphicsLayer { scaleX = scale; scaleY = scale }, contentAlignment = Alignment.Center) {
                     EditTile(d, label, hiddenItem = false, lifted = lifted, onBadge = { setHidden(d.id, true) }) {
-                        app.ui.launch { rename(app, d, label) }
+                        app.ui.launch { rename(app, d, label, floating) }
                     }
                 }
             }
@@ -164,10 +165,10 @@ fun MenuEditGrid(onDone: () -> Unit) {
                 )
                 FlowRow(Modifier.fillMaxWidth()) {
                     hidden.forEach { d ->
-                        val label = settings.menuLabels[d.id] ?: d.label
+                        val label = settings.menuLabelsOf(floating)[d.id] ?: d.label
                         Box(Modifier.width(w), contentAlignment = Alignment.Center) {
                             EditTile(d, label, hiddenItem = true, lifted = false, onBadge = { setHidden(d.id, false) }) {
-                                app.ui.launch { rename(app, d, label) }
+                                app.ui.launch { rename(app, d, label, floating) }
                             }
                         }
                     }
@@ -175,11 +176,9 @@ fun MenuEditGrid(onDone: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = {
-                    settings.update {
-                        menuOrder = emptyList()
-                        menuHidden = emptySet()
-                        menuLabels = emptyMap()
-                    }
+                    settings.setMenuOrder(floating, emptyList())
+                    settings.setMenuHidden(floating, emptySet())
+                    settings.setMenuLabels(floating, emptyMap())
                 }) { Text("Reset") }
                 Spacer(Modifier.weight(1f))
                 Button(onClick = onDone) {
@@ -229,7 +228,7 @@ private fun EditTile(d: MenuDef, label: String, hiddenItem: Boolean, lifted: Boo
     }
 }
 
-private suspend fun rename(app: AppState, d: MenuDef, current: String) {
+private suspend fun rename(app: AppState, d: MenuDef, current: String, floating: Boolean) {
     val result = app.ui.dialog<String> {
         var text by remember { mutableStateOf(current) }
         val focus = remember { FocusRequester() }
@@ -253,7 +252,6 @@ private suspend fun rename(app: AppState, d: MenuDef, current: String) {
         )
     } ?: return
     val name = result.trim()
-    app.settings.update {
-        menuLabels = if (name.isEmpty() || name == d.label) menuLabels - d.id else menuLabels + (d.id to name)
-    }
+    val labels = app.settings.menuLabelsOf(floating)
+    app.settings.setMenuLabels(floating, if (name.isEmpty() || name == d.label) labels - d.id else labels + (d.id to name))
 }

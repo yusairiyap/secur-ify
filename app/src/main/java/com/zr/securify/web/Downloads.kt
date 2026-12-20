@@ -659,8 +659,13 @@ class Downloads(private val host: BrowserHost) {
     /** Apps that can open this file, with their icons, for the "Open with" sheet. */
     fun apps(id: String): List<Map<String, Any?>> {
         val item = items[id]?.takeIf { it.status == "done" } ?: return emptyList()
+        return appsFor(uriOf(item), item.mime)
+    }
+
+    /** Apps that can open [uri] of type [mime], with their icons, for the "Open with" sheet. */
+    fun appsFor(uri: Uri, mime: String): List<Map<String, Any?>> {
         val pm = host.activity.packageManager
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uriOf(item), item.mime)
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val px = (40 * host.activity.resources.displayMetrics.density).toInt()
         return pm.queryIntentActivities(intent, 0)
@@ -688,7 +693,11 @@ class Downloads(private val host: BrowserHost) {
     /** Opens the file straight in one app. False when that app is gone. */
     fun openWith(id: String, pkg: String, cls: String): Boolean {
         val item = items[id]?.takeIf { it.status == "done" } ?: return false
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uriOf(item), item.mime)
+        return openUriWith(uriOf(item), item.mime, pkg, cls)
+    }
+
+    fun openUriWith(uri: Uri, mime: String, pkg: String, cls: String): Boolean {
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .setClassName(pkg, cls)
         return try {
@@ -698,6 +707,9 @@ class Downloads(private val host: BrowserHost) {
             false
         }
     }
+
+    /** A content address other apps can read, for a file in the app's own folders. */
+    fun fileUri(file: File): Uri = FileProvider.getUriForFile(host.activity, host.activity.packageName + ".files", file)
 
     fun share(id: String) {
         val item = items[id]?.takeIf { it.status == "done" } ?: return

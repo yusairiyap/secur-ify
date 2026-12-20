@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.MoreVert
@@ -579,17 +580,6 @@ private fun PageGroups(page: SettingsPage) {
                     )
                 })
             }
-            SwitchRow(
-                Icons.Rounded.VideoLibrary, "Video downloads",
-                "Save videos from pages in the quality you pick. Hold a video, or tap its download button. Protected (DRM) and YouTube videos can't be saved. Applies to pages you open or reload",
-                s.videoDownload,
-            ) { v -> prefs { videoDownload = v } }
-            if (s.videoDownload) {
-                SwitchRow(
-                    Icons.Rounded.Download, "Download button on videos",
-                    "A small round button on the top right of each video", s.videoButton,
-                ) { v -> prefs { videoButton = v } }
-            }
             SettingRow(Icons.Rounded.FormatSize, "Text size ${s.textZoom}%", below = {
                 Slider(
                     value = s.textZoom.toFloat(),
@@ -648,14 +638,15 @@ private fun PageGroups(page: SettingsPage) {
                     onTap = { app.editTopBar() },
                 )
                 SettingRow(
-                    Icons.Rounded.EditNote, "Menu", "Tap the pencil in the menu to move, hide or rename items",
+                    Icons.Rounded.EditNote, "Menu", "Tap the pencil in the menu to move, hide or rename items. The floating menu keeps its own order",
                     trailing = {
                         TextButton(
                             onClick = {
-                                s.update { menuOrder = emptyList(); menuHidden = emptySet(); menuLabels = emptyMap() }
+                                s.update { menuOrder = emptyList(); menuHidden = emptySet(); menuLabels = emptyMap(); floatMenuOrder = emptyList(); floatMenuHidden = emptySet(); floatMenuLabels = emptyMap() }
                                 ui.toast("Menu is back to how it started")
                             },
-                            enabled = s.menuOrder.isNotEmpty() || s.menuHidden.isNotEmpty() || s.menuLabels.isNotEmpty(),
+                            enabled = s.menuOrder.isNotEmpty() || s.menuHidden.isNotEmpty() || s.menuLabels.isNotEmpty() ||
+                                s.floatMenuOrder.isNotEmpty() || s.floatMenuHidden.isNotEmpty() || s.floatMenuLabels.isNotEmpty(),
                         ) { Text("Reset") }
                     },
                 )
@@ -730,6 +721,25 @@ private fun PageGroups(page: SettingsPage) {
                         }
                     },
                 )
+            }
+            SettingsGroup("Videos") {
+                SwitchRow(
+                    Icons.Rounded.VideoLibrary, "Video downloads",
+                    "Save videos from pages in the quality you pick. Hold a video, or tap its download button. Protected (DRM) and YouTube videos can't be saved. Applies to pages you open or reload",
+                    s.videoDownload,
+                ) { v -> prefs { videoDownload = v } }
+                if (s.videoDownload) {
+                    SwitchRow(
+                        Icons.Rounded.Download, "Download button on videos",
+                        "A small round button on the top right of each video", s.videoButton,
+                    ) { v -> prefs { videoButton = v } }
+                    if (s.videoButton) {
+                        SwitchRow(
+                            Icons.Rounded.Fullscreen, "Button on full-screen videos",
+                            "Off hides it while a video fills the screen", s.videoButtonFullscreen,
+                        ) { v -> prefs { videoButtonFullscreen = v } }
+                    }
+                }
             }
             SettingsGroup("Apps that open your files") {
                 if (s.openWith.isEmpty()) {

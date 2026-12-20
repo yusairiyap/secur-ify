@@ -78,7 +78,7 @@ import kotlin.math.roundToInt
 
 /** The page menu for one pane: quick buttons on top, then the user's own items in pages you swipe between. */
 @Composable
-fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false) {
+fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false, floating: Boolean = false) {
     val app = LocalApp.current
     val model = app.model
     val library = app.library
@@ -93,7 +93,7 @@ fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false) {
         action()
     }
 
-    val entries = MenuItems.forTab(app, paneId, tab, ::run)
+    val entries = MenuItems.forTab(app, paneId, tab, floating = floating, run = ::run)
 
     Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).navigationBarsPadding()) {
         Row(
@@ -130,7 +130,7 @@ fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false) {
             transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
             label = "menu",
         ) { edit ->
-            if (edit) MenuEditGrid(onDone = { editing = false })
+            if (edit) MenuEditGrid(floating = floating, onDone = { if (floating) close() else editing = false })
             else MenuPages(entries) { editing = true }
         }
     }
@@ -326,7 +326,7 @@ fun OverlayScope.FloatingPageMenu(paneId: String) {
         close()
         action()
     }
-    val entries = MenuItems.forTab(app, paneId, tab, ::run)
+    val entries = MenuItems.forTab(app, paneId, tab, floating = true, run = ::run)
     FloatingCard(width = 280.dp) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             IconButton(onClick = { run { model.native.tab("back", tab.id) } }, enabled = tab.canBack) {
@@ -362,7 +362,7 @@ fun OverlayScope.FloatingPageMenu(paneId: String) {
         }
         FloatingDivider()
         FloatingRow(Icons.Outlined.Edit, "Edit menu") {
-            run { app.ui.launch { app.ui.sheet<Unit> { MenuSheet(paneId, startEditing = true) } } }
+            run { app.ui.launch { app.ui.sheet<Unit> { MenuSheet(paneId, startEditing = true, floating = true) } } }
         }
     }
 }
