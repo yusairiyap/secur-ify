@@ -427,7 +427,7 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false) {
             val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp) else RoundedCornerShape(12.dp)
             Row(
                 Modifier.padding(horizontal = 4.dp).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(40.dp))
-                    .clip(shape).background(if (inStrip) App.colors.bar else cs.surfaceContainerHigh).padding(horizontal = 4.dp),
+                    .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 list.forEachIndexed { i, w ->
@@ -554,17 +554,11 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
                 contentAlignment = Alignment.Center,
             ) { ToolWidgetFace(w, floating = w.place == "float") }
             SettingsGroup("Where") {
-                Column(Modifier.padding(16.dp)) {
+                SettingsTile {
                     Segments(
                         listOf("bar" to "Toolbar", "float" to "Floating"), w.place,
                         icons = mapOf("bar" to Icons.Rounded.ViewDay, "float" to Icons.Rounded.PictureInPicture),
                     ) { v -> app.changeToolWidget(id) { it.copy(place = v) } }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (w.place == "bar") "In the tab strip on tablets, or by the address bar. Hold it for these options."
-                        else "Over the page. Drag it anywhere; it settles against the nearer side. Hold it for these options.",
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                    )
                 }
             }
             if (w.type == "media") {
@@ -611,7 +605,7 @@ fun AppState.addToolWidget(place: String? = null) = ui.launch {
     val type = ui.dialog<String> {
         val cs = MaterialTheme.colorScheme
         DialogCard(420.dp) {
-            DialogHeader("Add a widget", "Live info over the browser", Icons.Rounded.Widgets)
+            DialogHeader("Add a widget", null, Icons.Rounded.Widgets)
             Spacer(Modifier.height(12.dp))
             for (k in ToolWidgetKinds.list) {
                 Row(
@@ -648,39 +642,20 @@ fun WidgetGroups() {
     val cs = MaterialTheme.colorScheme
     SettingsGroup("Your widgets") {
         if (list.isEmpty()) {
-            Text(
-                "None yet. Add a network speed meter, or your country and IP address, to the toolbar or floating over pages.",
-                Modifier.padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
-            )
+            SettingsTile { Text("None yet", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant) }
         }
         for (w in list) androidx.compose.runtime.key(w.id) {
             val kind = ToolWidgetKinds.byType(w.type)
-            if (kind != null) Row(
-                Modifier.fillMaxWidth().clickable { app.showWidgetOptions(w.id) }.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(kind.label, style = MaterialTheme.typography.bodyLarge)
-                    Text(if (w.place == "bar") "In the toolbar" else "Floating over pages", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                }
-                ToolWidgetFace(w, floating = false)
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
-            }
+            if (kind != null) SettingRow(
+                when (w.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language },
+                kind.label, if (w.place == "bar") "Toolbar" else "Floating", onTap = { app.showWidgetOptions(w.id) },
+            ) { ToolWidgetFace(w, floating = false) }
         }
-        SettingRow(Icons.Rounded.Add, "Add a widget", "Network speed, country and IP, or a slideshow", onTap = { app.addToolWidget() })
+        SettingRow(Icons.Rounded.Add, "Add a widget", onTap = { app.addToolWidget() })
     }
     SettingsGroup("Toolbar look") {
-        SettingRow(null, "How toolbar widgets look", "In the tab strip or title bar, and by the address bar", below = {
-            Spacer(Modifier.height(8.dp))
+        SettingsTile {
             Segments(listOf("tab" to "Like a tab", "pill" to "Rounded cards"), app.settings.barWidgetLook) { v -> app.settings.update { barWidgetLook = v } }
-        })
-    }
-    SettingsGroup {
-        Text(
-            "The IP widget asks ipwho.is (the same place list as the site sheet), over the same route as the tab you're on (Tor, a proxy or direct). " +
-                "With Tor each site gets its own exit, so other sites may see a different address. The speed meter reads only secur-ify's own traffic.",
-            Modifier.padding(20.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
+        }
     }
 }

@@ -1,5 +1,9 @@
 package com.zr.securify.ui
 
+import com.zr.securify.core.inkOf
+import com.zr.securify.core.backOf
+import com.zr.securify.core.LocalBaseTheme
+import com.zr.securify.data.ThemeArea
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.WindowInsets
@@ -117,9 +121,6 @@ fun captionArea(): CaptionArea {
     }
 }
 
-@Composable
-fun tabStripBackground(): Color = if (App.colors.isDark) Color(0xFF0D0F13) else Color(0xFFE6E9F0)
-
 /**
  * Chrome-style row of tabs above a pane, on tablets. Every pane has its own.
  * Tap a tab to show it; tap the open tab again or hold it for its menu; hold
@@ -150,10 +151,10 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
     val haptics = LocalHapticFeedback.current
     BoxWithConstraints(
         if (caption != null) {
-            Modifier.fillMaxWidth().height(caption.height).background(tabStripBackground())
+            Modifier.fillMaxWidth().height(caption.height).areaBackground(ThemeArea.TABS)
                 .padding(start = caption.start + 6.dp, end = caption.end, top = 4.dp)
         } else {
-            Modifier.fillMaxWidth().height(44.dp).background(tabStripBackground()).padding(start = 6.dp, top = 6.dp)
+            Modifier.fillMaxWidth().height(44.dp).areaBackground(ThemeArea.TABS).padding(start = 6.dp, top = 6.dp)
         },
     ) {
         // In the window's title bar only + shows; All tabs is a swipe down on the address bar.
@@ -283,9 +284,11 @@ fun MenuRow(icon: ImageVector, text: String, enabled: Boolean = true, onClick: (
 @Composable
 fun TabFace(tab: BrowserTab, active: Boolean, onClose: (() -> Unit)?, floating: Boolean = false) {
     val cs = MaterialTheme.colorScheme
-    val text = if (active) cs.onSurface else cs.onSurfaceVariant
+    // The open tab joins the address bar under it, so it takes that bar's colours.
+    val base = LocalBaseTheme.current
+    val text = if (active || floating) base.inkOf(ThemeArea.ADDRESS) else cs.onSurfaceVariant
     val home = tab.showHome || tab.url.isEmpty()
-    val bg = if (active || floating) App.colors.bar else Color.Transparent
+    val bg = if (active || floating) base.backOf(ThemeArea.ADDRESS) else Color.Transparent
     val divider = cs.outlineVariant.copy(alpha = 0.4f)
     Row(
         Modifier

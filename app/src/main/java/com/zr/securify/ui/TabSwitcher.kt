@@ -182,7 +182,7 @@ fun OverlayScope.TabSwitcher(paneId: String) {
     var menuOpen by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
 
-    Box(Modifier.fillMaxSize().background(App.colors.surface)) {
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.windowInsetsPadding(WindowInsets.statusBars).fillMaxWidth().height(56.dp),
@@ -634,7 +634,7 @@ private fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Stri
     Surface(
         Modifier.fillMaxSize(),
         shape = shape,
-        color = App.colors.bar,
+        color = App.colors.card,
         shadowElevation = if (lifted) 12.dp else if (here) 6.dp else 1.dp,
         border = androidx.compose.foundation.BorderStroke(if (here) 2.5.dp else 1.5.dp, outline),
     ) {

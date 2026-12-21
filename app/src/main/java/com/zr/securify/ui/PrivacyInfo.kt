@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -110,28 +112,34 @@ private val protections = listOf(
 @Composable
 fun PrivacyInfoPage(onBack: (() -> Unit)?) {
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("How secur-ify protects you", onBack)
+        ScreenTopBar("Privacy guide", onBack)
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(protections) { p ->
+                // Closed, it's just a name. Tapping opens what it does and where it stops.
+                var open by androidx.compose.runtime.saveable.rememberSaveable(p.title) { androidx.compose.runtime.mutableStateOf(false) }
                 Surface(
+                    onClick = { open = !open }, modifier =
                     Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(26.dp),
+                    color = App.colors.pill,
                 ) {
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(p.icon, null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(10.dp))
+                            SettingIcon(p.icon, open)
+                            Spacer(Modifier.width(14.dp))
                             Text(p.title, style = MaterialTheme.typography.titleMedium)
                         }
-                        Spacer(Modifier.height(10.dp))
-                        InfoLine(Icons.Outlined.CheckCircleOutline, App.colors.secondary, p.does)
-                        Spacer(Modifier.height(8.dp))
-                        InfoLine(Icons.Outlined.Info, Color(0xFFFF9800), p.limits)
+                        androidx.compose.animation.AnimatedVisibility(open) {
+                            Column(Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)) {
+                                InfoLine(Icons.Outlined.CheckCircleOutline, App.colors.secondary, p.does)
+                                Spacer(Modifier.height(8.dp))
+                                InfoLine(Icons.Outlined.Info, Color(0xFFFF9800), p.limits)
+                            }
+                        }
                     }
                 }
             }

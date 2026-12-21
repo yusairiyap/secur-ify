@@ -3,7 +3,9 @@ package com.zr.securify.data
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.zr.securify.core.Accent
 import com.zr.securify.core.Accents
 import com.zr.securify.core.DnsProviders
 import com.zr.securify.core.SavedPrefs
@@ -142,6 +144,39 @@ class Settings(private val sp: SavedPrefs) {
     /** The bookmark bar under the address bar: "always", "tablet" or "off". */
     var bookmarkBar by mutableStateOf<String>("tablet")
     var locationName by mutableStateOf<String>("London")
+    /** Each part of the app's own colour or picture. */
+    var areaStyles by mutableStateOf<Map<ThemeArea, AreaStyle>>(emptyMap())
+    /** A mixed accent pair as ARGB numbers, used instead of [accent] while set. */
+    var accentOwn by mutableStateOf<Pair<Int, Int>?>(null)
+    /** Themes the person saved. */
+    var savedLooks by mutableStateOf<List<ThemeLook>>(emptyList())
+    /** On tablets, panels open as a pane on the right instead of a sheet from the bottom. */
+    var sidePanels by mutableStateOf<Boolean>(true)
+    /** The right pane's width in dp, as last dragged. */
+    var sidePanelWidth by mutableStateOf<Int>(SIDE_PANEL_WIDTH)
+    /** How sharp picture and video previews are: "light", "balanced" or "sharp". */
+    var thumbQuality by mutableStateOf<String>("balanced")
+    /** The setup guide has been seen (or skipped). */
+    var onboarded by mutableStateOf<Boolean>(false)
+
+    /** The accent in use: the mixed one, or the picked one. */
+    val accentColors: Accent
+        get() = accentOwn?.let { Accent("Yours", Color(it.first), Color(it.second)) } ?: Accents.of(accent)
+
+    /** Everything about how the app looks right now, as a theme. */
+    fun currentLook(id: String = "", name: String = "") =
+        ThemeLook(id, name, themeMode, if (accentOwn == null) accent else 0, accentOwn?.first, accentOwn?.second, areaStyles)
+
+    fun applyLook(l: ThemeLook) = update {
+        themeMode = l.mode
+        accent = l.accent
+        accentOwn = l.primary?.let { it to (l.secondary ?: it) }
+        areaStyles = l.areas
+    }
+
+    fun setArea(area: ThemeArea, style: AreaStyle?) = update {
+        areaStyles = if (style == null || style.plain) areaStyles - area else areaStyles + (area to style)
+    }
 
     val searchTemplate: String
         get() = SearchEngines.all[searchEngine]?.second ?: SearchEngines.all.getValue("duckduckgo").second
@@ -153,7 +188,7 @@ class Settings(private val sp: SavedPrefs) {
         get() = mapOf(
             "javaScript" to javaScript,
             "pullToRefresh" to pullToRefresh,
-            "accentColor" to Accents.of(accent).primary.toArgb(),
+            "accentColor" to accentColors.primary.toArgb(),
             "fingerprintAllTabs" to fingerprintAllTabs,
             "blockWebRtcSecure" to blockWebRtcSecure,
             "spoofLocationSecure" to spoofLocationSecure,
@@ -330,6 +365,14 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("floatingHoldMenu")?.let { floatingHoldMenu = it }
         sp.getString("bookmarkBar")?.takeIf { it in setOf("always", "tablet", "off") }?.let { bookmarkBar = it }
         themeMode = themeMode.coerceIn(0, 2)
+        sp.getString("areaStyles")?.let { raw -> runCatching { areaStyles = ThemeLook.decodeAreas(JSONObject(raw)) } }
+        sp.getStringList("accentOwn")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.let { accentOwn = it[0] to it[1] }
+        sp.getString("savedLooks")?.let { savedLooks = ThemeLook.decodeList(it) }
+        sp.getBool("sidePanels")?.let { sidePanels = it }
+        sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
+        sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
+        // The guide is for new people: anyone with saved settings already knows their way around.
+        onboarded = sp.getBool("onboarded") ?: sp.contains("themeMode")
     }
 
     /** Changes settings and saves them: `settings.update { javaScript = false }`. */
@@ -437,9 +480,21 @@ class Settings(private val sp: SavedPrefs) {
             putDouble("homeBgY", homeBgY)
             putBool("floatingHoldMenu", floatingHoldMenu)
             putString("bookmarkBar", bookmarkBar)
+            putString("areaStyles", ThemeLook.encodeAreas(areaStyles).toString())
+            accentOwn.let { if (it == null) remove("accentOwn") else putStringList("accentOwn", listOf("${it.first}", "${it.second}")) }
+            putString("savedLooks", ThemeLook.encodeList(savedLooks))
+            putBool("sidePanels", sidePanels)
+            putInt("sidePanelWidth", sidePanelWidth)
+            putString("thumbQuality", thumbQuality)
+            putBool("onboarded", onboarded)
         }
     }
 }
+
+/** The right pane's width before anyone drags it, in dp. */
+const val SIDE_PANEL_WIDTH = 440
+
+val THUMB_QUALITIES = listOf("light", "balanced", "sharp")
 
 /** Cities you can pretend to be in when a secure tab's site asks for your location. */
 object Places {

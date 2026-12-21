@@ -64,16 +64,16 @@ import com.zr.securify.core.App
 private class Offer(val icon: ImageVector, val color: Color, val title: String, val line: String)
 
 private val offers = listOf(
-    Offer(Icons.Rounded.Shield, Color(0xFF19C2A0), "Secure tabs", "Each one starts clean and forgets everything when you reset it"),
-    Offer(Icons.Rounded.Hub, Color(0xFF9C5BFF), "Tor built in", "Hide where you are, with fresh circuits whenever you want"),
-    Offer(Icons.Rounded.Block, Color(0xFFE5533D), "Tracker blocking", "Ads and trackers are stopped before they load"),
-    Offer(Icons.Outlined.Fingerprint, Color(0xFFE0457B), "Fingerprint shield", "Sites see a believable, changing device instead of yours"),
-    Offer(Icons.Rounded.Dns, Color(0xFF2F9BD6), "Encrypted DNS", "The sites you look up stay between you and the resolver"),
-    Offer(Icons.Rounded.LocationOff, Color(0xFFF2A33A), "Location you choose", "Secure tabs share a place you pick, never your own"),
-    Offer(Icons.Rounded.VerticalSplit, Color(0xFF3D7BFF), "Split panes", "Up to four pages side by side on a tablet or a big phone"),
-    Offer(Icons.Rounded.Download, Color(0xFF5B8C5A), "Fast downloads", "Several connections at once, with pause and resume"),
-    Offer(Icons.Rounded.Dashboard, Color(0xFF7A5CFF), "Your own home", "Widgets, shortcuts and a background photo, laid out your way"),
-    Offer(Icons.Rounded.Restore, Color(0xFF7A8499), "Nothing left behind", "No history from secure tabs, and normal history is yours to clear"),
+    Offer(Icons.Rounded.Shield, Color(0xFF19C2A0), "Secure tabs", "Forget everything on reset"),
+    Offer(Icons.Rounded.Hub, Color(0xFF9C5BFF), "Tor built in", "Hides where you are"),
+    Offer(Icons.Rounded.Block, Color(0xFFE5533D), "Tracker blocking", "Stopped before they load"),
+    Offer(Icons.Outlined.Fingerprint, Color(0xFFE0457B), "Fingerprint shield", "Harder to recognise"),
+    Offer(Icons.Rounded.Dns, Color(0xFF2F9BD6), "Encrypted DNS", "Private site look-ups"),
+    Offer(Icons.Rounded.LocationOff, Color(0xFFF2A33A), "Location you choose", "A place you pick, not yours"),
+    Offer(Icons.Rounded.VerticalSplit, Color(0xFF3D7BFF), "Split panes", "Up to four pages at once"),
+    Offer(Icons.Rounded.Download, Color(0xFF5B8C5A), "Fast downloads", "Pause and resume any time"),
+    Offer(Icons.Rounded.Dashboard, Color(0xFF7A5CFF), "Your own home", "Widgets, shortcuts, photos"),
+    Offer(Icons.Rounded.Restore, Color(0xFF7A8499), "Nothing left behind", "No history from secure tabs"),
 )
 
 /** What secur-ify is and what it does for you, with a link to the full privacy guide. */
@@ -110,20 +110,20 @@ fun AboutPage(onBack: (() -> Unit)?) {
         }
         items(offers) { o -> OfferCard(o) }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Surface(shape = RoundedCornerShape(24.dp), color = cs.surfaceContainerHigh) {
+            Surface(shape = RoundedCornerShape(24.dp), color = App.colors.pill) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Outlined.Policy, null, Modifier.size(36.dp), tint = cs.primary)
                     Spacer(Modifier.height(8.dp))
                     Text("Honest about the limits", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "No browser makes you invisible. The guide explains what each protection does and what it can't do.",
+                        "What each protection does, and what it can't",
                         style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(12.dp))
                     Button({
                         app.ui.launch {
-                            app.ui.screen<Unit> { Box(Modifier.fillMaxSize().background(App.colors.surface)) { PrivacyInfoPage { close() } } }
+                            app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { PrivacyInfoPage { close() } }
                         }
                     }) { Text("Read the privacy guide") }
                 }
@@ -212,7 +212,7 @@ private fun Stat(modifier: Modifier, value: String, label: String, color: Color)
 
 @Composable
 private fun OfferCard(o: Offer) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(shape = RoundedCornerShape(20.dp), color = App.colors.pill) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
@@ -224,7 +224,7 @@ private fun OfferCard(o: Offer) {
                 Text(o.title, style = MaterialTheme.typography.titleSmall)
                 Text(
                     o.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    minLines = 2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }

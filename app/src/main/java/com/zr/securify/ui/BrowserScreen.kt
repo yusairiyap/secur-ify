@@ -1,5 +1,10 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.graphics.luminance
+import com.zr.securify.core.inkOf
+import com.zr.securify.core.backOf
+import com.zr.securify.core.LocalBaseTheme
+import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.rounded.Check
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
@@ -72,6 +77,10 @@ fun BrowserScreen() {
         if (!model.multiPane && model.paneFull) model.setPaneFull(false)
     }
     TorWatcher()
+    // New here: the setup guide comes first, unless a link opened the app. Then it waits for the next start.
+    LaunchedEffect(Unit) {
+        if (!app.settings.onboarded && app.activity.intent?.action != android.content.Intent.ACTION_VIEW) app.openSetupGuide()
+    }
     // Closing the only tab closes the app, with a fresh tab ready for next time.
     LaunchedEffect(Unit) { model.onBackgroundTab = { app.flights.launch(it) } }
     LaunchedEffect(Unit) { model.onLastTabClosed = { if (app.settings.lastTabCloses) app.activity.finish() } }
@@ -114,27 +123,33 @@ fun BrowserScreen() {
     val strip = anyTabStrip()
     val captionTabs = captionTabsShown()
     // In a desktop window the tabs sit in the title bar, next to the window's own buttons.
-    val dark = App.colors.isDark
+    // The phone's own icons follow whatever is behind them: a full screen on top, or the bars.
+    val base = LocalBaseTheme.current
+    val screen = ui.overlays.lastOrNull { it.kind == OverlayKind.SCREEN && !it.closing }
+    fun darkBehind(area: ThemeArea?) =
+        if (area == null) base.colors.isDark else base.inkOf(area).luminance() > base.backOf(area).luminance()
+    val darkTop = if (screen != null) darkBehind(screen.area) else darkBehind(if (strip) ThemeArea.TABS else ThemeArea.ADDRESS)
+    val darkBottom = if (screen != null) darkBehind(screen.area) else darkBehind(ThemeArea.BOTTOM)
     LaunchedEffect(app.settings.captionTabs) {
         if (android.os.Build.VERSION.SDK_INT >= 35) {
             val t = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
             app.activity.window.insetsController?.setSystemBarsAppearance(if (app.settings.captionTabs) t else 0, t)
         }
     }
-    LaunchedEffect(dark) {
+    LaunchedEffect(darkTop, darkBottom) {
         // Status and navigation bar icons follow the app's own theme, not the phone's,
         // so they stay readable when the app is light and the phone is dark.
         androidx.core.view.WindowCompat.getInsetsController(app.activity.window, app.activity.window.decorView).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
+            isAppearanceLightStatusBars = !darkTop
+            isAppearanceLightNavigationBars = !darkBottom
         }
         if (android.os.Build.VERSION.SDK_INT >= 35) {
             val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS
-            app.activity.window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+            app.activity.window.insetsController?.setSystemBarsAppearance(if (darkTop) 0 else light, light)
         }
     }
-    Box(Modifier.fillMaxSize().background(if (strip) tabStripBackground() else App.colors.bar)) {
-    if (captionTabs) TabStrip(model.focusedPane, captionArea())
+    Box(Modifier.fillMaxSize().background(base.backOf(if (strip) ThemeArea.TABS else ThemeArea.ADDRESS))) {
+    if (captionTabs) ThemedArea(ThemeArea.TABS) { TabStrip(model.focusedPane, captionArea()) }
     Box(
         Modifier
             .fillMaxSize()
@@ -164,7 +179,7 @@ fun BrowserScreen() {
                         androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                         label = "barScroll",
                     )
-                    Box(Modifier.slideAway({ gone }, fromTop = false).graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { BottomToolbar() }
+                    Box(Modifier.slideAway({ gone }, fromTop = false).graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { ThemedArea(ThemeArea.BOTTOM) { BottomToolbar() } }
                 }
                 if (!model.immersive) NavigationBarSpace()
             }
@@ -179,7 +194,7 @@ fun BrowserScreen() {
 /** Keeps the page clear of the gesture or button bar at the bottom. */
 @Composable
 private fun NavigationBarSpace() {
-    Box(Modifier.fillMaxWidth().background(App.colors.bar).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))
+    Box(Modifier.fillMaxWidth().areaBackground(ThemeArea.BOTTOM, picture = false).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))
 }
 
 /**

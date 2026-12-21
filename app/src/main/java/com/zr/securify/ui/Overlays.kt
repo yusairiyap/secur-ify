@@ -1,6 +1,39 @@
 package com.zr.securify.ui
 
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.zr.securify.core.isTablet
+import com.zr.securify.data.SIDE_PANEL_WIDTH
+import com.zr.securify.data.ThemeArea
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -60,6 +93,8 @@ class Overlay internal constructor(
     val content: @Composable OverlayScope.() -> Unit,
     /** Where a floating menu opens from, in window pixels. */
     val anchor: androidx.compose.ui.geometry.Offset = androidx.compose.ui.geometry.Offset.Unspecified,
+    /** Whose colours and background it takes. */
+    val area: ThemeArea? = null,
 ) {
     internal val result = CompletableDeferred<Any?>()
     internal var value: Any? = null
@@ -89,19 +124,22 @@ class Ui(val scope: CoroutineScope) {
         enter: Enter = Enter.SIDE,
         skipPartial: Boolean = true,
         transparent: Boolean = false,
+        area: ThemeArea? = null,
         content: @Composable OverlayScope.() -> Unit,
     ): T? {
-        val o = Overlay(kind, enter, skipPartial, transparent, content)
+        val o = Overlay(kind, enter, skipPartial, transparent, content, area = area)
         overlays.add(o)
         @Suppress("UNCHECKED_CAST")
         return o.result.await() as T?
     }
 
-    suspend fun <T> screen(enter: Enter = Enter.SIDE, transparent: Boolean = false, content: @Composable OverlayScope.() -> Unit): T? =
-        open(OverlayKind.SCREEN, enter, transparent = transparent, content = content)
+    suspend fun <T> screen(
+        enter: Enter = Enter.SIDE, transparent: Boolean = false, area: ThemeArea? = null, content: @Composable OverlayScope.() -> Unit,
+    ): T? = open(OverlayKind.SCREEN, enter, transparent = transparent, area = area, content = content)
 
-    suspend fun <T> sheet(skipPartial: Boolean = true, content: @Composable OverlayScope.() -> Unit): T? =
-        open(OverlayKind.SHEET, skipPartial = skipPartial, content = content)
+    /** A panel: a sheet from the bottom, or a pane on the right on tablets. */
+    suspend fun <T> sheet(skipPartial: Boolean = true, area: ThemeArea = ThemeArea.MENU, content: @Composable OverlayScope.() -> Unit): T? =
+        open(OverlayKind.SHEET, skipPartial = skipPartial, area = area, content = content)
 
     suspend fun <T> dialog(content: @Composable OverlayScope.() -> Unit): T? =
         open(OverlayKind.DIALOG, content = content)
@@ -153,12 +191,13 @@ class Ui(val scope: CoroutineScope) {
         download: String? = null,
         long: Boolean = false,
         tone: NoticeTone = NoticeTone.NORMAL,
+        detail: String? = null,
     ) {
         if (text.isBlank()) return
         noticeJob?.cancel()
-        val same = notice?.takeIf { download != null && it.download == download && it.text == text }
+        val same = notice?.takeIf { download != null && it.download == download && it.text == text && it.tone == tone }
         // The same download message again just stays up longer, so it doesn't flicker.
-        val n = same ?: Notice(text, icon, actions, download, tone)
+        val n = same ?: Notice(text, icon, actions, download, tone, detail)
         notice = n
         noticeJob = scope.launch {
             delay(if (long || actions.isNotEmpty() || download != null) 5000 else 2800)
@@ -193,6 +232,8 @@ class Notice(
     val actions: List<Pair<String, () -> Unit>>,
     val download: String?,
     val tone: NoticeTone,
+    /** A short second line, like a file's size. */
+    val detail: String? = null,
 ) {
     val key = System.nanoTime()
 }
@@ -206,14 +247,21 @@ fun OverlayHost(ui: Ui) {
         key(o) {
             val scope = remember(o) { OverlayScope(ui, o) }
             when (o.kind) {
-                OverlayKind.SCREEN -> ScreenOverlay(ui, o, scope)
-                OverlayKind.SHEET -> SheetOverlay(ui, o, scope)
-                OverlayKind.POPUP -> PopupOverlay(ui, o, scope)
+                OverlayKind.SCREEN -> if (o.area == null) ScreenOverlay(ui, o, scope) else ThemedArea(o.area) { ScreenOverlay(ui, o, scope) }
+                OverlayKind.SHEET -> {
+                    // Decided once as it opens, so turning a tablet or changing the setting never swaps an open panel.
+                    val side = sidePanelsOn()
+                    val aside = remember(o) { side }
+                    ThemedArea(o.area ?: ThemeArea.MENU) { if (aside) SidePanelOverlay(ui, o, scope) else SheetOverlay(ui, o, scope) }
+                }
+                OverlayKind.POPUP -> ThemedArea(ThemeArea.MENU, solid = true) { PopupOverlay(ui, o, scope) }
                 OverlayKind.DIALOG -> Dialog(
                     onDismissRequest = { scope.close(null) },
                     properties = DialogProperties(usePlatformDefaultWidth = false),
                 ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { o.content(scope) }
+                    ThemedArea(ThemeArea.MENU, solid = true) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PopCard { o.content(scope) } }
+                    }
                 }
             }
         }
@@ -266,7 +314,7 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                     shape = androidx.compose.foundation.shape.RoundedCornerShape((28 * back).coerceAtLeast(0f).let { androidx.compose.ui.unit.Dp(it) })
                     clip = back > 0f
                 }
-                .then(if (o.transparent) Modifier else Modifier.background(App.colors.surface)),
+                .then(if (o.transparent) Modifier else if (o.area != null) Modifier.areaBackground(o.area) else Modifier.background(App.colors.surface)),
         ) { o.content(scope) }
     }
 }
@@ -280,16 +328,163 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             ui.remove(o)
         }
     }
+    val area = o.area ?: ThemeArea.MENU
+    val dark = App.colors.isDark
     ModalBottomSheet(
         onDismissRequest = { o.closing = true; ui.remove(o) },
         sheetState = state,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = App.colors.sheet,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        // The handle is drawn below, over the panel's own background.
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) },
         // Back is handled inside the sheet, so something open in it (like a zip file in
         // Downloads) can go back to the sheet first; back on the sheet itself closes it.
         properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
+        // The sheet is its own window, so its navigation buttons need telling what's behind them.
+        val view = androidx.compose.ui.platform.LocalView.current
+        LaunchedEffect(dark) {
+            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightNavigationBars = !dark
+            }
+        }
         androidx.activity.compose.BackHandler(enabled = !o.closing) { scope.close(null) }
-        o.content(scope)
+        Box {
+            Box(Modifier.matchParentSize().areaBackground(area))
+            Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+                Box(
+                    Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp, bottom = 14.dp).size(36.dp, 5.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape),
+                )
+                o.content(scope)
+            }
+        }
+    }
+}
+
+/** Dialogs grow in with a small spring instead of just appearing. */
+@Composable
+private fun PopCard(content: @Composable () -> Unit) {
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 520f)) }
+    Box(
+        Modifier.graphicsLayer {
+            val v = shown.value
+            alpha = (v * 1.6f).coerceIn(0f, 1f)
+            scaleX = 0.88f + 0.12f * v
+            scaleY = 0.88f + 0.12f * v
+        },
+    ) { content() }
+}
+
+/** Whether panels open as a pane on the right: on tablets, unless it's turned off. */
+@Composable
+fun sidePanelsOn(): Boolean = LocalApp.current.settings.sidePanels && isTablet()
+
+private val SideMin = 320.dp
+
+/**
+ * A panel as a rounded pane that slides in on the right. Drag its left edge to make it
+ * wider or narrower, and swipe it right, go back or tap beside it to put it away.
+ */
+@Composable
+private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
+    val settings = LocalApp.current.settings
+    val density = LocalDensity.current
+    val run = rememberCoroutineScope()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val shown = remember(o) { Animatable(0f) }
+    val pull = remember(o) { Animatable(0f) }
+    LaunchedEffect(o.closing) {
+        if (o.closing) {
+            shown.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+            ui.remove(o)
+        } else shown.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 360f))
+    }
+    PredictiveBackHandler(enabled = !o.closing && ui.overlays.lastOrNull() === o) { progress ->
+        try {
+            progress.collect { e -> pull.snapTo(with(density) { 72.dp.toPx() } * e.progress) }
+            scope.close(null)
+        } catch (c: CancellationException) {
+            run.launch { pull.animateTo(0f) }
+            throw c
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val most = (maxWidth * 0.7f).coerceAtLeast(SideMin)
+        var width by remember { mutableStateOf(settings.sidePanelWidth.dp) }
+        val wide = width.coerceIn(SideMin, most)
+        var sizing by remember { mutableStateOf(false) }
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) }
+                .background(Color.Black.copy(alpha = 0.26f))
+                .pointerInput(o) { detectTapGestures { scope.close(null) } },
+        )
+        Row(
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(vertical = 8.dp)
+                .width(wide + 28.dp)
+                .graphicsLayer { translationX = (1f - shown.value).coerceAtLeast(0f) * (size.width + 24.dp.toPx()) + pull.value }
+                .pointerInput(o) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (pull.value > size.width * 0.22f) scope.close(null)
+                            else run.launch { pull.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 500f)) }
+                        },
+                        onDragCancel = { run.launch { pull.animateTo(0f) } },
+                    ) { change, dx ->
+                        change.consume()
+                        run.launch { pull.snapTo((pull.value + dx).coerceAtLeast(0f)) }
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val grip by animateDpAsState(if (sizing) 72.dp else 44.dp, spring(dampingRatio = 0.6f, stiffness = 500f), label = "grip")
+            Box(
+                Modifier.width(20.dp).fillMaxHeight()
+                    .pointerInput(most) {
+                        detectTapGestures(onDoubleTap = {
+                            width = SIDE_PANEL_WIDTH.dp
+                            settings.update { sidePanelWidth = SIDE_PANEL_WIDTH }
+                        })
+                    }
+                    .pointerInput(most) {
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                sizing = true
+                                width = width.coerceIn(SideMin, most)
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            },
+                            onDragEnd = { sizing = false; settings.update { sidePanelWidth = width.value.toInt() } },
+                            onDragCancel = { sizing = false },
+                        ) { change, dx ->
+                            change.consume()
+                            width = (width - dx.toDp()).coerceIn(SideMin, most)
+                        }
+                    }
+                    .semantics { contentDescription = "Drag to resize the panel" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(5.dp, grip.coerceAtLeast(0.dp)).background(Color.White.copy(alpha = if (sizing) 1f else 0.85f), CircleShape))
+            }
+            Surface(
+                Modifier.weight(1f).fillMaxHeight(),
+                shape = RoundedCornerShape(30.dp),
+                color = App.colors.sheet,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 16.dp,
+            ) {
+                Box(Modifier.fillMaxSize().areaBackground(o.area ?: ThemeArea.MENU)) {
+                    Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
+                        CompositionLocalProvider(LocalSidePanel provides true) { o.content(scope) }
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+        }
     }
 }

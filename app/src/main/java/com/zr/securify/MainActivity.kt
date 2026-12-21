@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
         h.linkDrag = ::linkDrag
 
         setContent {
-            SecurifyTheme(settings.themeMode, settings.accent) {
+            SecurifyTheme(settings) {
                 CompositionLocalProvider(LocalApp provides state, LocalUi provides ui) {
                     BrowserScreen()
                 }

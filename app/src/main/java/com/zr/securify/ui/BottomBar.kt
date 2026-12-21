@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import com.zr.securify.data.ThemeArea
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.setValue
@@ -74,7 +75,7 @@ fun BottomToolbar() {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(App.colors.bar)
+            .areaBackground(ThemeArea.BOTTOM)
             .flings(
                 onHorizontal = if (app.settings.swipeTabs) { v -> app.swipeTabs(paneId, v, haptics) } else null,
                 onVertical = { v -> if (v < -350) app.openTabs(paneId, fromBottom = true) },

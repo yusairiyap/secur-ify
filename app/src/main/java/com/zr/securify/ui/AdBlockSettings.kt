@@ -51,13 +51,13 @@ private fun AppState.changeAdConfig(change: (AdLists.Config) -> AdLists.Config) 
     adTick.intValue++
     ui.launch {
         val needsDownload = withContext(Dispatchers.IO) { AdFilter.missing(ctx) }
-        if (needsDownload) ui.toast("Downloading filter lists…")
+        if (needsDownload) ui.toast("Getting filter lists")
         val n = withContext(Dispatchers.IO) {
             runCatching { if (needsDownload) AdFilter.update(ctx, onlyMissing = true) else { AdFilter.load(ctx); AdFilter.ruleCount } }.getOrNull()
         }
         adTick.intValue++
-        if (n == null) ui.toast("Couldn't download every list. The others are in use")
-        else if (needsDownload) ui.toast("Ad blocking now uses %,d rules. Reload a page to see it".format(n))
+        if (n == null) ui.toast("Some lists couldn't be downloaded")
+        else if (needsDownload) ui.toast("%,d rules ready".format(n))
     }
 }
 
@@ -67,12 +67,11 @@ fun AdBlockRows() {
     val app = LocalApp.current
     @Suppress("UNUSED_VARIABLE") val tick = adTick.intValue
     val config = AdLists.read(app.activity)
-    SettingRow(Icons.Rounded.Shield, "How hard to block", when (config.level) {
-        AdLists.AGGRESSIVE -> "Aggressive: also AdGuard, mobile ad, cookie notice and annoyance lists. Blocks more, may break a page now and then"
-        AdLists.CUSTOM -> "Custom: the lists you picked"
-        else -> "Standard: the lists Brave and uBlock Origin use out of the box"
-    }, below = {
-        Spacer(Modifier.height(8.dp))
+    SettingRow(
+        Icons.Rounded.Shield, "Strength", on = config.level == AdLists.AGGRESSIVE,
+        help = "Standard uses the lists Brave and uBlock Origin start with. Aggressive adds more, cookie notices too, and may break a page now and then",
+        below = {
+        Spacer(Modifier.height(10.dp))
         val options = listOf(AdLists.STANDARD to "Standard", AdLists.AGGRESSIVE to "Aggressive") +
             (if (config.level == AdLists.CUSTOM) listOf(AdLists.CUSTOM to "Custom") else emptyList())
         Segments(options, config.level) { level ->
@@ -82,20 +81,20 @@ fun AdBlockRows() {
     })
     val on = config.lists().size
     SettingRow(
-        Icons.Outlined.FilterList, "Filter lists", "$on in use. Pick lists one by one, or add one by its address",
+        Icons.Outlined.FilterList, "Filter lists", value = "$on",
         onTap = { app.ui.launch { app.ui.sheet<Unit> { FilterListSheet() } } },
     )
     SwitchRow(
-        Icons.Outlined.Visibility, "Hide ad spaces",
+        Icons.Outlined.Visibility, "Hide empty ad spaces",
         "Hides the empty boxes ads leave, and page parts the lists name", config.cosmetic,
     ) { v -> app.changeAdConfig { c -> AdLists.Config(c.level, c.enabled, c.customUrls, c.customRules, v, c.scripts) } }
     SwitchRow(
-        Icons.Rounded.AutoFixHigh, "Fix ad scripts on sites",
+        Icons.Rounded.AutoFixHigh, "Stop video ads and nags",
         "Runs the lists' small fixes that stop video ads, pop-unders and \"turn off your ad blocker\" walls, like uBlock Origin", config.scripts,
     ) { v -> app.changeAdConfig { c -> AdLists.Config(c.level, c.enabled, c.customUrls, c.customRules, c.cosmetic, v) } }
     val rules = config.customRules.lines().count { it.isNotBlank() && !it.trimStart().startsWith("!") }
     SettingRow(
-        Icons.Outlined.Code, "My filters", if (rules == 0) "Write your own rules, in the same form as the lists" else if (rules == 1) "1 rule of your own" else "$rules rules of your own",
+        Icons.Outlined.Code, "My filters", value = if (rules == 0) "None" else "$rules",
         onTap = { app.ui.launch { app.editMyFilters() } },
     )
 }
@@ -112,10 +111,6 @@ private fun OverlayScope.FilterListSheet() {
     }
     Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Text("Filter lists", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Each list is downloaded once and checked again every few days. More lists block more, but use more memory and can slow the first page a little.",
-            Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
         for ((group, lists) in AdLists.ALL.groupBy { it.group }) {
             SettingsGroup(group) {
                 for (l in lists) SwitchRow(null, l.name, l.about, l.id in config.enabled) { v -> toggle(l.id, v) }
@@ -129,11 +124,11 @@ private fun OverlayScope.FilterListSheet() {
                     }, tip = "Remove") { Icon(Icons.Outlined.DeleteOutline, "Remove") }
                 })
             }
-            SheetRow(Icons.Rounded.Add, "Add a list by its address", "Any list in uBlock Origin or AdGuard form, or a hosts file") {
+            SheetRow(Icons.Rounded.Add, "Add a list") {
                 app.ui.launch {
                     val typed = app.ui.prompt("Filter list address", label = "Address", ok = "Add", hint = "https://…/list.txt")?.trim() ?: return@launch
                     if (!typed.startsWith("https://") && !typed.startsWith("http://")) {
-                        app.ui.toast("That doesn't look like a web address")
+                        app.ui.toast("That isn't a web address")
                         return@launch
                     }
                     app.changeAdConfig { c -> AdLists.Config(AdLists.CUSTOM, c.enabled, (c.customUrls + typed).distinct(), c.customRules, c.cosmetic, c.scripts) }
@@ -149,7 +144,7 @@ private suspend fun AppState.editMyFilters() {
     val text = ui.dialog<String> {
         var value by remember { mutableStateOf(current) }
         DialogCard {
-            DialogHeader("My filters", "One rule a line, like ||ads.example.com^ or example.com##.banner")
+            DialogHeader("My filters", "One rule a line")
             Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                 OutlinedTextField(
                     value, { value = it }, Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 360.dp),
@@ -166,5 +161,5 @@ private suspend fun AppState.editMyFilters() {
         }
     } ?: return
     changeAdConfig { c -> AdLists.Config(c.level, c.enabled, c.customUrls, text, c.cosmetic, c.scripts) }
-    ui.toast("Your filters are saved. Reload a page to see them")
+    ui.toast("Filters saved")
 }

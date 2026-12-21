@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import com.zr.securify.data.ThemeArea
 import kotlin.math.roundToInt
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clipToBounds
@@ -132,12 +133,12 @@ fun PaneView(paneId: String) {
             // In split full screen each pane is just its page.
             val bars = !model.paneFull
             Column(Modifier.slideAway({ gone }, fromTop = true)) {
-                if (bars && tabStripShown()) TabStrip(paneId)
-                if (bars) PaneToolbar(paneId, tab)
-                if (bars && bookmarkBarShown() && !app.model.fullscreen) BookmarkBar(paneId, tab)
+                if (bars && tabStripShown()) ThemedArea(ThemeArea.TABS) { TabStrip(paneId) }
+                if (bars) ThemedArea(ThemeArea.ADDRESS) { PaneToolbar(paneId, tab) }
+                if (bars && bookmarkBarShown() && !app.model.fullscreen) ThemedArea(ThemeArea.BOOKBAR) { BookmarkBar(paneId, tab) }
             }
             if (bars) ProgressLine(tab)
-            if (bars && tab.findOpen) FindBar(tab)
+            if (bars && tab.findOpen) ThemedArea(ThemeArea.ADDRESS, solid = true) { FindBar(tab) }
             Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
         // Drop hints for dragged tabs and links are drawn over every pane at once, in DropOverlay.
@@ -349,7 +350,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             .fillMaxWidth()
             .height(56.dp)
             .onGloballyPositioned { app.ui.bars[paneId] = it.boundsInRoot() }
-            .background(App.colors.bar)
+            .areaBackground(ThemeArea.ADDRESS)
             .drawBehind {
                 val w = lineWidth.toPx()
                 drawRect(line, Offset(0f, size.height - w), androidx.compose.ui.geometry.Size(size.width, w))

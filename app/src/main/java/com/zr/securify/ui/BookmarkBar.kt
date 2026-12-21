@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import com.zr.securify.data.ThemeArea
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -140,7 +141,7 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
             .fillMaxWidth()
             .height(40.dp)
             .onGloballyPositioned { barRect = it.boundsInRoot() }
-            .background(App.colors.bar)
+            .areaBackground(ThemeArea.BOOKBAR)
             .zIndex(if (dragId != null) 3f else 0f)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -282,7 +283,7 @@ private fun BarChip(e: BarEntry, highlighted: Boolean, modifier: Modifier) {
     Row(
         modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (highlighted) cs.primary.copy(alpha = 0.18f) else App.colors.bar)
+            .background(if (highlighted) cs.primary.copy(alpha = 0.18f) else Color.Transparent)
             .then(if (highlighted) Modifier.border(1.5.dp, cs.primary, RoundedCornerShape(12.dp)) else Modifier)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .widthIn(max = 200.dp),
