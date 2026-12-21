@@ -104,6 +104,9 @@ class BrowserModel(
     /** Each download's latest state, by id, for the downloads sheet. */
     val downloadUpdates = mutableStateMapOf<String, Map<String, Any?>>()
 
+    /** Downloads still running: received and total bytes (total 0 when unknown), for the toolbar button. */
+    val activeDownloads = mutableStateMapOf<String, Pair<Long, Long>>()
+
     private var paneSeq = 1
     private var tabSeq = 0
     private var rotate: Job? = null
@@ -224,6 +227,8 @@ class BrowserModel(
         val current = tabById(paneTabs[target])
         val tab = BrowserTab(newTabId(), secure ?: current?.secure ?: settings.newTabsSecure)
         tab.openerId = opener
+        // A link opened from a page in desktop view opens in desktop view too.
+        if (opener != null && tabById(opener)?.desktop == true) tab.desktop = true
         // New tabs go at the end of their pane, the way Chrome adds them.
         val at = tabs.indexOfLast { ownerOf(it) == target }
         tabs.add(if (at < 0) tabs.size else at + 1, tab)
@@ -522,6 +527,7 @@ class BrowserModel(
     fun setDesktop(tab: BrowserTab, desktop: Boolean) {
         tab.desktop = desktop
         if (tab.created) native.tab("setDesktop", tab.id, mapOf("desktop" to desktop))
+        saveLayoutSoon()
     }
 
     /**
@@ -811,7 +817,7 @@ class BrowserModel(
     fun saveLayoutNow() {
         val kept = tabs.filter { !it.secure && it.url.startsWith("http") }
         val list = org.json.JSONArray()
-        kept.forEach { t -> list.put(org.json.JSONObject().put("u", t.url).put("t", t.title).put("p", ownerOf(t))) }
+        kept.forEach { t -> list.put(org.json.JSONObject().put("u", t.url).put("t", t.title).put("p", ownerOf(t)).apply { if (t.desktop) put("d", true) }) }
         val show = org.json.JSONObject()
         for ((p, id) in paneTabs) {
             val i = kept.indexOfFirst { it.id == id }
@@ -839,6 +845,7 @@ class BrowserModel(
             val tab = if (made.isEmpty()) first else BrowserTab(newTabId())
             tab.url = url
             tab.title = t.optString("t").ifEmpty { UrlUtil.host(url) }
+            tab.desktop = t.optBoolean("d", false)
             tab.showHome = false
             tab.secure = false
             tab.reopened = true
@@ -923,7 +930,12 @@ class BrowserModel(
             "openUrl" -> (e["url"] as? String)?.let { openUrl(it) }
             "tor" -> applyTor(e)
             else -> {
-                if (type == "download") (e["id"] as? String)?.let { downloadUpdates[it] = e }
+                if (type == "download") (e["id"] as? String)?.let { id ->
+                    downloadUpdates[id] = e
+                    if (e["status"] == "running") {
+                        activeDownloads[id] = ((e["received"] as? Number)?.toLong() ?: 0L) to ((e["total"] as? Number)?.toLong() ?: 0L)
+                    } else activeDownloads.remove(id)
+                }
                 ui.trySend(e + mapOf("type" to type, "tab" to tabId))
             }
         }

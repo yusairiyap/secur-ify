@@ -90,6 +90,9 @@ class TabDrag(private val app: AppState) {
 
     val active get() = tab != null
 
+    /** Held and moved far enough that it's a drag, not a long press, and not along a tab strip. */
+    val moving: Boolean get() = tab != null && travel >= 40f && stripTabs.values.none { it.second.contains(position) }
+
     /** Where a drop would put the tab: a pane, and a side of it for a new pane (no side: show it in that pane). */
     class Spot(val pane: String, val side: SplitSide?)
 

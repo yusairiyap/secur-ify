@@ -51,6 +51,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -130,6 +132,7 @@ fun PaneView(paneId: String) {
         }
         val spot = if (app.drag.active) app.drag.spot?.takeIf { it.pane == paneId } else null
         SideDropHint(spot?.side)
+        DropGuide(paneId, spot)
         if (dropHere) {
             val cs = MaterialTheme.colorScheme
             Box(
@@ -682,6 +685,73 @@ private fun SideDropHint(side: SplitSide?) {
                 onClick = {},
                 label = { Text("New pane on the ${s.label.lowercase()}") },
                 leadingIcon = { Icon(s.icon, null, Modifier.size(18.dp)) },
+            )
+        }
+    }
+}
+
+
+/**
+ * While a tab is dragged over this pane (from a tab strip, the title bar or the
+ * address bar), small markers at each edge show where it can go: a new pane on
+ * that side, or this pane itself. The one under the finger lights up.
+ */
+@Composable
+private fun DropGuide(paneId: String, spot: TabDrag.Spot?) {
+    val app = LocalApp.current
+    val model = app.model
+    val drag = app.drag
+    val r = drag.panes[paneId]
+    val here = drag.moving && r != null && r.contains(drag.position)
+    val shown by animateFloatAsState(if (here) 1f else 0f, tween(180), label = "guide")
+    if (shown <= 0.01f) return
+    val cs = MaterialTheme.colorScheme
+    val own = drag.tab?.let { model.paneTabs[paneId] == it.id } == true
+    BoxWithConstraints(Modifier.fillMaxSize().zIndex(4f).graphicsLayer { alpha = shown }) {
+        if (model.canSplit) for (side in SplitSide.values()) {
+            val on = spot?.side == side
+            val grow by animateFloatAsState(if (on) 1.15f else 1f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "edge")
+            val bg by animateColorAsState(if (on) cs.primary else cs.surfaceContainerHighest.copy(alpha = 0.92f), tween(140), label = "edgeBg")
+            val align = when (side) {
+                SplitSide.LEFT -> Alignment.CenterStart
+                SplitSide.RIGHT -> Alignment.CenterEnd
+                SplitSide.TOP -> Alignment.TopCenter
+                SplitSide.BOTTOM -> Alignment.BottomCenter
+            }
+            // The top marker sits under the bars, where the page starts.
+            val topPad = ((app.ui.bars[paneId]?.bottom ?: r?.top ?: 0f) - (r?.top ?: 0f)).coerceAtLeast(0f)
+            Box(
+                Modifier.align(align)
+                    .padding(top = if (side == SplitSide.TOP) with(androidx.compose.ui.platform.LocalDensity.current) { topPad.toDp() } + 12.dp else 12.dp, bottom = 12.dp, start = 12.dp, end = 12.dp)
+                    .graphicsLayer { scaleX = grow; scaleY = grow }
+                    .shadow(6.dp, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(bg)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(side.icon, null, Modifier.size(18.dp), tint = if (on) cs.onPrimary else cs.primary)
+                    if (maxWidth > 420.dp || on) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(side.label, style = MaterialTheme.typography.labelLarge, color = if (on) cs.onPrimary else cs.onSurface)
+                    }
+                }
+            }
+        }
+        // In the middle: what letting go there does.
+        if (spot?.side == null && own) {
+            AssistChip(
+                onClick = {},
+                modifier = Modifier.align(Alignment.Center),
+                label = {
+                    Text(
+                        when {
+                            model.canSplit -> "Drag to an edge to split"
+                            else -> "Drag onto another pane"
+                        },
+                    )
+                },
+                leadingIcon = { Icon(Icons.Outlined.ViewQuilt, null, Modifier.size(18.dp)) },
             )
         }
     }

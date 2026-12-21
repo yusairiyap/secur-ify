@@ -48,6 +48,12 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -162,47 +168,80 @@ private fun clampDelta(node: SplitNode, i: Int, delta: Float, extent: Float): Fl
 @Composable
 private fun Divider(horizontal: Boolean, size: Dp, onTap: (Offset) -> Unit, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit, onReset: () -> Unit) {
     var active by remember { mutableStateOf(false) }
+    var touching by remember { mutableStateOf(false) }
     val origin = remember { floatArrayOf(0f, 0f) }
     val haptics = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
-    val thin by animateDpAsState(if (active) 6.dp else 4.dp, label = "thin")
-    val long by animateDpAsState(if (active) 56.dp else 36.dp, label = "long")
+    // The handle grows as soon as a finger lands on it, so you can see you've got it.
+    val big = active || touching
+    val bounce = androidx.compose.animation.core.spring<Dp>(dampingRatio = 0.55f, stiffness = 500f)
+    val thin by animateDpAsState(if (big) 7.dp else 4.dp, bounce, label = "thin")
+    val long by animateDpAsState(if (big) 64.dp else 36.dp, bounce, label = "long")
+    val glow by androidx.compose.animation.core.animateFloatAsState(if (big) 1f else 0f, androidx.compose.animation.core.tween(160), label = "glow")
+    val color by androidx.compose.animation.animateColorAsState(if (big) cs.primary else cs.outlineVariant, androidx.compose.animation.core.tween(160), label = "color")
+    // The bar itself stays thin, but it takes touches across a wider strip, over the edges
+    // of the panes beside it, so it's easy to hit.
     Box(
-        (if (horizontal) Modifier.width(size).fillMaxHeight() else Modifier.height(size).fillMaxWidth())
-            .onGloballyPositioned { c -> c.positionInRoot().let { origin[0] = it.x; origin[1] = it.y } }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { at ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onTap(Offset(origin[0], origin[1]) + at)
-                    },
-                    onDoubleTap = { onReset() },
-                )
-            }
-            .pointerInput(horizontal) {
-                detectDragGestures(
-                    onDragStart = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        active = true
-                        onStart()
-                    },
-                    onDragEnd = { active = false; onEnd() },
-                    onDragCancel = { active = false; onEnd() },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        onDrag(if (horizontal) amount.x else amount.y)
-                    },
-                )
-            },
+        (if (horizontal) Modifier.width(size).fillMaxHeight() else Modifier.height(size).fillMaxWidth()).zIndex(1f),
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier
-                .size(if (horizontal) thin else long, if (horizontal) long else thin)
-                .background(if (active) cs.primary else cs.outlineVariant, RoundedCornerShape(4.dp)),
-        )
+            (if (horizontal) Modifier.requiredWidth(TOUCH).fillMaxHeight() else Modifier.requiredHeight(TOUCH).fillMaxWidth())
+                .onGloballyPositioned { c -> c.positionInRoot().let { origin[0] = it.x; origin[1] = it.y } }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        touching = true
+                        do {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                        } while (e.changes.any { it.pressed })
+                        touching = false
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { at ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTap(Offset(origin[0], origin[1]) + at)
+                        },
+                        onDoubleTap = { onReset() },
+                    )
+                }
+                .pointerInput(horizontal) {
+                    detectDragGestures(
+                        onDragStart = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            active = true
+                            onStart()
+                        },
+                        onDragEnd = { active = false; onEnd() },
+                        onDragCancel = { active = false; onEnd() },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            onDrag(if (horizontal) amount.x else amount.y)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            // A soft halo behind the handle while it's held.
+            Box(
+                Modifier
+                    .size(if (horizontal) 22.dp else long + 20.dp, if (horizontal) long + 20.dp else 22.dp)
+                    .graphicsLayer { alpha = glow; scaleX = 0.8f + 0.2f * glow; scaleY = 0.8f + 0.2f * glow }
+                    .background(cs.primary.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+            )
+            Box(
+                Modifier
+                    .size(if (horizontal) thin else long, if (horizontal) long else thin)
+                    .background(color, RoundedCornerShape(4.dp)),
+            )
+        }
     }
 }
+
+/** How wide a strip a divider takes touches across. */
+private val TOUCH = 32.dp
 
 
 /**

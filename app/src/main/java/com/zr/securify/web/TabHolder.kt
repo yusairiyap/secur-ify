@@ -184,6 +184,7 @@ class TabHolder(
             setGeolocationEnabled(true)
         }
         applyUserAgent(wv)
+        applyDesktopView(wv)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
             // Safe Browsing checks URL hashes with Google; secure tabs skip it.
             WebSettingsCompat.setSafeBrowsingEnabled(wv.settings, !shielded)
@@ -367,7 +368,21 @@ class TabHolder(
 
     fun changeDesktop(value: Boolean) {
         desktop = value
-        webView?.let { applyUserAgent(it); it.reload() }
+        webView?.let { applyUserAgent(it); applyDesktopView(it); it.reload() }
+    }
+
+    private var desktopScript: androidx.webkit.ScriptHandler? = null
+
+    /**
+     * Desktop view on every page the tab opens, not just the one it was turned on
+     * for: pages that ask for a phone-width layout get a computer-width one.
+     */
+    private fun applyDesktopView(wv: WebView) {
+        runCatching { desktopScript?.remove() }
+        desktopScript = null
+        if (desktop && Features.documentStart) {
+            desktopScript = runCatching { WebViewCompat.addDocumentStartJavaScript(wv, DESKTOP_SCRIPT, setOf("*")) }.getOrNull()
+        }
     }
 
     fun attached() {
@@ -943,6 +958,26 @@ class TabHolder(
         private val cssPool = java.util.concurrent.Executors.newSingleThreadExecutor()
 
         /** Undoes a page's "no zooming" setting, so you can always pinch to zoom. */
+        /** Turns a phone-width viewport into a computer-width one, for desktop view. */
+        val DESKTOP_SCRIPT = """
+            (function(){
+              var W = 1100;
+              function fix(m){
+                if (!m || !m.getAttribute) return;
+                var n = (m.getAttribute('name') || '').toLowerCase();
+                if (n !== 'viewport' || m.getAttribute('data-sf-desk')) return;
+                m.setAttribute('data-sf-desk', '1');
+                m.setAttribute('content', 'width=' + W);
+              }
+              function scan(){ var ms = document.getElementsByTagName('meta'); for (var i = 0; i < ms.length; i++) fix(ms[i]); }
+              var mo = new MutationObserver(function(rs){
+                for (var i = 0; i < rs.length; i++) { var a = rs[i].addedNodes; for (var j = 0; j < a.length; j++) if (a[j].tagName === 'META') fix(a[j]); }
+              });
+              mo.observe(document, { childList: true, subtree: true });
+              document.addEventListener('DOMContentLoaded', function(){ scan(); setTimeout(function(){ scan(); mo.disconnect(); }, 1500); });
+            })();
+        """.trimIndent()
+
         val FORCE_ZOOM_SCRIPT = """
             (function(){
               function fix() {

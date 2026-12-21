@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -172,6 +173,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
         "home" -> IconButton(onClick = { model.goHome(tab) }, enabled = !tab.showHome) {
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
+        "downloads" -> DownloadsBarButton(fg) { app.openDownloads() }
         else -> {
             val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
             val count = if (id == "pageMedia") tab.mediaCount else 0
@@ -371,6 +373,84 @@ private fun EditRow(def: BarDef, added: Boolean, modifier: Modifier, onToggle: (
         ) {
             if (added) Icon(Icons.Rounded.RemoveCircle, "Remove ${def.label}", tint = cs.error)
             else Icon(Icons.Rounded.AddCircle, "Add ${def.label}", tint = cs.primary)
+        }
+    }
+}
+
+
+/**
+ * The downloads button. While files download, a ring around it fills with
+ * their progress (or spins when the size isn't known), the arrow bobs, and a
+ * count shows how many are going when there's more than one.
+ */
+@Composable
+fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
+    val model = LocalApp.current.model
+    val cs = MaterialTheme.colorScheme
+    val active = model.activeDownloads
+    val count = active.size
+    val known = active.values.filter { it.second > 0 }
+    val progress = if (known.isEmpty()) null else known.sumOf { it.first }.toFloat() / known.sumOf { it.second }.coerceAtLeast(1)
+    val busy = count > 0
+    val ring by androidx.compose.animation.core.animateFloatAsState(
+        if (busy) 1f else 0f, androidx.compose.animation.core.spring(stiffness = 500f), label = "ring",
+    )
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        progress ?: 0f, androidx.compose.animation.core.tween(400), label = "progress",
+    )
+    val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
+    val turn by spin.animateFloat(
+        0f, 360f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "turn",
+    )
+    val bob by spin.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(700, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "bob",
+    )
+    Box {
+        IconButton(onClick = onClick, tip = if (busy) "Downloads, $count going" else "Downloads") {
+            Box(contentAlignment = Alignment.Center) {
+                if (ring > 0.01f) {
+                    val track = cs.primary.copy(alpha = 0.18f * ring)
+                    val tint = cs.primary.copy(alpha = ring)
+                    androidx.compose.foundation.Canvas(Modifier.size(34.dp)) {
+                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawCircle(track, style = stroke)
+                        if (progress != null) drawArc(tint, -90f, 360f * shown, false, style = stroke)
+                        else drawArc(tint, turn - 90f, 90f, false, style = stroke)
+                    }
+                }
+                Icon(
+                    if (busy) Icons.Rounded.Download else DownloadListIcon, "Downloads",
+                    Modifier.size(if (busy) 18.dp else 24.dp).graphicsLayer { translationY = if (busy) (bob - 0.5f) * 3.dp.toPx() else 0f },
+                    tint = if (busy) cs.primary else fg,
+                )
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            count > 1,
+            Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp),
+            enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.5f)) + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+        ) {
+            Box(
+                Modifier.defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp))
+                    .background(cs.primary).padding(horizontal = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.animation.AnimatedContent(count, label = "count") { n ->
+                    Text(
+                        if (n > 99) "99+" else n.toString(),
+                        color = cs.onPrimary, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
