@@ -48,6 +48,8 @@ class Settings(private val sp: SavedPrefs) {
     var barWidgetLook by mutableStateOf<String>("tab")
     /** Hides the tab strips while more than one pane is on screen, for more page. */
     var hideStripInSplit by mutableStateOf<Boolean>(false)
+    /** The bars slide away while you scroll down a page and come back when you scroll up. */
+    var hideBarsOnScroll by mutableStateOf<Boolean>(true)
     /** The All tabs button at the end of the tab strip. */
     var stripTabsButton by mutableStateOf<Boolean>(true)
     /** The home screen on tablets and wide windows, which has more room across. */
@@ -238,6 +240,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("desktopSite")?.let { desktopSite = it }
         sp.getString("barWidgetLook")?.takeIf { it == "tab" || it == "pill" }?.let { barWidgetLook = it }
         sp.getBool("hideStripInSplit")?.let { hideStripInSplit = it }
+        sp.getBool("hideBarsOnScroll")?.let { hideBarsOnScroll = it }
         sp.getBool("stripTabsButton")?.let { stripTabsButton = it }
         sp.getString("homeLayoutWide")?.let { homeLayoutWide = it }
         sp.getBool("siteIcons")?.let { siteIcons = it }
@@ -359,6 +362,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("desktopSite", desktopSite)
             putString("barWidgetLook", barWidgetLook)
             putBool("hideStripInSplit", hideStripInSplit)
+            putBool("hideBarsOnScroll", hideBarsOnScroll)
             putBool("stripTabsButton", stripTabsButton)
             putString("homeLayoutWide", homeLayoutWide)
             putBool("siteIcons", siteIcons)

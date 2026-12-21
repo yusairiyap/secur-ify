@@ -243,12 +243,13 @@ internal suspend fun pickFolder(app: AppState, exclude: String?, current: String
 suspend fun AppState.editBookmark(link: SiteLink) {
     val lib = library
     val appUi = ui
-    data class Result(val title: String, val url: String, val folder: String, val delete: Boolean = false)
+    data class Result(val title: String, val url: String, val folder: String, val delete: Boolean = false, val iconOnly: Boolean = false)
     val r = appUi.dialog<Result> {
         var name by remember { mutableStateOf(link.title) }
         var address by remember { mutableStateOf(link.url) }
         var folder by remember { mutableStateOf(link.folder.takeIf { it.isEmpty() || lib.folder(it) != null } ?: "") }
         var choosing by remember { mutableStateOf(false) }
+        var iconOnly by remember { mutableStateOf(link.iconOnly) }
         val cs = MaterialTheme.colorScheme
         val fixed = address.trim().let { if (it.isEmpty() || it.contains("://")) it else "https://$it" }
         val clash = fixed != link.url && lib.isBookmarked(fixed)
@@ -291,6 +292,18 @@ suspend fun AppState.editBookmark(link: SiteLink) {
             AnimatedVisibility(choosing, enter = expandVertically(spring(stiffness = 700f)) + fadeIn(), exit = shrinkVertically(spring(stiffness = 700f)) + fadeOut()) {
                 Column(Modifier.padding(top = 6.dp)) { FolderTree(folder, { folder = it }, maxHeight = 260.dp) }
             }
+            // On the bookmark bar: its icon alone saves room for more bookmarks.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
+                    .clickable { iconOnly = !iconOnly }.heightIn(min = 52.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Icon only on the bookmark bar", style = MaterialTheme.typography.bodyLarge)
+                    Text("Hides its name there to fit more bookmarks", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(iconOnly, { iconOnly = it })
+            }
             Spacer(Modifier.size(10.dp))
             // On a narrow screen Delete and Home become plain icons, so Save keeps its room.
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
@@ -322,7 +335,7 @@ suspend fun AppState.editBookmark(link: SiteLink) {
                     Spacer(Modifier.weight(1f))
                     TextButton({ close(null) }) { Text("Cancel", maxLines = 1, softWrap = false) }
                     Spacer(Modifier.width(6.dp))
-                    Button({ close(Result(name, fixed, folder)) }, enabled = fixed.isNotEmpty() && !clash) { Text("Save", maxLines = 1, softWrap = false) }
+                    Button({ close(Result(name, fixed, folder, iconOnly = iconOnly)) }, enabled = fixed.isNotEmpty() && !clash) { Text("Save", maxLines = 1, softWrap = false) }
                 }
             }
         }
@@ -336,6 +349,7 @@ suspend fun AppState.editBookmark(link: SiteLink) {
     }
     lib.updateBookmark(link, r.title, r.url)
     lib.bookmarks.firstOrNull { it.url == r.url }?.let { lib.moveBookmark(it, r.folder) }
+    lib.setIconOnly(r.url, r.iconOnly)
     settings.update { lastBookmarkFolder = r.folder }
 }
 

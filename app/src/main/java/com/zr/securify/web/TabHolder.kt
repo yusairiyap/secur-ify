@@ -89,6 +89,13 @@ class TabHolder(
     private var touchX = 0f
     private var touchY = 0f
 
+    /** For hiding the bars while scrolling: a finger on the page, when it last lifted, and the scroll run so far. */
+    private var touching = false
+    private var touchUpAt = 0L
+    private var scrollRun = 0
+    private var barsHidden = false
+    private var barsSentAt = 0L
+
     /** A link held long enough for its menu; moving the finger well away from there drags it. */
     private var heldLink: String? = null
     /** Where the finger is now and where it was when the link's menu opened, in window pixels. */
@@ -281,6 +288,7 @@ class TabHolder(
         wv.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
+                    touching = true
                     heldLink = null
                     v.getLocationInWindow(where)
                     touchX = where[0] + ev.x
@@ -306,9 +314,32 @@ class TabHolder(
                         }
                     }
                 }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> heldLink = null
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    heldLink = null
+                    touching = false
+                    touchUpAt = android.os.SystemClock.uptimeMillis()
+                }
             }
             false
+        }
+        // Scrolling down a page tells the app to slide the bars away, and scrolling up
+        // brings them back. Only scrolls made by a finger (or its fling) count: the page
+        // growing taller when the bars go would otherwise read as a scroll and bounce them.
+        wv.setOnScrollChangeListener { v, _, y, _, oldY ->
+            val now = android.os.SystemClock.uptimeMillis()
+            if (y <= 8) {
+                scrollRun = 0
+                if (barsHidden) sendBars(false, now)
+                return@setOnScrollChangeListener
+            }
+            if (!(touching || now - touchUpAt < 1500) || now - barsSentAt < 300) return@setOnScrollChangeListener
+            val dy = y - oldY
+            if (dy == 0) return@setOnScrollChangeListener
+            if ((dy > 0) != (scrollRun > 0)) scrollRun = 0
+            scrollRun += dy
+            val step = 40 * v.resources.displayMetrics.density
+            if (scrollRun > step && !barsHidden) sendBars(true, now)
+            else if (scrollRun < -step && barsHidden) sendBars(false, now)
         }
         val pageDrop = PageDrop(host, wv)
         wv.setOnDragListener { _, event -> pageDrop.onDrag(event) }
@@ -661,6 +692,13 @@ class TabHolder(
         runCatching { v.startDragAndDrop(clip, empty, LinkDrag(link), View.DRAG_FLAG_GLOBAL) }
     }
 
+    private fun sendBars(hide: Boolean, now: Long) {
+        barsHidden = hide
+        barsSentAt = now
+        scrollRun = 0
+        host.emit(id, "bars", mapOf("hide" to hide))
+    }
+
     private fun onAdMessage(data: String?, reply: androidx.webkit.JavaScriptReplyProxy) {
         data ?: return
         val o = try { org.json.JSONObject(data) } catch (_: Exception) { return }
@@ -829,6 +867,8 @@ class TabHolder(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             lastUrl = url
+            // A new page starts with the bars showing.
+            sendBars(false, 0L)
             blockedOnPage = 0
             pageScrolled = false
             synchronized(media) { media.clear() }

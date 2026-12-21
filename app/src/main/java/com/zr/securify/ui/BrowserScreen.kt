@@ -157,7 +157,14 @@ fun BrowserScreen() {
                         androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                         label = "barAway",
                     )
-                    Box(Modifier.graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { BottomToolbar() }
+                    // Slides down out of the way while the page in focus scrolls down.
+                    val scrolled = barsScrolledAway(model.focusedPane)
+                    val gone by androidx.compose.animation.core.animateFloatAsState(
+                        if (scrolled) 1f else 0f,
+                        androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "barScroll",
+                    )
+                    Box(Modifier.slideAway({ gone }, fromTop = false).graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { BottomToolbar() }
                 }
                 if (!model.immersive) NavigationBarSpace()
             }
@@ -270,6 +277,10 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "drop" -> drop(e)
         // Moving on from a held link drags it, so its menu steps aside.
         "linkDrag" -> ui.closeAll()
+        // The page scrolled down (hide) or up (show): its pane's bars slide away or back.
+        "bars" -> model.paneOfTab(e["tab"] as? String ?: "")?.let { pane ->
+            if (e["hide"] == true && settings.hideBarsOnScroll) barsAway[pane] = true else barsAway.remove(pane)
+        }
         "filePicker" -> runFilePicker(e)
     }
 }

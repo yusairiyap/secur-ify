@@ -1,5 +1,8 @@
 package com.zr.securify.ui
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.flow.first
 
 import androidx.compose.runtime.snapshotFlow
@@ -119,12 +122,20 @@ fun PaneView(paneId: String) {
                 }
             },
     ) {
+        // The bars slide up out of the way while the page scrolls down, and back when it scrolls up.
+        LaunchedEffect(tab.id) { app.barsAway.remove(paneId) }
+        val scrolled = app.barsScrolledAway(paneId)
+        val gone by androidx.compose.animation.core.animateFloatAsState(
+            if (scrolled) 1f else 0f, tween(220, easing = FastOutSlowInEasing), label = "barsAway",
+        )
         Column(Modifier.fillMaxSize()) {
             // In split full screen each pane is just its page.
             val bars = !model.paneFull
-            if (bars && tabStripShown()) TabStrip(paneId)
-            if (bars) PaneToolbar(paneId, tab)
-            if (bars && bookmarkBarShown() && !app.model.fullscreen) BookmarkBar(paneId, tab)
+            Column(Modifier.slideAway({ gone }, fromTop = true)) {
+                if (bars && tabStripShown()) TabStrip(paneId)
+                if (bars) PaneToolbar(paneId, tab)
+                if (bars && bookmarkBarShown() && !app.model.fullscreen) BookmarkBar(paneId, tab)
+            }
             if (bars) ProgressLine(tab)
             if (bars && tab.findOpen) FindBar(tab)
             Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
@@ -632,3 +643,24 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
 }
 
 
+
+
+/** Whether a pane's bars are slid away because its page is scrolling down. */
+fun AppState.barsScrolledAway(paneId: String): Boolean {
+    if (!settings.hideBarsOnScroll || barsAway[paneId] != true || model.fullscreen) return false
+    val tab = model.tabInPane(paneId)
+    return !tab.showHome && !tab.findOpen
+}
+
+/**
+ * Shrinks to nothing as [fraction] goes from 0 to 1, sliding its content out
+ * of view: upward for bars at the top ([fromTop]), downward for bars at the bottom.
+ */
+fun Modifier.slideAway(fraction: () -> Float, fromTop: Boolean): Modifier = this
+    .clipToBounds()
+    .layout { m, c ->
+        val p = m.measure(c.copy(minHeight = 0))
+        val f = fraction().coerceIn(0f, 1f)
+        val h = (p.height * (1f - f)).roundToInt()
+        layout(p.width, h) { p.place(0, if (fromTop) h - p.height else 0) }
+    }

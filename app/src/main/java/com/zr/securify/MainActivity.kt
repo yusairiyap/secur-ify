@@ -230,21 +230,30 @@ class MainActivity : ComponentActivity() {
      * dropped there opens in that pane, or in a new pane on the side it was
      * dropped on. Returns true when the app took the drop.
      */
+    private var dragFrom: androidx.compose.ui.geometry.Offset? = null
+    private var dragArmed = false
+
     private fun linkDrag(event: DragEvent, x: Float, y: Float, inPage: Boolean): Boolean {
         val a = app ?: return false
         val origin = IntArray(2)
         findViewById<View>(android.R.id.content).getLocationInWindow(origin)
         val at = androidx.compose.ui.geometry.Offset(x - origin[0], y - origin[1])
         when (event.action) {
-            DragEvent.ACTION_DRAG_STARTED -> return false
+            DragEvent.ACTION_DRAG_STARTED -> { dragFrom = null; dragArmed = false; return false }
             DragEvent.ACTION_DRAG_ENTERED, DragEvent.ACTION_DRAG_LOCATION -> {
+                // A page starts its own drag of a held link as soon as the finger
+                // moves a little, so nothing shows until the finger is well away.
+                val from = dragFrom ?: at.also { dragFrom = it }
+                if (!dragArmed && (at - from).getDistance() < 72f * resources.displayMetrics.density) return false
+                dragArmed = true
                 val label = (event.localState as? com.zr.securify.web.LinkDrag)?.url
                     ?: event.clipDescription?.label?.toString()?.takeIf { it.isNotBlank() && it != "link" }
                     ?: "Link"
                 if (a.drag.link == null || a.drag.linkText == null) a.drag.hoverLink(at, label) else a.drag.hoverLink(at, null)
             }
-            DragEvent.ACTION_DRAG_ENDED -> a.drag.hoverLink(null, null)
+            DragEvent.ACTION_DRAG_ENDED -> { a.drag.hoverLink(null, null); dragFrom = null; dragArmed = false }
             DragEvent.ACTION_DROP -> {
+                if (!dragArmed) { a.drag.hoverLink(null, null); return false }
                 val text = dragText(event)
                 a.drag.hoverLink(at, null)
                 val took = text != null && a.dropLink(text, inPage)

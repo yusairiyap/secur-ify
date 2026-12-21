@@ -29,6 +29,9 @@ class AppState(
 ) {
     val drag = TabDrag(this)
 
+    /** Panes whose bars have slid away while their page scrolls down. */
+    val barsAway = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+
     /** Pictures of panes that just closed, fading out where they were. */
     val ghosts = androidx.compose.runtime.mutableStateListOf<PaneGhost>()
 

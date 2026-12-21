@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -289,11 +290,14 @@ private fun BarChip(e: BarEntry, highlighted: Boolean, modifier: Modifier) {
     ) {
         if (e.folder != null) Icon(if (highlighted) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = cs.primary)
         else SiteIcon(e.link!!.url, 18.dp, title = e.link.title)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            e.folder?.name ?: e.link!!.title.ifBlank { e.link.url },
-            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
-        )
+        // A bookmark set to icon only shows just its icon here.
+        if (e.link?.iconOnly != true) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                e.folder?.name ?: e.link!!.title.ifBlank { e.link.url },
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
+            )
+        }
     }
 }
 
@@ -309,30 +313,50 @@ private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, 
         val lib = LocalApp.current.library
         var folder by remember { mutableStateOf(id) }
         FloatingCard(width = 300.dp) {
-            val here = lib.folder(folder)
-            if (here == null) {
+            if (lib.folder(folder) == null) {
                 close()
                 return@FloatingCard
             }
-            FloatingHeader(here.name, "${lib.countIn(folder)} bookmarks")
-            if (folder != id) FloatingRow(Icons.AutoMirrored.Rounded.ArrowBack, lib.folder(here.parent)?.name ?: "Back") { folder = here.parent }
-            FloatingDivider()
-            val subs = lib.foldersIn(folder)
-            val marks = lib.bookmarksIn(folder)
-            if (subs.isEmpty() && marks.isEmpty()) {
-                Text("Nothing in here yet", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            for (f in subs) {
-                FloatingRow(Icons.Rounded.Folder, f.name, onLongClick = { close(); showBarMenu(BarEntry(f.id, f, null), tab, paneId, at) }) { folder = f.id }
-            }
-            for (m in marks) {
-                FloatingRow(
-                    null, m.title.ifBlank { m.url }, hint = com.zr.securify.core.UrlUtil.host(m.url),
-                    onLongClick = { close(); showBarMenu(BarEntry(m.url, null, m), tab, paneId, at) },
-                    trailing = { SiteIcon(m.url, 18.dp, title = m.title) },
-                ) {
-                    close()
-                    model.navigate(tab, m.url, fromHome = false)
+            // Going into a folder slides its list in from the right; going back slides from the left,
+            // and the card grows or shrinks to fit.
+            androidx.compose.animation.AnimatedContent(
+                folder,
+                transitionSpec = {
+                    val deeper = lib.pathTo(targetState).size > lib.pathTo(initialState).size
+                    val dir = if (deeper) 1 else -1
+                    (androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240)) { it / 3 * dir } +
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)))
+                        .togetherWith(
+                            androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(240)) { -it / 3 * dir } +
+                                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
+                        )
+                        .using(androidx.compose.animation.SizeTransform(clip = true) { _, _ -> androidx.compose.animation.core.tween(240) })
+                },
+                label = "barFolder",
+            ) { shown ->
+                val here = lib.folder(shown) ?: return@AnimatedContent
+                androidx.compose.foundation.layout.Column {
+                    FloatingHeader(here.name, "${lib.countIn(shown)} bookmarks")
+                    if (shown != id) FloatingRow(Icons.AutoMirrored.Rounded.ArrowBack, lib.folder(here.parent)?.name ?: "Back") { folder = here.parent }
+                    FloatingDivider()
+                    val subs = lib.foldersIn(shown)
+                    val marks = lib.bookmarksIn(shown)
+                    if (subs.isEmpty() && marks.isEmpty()) {
+                        Text("Nothing in here yet", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    for (f in subs) {
+                        FloatingRow(Icons.Rounded.Folder, f.name, onLongClick = { close(); showBarMenu(BarEntry(f.id, f, null), tab, paneId, at) }) { folder = f.id }
+                    }
+                    for (m in marks) {
+                        FloatingRow(
+                            null, m.title.ifBlank { m.url }, hint = com.zr.securify.core.UrlUtil.host(m.url),
+                            onLongClick = { close(); showBarMenu(BarEntry(m.url, null, m), tab, paneId, at) },
+                            trailing = { SiteIcon(m.url, 18.dp, title = m.title) },
+                        ) {
+                            close()
+                            model.navigate(tab, m.url, fromHome = false)
+                        }
+                    }
                 }
             }
         }

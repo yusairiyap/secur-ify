@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material.icons.outlined.DashboardCustomize
@@ -168,6 +170,7 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
     val slides = if (s.homeBgSlidesOn) SlideConfig.parse(s.homeBgSlides).takeIf { it.src.isNotEmpty() } else null
     val photo = if (slides != null) null else s.homeBackground?.takeIf { File(it).exists() }
     val bg = rememberFileImage(photo, screenW)
+    var slideShowing by remember { mutableStateOf<String?>(null) }
     val hasPhoto = photo != null || slides != null
     val onBg = if (hasPhoto) Color.White else MaterialTheme.colorScheme.onSurface
     val m = move
@@ -258,17 +261,24 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
         // Background
         if (slides != null) {
             // A slideshow: each new tab can start on its own picture, and pictures fade into each other.
-            SlideShow(slides, Modifier.fillMaxSize(), seed = if (slides.perTab) tab.id else "home", maxWidth = screenW, fade = 1200)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = s.homeDim.toFloat())))
-        } else if (bg != null) {
-            Image(
-                bg, null,
-                Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = bgScale; scaleY = bgScale
-                    translationX = bgX * size.width; translationY = bgY * size.height
-                },
-                contentScale = ContentScale.Crop,
+            SlideShow(
+                slides, Modifier.fillMaxSize(), seed = if (slides.perTab) tab.id else "home", maxWidth = screenW, fade = 1200,
+                onShow = { slideShowing = it },
             )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = s.homeDim.toFloat())))
+        } else if (photo != null) {
+            // Fades in when it had to load; from memory it's there at once. While it
+            // loads the page stays plain, so the default gradient never flashes first.
+            androidx.compose.animation.Crossfade(bg, Modifier.fillMaxSize(), animationSpec = androidx.compose.animation.core.tween(350), label = "bg") { pic ->
+                if (pic != null) Image(
+                    pic, null,
+                    Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = bgScale; scaleY = bgScale
+                        translationX = bgX * size.width; translationY = bgY * size.height
+                    },
+                    contentScale = ContentScale.Crop,
+                )
+            }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = s.homeDim.toFloat())))
         } else {
             val dark = App.colors.isDark
@@ -447,6 +457,31 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
                 ) {
                     ShortcutTile(onBg, true, link.title, { ShortcutIcon(link) }, lifted = !landing)
                 }
+            }
+        }
+
+        // With a slideshow background: keep the picture showing now on every new tab, or let it change again.
+        if (slides != null && !editing) {
+            val pinned = slides.pin != null
+            val tint by androidx.compose.animation.animateColorAsState(
+                if (pinned) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.35f), label = "pinBg",
+            )
+            IconButton(
+                onClick = {
+                    val now = SlideConfig.parse(s.homeBgSlides)
+                    val next = if (now.pin != null) now.copy(pin = null) else now.copy(pin = slideShowing)
+                    if (next.pin == null && now.pin == null) return@IconButton
+                    s.update { homeBgSlides = next.toJson() }
+                    app.ui.toast(if (next.pin != null) "New tabs keep this picture" else "New tabs change pictures again")
+                },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(40.dp).clip(CircleShape).background(tint),
+                tip = if (pinned) "Let new tabs change pictures" else "Keep this picture on new tabs",
+            ) {
+                Icon(
+                    if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                    if (pinned) "Let new tabs change pictures" else "Keep this picture on new tabs",
+                    Modifier.size(20.dp), tint = if (pinned) MaterialTheme.colorScheme.onPrimary else Color.White,
+                )
             }
         }
 

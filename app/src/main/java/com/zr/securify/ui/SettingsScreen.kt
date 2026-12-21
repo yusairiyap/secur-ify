@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.GppBad
@@ -750,6 +751,11 @@ private fun PageGroups(page: SettingsPage) {
                         s.captionTabs,
                     ) { v -> s.update { captionTabs = v } }
                 }
+                SwitchRow(
+                    Icons.Rounded.UnfoldLess, "Hide bars while scrolling",
+                    "The address bar and bottom bar slide away as you scroll down a page, and come back when you scroll up",
+                    s.hideBarsOnScroll,
+                ) { v -> s.update { hideBarsOnScroll = v }; if (!v) app.barsAway.clear() }
                 if (tablet) {
                     SwitchRow(
                         Icons.Rounded.TabUnselected, "Hide tabs while split",

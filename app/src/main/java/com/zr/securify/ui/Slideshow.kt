@@ -108,6 +108,8 @@ data class SlideConfig(
     val rotate: Int = 0,
     /** Extra turns for single sources (a picture, a video or a whole folder), by source. */
     val turns: Map<String, Int> = emptyMap(),
+    /** Backgrounds only: the one picture kept on every new tab, or null to keep changing. */
+    val pin: String? = null,
 ) {
     /** How far a source is turned, all told. */
     fun turnOf(src: String): Int = ((rotate + (turns[src] ?: 0)) % 360 + 360) % 360
@@ -122,6 +124,7 @@ data class SlideConfig(
         .put("zoom", zoom.toDouble()).put("ox", ox.toDouble()).put("oy", oy.toDouble())
         .put("segA", segA.toDouble()).put("segB", segB.toDouble()).put("perTab", perTab)
         .put("rotate", rotate).put("turns", JSONObject(turns as Map<*, *>))
+        .apply { if (pin != null) put("pin", pin) }
         .toString()
 
     companion object {
@@ -138,6 +141,7 @@ data class SlideConfig(
                 o.optBoolean("perTab", true),
                 (o.optInt("rotate", 0) / 90 * 90).mod(360),
                 o.optJSONObject("turns")?.let { t -> t.keys().asSequence().associateWith { (t.optInt(it) / 90 * 90).mod(360) }.filterValues { it != 0 } } ?: emptyMap(),
+                o.optString("pin", "").ifEmpty { null },
             )
         }.getOrDefault(SlideConfig())
     }
@@ -147,7 +151,10 @@ data class SlideConfig(
 object MediaSources {
     private val videoExt = setOf("mp4", "webm", "mkv", "3gp", "mov", "m4v")
     private val imageExt = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
-    private val cache = HashMap<String, Pair<Long, List<String>>>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
+
+    /** A source's pictures and videos as last listed, without looking again; null for a folder not listed yet. */
+    fun known(s: String): List<String>? = if (!isFolder(s)) listOf(s) else cache[s]?.second
 
     fun isVideo(ref: String): Boolean = ref.startsWith("video:") || ref.substringAfterLast('.', "").lowercase() in videoExt
 
@@ -207,8 +214,20 @@ object MediaSources {
 @Composable
 fun rememberSlideImage(ref: String, maxWidth: Int): ImageBitmap? {
     val context = LocalContext.current
-    val img by produceState<ImageBitmap?>(null, ref, maxWidth) {
-        value = withContext(Dispatchers.IO) {
+    val key = ImageMemo.key(ref, maxWidth)
+    val img by produceState(ImageMemo.get(key), ref, maxWidth) {
+        ImageMemo.get(key)?.let { value = it; return@produceState }
+        value = withContext(Dispatchers.IO) { decodeSlide(context, ref, maxWidth) }
+    }
+    return img
+}
+
+/** Decodes a slideshow picture the right way up and keeps it in [ImageMemo]. */
+fun decodeSlide(context: android.content.Context, ref: String, maxWidth: Int): ImageBitmap? {
+    val key = ImageMemo.key(ref, maxWidth)
+    ImageMemo.get(key)?.let { return it }
+    return run {
+        run {
             runCatching {
                 val a = MediaSources.address(ref)
                 fun open() = if (a.startsWith("content:")) context.contentResolver.openInputStream(Uri.parse(a)) else File(a).inputStream()
@@ -219,10 +238,9 @@ fun rememberSlideImage(ref: String, maxWidth: Int): ImageBitmap? {
                 com.zr.securify.core.Upright.decode({ open() }) {
                     open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
                 }?.asImageBitmap()
-            }.getOrNull()
+            }.getOrNull()?.also { ImageMemo.put(key, it) }
         }
     }
-    return img
 }
 
 /**
@@ -231,13 +249,23 @@ fun rememberSlideImage(ref: String, maxWidth: Int): ImageBitmap? {
  * [playing] false holds the current one (a video stays on its first frame).
  */
 @Composable
-fun SlideShow(config: SlideConfig, modifier: Modifier = Modifier, seed: Any? = null, maxWidth: Int = 1440, playing: Boolean = true, fade: Int = 900) {
+fun SlideShow(
+    config: SlideConfig, modifier: Modifier = Modifier, seed: Any? = null, maxWidth: Int = 1440, playing: Boolean = true, fade: Int = 900,
+    onShow: ((String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     // Each picture or video with the source it came from, so a turned folder turns all of it.
-    val items by produceState(emptyList<Pair<String, String>>(), config.src) {
+    // Starts from what's already known, so a new tab shows its picture without a blank moment.
+    val known = remember(config.src) { config.src.flatMap { s -> MediaSources.known(s).orEmpty().map { it to s } } }
+    var loaded by remember(config.src) { mutableStateOf(false) }
+    val all by produceState(known, config.src) {
         value = config.src.flatMap { s -> MediaSources.expand(context, listOf(s)).map { it to s } }
+        loaded = true
     }
+    // A pinned picture stays put on every tab.
+    val items = all.firstOrNull { it.first == config.pin }?.let { listOf(it) } ?: all
     if (items.isEmpty()) {
+        if (!loaded) { Box(modifier); return }
         Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.PhotoLibrary, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -254,8 +282,16 @@ fun SlideShow(config: SlideConfig, modifier: Modifier = Modifier, seed: Any? = n
             index = (index + 1) % order.size
         }
     }
+    val showing = order.getOrNull(index) ?: order.first()
+    val shown by rememberUpdatedState(onShow)
+    LaunchedEffect(showing.first) { shown?.invoke(showing.first) }
+    // The next picture is read ahead, so it's ready when its turn comes.
+    LaunchedEffect(index, order) {
+        val next = order.getOrNull((index + 1) % order.size)?.first ?: return@LaunchedEffect
+        if (!MediaSources.isVideo(next)) withContext(Dispatchers.IO) { decodeSlide(context, next, maxWidth) }
+    }
     Box(modifier.clipToBounds()) {
-        Crossfade(order.getOrNull(index) ?: order.first(), Modifier.fillMaxSize(), animationSpec = tween(fade), label = "slide") { (ref, from) ->
+        Crossfade(showing, Modifier.fillMaxSize(), animationSpec = tween(fade), label = "slide") { (ref, from) ->
             val turn = config.turnOf(from)
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
@@ -266,7 +302,10 @@ fun SlideShow(config: SlideConfig, modifier: Modifier = Modifier, seed: Any? = n
                 if (MediaSources.isVideo(ref)) VideoLoop(ref, config.segA, config.segB, playing, Modifier.fillMaxSize().turned(turn))
                 else {
                     val img = rememberSlideImage(ref, maxWidth)
-                    if (img != null) Image(img, null, Modifier.fillMaxSize().turned(turn), contentScale = ContentScale.Crop)
+                    // Fades in when it has to load; one already in memory shows at once.
+                    Crossfade(img, Modifier.fillMaxSize(), animationSpec = tween(350), label = "slideLoad") { pic ->
+                        if (pic != null) Image(pic, null, Modifier.fillMaxSize().turned(turn), contentScale = ContentScale.Crop)
+                    }
                 }
             }
         }
