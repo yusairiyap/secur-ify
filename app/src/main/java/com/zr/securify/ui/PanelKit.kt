@@ -1,5 +1,11 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -48,9 +54,9 @@ import kotlin.math.sin
 
 /** A panel's name, a few words about it, and its buttons. */
 @Composable
-fun PanelHeader(icon: ImageVector, title: String, detail: String? = null, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
+fun PanelHeader(icon: ImageVector, title: String, detail: String? = null, modifier: Modifier = Modifier, lead: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SettingIcon(icon, on = true, size = 44.dp)
+        if (lead != null) lead() else SettingIcon(icon, on = true, size = 44.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -60,6 +66,35 @@ fun PanelHeader(icon: ImageVector, title: String, detail: String? = null, modifi
             )
         }
         actions()
+    }
+}
+
+/**
+ * A whole panel: its header stays put while [content] scrolls under it. As a pane beside the page
+ * it fills the full height; from the bottom it's as tall as it needs to be. [canScroll] pauses
+ * scrolling during a drag, and [scroll] is off when the content scrolls by itself.
+ */
+@Composable
+fun Panel(
+    icon: ImageVector, title: String, detail: String? = null,
+    lead: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    footer: (@Composable () -> Unit)? = null,
+    scroll: Boolean = true, canScroll: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val side = LocalSidePanel.current
+    val most = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
+    Column(if (side) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max = most)) {
+        PanelHeader(icon, title, detail, Modifier.padding(horizontal = 20.dp), lead, actions)
+        Spacer(Modifier.height(10.dp))
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = side)
+                .then(if (scroll) Modifier.verticalScroll(rememberScrollState(), enabled = canScroll) else Modifier)
+                .padding(bottom = if (footer == null) 20.dp else 4.dp),
+            content = content,
+        )
+        footer?.invoke()
     }
 }
 

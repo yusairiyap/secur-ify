@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.rounded.StarOutline
@@ -18,14 +19,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -209,8 +207,7 @@ private fun TopBarEditor() {
 
     fun root(p: Offset) = listAt[0]?.takeIf { it.isAttached }?.localToRoot(p)
 
-    Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState(), enabled = !reorder.busy).padding(bottom = 12.dp)) {
-        Text("Top bar", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+    Panel(Icons.Rounded.Tune, "Top bar", canScroll = !reorder.busy) {
 
         // What the bar will look like.
         Row(

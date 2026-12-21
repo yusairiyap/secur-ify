@@ -1,5 +1,12 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.animation.core.tween
+import com.zr.securify.core.colors
+import com.zr.securify.core.BaseTheme
+import com.zr.securify.data.LookSide
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -80,7 +87,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -94,7 +100,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -124,9 +129,10 @@ import com.zr.securify.data.ThemeLook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-fun AppState.openThemeStudio() = ui.launch { ui.screen<Unit>(Enter.BOTTOM) { ThemeStudio() } }
+/** Opens the studio on the theme in use. [saved] is the saved theme it changes, or null to make a new one. */
+fun AppState.openThemeStudio(saved: ThemeLook? = null) = ui.launch { ui.screen<Unit>(Enter.BOTTOM) { ThemeStudio(saved) } }
 
-private val ThemeArea.icon: ImageVector
+internal val ThemeArea.icon: ImageVector
     get() = when (this) {
         ThemeArea.TABS -> Icons.Rounded.Tab
         ThemeArea.ADDRESS -> Icons.Rounded.Lock
@@ -146,34 +152,52 @@ private val ThemeArea.icon: ImageVector
  * finger lifts, so a drag never has to redraw the whole browser.
  */
 @Composable
-private fun OverlayScope.ThemeStudio() {
+private fun OverlayScope.ThemeStudio(saved: ThemeLook?) {
     val app = LocalApp.current
     val start = remember { app.settings.currentLook() }
     var look by remember { mutableStateOf(start) }
+    // Which version is being changed. It starts as the one the app is showing.
+    val darkNow = darkFor(app.settings.themeMode)
+    var night by remember { mutableStateOf(darkNow) }
     // The part being changed; null is the whole app.
     var area by remember { mutableStateOf<ThemeArea?>(null) }
     // A drag's callbacks can outlive the frame they were made in, so they read the state, never a copy.
     fun commit() { if (!look.sameAs(app.settings.currentLook())) app.wear(look) }
-    fun style(a: ThemeArea) = look.areas[a] ?: AreaStyle()
-    fun put(a: ThemeArea, s: AreaStyle) { look = look.copy(areas = if (s.plain) look.areas - a else look.areas + (a to s)) }
+    fun side() = look.side(night)
+    fun setSide(s: LookSide) { look = look.with(night, s) }
+    fun style(a: ThemeArea, dark: Boolean = night) = look.side(dark).areas[a] ?: AreaStyle()
+    fun put(a: ThemeArea, s: AreaStyle) = side().let { setSide(it.copy(areas = if (s.plain) it.areas - a else it.areas + (a to s))) }
     DisposableEffect(Unit) { onDispose { app.tidyThemePictures() } }
 
-    val dark = darkFor(look.mode)
-    val still by remember { derivedStateOf { look.areas.mapValues { it.value.still() } } }
-    val accent = look.colors
-    val base = remember(accent, dark, still) { baseThemeOf(accent, dark, still) { look.areas } }
+    @Composable
+    fun baseOf(dark: Boolean): BaseTheme {
+        val still by remember(dark) { derivedStateOf { look.side(dark).areas.mapValues { it.value.still() } } }
+        val accent = look.side(dark).colors
+        return remember(accent, dark, still) { baseThemeOf(accent, dark, still) { look.side(dark).areas } }
+    }
+    val base = baseOf(night)
 
     val controls: @Composable (Modifier) -> Unit = { m ->
         Column(m.verticalScroll(rememberScrollState())) {
             LookCarousel(look) { look = it; commit() }
-            AreaChips(area, look) { area = it }
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Segments(
+                    listOf(false to "Light", true to "Dark"), night,
+                    mapOf(false to Icons.Rounded.LightMode, true to Icons.Rounded.DarkMode),
+                ) { night = it }
+            }
+            AreaChips(area, side()) { area = it }
             AnimatedContent(
-                area, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) }, label = "part",
-            ) { a ->
-                if (a == null) WholeApp(look, { look = it }, ::commit)
+                area to night, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) }, label = "part",
+            ) { (a, dark) ->
+                // The version fading out must not be drawn, or changed, with the other one's colours.
+                if (a == null) WholeApp(look.side(dark), dark, { look = look.with(dark, it) }, ::commit) {
+                    look = look.with(dark, Looks.mate(look.side(!dark), dark))
+                    commit()
+                }
                 else PartControls(a, style(a), base.backOf(a), base.inkOf(a), { put(a, it) }, ::commit) {
                     val s = style(a)
-                    look = look.copy(areas = ThemeArea.entries.associateWith { s })
+                    setSide(side().copy(areas = ThemeArea.entries.associateWith { s }))
                     commit()
                 }
             }
@@ -182,9 +206,12 @@ private fun OverlayScope.ThemeStudio() {
         }
     }
     val model: @Composable (Modifier) -> Unit = { m ->
-        CompositionLocalProvider(LocalBaseTheme provides base) {
-            Painted(base.colors, base.scheme) {
-                Model(area, m, { area = it }, { style(it) }, { a, s -> put(a, s) }, ::commit)
+        AnimatedContent(night, transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(320)) }, contentAlignment = Alignment.Center, label = "version") { dark ->
+            val b = baseOf(dark)
+            CompositionLocalProvider(LocalBaseTheme provides b) {
+                Painted(b.colors, b.scheme) {
+                    Model(area, m, { area = it }, { style(it, dark) }, { a, s -> if (dark == night) put(a, s) }, ::commit)
+                }
             }
         }
     }
@@ -194,7 +221,13 @@ private fun OverlayScope.ThemeStudio() {
         Column(Modifier.fillMaxSize()) {
             ScreenTopBar("Theme studio", { close() }) {
                 IconButton({ look = start; commit() }, enabled = !look.sameAs(start)) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo everything") }
-                FilledTonalButton({ app.ui.launch { app.saveLook(look) } }, Modifier.padding(start = 4.dp, end = 12.dp)) { Text("Save") }
+                FilledTonalButton({
+                    if (saved == null) app.ui.launch { app.saveLook(look) }
+                    else {
+                        app.settings.update { savedLooks = savedLooks.map { if (it.id == saved.id) look.copy(id = it.id, name = it.name) else it } }
+                        app.ui.notify("${saved.name} saved", Icons.Rounded.Check, tone = NoticeTone.GOOD)
+                    }
+                }, Modifier.padding(start = 4.dp, end = 12.dp)) { Text("Save") }
             }
             if (wide) Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight().padding(24.dp).navigationBarsPadding(), contentAlignment = Alignment.Center) { model(Modifier) }
@@ -209,7 +242,7 @@ private fun OverlayScope.ThemeStudio() {
 
 /** Which part to change. A dot marks the ones with a style of their own. */
 @Composable
-private fun AreaChips(area: ThemeArea?, look: ThemeLook, onPick: (ThemeArea?) -> Unit) {
+private fun AreaChips(area: ThemeArea?, look: LookSide, onPick: (ThemeArea?) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     Row(
@@ -238,12 +271,11 @@ private fun AreaChips(area: ThemeArea?, look: ThemeLook, onPick: (ThemeArea?) ->
     }
 }
 
-/** Light or dark, one colour for everything, and the accent. */
+/** One colour for everything, the accent, and starting over from the other version. */
 @Composable
-private fun WholeApp(look: ThemeLook, set: (ThemeLook) -> Unit, commit: () -> Unit) {
+private fun WholeApp(look: LookSide, dark: Boolean, set: (LookSide) -> Unit, commit: () -> Unit, onMatch: () -> Unit) {
     var mixing by remember { mutableStateOf<String?>(null) }
     Column {
-        SettingsGroup("Light or dark") { SettingsTile { ModeCards(look.mode) { set(look.copy(mode = it)); commit() } } }
         SettingsGroup("Base colour") {
             SettingsTile {
                 val now = look.areas[ThemeArea.ADDRESS]?.color
@@ -264,6 +296,7 @@ private fun WholeApp(look: ThemeLook, set: (ThemeLook) -> Unit, commit: () -> Un
                 Mixer(mixing == "accent", look.colors.primary.toArgb(), { set(own(it)) }, commit)
             }
         }
+        SettingsGroup { SettingRow(Icons.Rounded.AutoFixHigh, if (dark) "Match the light version" else "Match the dark version", onTap = onMatch) }
     }
 }
 

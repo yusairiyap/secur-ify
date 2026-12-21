@@ -302,26 +302,16 @@ private fun groupOf(ms: Long): String {
 private fun OverlayScope.DeleteDialog(count: Int, phoneBefore: Boolean) {
     var phone by remember { mutableStateOf(phoneBefore) }
     val what = if (count == 1) "this download" else "$count downloads"
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = { close() },
-        title = { Text("Delete $what?") },
-        text = {
-            Column {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { phone = !phone }).padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    androidx.compose.material3.Checkbox(phone, { phone = it })
-                    Spacer(Modifier.width(4.dp))
-                    Text("Also from the phone's Downloads folder")
-                }
-            }
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton({ close(phone) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-        },
-        dismissButton = { androidx.compose.material3.TextButton({ close() }) { Text("Cancel") } },
-    )
+    AskCard(Icons.Outlined.DeleteOutline, "Delete $what?", yes = "Delete", onYes = { close(phone) }, onNo = { close() }, danger = true) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { phone = !phone }).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Checkbox(phone, { phone = it })
+            Spacer(Modifier.width(4.dp))
+            Text("Also from the phone's Downloads folder")
+        }
+    }
 }
 
 private fun ext(name: String): String {

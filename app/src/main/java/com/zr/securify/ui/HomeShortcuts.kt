@@ -25,9 +25,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -283,16 +280,7 @@ fun ShortcutTile(
 /** Open, edit or remove one shortcut. */
 fun AppState.showShortcutOptions(link: SiteLink) = ui.launch {
     ui.sheet<Unit> {
-        Column(Modifier.padding(bottom = 8.dp)) {
-            androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { ShortcutIcon(link, 28.dp) }
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(link.title, style = MaterialTheme.typography.titleMedium)
-                    Text(UrlUtil.host(link.url), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            HorizontalDivider()
+        Panel(Icons.Rounded.Public, link.title, UrlUtil.host(link.url), lead = { ShortcutIcon(link, 40.dp) }) {
             SheetRow(Icons.Rounded.OpenInNew, "Open in new tab") { close(); model.newTab(url = link.url) }
             SheetRow(Icons.Outlined.Edit, "Edit") { close(); editShortcut(link) }
             SheetRow(Icons.Outlined.DeleteOutline, "Remove") { close(); removeShortcutWithUndo(link) }
@@ -335,46 +323,35 @@ private fun OverlayScope.ShortcutDialog(link: SiteLink?) {
     fun pickPhoto() = scope.launch {
         app.photos.pickAndKeep("shortcut", 256, png = true)?.let { photo = it }
     }
-    AlertDialog(
-        onDismissRequest = { close() },
-        title = { Text(if (link == null) "Add shortcut" else "Edit shortcut") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (clean.isEmpty()) Icon(Icons.Rounded.Public, null) else ShortcutIcon(preview, 36.dp)
-                }
-                Spacer(Modifier.height(16.dp))
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    url, { url = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                )
-                Spacer(Modifier.height(16.dp))
-                Segments(listOf("site" to "Site icon", "letter" to "Letter", "photo" to "Photo"), mode) { key ->
-                    mode = key
-                    if (key == "photo" && photo == null) pickPhoto()
-                }
-                if (mode == "site" && clean.isNotEmpty()) {
-                    TextButton({ IconCache.refresh(clean) }) {
-                        Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Load the icon again")
-                    }
-                }
-                if (mode == "photo") {
-                    TextButton({ pickPhoto() }) {
-                        Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (photo == null) "Choose a photo" else "Choose another photo")
-                    }
-                }
+    AskCard(
+        Icons.Rounded.Public, if (link == null) "Add shortcut" else "Edit shortcut",
+        yes = "Save", onYes = { close(preview) }, onNo = { close() }, enabled = clean.isNotEmpty(),
+        lead = if (clean.isEmpty()) null else ({ ShortcutIcon(preview, 28.dp) }),
+    ) {
+        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            url, { url = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+        )
+        Spacer(Modifier.height(16.dp))
+        Segments(listOf("site" to "Site icon", "letter" to "Letter", "photo" to "Photo"), mode) { key ->
+            mode = key
+            if (key == "photo" && photo == null) pickPhoto()
+        }
+        if (mode == "site" && clean.isNotEmpty()) {
+            TextButton({ IconCache.refresh(clean) }) {
+                Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Load the icon again")
             }
-        },
-        confirmButton = { Button({ close(preview) }, enabled = clean.isNotEmpty()) { Text("Save") } },
-        dismissButton = { TextButton({ close() }) { Text("Cancel") } },
-    )
+        }
+        if (mode == "photo") {
+            TextButton({ pickPhoto() }) {
+                Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (photo == null) "Choose a photo" else "Choose another photo")
+            }
+        }
+    }
 }

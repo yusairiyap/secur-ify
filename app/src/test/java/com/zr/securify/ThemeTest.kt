@@ -2,6 +2,7 @@ package com.zr.securify
 
 import com.zr.securify.data.AreaStyle
 import com.zr.securify.data.Ink
+import com.zr.securify.data.LookSide
 import com.zr.securify.data.Looks
 import com.zr.securify.data.ThemeArea
 import com.zr.securify.data.ThemeLook
@@ -32,9 +33,10 @@ class ThemeTest {
     }
 
     @Test fun textIsReadableOnEveryBuiltInTheme() {
-        for (look in Looks.all) for ((area, style) in look.areas) {
+        for (look in Looks.all) for (dark in listOf(false, true)) for ((area, style) in look.side(dark).areas) {
             val back = Ink.backdrop(style, black)
             assertTrue("${look.name} ${area.label}", Ink.contrast(Ink.on(back), back) >= 7.0)
+            assertEquals("${look.name} ${area.label} is ${if (dark) "dark" else "light"}", dark, Ink.luminance(back) < 0.2)
         }
     }
 
@@ -44,14 +46,37 @@ class ThemeTest {
         assertEquals(white, Ink.lift(white, black, white))
     }
 
+    private val mine = LookSide(
+        0, 0xFF112233.toInt(), 0xFF445566.toInt(),
+        mapOf(
+            ThemeArea.TABS to AreaStyle(color = 0xFF010203.toInt(), ink = white),
+            ThemeArea.MENU to AreaStyle(image = "/x/theme_1.jpg", scale = 2.5f, x = -0.5f, y = 0.25f, shade = 0.5f, tone = black),
+        ),
+    )
+
+    @Test fun anOlderThemeKeepsItsLookAndGetsTheOtherVersion() {
+        val old = org.json.JSONObject(mine.toJson().toString()).put("id", "a").put("name", "Mine").put("mode", 2)
+        val look = ThemeLook.decodeList("[$old]").single()
+        assertEquals(mine, look.dark)
+        assertTrue(Ink.luminance(look.light.areas.getValue(ThemeArea.TABS).color!!) > 0.5)
+        assertEquals("/x/theme_1.jpg", look.light.areas.getValue(ThemeArea.MENU).image)
+        // One that comes with the app gets the light version made for it.
+        val forest = Looks.all.first { it.id == "forest" }
+        assertTrue(ThemeLook.ofOne(forest.dark, 2).sameAs(forest))
+        assertEquals(mine, ThemeLook.ofOne(mine, 0).light)
+    }
+
+    @Test fun aMatchingVersionIsReadable() {
+        for (look in Looks.all.drop(1)) for (dark in listOf(false, true)) {
+            val mate = Looks.mate(look.side(!dark), dark)
+            val bar = mate.areas.getValue(ThemeArea.ADDRESS).color!!
+            assertEquals(look.name, dark, Ink.luminance(bar) < 0.2)
+            assertTrue(look.name, Ink.contrast(mate.primary!!, bar) >= 3.5)
+        }
+    }
+
     @Test fun aThemeSurvivesSaving() {
-        val look = ThemeLook(
-            "a", "Mine", 2, 0, 0xFF112233.toInt(), 0xFF445566.toInt(),
-            mapOf(
-                ThemeArea.TABS to AreaStyle(color = 0xFF010203.toInt(), ink = white),
-                ThemeArea.MENU to AreaStyle(image = "/x/theme_1.jpg", scale = 2.5f, x = -0.5f, y = 0.25f, shade = 0.5f, tone = black),
-            ),
-        )
+        val look = ThemeLook("a", "Mine", LookSide(3), mine)
         assertEquals(listOf(look), ThemeLook.decodeList(ThemeLook.encodeList(listOf(look))))
         assertEquals(emptyList<ThemeLook>(), ThemeLook.decodeList("not json"))
     }

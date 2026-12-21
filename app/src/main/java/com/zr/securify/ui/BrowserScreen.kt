@@ -1,5 +1,9 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.ui.graphics.luminance
 import com.zr.securify.core.inkOf
@@ -32,11 +36,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WebAssetOff
 import androidx.compose.material.icons.outlined.PrivacyTip
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -289,31 +289,22 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
 private fun AppState.permission(e: Map<String, Any?>) = ui.launch {
     val kinds = (e["kinds"] as? List<*>)?.map { it.toString() } ?: emptyList()
     val host = UrlUtil.host(e["origin"] as? String ?: "")
-    val allow = ui.dialog<Boolean> {
-        AlertDialog(
-            onDismissRequest = { close(false) },
-            icon = { Icon(Icons.Outlined.PrivacyTip, null) },
-            title = { Text("$host wants your ${kinds.joinToString(" and ")}") },
-            text = { Text("Just this once, for this page.") },
-            dismissButton = { TextButton({ close(false) }) { Text("Block") } },
-            confirmButton = { Button({ close(true) }) { Text("Allow") } },
-        )
-    } == true
+    val allow = ui.confirm(
+        "$host wants your ${kinds.joinToString(" and ")}", "Just this once, for this page", yes = "Allow", no = "Block",
+        icon = when {
+            e["location"] == true -> Icons.Outlined.Place
+            kinds.any { it.contains("camera", true) } -> Icons.Outlined.Videocam
+            kinds.any { it.contains("mic", true) } -> Icons.Outlined.Mic
+            else -> Icons.Outlined.PrivacyTip
+        },
+    )
     val method = if (e["location"] == true) "respondLocation" else "respondPermission"
     model.native.call(method, mapOf("request" to e["request"], "allow" to allow))
 }
 
 private fun AppState.external(url: String) = ui.launch {
     val scheme = runCatching { Uri.parse(url).scheme }.getOrNull() ?: "app"
-    val ok = ui.dialog<Boolean> {
-        AlertDialog(
-            onDismissRequest = { close(false) },
-            title = { Text("Open in another app?") },
-            text = { Text("This page wants to leave secur-ify.") },
-            dismissButton = { TextButton({ close(false) }) { Text("Stay here") } },
-            confirmButton = { Button({ close(true) }) { Text("Open") } },
-        )
-    } == true
+    val ok = ui.confirm("Open in another app?", yes = "Open", no = "Stay here", icon = Icons.AutoMirrored.Rounded.OpenInNew)
     if (!ok) return@launch
     val opened = model.native.call("openExternal", mapOf("url" to url))
     if (opened != true) ui.toast("No app can open this link")

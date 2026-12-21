@@ -87,32 +87,32 @@ fun BackupGroups() {
         SettingsGroup("Backup") {
             SettingRow(
                 Icons.Rounded.CloudUpload, "Back up now", value = if (g.lastBackup > 0) backupTime(g.lastBackup) else null,
-                help = "Settings, bookmarks, history and your home page go to a private folder in your own Drive that only secur-ify can open. Nothing from secure tabs is in it. It goes straight to Google, not through Tor",
+                help = "To your own Drive, not over Tor. No secure tabs",
                 onTap = { if (g.busy == null) app.googleBackUp() },
             )
             SettingRow(
-                Icons.Rounded.CloudDownload, "Restore", help = "Replaces this phone's settings, bookmarks, history and home screen with the backup",
+                Icons.Rounded.CloudDownload, "Restore", help = "Replaces what's on this phone",
                 onTap = { if (g.busy == null) app.googleRestore() },
             )
             SwitchRow(
                 Icons.Rounded.Schedule, "Every day",
-                "Runs when secur-ify opens and the last backup is a day old",
+                "Runs when you open secur-ify",
                 g.auto,
             ) { g.changeAuto(it) }
         }
         SettingsGroup("Account") {
-            SettingRow(Icons.Rounded.AccountCircle, g.account ?: "", help = "Your backup stays in Drive after you sign out") {
+            SettingRow(Icons.Rounded.AccountCircle, g.account ?: "", help = "Backups stay after you sign out") {
                 TextButton({ app.googleSignOut() }, enabled = g.busy == null) { Text("Sign out") }
             }
         }
     }
     SettingsGroup("Backup file") {
         SettingRow(
-            Icons.Rounded.SaveAlt, "Save a file", help = "Everything in one file you keep yourself, with no Google account",
+            Icons.Rounded.SaveAlt, "Save a file", help = "No Google account needed",
             onTap = { app.saveBackupFile() },
         )
         SettingRow(
-            Icons.Rounded.FileOpen, "Restore a file", help = "Pick a secur-ify backup file to bring everything back",
+            Icons.Rounded.FileOpen, "Restore a file", help = "Replaces what's on this phone",
             onTap = { app.restoreBackupFile() },
         )
     }

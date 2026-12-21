@@ -28,8 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Folder
@@ -40,18 +38,13 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,8 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -75,8 +66,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -109,28 +98,8 @@ fun BookmarkActions(folder: String) {
 }
 
 internal suspend fun askName(app: AppState, title: String, current: String, action: String): String? =
-    app.ui.dialog<String> {
-        var text by remember { mutableStateOf(current) }
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.focusWhenReady() }
-        AlertDialog(
-            onDismissRequest = { close(null) },
-            icon = { Icon(Icons.Rounded.Folder, null) },
-            title = { Text(title) },
-            text = {
-                OutlinedTextField(
-                    text, { if (it.length <= 40) text = it },
-                    Modifier.fillMaxWidth().focusRequester(focus),
-                    singleLine = true,
-                    placeholder = { Text("Folder name") },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) close(text) }),
-                )
-            },
-            dismissButton = { TextButton({ close(null) }) { Text("Cancel") } },
-            confirmButton = { Button({ close(text) }, enabled = text.isNotBlank()) { Text(action) } },
-        )
-    }?.trim()?.takeIf { it.isNotEmpty() }
+    app.ui.prompt(title, current, ok = action, hint = "Folder name", icon = Icons.Rounded.Folder, most = 40, blankOk = false)
+        ?.trim()?.takeIf { it.isNotEmpty() }
 
 private suspend fun newFolder(app: AppState, parent: String) {
     val name = askName(app, "New folder", "", "Create") ?: return

@@ -93,6 +93,9 @@ class MainActivity : ComponentActivity() {
                     BrowserScreen()
                 }
             }
+            // The video player on pages takes the accent of the version showing.
+            val night = androidx.compose.foundation.isSystemInDarkTheme()
+            LaunchedEffect(night) { state.model.applyPrefs() }
             LaunchedEffect(Unit) {
                 snapshotFlow { settings.highRefresh }.collect { setHighRefresh(it) }
             }

@@ -80,32 +80,23 @@ data class AreaStyle(
     }
 }
 
-/** A whole theme: light or dark, the accent, and each part's own style. */
-data class ThemeLook(
-    val id: String,
-    val name: String,
-    /** 0 follows the phone, 1 light, 2 dark. */
-    val mode: Int = 0,
+/** One half of a theme, its light or its dark version: the accent and each part's own style. */
+data class LookSide(
     val accent: Int = 0,
     /** A made-up accent pair, used instead of [accent] when set. */
     val primary: Int? = null,
     val secondary: Int? = null,
     val areas: Map<ThemeArea, AreaStyle> = emptyMap(),
 ) {
-    /** The same look, whatever it's called. */
-    fun sameAs(o: ThemeLook) = copy(id = "", name = "") == o.copy(id = "", name = "")
-
-    val images: List<String> get() = areas.values.mapNotNull { it.image }
-
     fun toJson(): JSONObject = JSONObject().apply {
-        put("id", id); put("name", name); put("mode", mode); put("accent", accent)
+        put("accent", accent)
         primary?.let { put("primary", it) }
         secondary?.let { put("secondary", it) }
         put("areas", encodeAreas(areas))
     }
 
     companion object {
-        fun encodeAreas(areas: Map<ThemeArea, AreaStyle>): JSONObject = JSONObject().apply {
+        private fun encodeAreas(areas: Map<ThemeArea, AreaStyle>): JSONObject = JSONObject().apply {
             for ((a, s) in areas) if (!s.plain) put(a.key, s.toJson())
         }
 
@@ -118,13 +109,51 @@ data class ThemeLook(
             return out
         }
 
+        fun fromJson(o: JSONObject): LookSide {
+            fun int(key: String) = if (o.has(key) && !o.isNull(key)) o.optLong(key).toInt() else null
+            return LookSide(o.optInt("accent"), int("primary"), int("secondary"), decodeAreas(o.optJSONObject("areas")))
+        }
+    }
+}
+
+/** A whole theme. Light and dark are two versions of it, and the app shows whichever is in use. */
+data class ThemeLook(
+    val id: String,
+    val name: String,
+    val light: LookSide = LookSide(),
+    val dark: LookSide = LookSide(),
+) {
+    fun side(dark: Boolean) = if (dark) this.dark else light
+
+    fun with(dark: Boolean, side: LookSide) = if (dark) copy(dark = side) else copy(light = side)
+
+    /** The same look, whatever it's called. */
+    fun sameAs(o: ThemeLook) = light == o.light && dark == o.dark
+
+    val images: List<String> get() = (light.areas.values + dark.areas.values).mapNotNull { it.image }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id); put("name", name); put("light", light.toJson()); put("dark", dark.toJson())
+    }
+
+    companion object {
         fun fromJson(o: JSONObject): ThemeLook? {
             val id = o.optString("id").ifEmpty { return null }
-            fun int(key: String) = if (o.has(key) && !o.isNull(key)) o.optLong(key).toInt() else null
-            return ThemeLook(
-                id, o.optString("name").ifEmpty { "My theme" }, o.optInt("mode").coerceIn(0, 2), o.optInt("accent"),
-                int("primary"), int("secondary"), decodeAreas(o.optJSONObject("areas")),
-            )
+            val name = o.optString("name").ifEmpty { "My theme" }
+            val light = o.optJSONObject("light")
+            val dark = o.optJSONObject("dark")
+            if (light == null && dark == null) return ofOne(LookSide.fromJson(o), o.optInt("mode"), id, name)
+            return ThemeLook(id, name, LookSide.fromJson(light ?: JSONObject()), LookSide.fromJson(dark ?: JSONObject()))
+        }
+
+        /**
+         * A theme from before each had two versions. It keeps its look in the [mode] it was made for
+         * (0 both, 1 light, 2 dark), and gets a matching version for the other.
+         */
+        fun ofOne(side: LookSide, mode: Int, id: String = "", name: String = ""): ThemeLook = when (mode) {
+            1 -> Looks.all.firstOrNull { it.light == side }?.copy(id = id, name = name) ?: ThemeLook(id, name, side, Looks.mate(side, true))
+            2 -> Looks.all.firstOrNull { it.dark == side }?.copy(id = id, name = name) ?: ThemeLook(id, name, Looks.mate(side, false), side)
+            else -> ThemeLook(id, name, side, side)
         }
 
         fun encodeList(list: List<ThemeLook>): String = JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()
@@ -201,11 +230,10 @@ object Ink {
 object Looks {
     private fun c(hex: Long) = hex.toInt()
 
-    private fun full(
-        id: String, name: String, mode: Int, primary: Long, secondary: Long,
-        bar: Long, strip: Long, panel: Long, page: Long, bottom: Long = bar,
-    ) = ThemeLook(
-        id, name, mode, 0, c(primary), c(secondary),
+    private fun side(
+        primary: Long, secondary: Long, bar: Long, strip: Long, panel: Long, page: Long, bottom: Long = bar,
+    ) = LookSide(
+        0, c(primary), c(secondary),
         mapOf(
             ThemeArea.TABS to AreaStyle(color = c(strip)),
             ThemeArea.ADDRESS to AreaStyle(color = c(bar)),
@@ -219,6 +247,25 @@ object Looks {
             ThemeArea.NOTICE to AreaStyle(color = c(panel)),
         ),
     )
+
+    /** A light or [dark] version to go with [other]: the same accent and pictures, on colours from its family. */
+    fun mate(other: LookSide, dark: Boolean): LookSide {
+        val white = 0xFFFFFFFF.toInt()
+        val hue = other.primary ?: other.areas[ThemeArea.ADDRESS]?.color ?: c(0xFF5B6472)
+        val base = if (dark) Ink.mix(hue, c(0xFF0B0D12), 0.86f) else Ink.mix(hue, white, 0.88f)
+        val steps = spread(base)
+        return other.copy(
+            // An accent made for one background can be too faint on the other.
+            primary = other.primary?.let { Ink.lift(it, base, Ink.on(base), 3.5) },
+            areas = other.areas.mapValues { (area, s) ->
+                when {
+                    s.image != null -> s.copy(color = null, ink = null)
+                    s.color == null -> s.copy(ink = null)
+                    else -> s.copy(color = steps.getValue(area).color, ink = null)
+                }
+            }.filterValues { !it.plain },
+        )
+    }
 
     /** One colour for the whole app: each part gets its own step of it, so they still stand apart. */
     fun spread(base: Int): Map<ThemeArea, AreaStyle> {
@@ -240,14 +287,50 @@ object Looks {
 
     val all = listOf(
         DEFAULT,
-        full("midnight", "Midnight", 2, 0xFF7AA2FF, 0xFF5EE0C8, bar = 0xFF11162A, strip = 0xFF0A0D1A, panel = 0xFF151B33, page = 0xFF0D1122),
-        full("black", "Pure black", 2, 0xFFB9C4FF, 0xFF8EE3CF, bar = 0xFF000000, strip = 0xFF000000, panel = 0xFF0B0B0D, page = 0xFF000000),
-        full("sakura", "Sakura", 1, 0xFFD6457B, 0xFFFF9A76, bar = 0xFFFFEDF3, strip = 0xFFFAD3E0, panel = 0xFFFFF5F8, page = 0xFFFFF1F5),
-        full("aurora", "Aurora", 2, 0xFF5EEAD4, 0xFFA78BFA, bar = 0xFF10292E, strip = 0xFF0A1C22, panel = 0xFF1A2140, page = 0xFF0E1F27, bottom = 0xFF1A2140),
-        full("dune", "Dune", 1, 0xFFB5651D, 0xFFE0A030, bar = 0xFFF9EBD6, strip = 0xFFEBD5B3, panel = 0xFFFFF6E8, page = 0xFFFCF1E0),
-        full("forest", "Forest", 2, 0xFF8FD694, 0xFFE3D26F, bar = 0xFF17281D, strip = 0xFF0F1C14, panel = 0xFF1D3325, page = 0xFF132218),
-        full("lagoon", "Lagoon", 1, 0xFF007C89, 0xFF2FB57A, bar = 0xFFDDF4F4, strip = 0xFFBEE5E6, panel = 0xFFEFFBFB, page = 0xFFE7F7F7),
-        full("plum", "Plum", 2, 0xFFF0A6FF, 0xFFFFB38A, bar = 0xFF2C1534, strip = 0xFF1F0D26, panel = 0xFF371B41, page = 0xFF25112C),
-        full("paper", "Paper", 1, 0xFF3F4756, 0xFF8A6D4B, bar = 0xFFFAFAF7, strip = 0xFFE9E8E1, panel = 0xFFFFFFFC, page = 0xFFF4F3EE),
+        ThemeLook(
+            "midnight", "Midnight",
+            side(0xFF3E63C9, 0xFF2BA58F, bar = 0xFFE8EDFC, strip = 0xFFCFD8F3, panel = 0xFFF5F7FF, page = 0xFFEEF2FD),
+            side(0xFF7AA2FF, 0xFF5EE0C8, bar = 0xFF11162A, strip = 0xFF0A0D1A, panel = 0xFF151B33, page = 0xFF0D1122),
+        ),
+        ThemeLook(
+            "black", "Pure",
+            side(0xFF3949AB, 0xFF1F8A70, bar = 0xFFFFFFFF, strip = 0xFFF0F0F2, panel = 0xFFFFFFFF, page = 0xFFFFFFFF),
+            side(0xFFB9C4FF, 0xFF8EE3CF, bar = 0xFF000000, strip = 0xFF000000, panel = 0xFF0B0B0D, page = 0xFF000000),
+        ),
+        ThemeLook(
+            "sakura", "Sakura",
+            side(0xFFD6457B, 0xFFFF9A76, bar = 0xFFFFEDF3, strip = 0xFFFAD3E0, panel = 0xFFFFF5F8, page = 0xFFFFF1F5),
+            side(0xFFFF9DBF, 0xFFFFB59A, bar = 0xFF2E1520, strip = 0xFF200D15, panel = 0xFF391B28, page = 0xFF27111A),
+        ),
+        ThemeLook(
+            "aurora", "Aurora",
+            side(0xFF0B8074, 0xFF7C5CE0, bar = 0xFFE0F5F1, strip = 0xFFC3E6E0, panel = 0xFFF1EFFD, page = 0xFFEBF8F6, bottom = 0xFFF1EFFD),
+            side(0xFF5EEAD4, 0xFFA78BFA, bar = 0xFF10292E, strip = 0xFF0A1C22, panel = 0xFF1A2140, page = 0xFF0E1F27, bottom = 0xFF1A2140),
+        ),
+        ThemeLook(
+            "dune", "Dune",
+            side(0xFFB5651D, 0xFFE0A030, bar = 0xFFF9EBD6, strip = 0xFFEBD5B3, panel = 0xFFFFF6E8, page = 0xFFFCF1E0),
+            side(0xFFF2B36B, 0xFFF0CF7A, bar = 0xFF2B2014, strip = 0xFF1E150C, panel = 0xFF36291A, page = 0xFF241A10),
+        ),
+        ThemeLook(
+            "forest", "Forest",
+            side(0xFF2F7D3B, 0xFF9A8420, bar = 0xFFE4F2E3, strip = 0xFFCBE2CA, panel = 0xFFF3FAF2, page = 0xFFECF6EB),
+            side(0xFF8FD694, 0xFFE3D26F, bar = 0xFF17281D, strip = 0xFF0F1C14, panel = 0xFF1D3325, page = 0xFF132218),
+        ),
+        ThemeLook(
+            "lagoon", "Lagoon",
+            side(0xFF007C89, 0xFF2FB57A, bar = 0xFFDDF4F4, strip = 0xFFBEE5E6, panel = 0xFFEFFBFB, page = 0xFFE7F7F7),
+            side(0xFF6FD6E0, 0xFF7FE0B0, bar = 0xFF0D282C, strip = 0xFF071B1E, panel = 0xFF123439, page = 0xFF0A2124),
+        ),
+        ThemeLook(
+            "plum", "Plum",
+            side(0xFF9235A8, 0xFFD0704A, bar = 0xFFF7E8FA, strip = 0xFFEBD0F0, panel = 0xFFFCF4FD, page = 0xFFF9EEFB),
+            side(0xFFF0A6FF, 0xFFFFB38A, bar = 0xFF2C1534, strip = 0xFF1F0D26, panel = 0xFF371B41, page = 0xFF25112C),
+        ),
+        ThemeLook(
+            "paper", "Paper",
+            side(0xFF3F4756, 0xFF8A6D4B, bar = 0xFFFAFAF7, strip = 0xFFE9E8E1, panel = 0xFFFFFFFC, page = 0xFFF4F3EE),
+            side(0xFFD5CDBD, 0xFFC9A77C, bar = 0xFF211F1B, strip = 0xFF171512, panel = 0xFF2A2823, page = 0xFF1C1A17),
+        ),
     )
 }

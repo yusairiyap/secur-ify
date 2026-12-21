@@ -20,7 +20,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -95,7 +94,7 @@ import kotlin.math.absoluteValue
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The setup guide: for new people on the first start, and again from Settings. */
+/** The setup guide: for new people on the first start, and again from the About page. */
 fun AppState.openSetupGuide() = ui.launch { ui.screen<Unit>(Enter.FADE) { SetupGuide() } }
 
 private enum class Step { WELCOME, LOOK, LAYOUT, PRIVACY, SEARCH, READY }
@@ -386,8 +385,8 @@ private fun SearchStep() {
                             .padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        // Drawn from the address alone: nothing is fetched before the person has chosen anything.
-                        SiteIcon(engine.second, 40.dp, title = engine.first, lookUp = false)
+                        // The logos are kept in the app: nothing is fetched before the person has chosen anything.
+                        BrandBadge(key, 44.dp)
                         Text(engine.first, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1)
                     }
                 }

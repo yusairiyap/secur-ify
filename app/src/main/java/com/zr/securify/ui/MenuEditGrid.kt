@@ -22,21 +22,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.RemoveCircle
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,8 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,8 +52,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 
 /**
@@ -94,7 +85,7 @@ fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
 
     fun visibleOrder() = MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it !in settings.menuHiddenOf(floating) }
 
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * if (LocalSidePanel.current) 0.8f else 0.55f).dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cols = (maxWidth.value / 88).toInt().coerceIn(4, 6)
         val w = with(androidx.compose.ui.platform.LocalDensity.current) { (constraints.maxWidth / cols).toDp() }
@@ -224,28 +215,9 @@ private fun EditTile(d: MenuDef, label: String, hiddenItem: Boolean, lifted: Boo
 }
 
 private suspend fun rename(app: AppState, d: MenuDef, current: String, floating: Boolean) {
-    val result = app.ui.dialog<String> {
-        var text by remember { mutableStateOf(current) }
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.focusWhenReady() }
-        AlertDialog(
-            onDismissRequest = { close(null) },
-            icon = { Icon(d.icon, null) },
-            title = { Text("Rename") },
-            text = {
-                OutlinedTextField(
-                    text, { if (it.length <= 18) text = it },
-                    Modifier.fillMaxWidth().focusRequester(focus),
-                    singleLine = true,
-                    supportingText = { Text("Default: ${d.label}") },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { close(text) }),
-                )
-            },
-            dismissButton = { TextButton({ close("") }) { Text("Use default") } },
-            confirmButton = { Button({ close(text) }) { Text("Save") } },
-        )
-    } ?: return
+    val result = app.ui.prompt(
+        "Rename", current, icon = d.icon, most = 18, detail = "Default: ${d.label}", no = "Use default", onNo = "",
+    ) ?: return
     val name = result.trim()
     val labels = app.settings.menuLabelsOf(floating)
     app.settings.setMenuLabels(floating, if (name.isEmpty() || name == d.label) labels - d.id else labels + (d.id to name))

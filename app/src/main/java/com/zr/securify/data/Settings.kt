@@ -3,10 +3,8 @@ package com.zr.securify.data
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import com.zr.securify.core.Accent
-import com.zr.securify.core.Accents
+import com.zr.securify.core.colors
 import com.zr.securify.core.DnsProviders
 import com.zr.securify.core.SavedPrefs
 import com.zr.securify.core.SearchEngines
@@ -20,7 +18,6 @@ import org.json.JSONObject
  */
 class Settings(private val sp: SavedPrefs) {
     var themeMode by mutableStateOf<Int>(0)
-    var accent by mutableStateOf<Int>(0)
     var pullToRefresh by mutableStateOf<Boolean>(true)
     var searchEngine by mutableStateOf<String>("duckduckgo")
     var homeBackground by mutableStateOf<String?>(null)
@@ -144,14 +141,15 @@ class Settings(private val sp: SavedPrefs) {
     /** The bookmark bar under the address bar: "always", "tablet" or "off". */
     var bookmarkBar by mutableStateOf<String>("tablet")
     var locationName by mutableStateOf<String>("London")
-    /** Each part of the app's own colour or picture. */
-    var areaStyles by mutableStateOf<Map<ThemeArea, AreaStyle>>(emptyMap())
-    /** A mixed accent pair as ARGB numbers, used instead of [accent] while set. */
-    var accentOwn by mutableStateOf<Pair<Int, Int>?>(null)
+    /** The theme in use, in its light and its dark version. */
+    var lightLook by mutableStateOf<LookSide>(LookSide())
+    var darkLook by mutableStateOf<LookSide>(LookSide())
     /** Themes the person saved. */
     var savedLooks by mutableStateOf<List<ThemeLook>>(emptyList())
     /** On tablets, panels open as a pane on the right instead of a sheet from the bottom. */
     var sidePanels by mutableStateOf<Boolean>(true)
+    /** Every setting says what it does, instead of only while it's held. */
+    var showHelp by mutableStateOf<Boolean>(false)
     /** The right pane's width in dp, as last dragged. */
     var sidePanelWidth by mutableStateOf<Int>(SIDE_PANEL_WIDTH)
     /** How sharp picture and video previews are: "light", "balanced" or "sharp". */
@@ -159,23 +157,30 @@ class Settings(private val sp: SavedPrefs) {
     /** The setup guide has been seen (or skipped). */
     var onboarded by mutableStateOf<Boolean>(false)
 
-    /** The accent in use: the mixed one, or the picked one. */
-    val accentColors: Accent
-        get() = accentOwn?.let { Accent("Yours", Color(it.first), Color(it.second)) } ?: Accents.of(accent)
+    fun look(dark: Boolean) = if (dark) darkLook else lightLook
+
+    /** Whether the app is dark right now, for code outside the screens. */
+    private val darkNow: Boolean
+        get() = when (themeMode) {
+            1 -> false
+            2 -> true
+            else -> android.content.res.Resources.getSystem().configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
 
     /** Everything about how the app looks right now, as a theme. */
-    fun currentLook(id: String = "", name: String = "") =
-        ThemeLook(id, name, themeMode, if (accentOwn == null) accent else 0, accentOwn?.first, accentOwn?.second, areaStyles)
+    fun currentLook(id: String = "", name: String = "") = ThemeLook(id, name, lightLook, darkLook)
 
+    /** Puts a theme on. Light or dark stays as it was, since every theme has both. */
     fun applyLook(l: ThemeLook) = update {
-        themeMode = l.mode
-        accent = l.accent
-        accentOwn = l.primary?.let { it to (l.secondary ?: it) }
-        areaStyles = l.areas
+        lightLook = l.light
+        darkLook = l.dark
     }
 
-    fun setArea(area: ThemeArea, style: AreaStyle?) = update {
-        areaStyles = if (style == null || style.plain) areaStyles - area else areaStyles + (area to style)
+    /** One of the app's own accents, for light and dark. */
+    fun pickAccent(index: Int) = update {
+        lightLook = lightLook.copy(accent = index, primary = null, secondary = null)
+        darkLook = darkLook.copy(accent = index, primary = null, secondary = null)
     }
 
     val searchTemplate: String
@@ -188,7 +193,7 @@ class Settings(private val sp: SavedPrefs) {
         get() = mapOf(
             "javaScript" to javaScript,
             "pullToRefresh" to pullToRefresh,
-            "accentColor" to accentColors.primary.toArgb(),
+            "accentColor" to look(darkNow).colors.primary.toArgb(),
             "fingerprintAllTabs" to fingerprintAllTabs,
             "blockWebRtcSecure" to blockWebRtcSecure,
             "spoofLocationSecure" to spoofLocationSecure,
@@ -251,7 +256,6 @@ class Settings(private val sp: SavedPrefs) {
         // Every read is type-safe: a value an older version saved with another
         // type is skipped and the default kept.
         sp.getInt("themeMode")?.let { themeMode = it }
-        sp.getInt("accent")?.let { accent = it }
         sp.getBool("pullToRefresh")?.let { pullToRefresh = it }
         sp.getString("searchEngine")?.let { searchEngine = it }
         homeBackground = sp.getString("homeBackground")
@@ -365,10 +369,22 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("floatingHoldMenu")?.let { floatingHoldMenu = it }
         sp.getString("bookmarkBar")?.takeIf { it in setOf("always", "tablet", "off") }?.let { bookmarkBar = it }
         themeMode = themeMode.coerceIn(0, 2)
-        sp.getString("areaStyles")?.let { raw -> runCatching { areaStyles = ThemeLook.decodeAreas(JSONObject(raw)) } }
-        sp.getStringList("accentOwn")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.let { accentOwn = it[0] to it[1] }
+        fun side(key: String) = sp.getString(key)?.let { raw -> runCatching { LookSide.fromJson(JSONObject(raw)) }.getOrNull() }
+        if (sp.contains("areaStyles") || sp.contains("accent")) {
+            // Saved, or backed up, before themes had a light and a dark version.
+            val own = sp.getStringList("accentOwn")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }
+            val areas = sp.getString("areaStyles")?.let { raw -> runCatching { LookSide.decodeAreas(JSONObject(raw)) }.getOrNull() }.orEmpty()
+            val one = LookSide(if (own == null) sp.getInt("accent") ?: 0 else 0, own?.get(0), own?.get(1), areas)
+            val both = ThemeLook.ofOne(one, themeMode)
+            lightLook = both.light
+            darkLook = both.dark
+        } else {
+            side("lookLight")?.let { lightLook = it }
+            side("lookDark")?.let { darkLook = it }
+        }
         sp.getString("savedLooks")?.let { savedLooks = ThemeLook.decodeList(it) }
         sp.getBool("sidePanels")?.let { sidePanels = it }
+        sp.getBool("showHelp")?.let { showHelp = it }
         sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
         sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
         // The guide is for new people: anyone with saved settings already knows their way around.
@@ -384,7 +400,6 @@ class Settings(private val sp: SavedPrefs) {
     fun save() {
         sp.edit {
             putInt("themeMode", themeMode)
-            putInt("accent", accent)
             putBool("pullToRefresh", pullToRefresh)
             putString("searchEngine", searchEngine)
             homeBackground.let { if (it == null) remove("homeBackground") else putString("homeBackground", it) }
@@ -480,10 +495,12 @@ class Settings(private val sp: SavedPrefs) {
             putDouble("homeBgY", homeBgY)
             putBool("floatingHoldMenu", floatingHoldMenu)
             putString("bookmarkBar", bookmarkBar)
-            putString("areaStyles", ThemeLook.encodeAreas(areaStyles).toString())
-            accentOwn.let { if (it == null) remove("accentOwn") else putStringList("accentOwn", listOf("${it.first}", "${it.second}")) }
+            putString("lookLight", lightLook.toJson().toString())
+            putString("lookDark", darkLook.toJson().toString())
+            for (old in listOf("accent", "accentOwn", "areaStyles")) remove(old)
             putString("savedLooks", ThemeLook.encodeList(savedLooks))
             putBool("sidePanels", sidePanels)
+            putBool("showHelp", showHelp)
             putInt("sidePanelWidth", sidePanelWidth)
             putString("thumbQuality", thumbQuality)
             putBool("onboarded", onboarded)
@@ -509,4 +526,12 @@ object Places {
         Triple("Sao Paulo", -23.5558, -46.6396),
         Triple("Toronto", 43.6532, -79.3832),
     )
+
+    /** Each place's country, for its flag. */
+    private val countries = mapOf(
+        "London" to "GB", "New York" to "US", "Frankfurt" to "DE", "Amsterdam" to "NL", "Tokyo" to "JP",
+        "Singapore" to "SG", "Sydney" to "AU", "Sao Paulo" to "BR", "Toronto" to "CA",
+    )
+
+    fun country(place: String): String? = countries[place]
 }

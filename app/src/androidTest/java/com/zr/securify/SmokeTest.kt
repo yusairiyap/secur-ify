@@ -128,7 +128,7 @@ class SmokeTest {
             { openLibrary(model.focusedTab, 0) },
             { openLibrary(model.focusedTab, 1) },
             { openDownloads() },
-            { openSiteSheet(model.focusedTab) },
+            { openSiteSheet(model.focusedTab, model.focusedPane) },
             { showLayoutSheet() },
             { showBackgroundSheet() },
             { ui.launch { showViewer(listOf(ViewerItem("x", "missing.jpg", path = "/nothing/here.jpg")), 0, {}, {}, null) } },

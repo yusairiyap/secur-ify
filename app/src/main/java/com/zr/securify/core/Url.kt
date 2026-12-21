@@ -73,4 +73,10 @@ object DnsProviders {
         "google" to ("Google" to "https://dns.google/dns-query"),
         "custom" to ("Custom address" to ""),
     )
+
+    /** The service's name alone. */
+    fun name(key: String) = (all[key]?.first ?: key).substringBefore('(').trim()
+
+    /** The few words about it, or null. */
+    fun note(key: String) = all[key]?.first?.substringAfter('(', "")?.removeSuffix(")")?.replaceFirstChar { it.uppercase() }?.ifEmpty { null }
 }

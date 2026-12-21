@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -26,10 +27,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.rounded.Block
@@ -41,7 +40,6 @@ import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerticalSplit
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -106,29 +104,19 @@ fun AboutPage(onBack: (() -> Unit)?) {
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("What you get", Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleMedium)
-        }
-        items(offers) { o -> OfferCard(o) }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Surface(shape = RoundedCornerShape(24.dp), color = App.colors.pill) {
-                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.Policy, null, Modifier.size(36.dp), tint = cs.primary)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Honest about the limits", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "What each protection does, and what it can't",
-                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Button({
-                        app.ui.launch {
-                            app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { PrivacyInfoPage { close() } }
-                        }
-                    }) { Text("Read the privacy guide") }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GuideCard(Icons.Rounded.AutoAwesome, "Setup guide", "Go through it again", Modifier.weight(1f)) { app.openSetupGuide() }
+                GuideCard(Icons.Outlined.Policy, "Privacy guide", "What protection can't do", Modifier.weight(1f)) {
+                    app.ui.launch {
+                        app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { PrivacyInfoPage { close() } }
+                    }
                 }
             }
         }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("What you get", Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleMedium)
+        }
+        items(offers) { o -> OfferCard(o) }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Text(
                 "Build ${com.zr.securify.BuildConfig.BUILD_NUMBER} · ${com.zr.securify.BuildConfig.GIT_SHA}",
@@ -137,6 +125,19 @@ fun AboutPage(onBack: (() -> Unit)?) {
             )
         }
     }
+    }
+}
+
+/** A guide to open: its picture, its name and what it's for. */
+@Composable
+private fun GuideCard(icon: ImageVector, title: String, line: String, modifier: Modifier, onTap: () -> Unit) {
+    Surface(onTap, modifier.fillMaxHeight(), shape = RoundedCornerShape(24.dp), color = App.colors.pill) {
+        Column(Modifier.padding(16.dp)) {
+            SettingIcon(icon, on = true)
+            Spacer(Modifier.height(12.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

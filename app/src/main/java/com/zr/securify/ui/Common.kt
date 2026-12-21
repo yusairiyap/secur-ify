@@ -1,7 +1,8 @@
 package com.zr.securify.ui
 
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.QuestionMark
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.VectorConverter
@@ -18,7 +19,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,11 +34,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -210,71 +208,36 @@ object TabDraw {
 // ---- Dialog helpers -----------------------------------------------------------
 
 /** Asks a yes or no question; true when they press [yes]. */
-suspend fun Ui.confirm(title: String, text: String? = null, yes: String = "OK", no: String = "Cancel", danger: Boolean = false): Boolean =
-    dialog<Boolean> {
-        AlertDialog(
-            onDismissRequest = { close(false) },
-            title = { Text(title) },
-            text = text?.let { { Text(it) } },
-            confirmButton = {
-                Button(
-                    { close(true) },
-                    colors = if (danger) ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors(),
-                ) { Text(yes) }
-            },
-            dismissButton = { TextButton({ close(false) }) { Text(no) } },
-        )
-    } == true
+suspend fun Ui.confirm(
+    title: String, text: String? = null, yes: String = "OK", no: String = "Cancel", danger: Boolean = false,
+    icon: ImageVector = if (danger) Icons.Outlined.DeleteOutline else Icons.Rounded.QuestionMark,
+): Boolean = dialog<Boolean>(tapOutside = true) {
+    AskCard(icon, title, text, yes, { close(true) }, no, { close(false) }, danger = danger)
+} == true
 
 /** Asks for a line of text; null when they cancel. */
-suspend fun Ui.prompt(title: String, initial: String = "", label: String? = null, ok: String = "Save", hint: String? = null): String? =
-    dialog<String> {
-        var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.focusWhenReady() }
-        AlertDialog(
-            onDismissRequest = { close(null) },
-            title = { Text(title) },
-            text = {
-                OutlinedTextField(
-                    value, { value = it },
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    label = label?.let { { Text(it) } },
-                    placeholder = hint?.let { { Text(it) } },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { close(value.text) }),
-                )
-            },
-            confirmButton = { Button({ close(value.text) }) { Text(ok) } },
-            dismissButton = { TextButton({ close(null) }) { Text("Cancel") } },
+suspend fun Ui.prompt(
+    title: String, initial: String = "", label: String? = null, ok: String = "Save", hint: String? = null,
+    icon: ImageVector = Icons.Rounded.Edit, most: Int = Int.MAX_VALUE, blankOk: Boolean = true, detail: String? = null,
+    no: String = "Cancel", onNo: String? = null,
+): String? = dialog<String>(tapOutside = true) {
+    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.focusWhenReady() }
+    val ready = blankOk || value.text.isNotBlank()
+    AskCard(icon, title, detail, ok, { close(value.text) }, no, { close(onNo) }, enabled = ready) {
+        OutlinedTextField(
+            value, { if (it.text.length <= most) value = it },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            label = label?.let { { Text(it) } },
+            placeholder = hint?.let { { Text(it) } },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (ready) close(value.text) }),
         )
     }
-
-/** Lets them pick one of [options]; returns its index, or null. */
-suspend fun Ui.choose(title: String, options: List<String>, selected: Int = -1): Int? =
-    dialog<Int> {
-        AlertDialog(
-            onDismissRequest = { close(null) },
-            title = { Text(title) },
-            text = {
-                Column {
-                    options.forEachIndexed { i, o ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { close(i) }.padding(horizontal = 8.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            androidx.compose.material3.RadioButton(selected = i == selected, onClick = { close(i) })
-                            Text(o, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton({ close(null) }) { Text("Cancel") } },
-        )
-    }
+}
 
 /** A row in a sheet: icon, label and an optional trailing hint. */
 @Composable

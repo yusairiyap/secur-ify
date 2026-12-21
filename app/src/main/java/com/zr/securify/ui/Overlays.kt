@@ -41,7 +41,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -95,6 +94,10 @@ class Overlay internal constructor(
     val anchor: androidx.compose.ui.geometry.Offset = androidx.compose.ui.geometry.Offset.Unspecified,
     /** Whose colours and background it takes. */
     val area: ThemeArea? = null,
+    /** A side pane that comes in from the left, for something opened from the left of the screen. */
+    val fromLeft: Boolean = false,
+    /** Whether a tap beside a dialog closes it. */
+    val tapOutside: Boolean = false,
 ) {
     internal val result = CompletableDeferred<Any?>()
     internal var value: Any? = null
@@ -125,9 +128,11 @@ class Ui(val scope: CoroutineScope) {
         skipPartial: Boolean = true,
         transparent: Boolean = false,
         area: ThemeArea? = null,
+        fromLeft: Boolean = false,
+        tapOutside: Boolean = false,
         content: @Composable OverlayScope.() -> Unit,
     ): T? {
-        val o = Overlay(kind, enter, skipPartial, transparent, content, area = area)
+        val o = Overlay(kind, enter, skipPartial, transparent, content, area = area, fromLeft = fromLeft, tapOutside = tapOutside)
         overlays.add(o)
         @Suppress("UNCHECKED_CAST")
         return o.result.await() as T?
@@ -137,12 +142,13 @@ class Ui(val scope: CoroutineScope) {
         enter: Enter = Enter.SIDE, transparent: Boolean = false, area: ThemeArea? = null, content: @Composable OverlayScope.() -> Unit,
     ): T? = open(OverlayKind.SCREEN, enter, transparent = transparent, area = area, content = content)
 
-    /** A panel: a sheet from the bottom, or a pane on the right on tablets. */
-    suspend fun <T> sheet(skipPartial: Boolean = true, area: ThemeArea = ThemeArea.MENU, content: @Composable OverlayScope.() -> Unit): T? =
-        open(OverlayKind.SHEET, skipPartial = skipPartial, area = area, content = content)
+    /** A panel: a sheet from the bottom, or a pane on the right (or left) on tablets. */
+    suspend fun <T> sheet(
+        skipPartial: Boolean = true, area: ThemeArea = ThemeArea.MENU, fromLeft: Boolean = false, content: @Composable OverlayScope.() -> Unit,
+    ): T? = open(OverlayKind.SHEET, skipPartial = skipPartial, area = area, fromLeft = fromLeft, content = content)
 
-    suspend fun <T> dialog(content: @Composable OverlayScope.() -> Unit): T? =
-        open(OverlayKind.DIALOG, content = content)
+    suspend fun <T> dialog(tapOutside: Boolean = false, content: @Composable OverlayScope.() -> Unit): T? =
+        open(OverlayKind.DIALOG, tapOutside = tapOutside, content = content)
 
     /** A small floating menu that opens at [at] (window pixels) and closes when you tap outside it. */
     suspend fun <T> popup(at: androidx.compose.ui.geometry.Offset, content: @Composable OverlayScope.() -> Unit): T? {
@@ -260,7 +266,11 @@ fun OverlayHost(ui: Ui) {
                     properties = DialogProperties(usePlatformDefaultWidth = false),
                 ) {
                     ThemedArea(ThemeArea.MENU, solid = true) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PopCard { o.content(scope) } }
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            // The dialog's window covers the screen, so taps beside the card land here.
+                            if (o.tapOutside) Box(Modifier.fillMaxSize().pointerInput(o) { detectTapGestures { scope.close(null) } })
+                            PopCard { o.content(scope) }
+                        }
                     }
                 }
             }
@@ -386,12 +396,14 @@ fun sidePanelsOn(): Boolean = LocalApp.current.settings.sidePanels && isTablet()
 private val SideMin = 320.dp
 
 /**
- * A panel as a rounded pane that slides in on the right. Drag its left edge to make it
- * wider or narrower, and swipe it right, go back or tap beside it to put it away.
+ * A panel as a rounded pane that slides in on the right, or the left. Drag its inner edge to
+ * make it wider or narrower, and swipe it back out, go back or tap beside it to put it away.
  */
 @Composable
 private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     val settings = LocalApp.current.settings
+    // Which way is out: the right edge, or the left one.
+    val out = if (o.fromLeft) -1f else 1f
     val density = LocalDensity.current
     val run = rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -424,11 +436,11 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                 .pointerInput(o) { detectTapGestures { scope.close(null) } },
         )
         Row(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+            Modifier.align(if (o.fromLeft) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(vertical = 8.dp)
                 .width(wide + 28.dp)
-                .graphicsLayer { translationX = (1f - shown.value).coerceAtLeast(0f) * (size.width + 24.dp.toPx()) + pull.value }
+                .graphicsLayer { translationX = out * ((1f - shown.value).coerceAtLeast(0f) * (size.width + 24.dp.toPx()) + pull.value) }
                 .pointerInput(o) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -438,39 +450,43 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                         onDragCancel = { run.launch { pull.animateTo(0f) } },
                     ) { change, dx ->
                         change.consume()
-                        run.launch { pull.snapTo((pull.value + dx).coerceAtLeast(0f)) }
+                        run.launch { pull.snapTo((pull.value + dx * out).coerceAtLeast(0f)) }
                     }
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val grip by animateDpAsState(if (sizing) 72.dp else 44.dp, spring(dampingRatio = 0.6f, stiffness = 500f), label = "grip")
-            Box(
-                Modifier.width(20.dp).fillMaxHeight()
-                    .pointerInput(most) {
-                        detectTapGestures(onDoubleTap = {
-                            width = SIDE_PANEL_WIDTH.dp
-                            settings.update { sidePanelWidth = SIDE_PANEL_WIDTH }
-                        })
-                    }
-                    .pointerInput(most) {
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                sizing = true
-                                width = width.coerceIn(SideMin, most)
-                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                            },
-                            onDragEnd = { sizing = false; settings.update { sidePanelWidth = width.value.toInt() } },
-                            onDragCancel = { sizing = false },
-                        ) { change, dx ->
-                            change.consume()
-                            width = (width - dx.toDp()).coerceIn(SideMin, most)
+            @Composable
+            fun Grip() {
+                Box(
+                    Modifier.width(20.dp).fillMaxHeight()
+                        .pointerInput(most) {
+                            detectTapGestures(onDoubleTap = {
+                                width = SIDE_PANEL_WIDTH.dp
+                                settings.update { sidePanelWidth = SIDE_PANEL_WIDTH }
+                            })
                         }
-                    }
-                    .semantics { contentDescription = "Drag to resize the panel" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(5.dp, grip.coerceAtLeast(0.dp)).background(Color.White.copy(alpha = if (sizing) 1f else 0.85f), CircleShape))
+                        .pointerInput(most) {
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    sizing = true
+                                    width = width.coerceIn(SideMin, most)
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                },
+                                onDragEnd = { sizing = false; settings.update { sidePanelWidth = width.value.toInt() } },
+                                onDragCancel = { sizing = false },
+                            ) { change, dx ->
+                                change.consume()
+                                width = (width - (dx * out).toDp()).coerceIn(SideMin, most)
+                            }
+                        }
+                        .semantics { contentDescription = "Drag to resize the panel" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(5.dp, grip.coerceAtLeast(0.dp)).background(Color.White.copy(alpha = if (sizing) 1f else 0.85f), CircleShape))
+                }
             }
+            if (o.fromLeft) Spacer(Modifier.width(8.dp)) else Grip()
             Surface(
                 Modifier.weight(1f).fillMaxHeight(),
                 shape = RoundedCornerShape(30.dp),
@@ -484,7 +500,7 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                     }
                 }
             }
-            Spacer(Modifier.width(8.dp))
+            if (o.fromLeft) Grip() else Spacer(Modifier.width(8.dp))
         }
     }
 }

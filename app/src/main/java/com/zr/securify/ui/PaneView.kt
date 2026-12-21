@@ -24,7 +24,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,13 +49,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.AssistChip
-import androidx.compose.material.icons.outlined.ViewQuilt
-import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -384,7 +378,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                         when (lead) {
                             "home" -> model.goHome(tab)
                             "back" -> model.native.tab("back", tab.id)
-                            else -> app.openSiteSheet(tab)
+                            else -> app.openSiteSheet(tab, paneId)
                         }
                     },
                 contentAlignment = Alignment.Center,
@@ -400,7 +394,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                 TorMark(secure)
             }
             // Switching tabs just swaps the address, with no zoom or bounce.
-            Box(Modifier.weight(1f)) { AddressPill(tab, fg, siteButton = lead != "site") }
+            Box(Modifier.weight(1f)) { AddressPill(paneId, tab, fg, siteButton = lead != "site") }
             // The user's own buttons, as many as fit, sliding in and out as they change.
             val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
             // Without a tab strip, toolbar widgets sit here, before the buttons.
@@ -429,8 +423,9 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
 }
 
 @Composable
-private fun AddressPill(tab: BrowserTab, fg: Color, siteButton: Boolean = false) {
+private fun AddressPill(paneId: String, tab: BrowserTab, fg: Color, siteButton: Boolean = false) {
     val app = LocalApp.current
+    val cs = MaterialTheme.colorScheme
     val secure = tab.secure
     val home = tab.showHome || tab.url.isEmpty()
     val https = UrlUtil.isHttps(tab.url)
@@ -438,11 +433,12 @@ private fun AddressPill(tab: BrowserTab, fg: Color, siteButton: Boolean = false)
     Row(
         Modifier
             .fillMaxWidth()
-            .height(40.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(App.colors.pill)
+            .height(42.dp)
+            .clip(RoundedCornerShape(21.dp))
+            // A clear step up from the bar, so it reads as the place to type.
+            .background(cs.surfaceContainerHighest)
             .clickable { app.openOmnibox(tab) }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Secure mode shows on its own toolbar button, so the pill keeps its normal icon.
@@ -453,22 +449,23 @@ private fun AddressPill(tab: BrowserTab, fg: Color, siteButton: Boolean = false)
                 else -> Icons.Rounded.LockOpen
             },
             if (siteButton && !home) "Site info" else null,
-            Modifier.size(16.dp).then(
-                if (siteButton && !home) Modifier.clickable { app.openSiteSheet(tab) } else Modifier,
+            Modifier.size(20.dp).then(
+                if (siteButton && !home) Modifier.clickable { app.openSiteSheet(tab, paneId) } else Modifier,
             ),
             tint = when {
-                home || https -> fg.copy(alpha = 0.7f)
+                home -> cs.primary
+                https -> fg.copy(alpha = 0.85f)
                 else -> Color(0xFFFF9800)
             },
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = if (home) fg.copy(alpha = 0.6f) else fg,
-            fontSize = 15.sp,
-            fontWeight = if (home) FontWeight.Normal else FontWeight.Medium,
+            color = if (home) fg.copy(alpha = 0.82f) else fg,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
         )
     }
 }

@@ -110,5 +110,11 @@ suspend fun AppState.clearSite(tab: BrowserTab) {
     ui.toast("${UrlUtil.host(tab.url)} cleared")
 }
 
-/** What we know about the page, and the privacy switches for it. */
-fun AppState.openSiteSheet(tab: BrowserTab) = ui.launch { ui.sheet<Unit> { SiteSheet(tab) } }
+/**
+ * What we know about the page, and the privacy switches for it. Its button is at the start of the
+ * address bar, so on a tablet it opens on that side: the left, unless the pane is in the right half.
+ */
+fun AppState.openSiteSheet(tab: BrowserTab, paneId: String) = ui.launch {
+    val at = ui.bars[paneId]?.left ?: 0f
+    ui.sheet<Unit>(fromLeft = at < activity.window.decorView.width / 2f) { SiteSheet(tab) }
+}

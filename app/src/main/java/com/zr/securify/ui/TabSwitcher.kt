@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -744,12 +746,7 @@ private fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: ()
         val cs = MaterialTheme.colorScheme
         val group = model.groupById(tab.groupId)
         val others = model.groups.filter { it.id != tab.groupId }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-            Row(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SiteIcon(tab.url, 20.dp, tab.favicon, tab.title)
-                Spacer(Modifier.width(10.dp))
-                Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            }
+        Panel(Icons.Rounded.Public, tab.label, lead = { SiteIcon(tab.url, 44.dp, tab.favicon, tab.title) }) {
             ListRow(
                 { Icon(Icons.Outlined.ViewQuilt, null, tint = cs.onSurfaceVariant) },
                 "Move to another pane",
@@ -865,8 +862,8 @@ suspend fun AppState.renameGroup(group: TabGroup) {
 
 fun AppState.pickGroupColour(group: TabGroup) = ui.launch {
     ui.sheet<Unit> {
-        FlowRow(
-            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        Panel(Icons.Rounded.Palette, "Group colour") { FlowRow(
+            Modifier.padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -879,7 +876,7 @@ fun AppState.pickGroupColour(group: TabGroup) = ui.launch {
                     if (group.color == i) Icon(Icons.Rounded.Check, TabGroup.colorNames[i], tint = Color.White)
                 }
             }
-        }
+        } }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.foundation.layout.widthIn
 import android.net.TrafficStats
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -15,7 +16,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -33,16 +33,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.Speed
@@ -280,7 +277,8 @@ private fun SpeedFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val downColor = cs.primary
     val upColor = App.colors.secondary
     // A fixed width, so the widget doesn't grow and shrink as the numbers change.
-    Box(Modifier.height((if (floating) 44 else 34).dp * scale).width((if (floating) 112 else 96).dp * scale)) {
+    // Large text sizes need more, and the digits are padded, so the numbers still keep one width.
+    Box(Modifier.height((if (floating) 44 else 34).dp * scale).widthIn(min = (if (floating) 112 else 96).dp * scale)) {
         if (graph) {
             val downs = NetMeter.downs
             val ups = NetMeter.ups
@@ -542,8 +540,7 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
         }
         val kind = ToolWidgetKinds.byType(w.type) ?: return@sheet
         val cs = MaterialTheme.colorScheme
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            DialogHeader(kind.label, null, when (w.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language })
+        Panel(toolIcon(w.type), kind.label) {
             // The widget itself, live, so each change shows at once.
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).clip(RoundedCornerShape(20.dp))
@@ -597,32 +594,16 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
     }
 }
 
+private fun toolIcon(type: String): ImageVector = when (type) {
+    "speed" -> Icons.Rounded.Speed
+    "media" -> Icons.Outlined.PhotoLibrary
+    else -> Icons.Rounded.Language
+}
+
 /** Picks a kind of widget to add, then opens its options. */
 fun AppState.addToolWidget(place: String? = null) = ui.launch {
-    val type = ui.dialog<String> {
-        val cs = MaterialTheme.colorScheme
-        DialogCard(420.dp) {
-            DialogHeader("Add a widget", null, Icons.Rounded.Widgets)
-            Spacer(Modifier.height(12.dp))
-            for (k in ToolWidgetKinds.list) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).clip(RoundedCornerShape(18.dp))
-                        .background(cs.surfaceContainerHigh).clickable { close(k.type) }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(when (k.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language }, null, tint = cs.primary)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(k.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp), horizontalArrangement = Arrangement.End) {
-                TextButton({ close(null) }) { Text("Cancel") }
-            }
-        }
-    } ?: return@launch
+    val kinds = ToolWidgetKinds.list.map { k -> Choice(k.type, k.label) { SettingIcon(toolIcon(k.type)) } }
+    val type = ui.pick("Add a widget", Icons.Rounded.Widgets, kinds) ?: return@launch
     val w = ToolWidgetKinds.make(type, place ?: if (isTabletNow()) "bar" else "float")
     saveToolWidgets(toolWidgets + w)
     showWidgetOptions(w.id)
@@ -643,7 +624,7 @@ fun WidgetGroups() {
         for (w in list) androidx.compose.runtime.key(w.id) {
             val kind = ToolWidgetKinds.byType(w.type)
             if (kind != null) SettingRow(
-                when (w.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language },
+                toolIcon(w.type),
                 kind.label, if (w.place == "bar") "Toolbar" else "Floating", onTap = { app.showWidgetOptions(w.id) },
             ) { ToolWidgetFace(w, floating = false) }
         }

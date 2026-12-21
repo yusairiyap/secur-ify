@@ -1,5 +1,6 @@
 package com.zr.securify.core
 
+import com.zr.securify.data.LookSide
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -226,14 +227,28 @@ internal fun Painted(colors: AppColors, scheme: ColorScheme, content: @Composabl
     }
 }
 
+val LookSide.colors: Accent
+    get() = primary?.let { Accent("Yours", Color(it), Color(secondary ?: it)) } ?: Accents.of(accent)
+
+/** The app in its theme. A change of theme, accent, or light and dark spreads out from the last tap. */
 @Composable
 fun SecurifyTheme(settings: Settings, content: @Composable () -> Unit) {
     val dark = darkFor(settings.themeMode)
-    val accent = settings.accentColors
-    val areas by remember(settings) { derivedStateOf { settings.areaStyles.mapValues { it.value.still() } } }
-    val base = remember(accent, dark, areas) { baseThemeOf(accent, dark, areas) { settings.areaStyles } }
-    CompositionLocalProvider(LocalBaseTheme provides base) {
-        Painted(base.colors, base.scheme, content)
+    val side by remember(settings, dark) { derivedStateOf { settings.look(dark).let { it.copy(areas = it.areas.mapValues { a -> a.value.still() }) } } }
+    val next = remember(side, dark) {
+        // The pictures' framing is read as it's drawn. While the old theme is still on screen it
+        // keeps its own pictures, even though the settings already hold the new ones.
+        var known = settings.look(dark).areas
+        baseThemeOf(side.colors, dark, side.areas) {
+            val now = settings.look(dark).areas
+            if (now !== known && now.mapValues { it.value.still() } == side.areas) known = now
+            known
+        }
+    }
+    ThemeChange(next) { base ->
+        CompositionLocalProvider(LocalBaseTheme provides base) {
+            Painted(base.colors, base.scheme, content)
+        }
     }
 }
 

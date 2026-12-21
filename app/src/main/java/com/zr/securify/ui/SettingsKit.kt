@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.zr.securify.core.App
 
 // The pieces every settings page is built from. A row says what it is with a picture
-// and a couple of words; anything longer waits behind holding the row.
+// and a couple of words; anything longer waits behind holding the row, unless descriptions are on.
 
 /** Inside a [SettingsGroup], where each row is its own tile. */
 private val LocalInGroup = compositionLocalOf { false }
@@ -113,7 +113,7 @@ fun ValuePill(text: String) {
 
 /**
  * One setting: a picture, a title and what it's set to. [subtitle] is only for a few words
- * that matter right now; [help] says more when the row is held.
+ * that matter right now; [help] says more when the row is held, or always with descriptions on.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -126,31 +126,35 @@ fun SettingRow(
     value: String? = null,
     help: String? = null,
     on: Boolean = false,
+    /** Drawn in place of [icon], like the logo or flag of what's picked. */
+    art: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     var more by rememberSaveable(title) { mutableStateOf(false) }
     val tile = LocalInGroup.current
+    val always = LocalApp.current.settings.showHelp
+    val holds = help != null && !always
     Column(
         Modifier.fillMaxWidth()
             .then(if (tile) Modifier.clip(RoundedCornerShape(7.dp)).background(App.colors.pill) else Modifier)
             .then(
-                if (onTap == null && help == null) Modifier
+                if (onTap == null && !holds) Modifier
                 else Modifier.combinedClickable(
-                    onLongClickLabel = if (help != null) "What this does" else null,
-                    onLongClick = if (help == null) null else ({
+                    onLongClickLabel = if (holds) "What this does" else null,
+                    onLongClick = if (!holds) null else ({
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         more = !more
                     }),
-                    onClick = { if (onTap != null) onTap() else more = !more },
+                    onClick = { if (onTap != null) onTap() else if (holds) more = !more },
                 ),
             )
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                SettingIcon(icon, on)
+            if (art != null || icon != null) {
+                if (art != null) art() else if (icon != null) SettingIcon(icon, on)
                 Spacer(Modifier.width(16.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -158,6 +162,11 @@ fun SettingRow(
                 if (subtitle != null) {
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+                if (help != null) AnimatedVisibility(
+                    always,
+                    enter = expandVertically(Motion.move()) + fadeIn(Motion.fade()),
+                    exit = shrinkVertically(Motion.move()) + fadeOut(Motion.fade()),
+                ) { Text(help, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
             }
             if (value != null) {
                 Spacer(Modifier.width(12.dp))
@@ -171,12 +180,12 @@ fun SettingRow(
         below?.invoke()
         if (help != null) {
             AnimatedVisibility(
-                more,
+                more && !always,
                 enter = expandVertically(Motion.move()) + fadeIn(Motion.fade()),
                 exit = shrinkVertically(Motion.move()) + fadeOut(Motion.fade()),
             ) {
                 Text(
-                    help, Modifier.padding(start = if (icon != null) 56.dp else 0.dp, top = 6.dp, bottom = 2.dp),
+                    help, Modifier.padding(start = if (icon != null || art != null) 56.dp else 0.dp, top = 6.dp, bottom = 2.dp),
                     style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
                 )
             }
@@ -184,7 +193,7 @@ fun SettingRow(
     }
 }
 
-/** A setting that's on or off. [help] shows when the row is held. */
+/** A setting that's on or off. [help] shows like it does in [SettingRow]. */
 @Composable
 fun SwitchRow(icon: ImageVector?, title: String, help: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
     val haptics = LocalHapticFeedback.current

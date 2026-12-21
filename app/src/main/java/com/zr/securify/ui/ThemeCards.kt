@@ -1,5 +1,14 @@
 package com.zr.securify.ui
 
+import com.zr.securify.core.colors
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -29,7 +38,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,14 +56,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zr.securify.core.Accent
-import com.zr.securify.core.Accents
 import com.zr.securify.core.App
 import com.zr.securify.core.BaseTheme
 import com.zr.securify.core.LocalBaseTheme
 import com.zr.securify.core.backOf
 import com.zr.securify.core.baseThemeOf
-import com.zr.securify.core.darkFor
 import com.zr.securify.core.inkOf
 import com.zr.securify.data.Looks
 import com.zr.securify.data.ThemeArea
@@ -63,14 +68,11 @@ import com.zr.securify.data.ThemeLook
 import java.io.File
 import java.util.UUID
 
-val ThemeLook.colors: Accent
-    get() = primary?.let { Accent("Yours", Color(it), Color(secondary ?: it)) } ?: Accents.of(accent)
-
 /** A theme's colours without using it. */
 @Composable
-fun rememberBase(look: ThemeLook): BaseTheme {
-    val dark = darkFor(look.mode)
-    return remember(look, dark) { baseThemeOf(look.colors, dark, look.areas.mapValues { it.value.still() }) { look.areas } }
+fun rememberBase(look: ThemeLook, dark: Boolean): BaseTheme {
+    val side = look.side(dark)
+    return remember(side, dark) { baseThemeOf(side.colors, dark, side.areas.mapValues { it.value.still() }) { side.areas } }
 }
 
 /** Puts a whole theme on, for the app and the pages' own video player. */
@@ -81,21 +83,49 @@ fun AppState.wear(look: ThemeLook) {
 
 /** Saves [look] as a theme of its own, once it has a name. */
 suspend fun AppState.saveLook(look: ThemeLook): ThemeLook? {
-    val name = ui.prompt("Name this theme", "My theme ${settings.savedLooks.size + 1}")?.trim()?.take(24) ?: return null
+    val name = ui.prompt("Name this theme", "My theme ${settings.savedLooks.size + 1}", icon = Icons.Rounded.Palette)?.trim()?.take(24) ?: return null
     val kept = look.copy(id = UUID.randomUUID().toString(), name = name.ifEmpty { "My theme" })
     settings.update { savedLooks = savedLooks + kept }
     ui.notify("$name saved", Icons.Rounded.Check, tone = NoticeTone.GOOD)
     return kept
 }
 
-private suspend fun AppState.lookOptions(look: ThemeLook) {
-    when (ui.choose(look.name, listOf("Rename", "Update to how the app looks now", "Delete"))) {
-        0 -> {
-            val name = ui.prompt("Rename", look.name)?.trim()?.take(24)?.ifEmpty { null } ?: return
+/** What holding a theme opens: both its versions, big, and what to do with it. */
+private suspend fun AppState.lookOptions(look: ThemeLook, saved: Boolean) {
+    val pick = ui.sheet<String> {
+        Panel(Icons.Rounded.Palette, look.name) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+                for (dark in listOf(false, true)) Column(Modifier.weight(1f, fill = false).widthIn(max = 180.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val shape = RoundedCornerShape(28.dp)
+                    LookMini(look, dark, Modifier.fillMaxWidth().aspectRatio(0.66f).clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape))
+                    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (dark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (dark) "Dark" else "Light", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LookAction(Icons.Rounded.Check, "Use", Modifier.weight(1f), main = true) { close("use") }
+                LookAction(Icons.Rounded.Brush, "Customise", Modifier.weight(1f)) { close("edit") }
+                if (saved) {
+                    LookAction(Icons.Rounded.Edit, "Rename", Modifier.weight(1f)) { close("name") }
+                    LookAction(Icons.Outlined.DeleteOutline, "Delete", Modifier.weight(1f), danger = true) { close("delete") }
+                }
+            }
+        }
+    }
+    when (pick) {
+        "use" -> wear(look)
+        "edit" -> {
+            wear(look)
+            openThemeStudio(look.takeIf { saved })
+        }
+        "name" -> {
+            val name = ui.prompt("Rename", look.name, icon = Icons.Rounded.Palette)?.trim()?.take(24)?.ifEmpty { null } ?: return
             settings.update { savedLooks = savedLooks.map { if (it.id == look.id) it.copy(name = name) else it } }
         }
-        1 -> settings.update { savedLooks = savedLooks.map { if (it.id == look.id) currentLook(look.id, look.name) else it } }
-        2 -> {
+        "delete" -> {
             val before = settings.savedLooks
             settings.update { savedLooks = savedLooks.filter { it.id != look.id } }
             ui.snack("${look.name} deleted", "Undo") { settings.update { savedLooks = before } }
@@ -103,19 +133,34 @@ private suspend fun AppState.lookOptions(look: ThemeLook) {
     }
 }
 
+/** A square button with a picture over one word. */
+@Composable
+private fun LookAction(icon: ImageVector, label: String, modifier: Modifier, main: Boolean = false, danger: Boolean = false, onTap: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val back = when { main -> cs.primary; danger -> cs.errorContainer; else -> cs.secondaryContainer }
+    val ink = when { main -> cs.onPrimary; danger -> cs.onErrorContainer; else -> cs.onSecondaryContainer }
+    Column(
+        modifier.clip(RoundedCornerShape(22.dp)).background(back).clickable(role = Role.Button, onClick = onTap).padding(vertical = 14.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, Modifier.size(24.dp), tint = ink)
+        Text(label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** Removes theme pictures nothing uses any more. Only looks at pictures the theme studio made. */
 fun AppState.tidyThemePictures() {
-    val used = (settings.areaStyles.values.mapNotNull { it.image } + settings.savedLooks.flatMap { it.images }).toSet()
+    val used = (settings.currentLook().images + settings.savedLooks.flatMap { it.images }).toSet()
     val old = System.currentTimeMillis() - 60 * 60 * 1000L
     // Recent ones are left for later, since an undo may still bring one back.
     activity.filesDir.listFiles { f: File -> f.name.startsWith("theme_") && f.absolutePath !in used && f.lastModified() < old }
         ?.forEach { runCatching { it.delete() } }
 }
 
-/** A tiny drawing of the browser wearing [look]. */
+/** A tiny drawing of the browser wearing [look], in its light or [dark] version. */
 @Composable
-fun LookMini(look: ThemeLook, modifier: Modifier = Modifier) {
-    val base = rememberBase(look)
+fun LookMini(look: ThemeLook, dark: Boolean, modifier: Modifier = Modifier) {
+    val base = rememberBase(look, dark)
     CompositionLocalProvider(LocalBaseTheme provides base) {
         val primary = base.colors.primary
         val second = base.colors.secondary
@@ -162,7 +207,7 @@ fun LookMini(look: ThemeLook, modifier: Modifier = Modifier) {
     }
 }
 
-/** One theme to pick. The one in use has a ring and a tick; holding a saved one gives its options. */
+/** One theme to pick. The one in use has a ring and a tick; holding one shows it bigger, with its options. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LookCard(look: ThemeLook, name: String, picked: Boolean, onHold: (() -> Unit)? = null, onTap: () -> Unit) {
@@ -180,7 +225,9 @@ fun LookCard(look: ThemeLook, name: String, picked: Boolean, onHold: (() -> Unit
                     onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onTap() },
                 ),
         ) {
-            LookMini(look, Modifier.fillMaxSize())
+            // Light in the top corner and dark in the bottom one: every theme has both.
+            LookMini(look, false, Modifier.fillMaxSize())
+            LookMini(look, true, Modifier.fillMaxSize().clip(Corner))
             Box(Modifier.fillMaxSize().border(1.dp, cs.outlineVariant.copy(alpha = 0.6f), outer))
             if (ring > 0.2.dp) Box(Modifier.fillMaxSize().border(ring.coerceAtLeast(0.dp), cs.primary, outer))
             PopVisible(picked, Modifier.align(Alignment.Center)) {
@@ -221,28 +268,23 @@ fun LookCarousel(
             }
         }
         items(saved, key = { it.id }) { l ->
-            Box(Modifier.animateItem()) { LookCard(l, l.name, l.sameAs(look), onHold = { app.ui.launch { app.lookOptions(l) } }) { onPick(l) } }
+            Box(Modifier.animateItem()) { LookCard(l, l.name, l.sameAs(look), onHold = { app.ui.launch { app.lookOptions(l, saved = true) } }) { onPick(l) } }
         }
-        items(Looks.all, key = { it.id }) { l -> LookCard(l, l.name, l.sameAs(look)) { onPick(l) } }
+        items(Looks.all, key = { it.id }) { l -> LookCard(l, l.name, l.sameAs(look), onHold = { app.ui.launch { app.lookOptions(l, saved = false) } }) { onPick(l) } }
     }
 }
 
-/** The way into the theme studio, wearing the theme it changes. */
+/** The title over the themes, with the way into the theme studio beside it. */
 @Composable
-fun StudioCard() {
+fun ThemesTitle() {
     val app = LocalApp.current
-    Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp))
-            .background(App.colors.brandGradient).clickable { app.openThemeStudio() }.padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LookMini(app.settings.currentLook(), Modifier.size(62.dp, 96.dp).clip(RoundedCornerShape(16.dp)))
-        Spacer(Modifier.width(18.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Theme studio", style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Text("Colours and pictures", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f))
+    Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Themes", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        androidx.compose.material3.FilledTonalButton({ app.openThemeStudio() }, contentPadding = PaddingValues(start = 14.dp, end = 18.dp)) {
+            Icon(Icons.Rounded.Palette, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Customise")
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
     }
 }
 
