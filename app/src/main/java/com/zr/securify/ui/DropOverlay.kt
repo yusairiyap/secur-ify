@@ -201,8 +201,8 @@ fun AppState.dropLink(text: String, inPage: Boolean): Boolean {
     val secure = model.tabInPane(pane).secure
     val side = s?.side
     if (side != null && model.canSplit) {
-        val t = model.newTab(url = text, secure = secure, pane = pane, show = false)
-        model.moveTabToNewPane(t.id, pane, side.axis, side.before)
+        // One new pane with the link in it, and no extra blank tab.
+        model.splitPane(pane, side.axis, text, secure, side.before)
     } else {
         model.newTab(url = text, secure = secure, pane = pane)
     }

@@ -672,12 +672,18 @@ class BrowserModel(
 
     /** Moves [tabId] into a new pane beside [fromPane]; [fromPane] shows its next tab instead. */
     fun moveTabToNewPane(tabId: String, fromPane: String, axis: Axis, before: Boolean = false) {
-        if (panes.size >= MAX_PANES || tabById(tabId) == null || fromPane !in panes) return
+        val tab = tabById(tabId) ?: return
+        if (panes.size >= MAX_PANES || fromPane !in panes) return
         val newPane = newPaneId()
+        val old = paneOfTab(tabId)
+        // The tab goes straight into the new pane, so the new pane never gets a blank tab of its own.
+        paneTabs[newPane] = tabId
+        owner[tabId] = newPane
+        if (old != null) paneTabs[old] = (unshownTab(tabs.indexOf(tab), old) ?: addHiddenTab(tab.secure, old)).id
         root = Layouts.split(root, fromPane, newPane, axis, before)
         layoutTick++
+        focusedPane = newPane
         saveLayoutSoon()
-        showTab(tabId, newPane)
     }
 
     val canSplit get() = panes.size < MAX_PANES

@@ -551,9 +551,10 @@ private fun PageGroups(page: SettingsPage) {
             SettingsGroup("Ads and trackers") {
                 SwitchRow(
                     Icons.Rounded.Block, "Block ads and trackers",
-                    "EasyList, EasyPrivacy and uBlock filter lists, plus known tracker sites. Hides ad boxes on pages too", s.blockTrackers,
+                    "The same filter lists as Brave and uBlock Origin, with their page fixes. Hides ad boxes on pages too", s.blockTrackers,
                 ) { v -> network { blockTrackers = v } }
                 if (s.blockTrackers) {
+                    AdBlockRows()
                     AdFilterRow()
                     AdAllowRow()
                 }

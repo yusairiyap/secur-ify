@@ -89,6 +89,9 @@ class TabHolder(
     private var touchX = 0f
     private var touchY = 0f
 
+    private val siteScripts = LinkedHashMap<String, androidx.webkit.ScriptHandler?>(16, 0.75f, true)
+    private var siteScriptsVersion = -1
+
     /** For hiding the bars while scrolling: a finger on the page, when it last lifted, and the scroll run so far. */
     private var touching = false
     private var touchUpAt = 0L
@@ -420,6 +423,7 @@ class TabHolder(
     fun load(url: String, cached: Boolean = false) {
         val clean = if (Prefs.stripTrackingParams) Prefs.stripTracking(url) else url
         lastUrl = clean
+        prepareSite(clean)
         // A tab reopened after the app restarts shows the saved copy of its page at once,
         // without waiting for the network; the next load goes back to normal.
         if (cached && !secure) webView?.settings?.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
@@ -596,6 +600,9 @@ class TabHolder(
     }
 
     private fun destroyWebView() {
+        // The site scripts belonged to that page view.
+        siteScripts.clear()
+        siteScriptsVersion = -1
         webView?.let {
             it.stopLoading()
             refresh.removeView(it)
@@ -690,6 +697,39 @@ class TabHolder(
             override fun onDrawShadow(canvas: Canvas) {}
         }
         runCatching { v.startDragAndDrop(clip, empty, LinkDrag(link), View.DRAG_FLAG_GLOBAL) }
+    }
+
+    /** Each site's script fixes, added to this tab's page before it loads, for the last few sites. */
+
+    /**
+     * Gets a site's script fixes ready before its page loads: the browser runs
+     * them at the very start of each page on that site (and its subdomains) only.
+     */
+    private fun prepareSite(url: String?) {
+        val wv = webView ?: return
+        if (!Features.documentStart) return
+        val v = com.zr.securify.net.AdFilter.version
+        if (v != siteScriptsVersion) {
+            siteScripts.values.forEach { h -> runCatching { h?.remove() } }
+            siteScripts.clear()
+            siteScriptsVersion = v
+        }
+        val h = runCatching { Uri.parse(url ?: return).host?.lowercase() }.getOrNull() ?: return
+        if (h.isEmpty() || !Blocklist.enabled || excluded(h)) {
+            if (h.isNotEmpty()) siteScripts.remove(com.zr.securify.net.AdFilter.site(h))?.let { runCatching { it.remove() } }
+            return
+        }
+        val site = com.zr.securify.net.AdFilter.site(h)
+        if (siteScripts.containsKey(site)) { siteScripts[site]; return }
+        val js = runCatching { com.zr.securify.net.AdFilter.siteScript(site) }.getOrNull()
+        val handler = js?.let {
+            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, it, setOf("https://$site", "https://*.$site", "http://$site", "http://*.$site")) }.getOrNull()
+        }
+        siteScripts[site] = handler
+        while (siteScripts.size > 16) {
+            val first = siteScripts.keys.first()
+            siteScripts.remove(first)?.let { runCatching { it.remove() } }
+        }
     }
 
     private fun sendBars(hide: Boolean, now: Long) {
@@ -851,6 +891,7 @@ class TabHolder(
                 return true
             }
             if (!request.isForMainFrame) return false
+            prepareSite(url)
             if (shielded && Prefs.httpsOnlySecure && scheme == "http") {
                 view.loadUrl("https" + url.substring(4))
                 return true
@@ -867,6 +908,7 @@ class TabHolder(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             lastUrl = url
+            prepareSite(url)
             // A new page starts with the bars showing.
             sendBars(false, 0L)
             blockedOnPage = 0
@@ -933,12 +975,23 @@ class TabHolder(
                 val u = request.url.toString()
                 if (u.startsWith("http")) noteMedia(u)
             }
-            if (!request.isForMainFrame && ((!siteExcluded && Blocklist.isBlocked(request.url.host)) ||
-                    (Blocklist.enabled && !pageAllowed && com.zr.securify.net.AdFilter.shouldBlock(request.url.toString(), pageHost, kindOf(request))))
-            ) {
+            if (request.isForMainFrame) return null
+            val kind = kindOf(request)
+            val verdict = when {
+                !siteExcluded && Blocklist.isBlocked(request.url.host) -> ""
+                Blocklist.enabled && !pageAllowed -> com.zr.securify.net.AdFilter.check(request.url.toString(), pageHost, kind)
+                else -> null
+            }
+            if (verdict != null) {
                 blockedOnPage++
                 val count = blockedOnPage
                 main.post { host.emit(id, "blocked", mapOf("count" to count)) }
+                if (verdict.isNotEmpty()) {
+                    // A harmless stand-in, so a page waiting for its ad script carries on.
+                    val stub = com.zr.securify.net.AdStubs.forName(verdict, kind)
+                    return WebResourceResponse(stub.mime, "utf-8", 200, "OK", mapOf("Access-Control-Allow-Origin" to "*"),
+                        ByteArrayInputStream(stub.body))
+                }
                 return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(),
                     ByteArrayInputStream(ByteArray(0)))
             }
