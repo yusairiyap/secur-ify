@@ -21,6 +21,7 @@ import com.zr.securify.core.SecurifyTheme
 import com.zr.securify.data.IconCache
 import com.zr.securify.data.Library
 import com.zr.securify.data.Settings
+import com.zr.securify.ui.dropLink
 import com.zr.securify.ui.AppState
 import com.zr.securify.ui.BrowserScreen
 import com.zr.securify.ui.LocalApp
@@ -44,6 +45,10 @@ class MainActivity : ComponentActivity() {
     /** The file picker for saving and opening bookmark files. */
     val docFiles = com.zr.securify.core.DocFiles(this)
 
+    /** Backup to Google Drive. Made in onCreate, once the saved settings are open. */
+    lateinit var google: com.zr.securify.core.GoogleBackup
+        private set
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Diag.init(this)
         enableEdgeToEdge(
@@ -52,6 +57,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         val prefs = SavedPrefs(this)
+        google = com.zr.securify.core.GoogleBackup(this, prefs)
         val settings = Settings(prefs).apply { load() }
         // In a desktop window, draw the title bar ourselves so the tabs can sit in it, when that's turned on.
         if (android.os.Build.VERSION.SDK_INT >= 35) {
@@ -74,10 +80,12 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             model.init()
+            autoBackup()
             (NativeBrowser(h).call("diagnosticsTake") as? String)?.let { if (it.isNotBlank()) Diagnostics.importNative(it) }
         }
 
         window.decorView.setOnDragListener(::onDrag)
+        h.linkDrag = ::linkDrag
 
         setContent {
             SecurifyTheme(settings.themeMode, settings.accent) {
@@ -92,6 +100,21 @@ class MainActivity : ComponentActivity() {
                 // Drawn once: this start worked, so the next one needn't be careful.
                 window.decorView.post { library.markStarted() }
             }
+        }
+    }
+
+    /** The daily backup to Google Drive, when it's turned on and the last one is a day old. */
+    private fun autoBackup() {
+        val g = google
+        if (!g.auto || g.account == null) return
+        if (System.currentTimeMillis() - g.lastBackup < 24 * 60 * 60 * 1000L) return
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(8000)
+            runCatching {
+                val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.zr.securify.core.BackupData.export(this@MainActivity) }
+                g.upload(json, interactive = false)
+            }
+                .onFailure { com.zr.securify.Diag.log("warn", "backup", "Daily backup failed: ${it.message}") }
         }
     }
 
@@ -131,8 +154,14 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
+    override fun onStart() {
+        super.onStart()
+        host?.resumeAll()
+    }
+
     override fun onStop() {
         super.onStop()
+        host?.pauseAll()
         // The app can be swiped away from here, so the pane layout is saved now.
         app?.model?.saveLayoutNow()
     }
@@ -146,11 +175,14 @@ class MainActivity : ComponentActivity() {
 
     /** Links, text and files dropped onto secur-ify from another app or window. */
     private fun onDrag(v: View, event: DragEvent): Boolean {
+        if (event.action != DragEvent.ACTION_DRAG_STARTED && !hasFiles(event)) linkDrag(event, event.x, event.y, false)
         when (event.action) {
             DragEvent.ACTION_DRAG_STARTED -> return true
             DragEvent.ACTION_DROP -> {
                 val h = host ?: return false
                 val clip = event.clipData ?: return false
+                // A link or text: opened where it was dropped, in that pane or a new one.
+                if (!hasFiles(event)) return true
                 val permissions = requestDragAndDropPermissions(event)
                 val texts = ArrayList<String>()
                 val files = ArrayList<String>()
@@ -176,6 +208,60 @@ class MainActivity : ComponentActivity() {
             }
         }
         return true
+    }
+
+    private fun hasFiles(event: DragEvent): Boolean {
+        val desc = event.clipDescription ?: return false
+        return (0 until desc.mimeTypeCount).any { val m = desc.getMimeType(it); !m.startsWith("text/") }
+    }
+
+    /** The dragged text, or the link it carries, or null. */
+    private fun dragText(event: DragEvent): String? {
+        (event.localState as? com.zr.securify.web.LinkDrag)?.let { return it.url }
+        val clip = event.clipData ?: return null
+        if (clip.itemCount == 0) return null
+        val item = clip.getItemAt(0)
+        return (item.uri?.toString()?.takeIf { it.startsWith("http") } ?: item.text?.toString())?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Links and text dragged over the app, from its pages or another app, at
+     * window pixels (x, y): the panes show where a drop would go, and a link
+     * dropped there opens in that pane, or in a new pane on the side it was
+     * dropped on. Returns true when the app took the drop.
+     */
+    private var dragFrom: androidx.compose.ui.geometry.Offset? = null
+    private var dragArmed = false
+
+    private fun linkDrag(event: DragEvent, x: Float, y: Float, inPage: Boolean): Boolean {
+        val a = app ?: return false
+        val origin = IntArray(2)
+        findViewById<View>(android.R.id.content).getLocationInWindow(origin)
+        val at = androidx.compose.ui.geometry.Offset(x - origin[0], y - origin[1])
+        when (event.action) {
+            DragEvent.ACTION_DRAG_STARTED -> { dragFrom = null; dragArmed = false; return false }
+            DragEvent.ACTION_DRAG_ENTERED, DragEvent.ACTION_DRAG_LOCATION -> {
+                // A page starts its own drag of a held link as soon as the finger
+                // moves a little, so nothing shows until the finger is well away.
+                val from = dragFrom ?: at.also { dragFrom = it }
+                if (!dragArmed && (at - from).getDistance() < 72f * resources.displayMetrics.density) return false
+                dragArmed = true
+                val label = (event.localState as? com.zr.securify.web.LinkDrag)?.url
+                    ?: event.clipDescription?.label?.toString()?.takeIf { it.isNotBlank() && it != "link" }
+                    ?: "Link"
+                if (a.drag.link == null || a.drag.linkText == null) a.drag.hoverLink(at, label) else a.drag.hoverLink(at, null)
+            }
+            DragEvent.ACTION_DRAG_ENDED -> { a.drag.hoverLink(null, null); dragFrom = null; dragArmed = false }
+            DragEvent.ACTION_DROP -> {
+                if (!dragArmed) { a.drag.hoverLink(null, null); return false }
+                val text = dragText(event)
+                a.drag.hoverLink(at, null)
+                val took = text != null && a.dropLink(text, inPage)
+                a.drag.hoverLink(null, null)
+                return took
+            }
+        }
+        return false
     }
 
     private fun urlFrom(intent: Intent?): String? {

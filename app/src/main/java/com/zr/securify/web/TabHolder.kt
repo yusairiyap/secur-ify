@@ -87,10 +87,26 @@ class TabHolder(
 
     /** Where the last touch on the page went down, in window pixels, for menus that open there. */
     private var touchX = 0f
-    private var fingerDown = false
-    /** The held link or picture that a further move would drag. */
-    private var dragUrl: String? = null
     private var touchY = 0f
+
+    private val siteScripts = LinkedHashMap<String, androidx.webkit.ScriptHandler?>(16, 0.75f, true)
+    private var siteScriptsVersion = -1
+
+    /** For hiding the bars while scrolling: a finger on the page, when it last lifted, and the scroll run so far. */
+    private var touching = false
+    private var touchUpAt = 0L
+    private var scrollRun = 0
+    private var barsHidden = false
+    private var barsSentAt = 0L
+
+    /** A link held long enough for its menu; moving the finger well away from there drags it. */
+    private var heldLink: String? = null
+    /** Where the finger is now and where it was when the link's menu opened, in window pixels. */
+    private var fingerX = 0f
+    private var fingerY = 0f
+    private var heldX = 0f
+    private var heldY = 0f
+    private var linkHeldAt = 0L
 
     /** Video and stream addresses this page loaded, newest last, for "Download video". */
     private val media = ArrayList<String>()
@@ -137,9 +153,10 @@ class TabHolder(
     private fun noteMedia(url: String) {
         val path = url.substringBefore('?').substringBefore('#').lowercase()
         val stream = path.endsWith(".m3u8") || path.endsWith(".mpd") || url.contains("format=m3u8", true)
-        val file = Regex("\\.(mp4|webm|m4v|mov|mkv)$").containsMatchIn(path) &&
+        // Runs for every request a page makes, so the patterns are made once (below) and the cheap checks go first.
+        val file = VIDEO_FILE.containsMatchIn(path) &&
             // Parts of a stream look like files; skip the ones named like parts.
-            !Regex("(seg|chunk|frag|fragment|part)[-_]?\\d+|init[-_.]|/range/|bytes=", RegexOption.IGNORE_CASE).containsMatchIn(url)
+            !STREAM_PART.containsMatchIn(url)
         if (!stream && !file) return
         synchronized(media) {
             media.remove(url)
@@ -156,6 +173,17 @@ class TabHolder(
     }
 
     val currentUrl: String? get() = webView?.url ?: lastUrl
+
+    /**
+     * True when the tab never showed a page of its own: a new tab a link opened
+     * only to start a download. Read it on the main thread.
+     */
+    val showsNoPage: Boolean
+        get() {
+            val wv = webView ?: return true
+            val url = wv.url
+            return url.isNullOrBlank() || url == "about:blank" || wv.copyBackForwardList().size == 0
+        }
 
     private fun create() {
         val activity = host.activity
@@ -186,6 +214,7 @@ class TabHolder(
             setGeolocationEnabled(true)
         }
         applyUserAgent(wv)
+        applyDesktopView(wv)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
             // Safe Browsing checks URL hashes with Google; secure tabs skip it.
             WebSettingsCompat.setSafeBrowsingEnabled(wv.settings, !shielded)
@@ -196,6 +225,11 @@ class TabHolder(
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages)
+        }
+        // Going back shows the earlier page at once from memory, the way Chrome does,
+        // instead of loading it again. Normal tabs only: secure tabs keep nothing.
+        if (!secure && WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)) {
+            runCatching { WebSettingsCompat.setBackForwardCacheEnabled(wv.settings, true) }
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !(shielded || Prefs.blockThirdPartyCookies))
 
@@ -237,6 +271,11 @@ class TabHolder(
                     onAdMessage(message.data, reply)
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, VideoScript.ADS, setOf("*"))
+                // Audio and video playing: the media notification and playing on in the background.
+                WebViewCompat.addWebMessageListener(wv, MediaCenter.BRIDGE, setOf("*")) { _, message, _, _, reply ->
+                    MediaCenter.onMessage(this@TabHolder, message.data, reply)
+                }
+                WebViewCompat.addDocumentStartJavaScript(wv, MediaCenter.SCRIPT, setOf("*"))
             }
         }
 
@@ -250,35 +289,61 @@ class TabHolder(
         }
         wv.setOnCreateContextMenuListener { _, _, _ -> onContextMenu(wv) }
         val where = IntArray(2)
-        // Holding a link only opens the menu. Keep holding and move to drag it.
-        val dragSlop = 24 * wv.resources.displayMetrics.density
-        var downX = 0f
-        var downY = 0f
         wv.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
+                    touching = true
+                    heldLink = null
                     v.getLocationInWindow(where)
                     touchX = where[0] + ev.x
                     touchY = where[1] + ev.y
-                    downX = ev.x
-                    downY = ev.y
-                    fingerDown = true
-                    dragUrl = null
+                    fingerX = touchX
+                    fingerY = touchY
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    v.getLocationInWindow(where)
+                    fingerX = where[0] + ev.x
+                    fingerY = where[1] + ev.y
+                    val link = heldLink
+                    // Only a clear move after the menu is up drags the link: a finger
+                    // that wobbles while holding still just gets the menu.
+                    if (link != null && System.currentTimeMillis() - linkHeldAt > 150) {
+                        val dx = fingerX - heldX
+                        val dy = fingerY - heldY
+                        val far = 48f * v.resources.displayMetrics.density
+                        if (dx * dx + dy * dy > far * far) {
+                            heldLink = null
+                            startLinkDrag(v, link)
+                            return@setOnTouchListener true
+                        }
+                    }
                 }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                    fingerDown = false
-                    dragUrl = null
-                }
-                android.view.MotionEvent.ACTION_MOVE -> dragUrl?.let { url ->
-                    if (kotlin.math.hypot(ev.x - downX, ev.y - downY) > dragSlop) {
-                        dragUrl = null
-                        startLinkDrag(wv, url)
-                    }
-                    // The page mustn't scroll under a held link.
-                    return@setOnTouchListener true
+                    heldLink = null
+                    touching = false
+                    touchUpAt = android.os.SystemClock.uptimeMillis()
                 }
             }
             false
+        }
+        // Scrolling down a page tells the app to slide the bars away, and scrolling up
+        // brings them back. Only scrolls made by a finger (or its fling) count: the page
+        // growing taller when the bars go would otherwise read as a scroll and bounce them.
+        wv.setOnScrollChangeListener { v, _, y, _, oldY ->
+            val now = android.os.SystemClock.uptimeMillis()
+            if (y <= 8) {
+                scrollRun = 0
+                if (barsHidden) sendBars(false, now)
+                return@setOnScrollChangeListener
+            }
+            if (!(touching || now - touchUpAt < 1500) || now - barsSentAt < 300) return@setOnScrollChangeListener
+            val dy = y - oldY
+            if (dy == 0) return@setOnScrollChangeListener
+            if ((dy > 0) != (scrollRun > 0)) scrollRun = 0
+            scrollRun += dy
+            val step = 40 * v.resources.displayMetrics.density
+            if (scrollRun > step && !barsHidden) sendBars(true, now)
+            else if (scrollRun < -step && barsHidden) sendBars(false, now)
         }
         val pageDrop = PageDrop(host, wv)
         wv.setOnDragListener { _, event -> pageDrop.onDrag(event) }
@@ -356,9 +421,13 @@ class TabHolder(
         refresh.setColorSchemeColors(Prefs.accentColor)
     }
 
-    fun load(url: String) {
+    fun load(url: String, cached: Boolean = false) {
         val clean = if (Prefs.stripTrackingParams) Prefs.stripTracking(url) else url
         lastUrl = clean
+        prepareSite(clean)
+        // A tab reopened after the app restarts shows the saved copy of its page at once,
+        // without waiting for the network; the next load goes back to normal.
+        if (cached && !secure) webView?.settings?.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
         webView?.loadUrl(clean)
     }
 
@@ -377,9 +446,23 @@ class TabHolder(
         host.emit(id, "nav", navState())
     }
 
-    fun changeDesktop(value: Boolean) {
+    fun changeDesktop(value: Boolean, reload: Boolean = true) {
         desktop = value
-        webView?.let { applyUserAgent(it); it.reload() }
+        webView?.let { applyUserAgent(it); applyDesktopView(it); if (reload) it.reload() }
+    }
+
+    private var desktopScript: androidx.webkit.ScriptHandler? = null
+
+    /**
+     * Desktop view on every page the tab opens, not just the one it was turned on
+     * for: pages that ask for a phone-width layout get a computer-width one.
+     */
+    private fun applyDesktopView(wv: WebView) {
+        runCatching { desktopScript?.remove() }
+        desktopScript = null
+        if (desktop && Features.documentStart) {
+            desktopScript = runCatching { WebViewCompat.addDocumentStartJavaScript(wv, DESKTOP_SCRIPT, setOf("*")) }.getOrNull()
+        }
     }
 
     fun attached() {
@@ -387,10 +470,27 @@ class TabHolder(
     }
 
     fun detached() {
+        // Media playing here carries on when you switch tabs or go to the home page.
+        if (MediaCenter.keepsRunning(id)) return
         webView?.onPause()
     }
 
     /** Captures a small JPEG of what the tab shows, for the tab switcher. */
+    /** The page as it looks right now, full size, to cover the pane for a moment after the tab closes. */
+    fun snapshot(): Bitmap? {
+        val wv = webView ?: return null
+        if (wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow) return null
+        return try {
+            val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+            wv.draw(canvas)
+            bmp
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     fun capture(): ByteArray? {
         val wv = webView ?: return null
         if (wv.width <= 0 || wv.height <= 0) return null
@@ -490,13 +590,20 @@ class TabHolder(
         return true
     }
 
+    /** The site's icon, for the media notification. */
+    var icon: Bitmap? = null
+
     fun close() {
+        MediaCenter.tabGone(id)
         val old = profileName
         destroyWebView()
         if (secure) wipeProfile(old)
     }
 
     private fun destroyWebView() {
+        // The site scripts belonged to that page view.
+        siteScripts.clear()
+        siteScriptsVersion = -1
         webView?.let {
             it.stopLoading()
             refresh.removeView(it)
@@ -543,31 +650,6 @@ class TabHolder(
 
     private fun touchPoint(): Map<String, Any?> = mapOf("x" to touchX.toDouble(), "y" to touchY.toDouble())
 
-    /** Drags a held link to another pane or app, once the finger has moved away with it. */
-    private fun startLinkDrag(wv: WebView, url: String) {
-        val d = wv.resources.displayMetrics.density
-        val chip = android.widget.TextView(wv.context).apply {
-            text = url.removePrefix("https://").removePrefix("http://").take(48)
-            textSize = 13f
-            setTextColor(android.graphics.Color.WHITE)
-            setPadding((12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt())
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xF0303030.toInt())
-                cornerRadius = 16 * d
-            }
-            val free = android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED)
-            measure(free, free)
-            layout(0, 0, measuredWidth, measuredHeight)
-        }
-        val started = wv.startDragAndDrop(
-            android.content.ClipData.newPlainText(url, url),
-            android.view.View.DragShadowBuilder(chip),
-            null,
-            android.view.View.DRAG_FLAG_GLOBAL,
-        )
-        if (started) host.emit(id, "linkDrag", emptyMap())
-    }
-
     /** The video the page reported as held just now, if any. */
     private fun recentVideo(): String? = heldVideo?.takeIf { System.currentTimeMillis() - heldAt < 1500 }
 
@@ -577,10 +659,10 @@ class TabHolder(
         fun send(data: Map<String, Any?>) {
             menuAt = System.currentTimeMillis()
             heldVideo = null
-            if (fingerDown && Features.documentStart) {
-                dragUrl = (data["link"] ?: data["image"]) as? String
-                if (dragUrl != null) wv.parent?.requestDisallowInterceptTouchEvent(true)
-            }
+            heldLink = (data["link"] as? String)?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            heldX = fingerX
+            heldY = fingerY
+            linkHeldAt = System.currentTimeMillis()
             host.emit(id, "contextMenu", data + touchPoint() + (if (video != null) mapOf("video" to video) else emptyMap()))
         }
         when (hit.type) {
@@ -597,6 +679,65 @@ class TabHolder(
             }
             else -> {}
         }
+    }
+
+    /**
+     * Holding a link and moving on drags it, like a desktop browser: onto a
+     * side of a pane for a new pane there, onto a pane to open it there, or out
+     * to another app. The app draws what's dragged, so the system's picture of
+     * it is left empty.
+     */
+    private fun startLinkDrag(v: View, link: String) {
+        host.emit(id, "linkDrag", mapOf("url" to link))
+        val clip = android.content.ClipData.newPlainText("link", link)
+        val empty = object : View.DragShadowBuilder() {
+            override fun onProvideShadowMetrics(size: android.graphics.Point, touch: android.graphics.Point) {
+                size.set(1, 1)
+                touch.set(0, 0)
+            }
+            override fun onDrawShadow(canvas: Canvas) {}
+        }
+        runCatching { v.startDragAndDrop(clip, empty, LinkDrag(link), View.DRAG_FLAG_GLOBAL) }
+    }
+
+    /** Each site's script fixes, added to this tab's page before it loads, for the last few sites. */
+
+    /**
+     * Gets a site's script fixes ready before its page loads: the browser runs
+     * them at the very start of each page on that site (and its subdomains) only.
+     */
+    private fun prepareSite(url: String?) {
+        val wv = webView ?: return
+        if (!Features.documentStart) return
+        val v = com.zr.securify.net.AdFilter.version
+        if (v != siteScriptsVersion) {
+            siteScripts.values.forEach { h -> runCatching { h?.remove() } }
+            siteScripts.clear()
+            siteScriptsVersion = v
+        }
+        val h = runCatching { Uri.parse(url ?: return).host?.lowercase() }.getOrNull() ?: return
+        if (h.isEmpty() || !Blocklist.enabled || excluded(h)) {
+            if (h.isNotEmpty()) siteScripts.remove(com.zr.securify.net.AdFilter.site(h))?.let { runCatching { it.remove() } }
+            return
+        }
+        val site = com.zr.securify.net.AdFilter.site(h)
+        if (siteScripts.containsKey(site)) { siteScripts[site]; return }
+        val js = runCatching { com.zr.securify.net.AdFilter.siteScript(site) }.getOrNull()
+        val handler = js?.let {
+            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, it, setOf("https://$site", "https://*.$site", "http://$site", "http://*.$site")) }.getOrNull()
+        }
+        siteScripts[site] = handler
+        while (siteScripts.size > 16) {
+            val first = siteScripts.keys.first()
+            siteScripts.remove(first)?.let { runCatching { it.remove() } }
+        }
+    }
+
+    private fun sendBars(hide: Boolean, now: Long) {
+        barsHidden = hide
+        barsSentAt = now
+        scrollRun = 0
+        host.emit(id, "bars", mapOf("hide" to hide))
     }
 
     private fun onAdMessage(data: String?, reply: androidx.webkit.JavaScriptReplyProxy) {
@@ -751,6 +892,7 @@ class TabHolder(
                 return true
             }
             if (!request.isForMainFrame) return false
+            prepareSite(url)
             if (shielded && Prefs.httpsOnlySecure && scheme == "http") {
                 view.loadUrl("https" + url.substring(4))
                 return true
@@ -767,11 +909,16 @@ class TabHolder(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             lastUrl = url
+            prepareSite(url)
+            // A new page starts with the bars showing.
+            sendBars(false, 0L)
             blockedOnPage = 0
             pageScrolled = false
             synchronized(media) { media.clear() }
             videoReplies.clear()
             videoMain = null
+            icon = null
+            MediaCenter.tabGone(id)
             setPage(url)
             host.emit(id, "pageStarted", mapOf("url" to url))
         }
@@ -782,6 +929,7 @@ class TabHolder(
 
         override fun onPageFinished(view: WebView, url: String) {
             lastUrl = url
+            if (view.settings.cacheMode != WebSettings.LOAD_DEFAULT) view.settings.cacheMode = WebSettings.LOAD_DEFAULT
             refresh.isRefreshing = false
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
@@ -828,12 +976,23 @@ class TabHolder(
                 val u = request.url.toString()
                 if (u.startsWith("http")) noteMedia(u)
             }
-            if (!request.isForMainFrame && ((!siteExcluded && Blocklist.isBlocked(request.url.host)) ||
-                    (Blocklist.enabled && !pageAllowed && com.zr.securify.net.AdFilter.shouldBlock(request.url.toString(), pageHost, kindOf(request))))
-            ) {
+            if (request.isForMainFrame) return null
+            val kind = kindOf(request)
+            val verdict = when {
+                !siteExcluded && Blocklist.isBlocked(request.url.host) -> ""
+                Blocklist.enabled && !pageAllowed -> com.zr.securify.net.AdFilter.check(request.url.toString(), pageHost, kind)
+                else -> null
+            }
+            if (verdict != null) {
                 blockedOnPage++
                 val count = blockedOnPage
                 main.post { host.emit(id, "blocked", mapOf("count" to count)) }
+                if (verdict.isNotEmpty()) {
+                    // A harmless stand-in, so a page waiting for its ad script carries on.
+                    val stub = com.zr.securify.net.AdStubs.forName(verdict, kind)
+                    return WebResourceResponse(stub.mime, "utf-8", 200, "OK", mapOf("Access-Control-Allow-Origin" to "*"),
+                        ByteArrayInputStream(stub.body))
+                }
                 return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(),
                     ByteArrayInputStream(ByteArray(0)))
             }
@@ -864,6 +1023,7 @@ class TabHolder(
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
             if (icon == null) return
+            this@TabHolder.icon = icon
             val scaled = Bitmap.createScaledBitmap(icon, 48, 48, true)
             val out = ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -950,6 +1110,8 @@ class TabHolder(
         const val SECURE_PREFIX = "sec_"
         const val SHARED_KEY = "shared"
         const val PROXY_REALM = "secur-ify"
+        private val VIDEO_FILE = Regex("\\.(mp4|webm|m4v|mov|mkv)$")
+        private val STREAM_PART = Regex("(seg|chunk|frag|fragment|part)[-_]?\\d+|init[-_.]|/range/|bytes=", RegexOption.IGNORE_CASE)
         const val DOWNLOAD_BRIDGE = "__sfdl"
         const val SCROLL_BRIDGE = "__sfsc"
         const val VIDEO_BRIDGE = "__sfvd"
@@ -957,6 +1119,26 @@ class TabHolder(
         private val cssPool = java.util.concurrent.Executors.newSingleThreadExecutor()
 
         /** Undoes a page's "no zooming" setting, so you can always pinch to zoom. */
+        /** Turns a phone-width viewport into a computer-width one, for desktop view. */
+        val DESKTOP_SCRIPT = """
+            (function(){
+              var W = 1100;
+              function fix(m){
+                if (!m || !m.getAttribute) return;
+                var n = (m.getAttribute('name') || '').toLowerCase();
+                if (n !== 'viewport' || m.getAttribute('data-sf-desk')) return;
+                m.setAttribute('data-sf-desk', '1');
+                m.setAttribute('content', 'width=' + W);
+              }
+              function scan(){ var ms = document.getElementsByTagName('meta'); for (var i = 0; i < ms.length; i++) fix(ms[i]); }
+              var mo = new MutationObserver(function(rs){
+                for (var i = 0; i < rs.length; i++) { var a = rs[i].addedNodes; for (var j = 0; j < a.length; j++) if (a[j].tagName === 'META') fix(a[j]); }
+              });
+              mo.observe(document, { childList: true, subtree: true });
+              document.addEventListener('DOMContentLoaded', function(){ scan(); setTimeout(function(){ scan(); mo.disconnect(); }, 1500); });
+            })();
+        """.trimIndent()
+
         val FORCE_ZOOM_SCRIPT = """
             (function(){
               function fix() {
@@ -976,9 +1158,10 @@ class TabHolder(
 
         /** On each touch, tells the app whether the spot under the finger is scrolled down. */
         /**
-         * WebView starts dragging a link or picture the moment it is held, which brings
-         * up the system's drop targets. This stops that; [startLinkDrag] does the drag.
-         * Elements a page marks draggable itself are left alone.
+         * WebView starts its own drag as soon as a link or picture is held, which
+         * shows the drop hints under the menu. This stops it, so only
+         * [startLinkDrag] drags, once the finger has clearly moved. Elements a
+         * page marks draggable itself are left alone.
          */
         val NO_HOLD_DRAG_SCRIPT = """
             (function(){

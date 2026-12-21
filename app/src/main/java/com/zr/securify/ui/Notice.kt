@@ -15,6 +15,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -85,8 +85,9 @@ fun NoticeHost(ui: Ui) {
     if (current != null) held[0] = current
     val last = held[0]
 
-    val top = with(density) { bar?.bottom?.toDp() } ?: 0.dp
-    val left = with(density) { bar?.left?.toDp() } ?: 0.dp
+    // A pane that's gliding to a new place can sit a little off screen for a moment.
+    val top = (with(density) { bar?.bottom?.toDp() } ?: 0.dp).coerceAtLeast(0.dp)
+    val left = (with(density) { bar?.left?.toDp() } ?: 0.dp).coerceAtLeast(0.dp)
     val width = with(density) { bar?.width?.toDp() }
     Box(
         Modifier.fillMaxSize().then(if (bar == null) Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 56.dp) else Modifier),
@@ -144,6 +145,16 @@ private fun NoticeCard(ui: Ui, n: Notice) {
             .then(if (drag.value != 0f) Modifier.graphicsLayer { alpha = 1f - (-drag.value / 300f).coerceIn(0f, 0.8f) } else Modifier)
             .shadow(12.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.3f))
             .semantics { liveRegion = LiveRegionMode.Polite }
+            // Tapping anywhere on the card does its first button's action (Downloads while a
+            // file comes in, Open once it's done), so the small label needn't be hit.
+            .clip(RoundedCornerShape(22.dp))
+            .then(
+                if (n.actions.isEmpty()) Modifier
+                else Modifier.clickable(onClickLabel = n.actions.first().first) {
+                    ui.dismissNotice()
+                    n.actions.first().second()
+                },
+            )
             .pointerInput(n.key) {
                 detectVerticalDragGestures(
                     onDragStart = { ui.holdNotice(true) },

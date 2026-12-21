@@ -45,8 +45,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -265,7 +263,7 @@ private fun siteTint(url: String): Color {
 }
 
 @Composable
-private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit, onMove: (() -> Unit)? = null, icon: @Composable () -> Unit) {
+private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit, onEdit: (() -> Unit)? = null, icon: @Composable () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val clip = LocalClipboardManager.current
     val app = LocalApp.current
@@ -278,7 +276,8 @@ private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit,
                 clip.setText(AnnotatedString(link.url))
                 app.ui.toast("Link copied")
             })
-            if (onMove != null) DropdownMenuItem({ Text("Move to folder") }, { open = false; onMove() })
+            if (onEdit != null) DropdownMenuItem({ Text("Edit or move") }, { open = false; onEdit() })
+            DropdownMenuItem({ Text("Add to home screen") }, { open = false; app.addToHome(link) })
             DropdownMenuItem({ Text("Remove") }, { open = false; onRemove() })
         }
     }
@@ -288,7 +287,7 @@ private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit,
 @Composable
 internal fun PageCard(
     link: SiteLink, showTime: Boolean, onOpen: () -> Unit, onNewTab: () -> Unit, onRemove: () -> Unit,
-    onMove: (() -> Unit)? = null, holdOpensTab: Boolean = true,
+    onEdit: (() -> Unit)? = null, holdOpensTab: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val shot = pageShot(link.url)
@@ -313,7 +312,7 @@ internal fun PageCard(
                     contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
                 )
                 Box(Modifier.align(Alignment.TopEnd)) {
-                    LinkMenu(link, onNewTab, onRemove, onMove) {
+                    LinkMenu(link, onNewTab, onRemove, onEdit) {
                         Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.MoreHoriz, "More", Modifier.size(18.dp), tint = Color.White)
                         }
@@ -342,7 +341,7 @@ internal fun PageCard(
 @Composable
 internal fun PageRow(
     link: SiteLink, showTime: Boolean, onOpen: () -> Unit, onNewTab: () -> Unit, onRemove: () -> Unit,
-    onMove: (() -> Unit)? = null, holdOpensTab: Boolean = true,
+    onEdit: (() -> Unit)? = null, holdOpensTab: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val shot = pageShot(link.url)
@@ -369,6 +368,6 @@ internal fun PageRow(
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
         }
-        LinkMenu(link, onNewTab, onRemove, onMove) { Icon(Icons.Rounded.MoreVert, "More") }
+        LinkMenu(link, onNewTab, onRemove, onEdit) { Icon(Icons.Rounded.MoreVert, "More") }
     }
 }

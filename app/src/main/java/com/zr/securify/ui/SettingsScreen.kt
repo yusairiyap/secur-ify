@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.GppBad
@@ -97,12 +98,14 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.TabUnselected
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -146,7 +149,7 @@ import com.zr.securify.data.Settings
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class SettingsPage { SECURITY, NETWORK, PAGES, LOOK, LAYOUT, SPEED, TABS, DOWNLOADS, DIAGNOSTICS }
+enum class SettingsPage { SECURITY, NETWORK, PAGES, LOOK, LAYOUT, WIDGETS, SPEED, TABS, DOWNLOADS, BACKUP, DIAGNOSTICS }
 
 private class Look(val title: String, val icon: ImageVector, val color: Color)
 
@@ -159,9 +162,11 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.PAGES -> Look("Pages", Icons.Rounded.Web, c.tone(1))
         SettingsPage.LOOK -> Look("Look and search", Icons.Rounded.Palette, c.tone(2))
         SettingsPage.LAYOUT -> Look("Toolbar, menu and panes", Icons.Rounded.SpaceDashboard, c.tone(3))
+        SettingsPage.WIDGETS -> Look("Widgets", Icons.Rounded.Widgets, c.tone(9))
         SettingsPage.SPEED -> Look("Speed and display", Icons.Rounded.Speed, c.tone(4))
         SettingsPage.TABS -> Look("Tabs and history", Icons.Rounded.Tab, c.tone(5))
         SettingsPage.DOWNLOADS -> Look("Downloads", Icons.Rounded.Download, c.tone(6))
+        SettingsPage.BACKUP -> Look("Backup and restore", Icons.Rounded.CloudSync, c.tone(8))
         SettingsPage.DIAGNOSTICS -> Look("Diagnostics", Icons.Rounded.BugReport, c.tone(7))
     }
 }
@@ -188,12 +193,18 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String {
             when (s.themeMode) { 1 -> "Light"; 2 -> "Dark"; else -> "System" }
         } theme · ${Accents.of(s.accent).name} · ${UrlUtil.engineName(s.searchEngine)}"
         SettingsPage.LAYOUT -> if (s.bottomBar) "Bottom navigation bar" else "Toolbar at the top"
+        SettingsPage.WIDGETS -> app.toolWidgets.let { l ->
+            if (l.isEmpty()) "Network speed, country and IP" else l.mapNotNull { com.zr.securify.data.ToolWidgetKinds.byType(it.type)?.label }.joinToString(" · ")
+        }
         SettingsPage.SPEED -> if (s.highRefresh) "Fastest refresh rate" else "Standard refresh rate"
         SettingsPage.TABS -> listOf(
             if (s.restoreTabs) "Tabs reopen" else "Fresh start",
             if (s.history) "history on" else "no history",
         ).joinToString(" · ")
         SettingsPage.DOWNLOADS -> "${s.downloadThreads} ${if (s.downloadThreads == 1) "connection" else "connections"} per file, saved to your phone"
+        SettingsPage.BACKUP -> app.google.account?.let { a ->
+            if (app.google.lastBackup > 0) "$a · last backup ${backupTime(app.google.lastBackup)}" else a
+        } ?: "Sign in with Google to back up and restore"
         SettingsPage.DIAGNOSTICS -> when (val n = Diagnostics.errorCount) {
             0 -> if (Diagnostics.enabled) "No errors logged" else "Log is off"
             1 -> "1 error logged"
@@ -540,9 +551,10 @@ private fun PageGroups(page: SettingsPage) {
             SettingsGroup("Ads and trackers") {
                 SwitchRow(
                     Icons.Rounded.Block, "Block ads and trackers",
-                    "EasyList, EasyPrivacy and uBlock filter lists, plus known tracker sites. Hides ad boxes on pages too", s.blockTrackers,
+                    "The same filter lists as Brave and uBlock Origin, with their page fixes. Hides ad boxes on pages too", s.blockTrackers,
                 ) { v -> network { blockTrackers = v } }
                 if (s.blockTrackers) {
+                    AdBlockRows()
                     AdFilterRow()
                     AdAllowRow()
                 }
@@ -741,6 +753,22 @@ private fun PageGroups(page: SettingsPage) {
                     ) { v -> s.update { captionTabs = v } }
                 }
                 SwitchRow(
+                    Icons.Rounded.UnfoldLess, "Hide bars while scrolling",
+                    "The address bar and bottom bar slide away as you scroll down a page, and come back when you scroll up",
+                    s.hideBarsOnScroll,
+                ) { v -> s.update { hideBarsOnScroll = v }; if (!v) app.barsAway.clear() }
+                if (tablet) {
+                    SwitchRow(
+                        Icons.Rounded.TabUnselected, "Hide tabs while split",
+                        "With more than one pane on screen the tab strips go away, so pages get more room. Swipe down on the address bar for all tabs",
+                        s.hideStripInSplit,
+                    ) { v -> s.update { hideStripInSplit = v } }
+                    SwitchRow(
+                        Icons.Rounded.GridView, "All tabs button in the tab strip",
+                        "Turn off if you open all tabs by swiping down on the address bar", s.stripTabsButton,
+                    ) { v -> s.update { stripTabsButton = v } }
+                }
+                SwitchRow(
                     Icons.Outlined.VerticalSplit, "Live resize of split panes",
                     "Off: show an outline while you drag a divider, then resize when you let go. Smoother with heavy pages", s.liveResize,
                 ) { v -> s.update { liveResize = v } }
@@ -749,7 +777,7 @@ private fun PageGroups(page: SettingsPage) {
         SettingsPage.SPEED -> SettingsGroup {
             SwitchRow(
                 Icons.Rounded.Bolt, "High refresh rate",
-                "Use your screen's fastest rate, like 90 or 120 Hz. Off saves battery", s.highRefresh,
+                "Keeps the screen at its fastest rate, like 120 Hz, even on a still page. Uses much more battery; when off, Android speeds up only while things move", s.highRefresh,
             ) { v -> s.update { highRefresh = v } }
         }
         SettingsPage.TABS -> SettingsGroup {
@@ -830,6 +858,8 @@ private fun PageGroups(page: SettingsPage) {
                 }
             }
         }
+        SettingsPage.BACKUP -> BackupGroups()
+        SettingsPage.WIDGETS -> WidgetGroups()
         SettingsPage.DIAGNOSTICS -> Unit
     }
 }

@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.North
 import androidx.compose.material.icons.rounded.South
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.West
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable

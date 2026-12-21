@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asImageBitmap
 import com.zr.securify.browser.BrowserModel
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.SavedPrefs
@@ -28,6 +29,39 @@ class AppState(
 ) {
     val drag = TabDrag(this)
 
+    /** Panes whose bars have slid away while their page scrolls down. */
+    val barsAway = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+
+    /** Pictures of panes that just closed, fading out where they were. */
+    val ghosts = androidx.compose.runtime.mutableStateListOf<PaneGhost>()
+
+    init {
+        model.beforePaneClose = { pane ->
+            val r = drag.panes[pane]
+            if (r != null) {
+                val tabId = model.paneTabs[pane]
+                val shot = tabId?.let { TabDraw.shots[it] ?: host.tabs[it]?.snapshot()?.asImageBitmap() }
+                val g = PaneGhost(pane + System.nanoTime(), r, shot)
+                ghosts.add(g)
+                ui.launch {
+                    kotlinx.coroutines.delay(600)
+                    ghosts.remove(g)
+                }
+            }
+        }
+        // A closing tab leaves a picture of its page behind, so the pane never flashes
+        // white while the tab before it draws.
+        model.beforeClose = { id ->
+            host.tabs[id]?.snapshot()?.let { bmp ->
+                TabDraw.shots[id] = bmp.asImageBitmap()
+                ui.launch {
+                    kotlinx.coroutines.delay(2500)
+                    TabDraw.shots.remove(id)
+                }
+            }
+        }
+    }
+
     /** A back swipe in progress that will step back in a page's history. */
     val backPeek = BackPeek()
     val flights = TabFlights()
@@ -35,6 +69,7 @@ class AppState(
     /** Android's photo picker. */
     val photos get() = (activity as com.zr.securify.MainActivity).photos
     val docFiles get() = (activity as com.zr.securify.MainActivity).docFiles
+    val google get() = (activity as com.zr.securify.MainActivity).google
 }
 
 val LocalApp = staticCompositionLocalOf<AppState> { error("No app state") }
@@ -49,6 +84,15 @@ class TabDrag(private val app: AppState) {
         private set
     var position by mutableStateOf(Offset.Zero)
         private set
+
+    /** A link dragged from a page or another app, where it is now (root coordinates), or null. */
+    var link by mutableStateOf<Offset?>(null)
+
+    /** The dragged link's address, shown under the finger. */
+    var linkText by mutableStateOf<String?>(null)
+
+    /** Where the panes' area is on screen (root coordinates), for panes that haven't reported their own place. */
+    var area: Rect? = null
     private var fromPane: String? = null
     private var travel = 0f
 
@@ -56,15 +100,68 @@ class TabDrag(private val app: AppState) {
     val panes = HashMap<String, Rect>()
     val stripTabs = HashMap<String, Pair<String, Rect>>()
 
-    val active get() = tab != null
+    val active get() = tab != null || link != null
+
+    /** Where a pane on screen now is: its own report, or its share of the panes' area. */
+    fun paneRect(pane: String): Rect? {
+        val m = app.model
+        if (pane !in m.panes) return null
+        panes[pane]?.takeIf { it.width > 0f && it.height > 0f }?.let { return it }
+        val a = area ?: return null
+        val f = com.zr.securify.browser.Layouts.rects(m.root)[pane] ?: return null
+        return Rect(
+            (a.left + a.width * f.left).toFloat(), (a.top + a.height * f.top).toFloat(),
+            (a.left + a.width * (f.left + f.width)).toFloat(), (a.top + a.height * (f.top + f.height)).toFloat(),
+        )
+    }
+
+    /** The pane on screen under a point, with where it is. */
+    fun paneAt(point: Offset): Pair<String, Rect>? =
+        app.model.panes.firstNotNullOfOrNull { p -> paneRect(p)?.takeIf { it.contains(point) }?.let { p to it } }
+
+    /** Where the thing being dragged is: a tab or a link. */
+    val at: Offset get() = link ?: position
+
+    /** Held and moved far enough that it's a drag, not a long press, and not along a tab strip. */
+    val moving: Boolean get() = link != null || (tab != null && travel >= 40f && stripTabs.values.none { it.second.contains(position) })
+
+    /** Where a drop would put the tab: a pane, and a side of it for a new pane (no side: show it in that pane). */
+    class Spot(val pane: String, val side: SplitSide?)
+
+    /**
+     * Over a pane's page, near an edge: a new pane on that side, the same sides as
+     * Split screen. Anywhere else on another pane: show the tab there. Over a tab
+     * strip it's a reorder instead, so there's no spot. Works for every tab, from
+     * any pane, including the one the tab is in.
+     */
+    val spot: Spot?
+        get() {
+            val t = tab
+            if (link == null) {
+                if (t == null || travel < 40f) return null
+                if (stripTabs.values.any { it.second.contains(position) }) return null
+            }
+            val position = at
+            val m = app.model
+            // Only panes on screen now: a pane from an earlier split can leave its old place behind.
+            val (p, r) = paneAt(position) ?: return null
+            if (m.canSplit) {
+                // The page part of the pane, under its bars, so holding the toolbar doesn't pick the top.
+                val top = (app.ui.bars[p]?.bottom ?: r.top).coerceIn(r.top, r.bottom)
+                val h = (r.bottom - top).coerceAtLeast(1f)
+                val fx = (position.x - r.left) / r.width.coerceAtLeast(1f)
+                val fy = (position.y - top) / h
+                if (fy >= 0f) {
+                    val edges = listOf(SplitSide.LEFT to fx, SplitSide.RIGHT to 1f - fx, SplitSide.TOP to fy, SplitSide.BOTTOM to 1f - fy)
+                    val (side, d) = edges.minBy { it.second }
+                    if (d < 0.28f) return Spot(p, side)
+                }
+            }
+            return if (t != null && m.paneTabs[p] == t.id) null else Spot(p, null)
+        }
 
     /** The pane under the finger that would take the tab, if any. */
-    val hoverPane: String?
-        get() {
-            val t = tab ?: return null
-            val p = panes.entries.firstOrNull { it.value.contains(position) }?.key ?: return null
-            return if (app.model.paneTabs[p] == t.id) null else p
-        }
+    val hoverPane: String? get() = spot?.takeIf { it.side == null }?.pane
 
     fun start(t: BrowserTab, at: Offset, pane: String?) {
         tab = t
@@ -99,7 +196,12 @@ class TabDrag(private val app: AppState) {
                 m.tabById(strip.key)?.let { m.moveTab(t.id, m.tabs.indexOf(it)) }
                 m.showTab(t.id, strip.value.first)
             } else {
-                hoverPane?.let { m.showTab(t.id, it) }
+                val s = spot
+                when {
+                    s == null -> {}
+                    s.side != null -> m.moveTabToNewPane(t.id, s.pane, s.side.axis, s.side.before)
+                    else -> m.showTab(t.id, s.pane)
+                }
             }
         }
         tab = null
@@ -109,5 +211,13 @@ class TabDrag(private val app: AppState) {
 
     fun cancel() {
         tab = null
+        link = null
+        linkText = null
+    }
+
+    /** A link dragged over the app is at [at] (root coordinates); null when it left. */
+    fun hoverLink(at: Offset?, text: String?) {
+        link = at
+        if (at == null) linkText = null else if (!text.isNullOrBlank()) linkText = text
     }
 }

@@ -66,12 +66,11 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -109,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zr.securify.browser.Axis
 import com.zr.securify.browser.BrowserTab
+import com.zr.securify.browser.FRect
 import com.zr.securify.browser.Layouts
 import com.zr.securify.browser.TabGroup
 import com.zr.securify.core.App
@@ -131,7 +131,37 @@ private class CardDrag {
     val spots = HashMap<String, Rect>()
     val headers = HashMap<String, Rect>()
 
+    /** Over the split map: the pane, and the side for a new pane (no side: show it in that pane). */
+    var target by mutableStateOf<Pair<String, SplitSide?>?>(null)
+
+    /** Closes the tab list after a drop that puts the tab in a pane, so you see it there. */
+    var afterPane: (() -> Unit)? = null
+
     fun spotUnder(): String? = spots.entries.firstOrNull { it.value.contains(finger) }?.key
+
+    /** Works out [target] from where the finger is on the split map. */
+    fun aim(model: com.zr.securify.browser.BrowserModel) {
+        val map = spots["map"]
+        if (map == null || !map.contains(finger)) {
+            target = null
+            return
+        }
+        val fx = ((finger.x - map.left) / map.width.coerceAtLeast(1f)).toDouble()
+        val fy = ((finger.y - map.top) / map.height.coerceAtLeast(1f)).toDouble()
+        val (pane, r) = Layouts.rects(model.root).entries.firstOrNull { (_, r) ->
+            fx >= r.left && fx <= r.left + r.width && fy >= r.top && fy <= r.top + r.height
+        } ?: run { target = null; return }
+        val rx = ((fx - r.left) / r.width).toFloat()
+        val ry = ((fy - r.top) / r.height).toFloat()
+        val edges = listOf(SplitSide.LEFT to rx, SplitSide.RIGHT to 1f - rx, SplitSide.TOP to ry, SplitSide.BOTTOM to 1f - ry)
+        val (side, d) = edges.minBy { it.second }
+        target = when {
+            !model.canSplit -> pane to null
+            // With one pane, showing the tab there is just a tap, so the middle splits too.
+            !model.multiPane || d < 0.3f -> pane to side
+            else -> pane to null
+        }
+    }
 }
 
 /**
@@ -143,6 +173,7 @@ fun OverlayScope.TabSwitcher(paneId: String) {
     val app = LocalApp.current
     val model = app.model
     val drag = remember { CardDrag() }
+    drag.afterPane = { close() }
     // With panes, each pane lists its own tabs; null shows every tab.
     var view by remember { mutableStateOf<String?>(if (model.multiPane) paneId else null) }
     if (view != null && view !in model.panes) view = null
@@ -285,16 +316,35 @@ private fun OverlayScope.NewTabButtons(paneId: String) {
 private fun DropBar(tabId: String, drag: CardDrag) {
     val model = LocalApp.current.model
     val grouped = model.tabById(tabId)?.groupId != null
-    Row(
+    val split = model.canSplit || model.multiPane
+    Column(
         Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        DropSpot("group", Icons.Outlined.LibraryAdd, "New group", drag, false, Modifier.weight(1f))
-        if (grouped) DropSpot("leave", Icons.Rounded.Output, "Leave group", drag, false, Modifier.weight(1f))
-        DropSpot("close", Icons.Outlined.DeleteOutline, "Close", drag, true, Modifier.weight(1f))
+        Text(
+            when (drag.spotUnder()) {
+                "group" -> "Let go to start a new group"
+                "leave" -> "Let go to take it out of its group"
+                "close" -> "Let go to close it"
+                "map" -> "Let go to put it in that pane"
+                else -> if (split) "Drop on a spot below, or on a pane to open it there" else "Drop on a spot below"
+            },
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DropSpot("group", Icons.Outlined.LibraryAdd, "New group", drag, false, Modifier.fillMaxWidth())
+                if (grouped) DropSpot("leave", Icons.Rounded.Output, "Leave group", drag, false, Modifier.fillMaxWidth())
+                DropSpot("close", Icons.Outlined.DeleteOutline, "Close", drag, true, Modifier.fillMaxWidth())
+            }
+            if (split) SplitMapSpot(drag, Modifier.weight(1.3f))
+        }
     }
 }
 
@@ -311,16 +361,23 @@ private fun DropSpot(
     val over = drag.id != null && drag.spotUnder() == id
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(over) { if (over) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    DisposableEffect(id) { onDispose { drag.spots.remove(id) } }
+    // Lights up the same way as the pane map: a soft fill in its colour, an edge and a small lift.
     val tint = if (danger) cs.error else cs.primary
-    val fg = if (over) (if (danger) cs.onError else cs.onPrimary) else cs.onSurface
-    val bg by animateColorAsState(if (over) tint else cs.surfaceContainerHighest, tween(140), label = "spot")
+    val fill = if (danger) cs.errorContainer else cs.primaryContainer
+    val fg by animateColorAsState(if (over) (if (danger) cs.onErrorContainer else cs.onPrimaryContainer) else cs.onSurface, tween(160), label = "spotFg")
+    val bg by animateColorAsState(if (over) fill else cs.surfaceContainerHighest, tween(160), label = "spot")
+    val edge by animateColorAsState(if (over) tint else Color.Transparent, tween(160), label = "spotEdge")
+    val grow by animateFloatAsState(if (over) 1.03f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 600f), label = "grow")
     Row(
         modifier
             .height(64.dp)
             .onGloballyPositioned { drag.spots[id] = it.boundsInRoot() }
+            .graphicsLayer { scaleX = grow; scaleY = grow }
             .shadow(8.dp, RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
-            .background(bg),
+            .background(bg)
+            .border(2.dp, edge, RoundedCornerShape(20.dp)),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -523,6 +580,16 @@ private fun Modifier.cardDrag(tab: BrowserTab, drag: CardDrag, onStart: () -> Un
                         }
                         "leave" -> model.removeFromGroup(tab.id)
                         "close" -> model.closeTab(tab.id)
+                        "map" -> {
+                            val t = drag.target
+                            if (t != null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val side = t.second
+                                if (side != null) model.moveTabToNewPane(tab.id, t.first, side.axis, side.before)
+                                else model.showTab(tab.id, t.first)
+                                drag.afterPane?.invoke()
+                            }
+                        }
                         else -> {
                             val head = drag.headers.entries.firstOrNull { it.value.contains(drag.finger) }?.key
                             if (head != null && model.tabById(tab.id)?.groupId != head) {
@@ -532,11 +599,15 @@ private fun Modifier.cardDrag(tab: BrowserTab, drag: CardDrag, onStart: () -> Un
                         }
                     }
                     drag.id = null
+                    drag.target = null
                 },
-                onDragCancel = { drag.id = null },
+                onDragCancel = { drag.id = null; drag.target = null },
             ) { change, amount ->
                 change.consume()
                 drag.finger += amount
+                val before = drag.target
+                drag.aim(model)
+                if (drag.target != null && drag.target != before) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 if (drag.spotUnder() != null) return@detectDragGesturesAfterLongPress
                 val over = drag.cards.entries.firstOrNull { (id, r) -> id != tab.id && r.contains(drag.finger) }?.key
                 if (over != null && over != drag.lastTarget) {
@@ -745,25 +816,32 @@ private fun OverlayScope.GroupHeader(group: TabGroup, paneId: String, drag: Card
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(14.dp).clip(CircleShape).background(group.value))
-        Spacer(Modifier.width(10.dp))
-        Text(
-            group.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.Bold, fontSize = 15.sp, color = cs.onSurface,
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "${members.size}",
-            Modifier.clip(RoundedCornerShape(10.dp)).background(group.value.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp),
-            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface,
-        )
-        if (group.collapsed) {
+        // The name and count take what's left, so the buttons always sit at the far end.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(14.dp).clip(CircleShape).background(group.value))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                group.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.Bold, fontSize = 15.sp, color = cs.onSurface,
+            )
             Spacer(Modifier.width(8.dp))
-            for (t in members.take(4)) {
-                Box(Modifier.padding(end = 4.dp)) { SiteIcon(t.url, 16.dp, t.favicon, t.title) }
+            Text(
+                "${members.size}",
+                Modifier.clip(RoundedCornerShape(10.dp)).background(group.value.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp),
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface,
+            )
+            if (group.collapsed) {
+                Spacer(Modifier.width(8.dp))
+                for (t in members.take(4)) {
+                    Box(Modifier.padding(end = 4.dp)) { SiteIcon(t.url, 16.dp, t.favicon, t.title) }
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
+        // The group's buttons in one soft pill in its colour.
+        Row(
+            Modifier.padding(end = 4.dp).clip(RoundedCornerShape(18.dp)).background(group.value.copy(alpha = 0.12f)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         MiniButton(Icons.Rounded.Add, "New tab in this group", 20.dp) {
             model.newTabInGroup(group.id, paneId)
             close()
@@ -780,6 +858,7 @@ private fun OverlayScope.GroupHeader(group: TabGroup, paneId: String, drag: Card
                 DropdownMenuItem(text = { Text("Ungroup") }, onClick = { menu = false; model.ungroup(group.id) })
                 DropdownMenuItem(text = { Text("Close group") }, onClick = { menu = false; model.closeGroup(group.id) })
             }
+        }
         }
     }
 }
@@ -804,6 +883,93 @@ fun AppState.pickGroupColour(group: TabGroup) = ui.launch {
                 ) {
                     if (group.color == i) Icon(Icons.Rounded.Check, TabGroup.colorNames[i], tint = Color.White)
                 }
+            }
+        }
+    }
+}
+
+
+/**
+ * A small map of the panes, shown while a tab is held. Drop on a pane to show
+ * the tab there, or near a pane's edge for a new pane on that side. The part
+ * the tab would take lights up and slides as the finger moves.
+ */
+@Composable
+private fun SplitMapSpot(drag: CardDrag, modifier: Modifier) {
+    val model = LocalApp.current.model
+    val cs = MaterialTheme.colorScheme
+    val rects = Layouts.rects(model.root)
+    val names = Layouts.positionNames(model.root)
+    DisposableEffect(Unit) { onDispose { drag.spots.remove("map") } }
+    val t = drag.target
+    val over = t != null
+    val bg by animateColorAsState(if (over) cs.primaryContainer else cs.surfaceContainerHighest, tween(160), label = "mapBg")
+    val grow by animateFloatAsState(if (over) 1.03f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 600f), label = "mapGrow")
+    // The lit part of the map, in shares of the map, sliding between places.
+    val box = run {
+        val r = t?.let { rects[it.first] } ?: FRect(0.0, 0.0, 0.0, 0.0)
+        val l = r.left.toFloat(); val tp = r.top.toFloat(); val w = r.width.toFloat(); val h = r.height.toFloat()
+        when (t?.second) {
+            SplitSide.LEFT -> floatArrayOf(l, tp, l + w / 2, tp + h)
+            SplitSide.RIGHT -> floatArrayOf(l + w / 2, tp, l + w, tp + h)
+            SplitSide.TOP -> floatArrayOf(l, tp, l + w, tp + h / 2)
+            SplitSide.BOTTOM -> floatArrayOf(l, tp + h / 2, l + w, tp + h)
+            null -> floatArrayOf(l, tp, l + w, tp + h)
+        }
+    }
+    val spec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.8f, stiffness = 700f)
+    val bl by animateFloatAsState(box[0], spec, label = "bl")
+    val bt by animateFloatAsState(box[1], spec, label = "bt")
+    val br by animateFloatAsState(box[2], spec, label = "br")
+    val bb by animateFloatAsState(box[3], spec, label = "bb")
+    val lit by animateFloatAsState(if (over) 1f else 0f, tween(160), label = "lit")
+    Column(
+        modifier
+            .graphicsLayer { scaleX = grow; scaleY = grow }
+            .shadow(8.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(bg)
+            .border(2.dp, if (over) cs.primary else Color.Transparent, RoundedCornerShape(20.dp))
+            .padding(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(t?.second?.icon ?: Icons.Outlined.ViewQuilt, null, Modifier.size(18.dp), tint = if (over) cs.onPrimaryContainer else cs.primary)
+            Spacer(Modifier.width(8.dp))
+            AnimatedContent(
+                when {
+                    t == null -> "Open in split"
+                    t.second != null -> "New pane " + when (t.second) {
+                        SplitSide.LEFT -> "on the left"; SplitSide.RIGHT -> "on the right"; SplitSide.TOP -> "on top"; else -> "below"
+                    } + (names[t.first]?.takeIf { it.isNotBlank() && model.multiPane }?.let { " of $it" } ?: "")
+                    else -> "Show in ${names[t.first]?.ifBlank { null } ?: "this pane"}"
+                },
+                transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
+                label = "mapLabel",
+            ) { label ->
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = if (over) cs.onPrimaryContainer else cs.onSurface, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Canvas(
+            Modifier.fillMaxWidth().height(96.dp)
+                .onGloballyPositioned { drag.spots["map"] = it.boundsInRoot() },
+        ) {
+            val gap = 3.dp.toPx()
+            for ((_, r) in rects) {
+                drawRoundRect(
+                    cs.outline.copy(alpha = 0.7f),
+                    Offset(r.left.toFloat() * size.width + gap, r.top.toFloat() * size.height + gap),
+                    Size(r.width.toFloat() * size.width - gap * 2, r.height.toFloat() * size.height - gap * 2),
+                    CornerRadius(8.dp.toPx()), style = Stroke(1.5.dp.toPx()),
+                )
+            }
+            if (lit > 0.01f) {
+                drawRoundRect(
+                    cs.primary.copy(alpha = 0.85f * lit),
+                    Offset(bl * size.width + gap, bt * size.height + gap),
+                    Size(((br - bl) * size.width - gap * 2).coerceAtLeast(0f), ((bb - bt) * size.height - gap * 2).coerceAtLeast(0f)),
+                    CornerRadius(8.dp.toPx()),
+                )
             }
         }
     }

@@ -18,6 +18,8 @@ data class SiteLink(
     val icon: String? = null,
     /** Bookmarks only: the folder it's in, or "" for the top level. */
     val folder: String = "",
+    /** Bookmarks only: shown on the bookmark bar as its icon alone, without its name. */
+    val iconOnly: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("t", title)
@@ -25,6 +27,7 @@ data class SiteLink(
         put("d", time)
         if (icon != null) put("i", icon)
         if (folder.isNotEmpty()) put("f", folder)
+        if (iconOnly) put("o", true)
     }
 
     companion object {
@@ -34,6 +37,7 @@ data class SiteLink(
             time = o.optLong("d", 0),
             icon = if (o.has("i") && !o.isNull("i")) o.optString("i") else null,
             folder = o.optString("f", ""),
+            iconOnly = o.optBoolean("o", false),
         )
 
         fun listFromJson(raw: String): List<SiteLink> = try {
@@ -129,6 +133,14 @@ class Library(private val sp: SavedPrefs) {
         if (i < 0 || url.isBlank()) return
         if (url != link.url && bookmarks.any { it.url == url }) return
         bookmarks[i] = bookmarks[i].copy(title = title.trim().ifEmpty { url }, url = url.trim())
+        saveBookmarks()
+    }
+
+    /** Shows a bookmark on the bookmark bar as its icon alone, or with its name again. */
+    fun setIconOnly(url: String, on: Boolean) {
+        val i = bookmarks.indexOfFirst { it.url == url }
+        if (i < 0 || bookmarks[i].iconOnly == on) return
+        bookmarks[i] = bookmarks[i].copy(iconOnly = on)
         saveBookmarks()
     }
 

@@ -42,8 +42,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,7 +74,11 @@ import com.zr.securify.core.isTablet
 
 /** Whether panes show a tab strip (tablets, unless turned off in settings). */
 @Composable
-fun tabStripShown(): Boolean = isTablet() && LocalApp.current.settings.tabStrip && !captionTabsShown()
+fun tabStripShown(): Boolean {
+    val app = LocalApp.current
+    if (app.settings.hideStripInSplit && app.model.multiPane) return false
+    return isTablet() && app.settings.tabStrip && !captionTabsShown()
+}
 
 /** True when the tabs sit in the window's title bar instead of above the pane. */
 @Composable
@@ -155,7 +157,12 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
         },
     ) {
         // In the window's title bar only + shows; All tabs is a swipe down on the address bar.
-        val buttons = if (caption != null) 48.dp else 48.dp * 2
+        val tabsButton = caption == null && app.settings.stripTabsButton
+        // Widgets get room as long as a tab or two still fit beside them, so they stay in narrow panes too.
+        val ownButtons = if (tabsButton) 48.dp * 2 else 48.dp
+        val widgetRoom = barWidgetRoom(maxWidth - ownButtons - 48.dp - 112.dp * list.size.coerceIn(1, 2))
+        val widgetsWidth = 116.dp * app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetRoom)
+        val buttons = ownButtons + widgetsWidth
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
         // The tabs take only the room they need, so the + sits right after the last one.
         val stripWidth by animateDpAsState(
@@ -190,8 +197,15 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     })
                 },
             )
-            if (caption == null) {
-                IconButton(onClick = { app.openTabs(paneId) }) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+            Box(own.fillMaxHeight()) { BarWidgets(paneId, widgetRoom, inStrip = true) }
+            if (tabsButton) {
+                IconButton(
+                    onClick = { app.openTabs(paneId) },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        model.newTab(pane = paneId)
+                    },
+                ) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
             }
         }
     }
@@ -204,6 +218,7 @@ private fun StripTab(paneId: String, tab: BrowserTab, width: Dp, active: Boolean
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     val dragging = app.drag.tab?.id == tab.id
+    androidx.compose.runtime.DisposableEffect(tab.id, paneId) { onDispose { app.drag.stripTabs.remove(tab.id) } }
     Box(
         modifier
             .width(width)

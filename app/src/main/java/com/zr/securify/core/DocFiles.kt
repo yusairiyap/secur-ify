@@ -21,17 +21,21 @@ class DocFiles(private val activity: ComponentActivity) {
         waitSave?.let { if (it.isActive) it.resume(uri) }
         waitSave = null
     }
+    private val jsonSaver = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        waitSave?.let { if (it.isActive) it.resume(uri) }
+        waitSave = null
+    }
     private val opener = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         waitOpen?.let { if (it.isActive) it.resume(uri) }
         waitOpen = null
     }
 
     /** Asks where to save [name], then writes [text] there. Returns false if nothing was saved. */
-    suspend fun save(name: String, text: String): Boolean {
+    suspend fun save(name: String, text: String, json: Boolean = false): Boolean {
         val uri = suspendCancellableCoroutine<Uri?> { c ->
             waitSave?.let { if (it.isActive) it.resume(null) }
             waitSave = c
-            saver.launch(name)
+            (if (json) jsonSaver else saver).launch(name)
         } ?: return false
         return withContext(Dispatchers.IO) {
             runCatching {

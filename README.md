@@ -9,17 +9,20 @@ per tab, split panes for tablets, and a home screen with your own photo.
 | Area | What it does |
 | --- | --- |
 | Tabs | Unlimited tabs, a tab grid with live thumbnails, close all, restore open tabs on start. Tabs keep running when you switch away. |
-| Tablet tab strips | Chrome-style tabs above every pane, each pane with its own tabs: tap to switch, x to close, long-press and drag to reorder or onto another pane to move it, and a menu (tap the open tab or hold it) with duplicate, new tab to the right, move to pane, secure mode, close and close others. Can be turned off in Settings. |
+| Tablet tab strips | Chrome-style tabs above every pane, each pane with its own tabs (can hide while split, and the All tabs button can go): tap to switch, x to close, long-press and drag to reorder or onto another pane to move it, and a menu (tap the open tab or hold it) with duplicate, new tab to the right, move to pane, secure mode, close and close others. Can be turned off in Settings. |
 | Browsing | Back, forward, reload, find in page, desktop site, downloads, file uploads, camera, mic and location prompts, full-screen video, print, share, add to home, bookmarks and history, open links in other apps. |
 | Secure mode | One tap on the shield turns a tab secure; a teal shield shows it's on. A secure tab gets its own private storage, a fake location, a fingerprint shield, HTTPS only, no WebRTC leaks and no history. |
 | Reset (broom) | One tap wipes everything the site stored in that tab and gives it a new identity: new storage, new fingerprint seed, new Tor circuit. |
 | Network | Direct, Tor (built in), or your own SOCKS5 or HTTP proxy. Encrypted DNS (DNS over HTTPS) with Cloudflare (default), Mullvad, Quad9, AdGuard, Google or your own. Tor identity can change on a timer. |
-| Tracker blocking | Built-in list of ad and tracker hosts, plus an optional hosts list you can load from a URL. Tracking parameters (`utm_*`, `fbclid`, `gclid` and others) are stripped from links. |
-| Split panes | 2 side by side, 2 stacked, 3 columns, 1 + 2, 2 x 2 and 3 x 2, or split any pane right or below (up to 8). Drag dividers to resize, double-tap a divider to even it out. |
-| Drag and drop | Drag a tab's icon onto another pane to show it there. Drop links or files from other apps onto a pane. Long-press a download to drag the file into another app. Holding a link on a page only opens its menu; keep holding and move to drag the link. |
+| Ad blocking | The filter lists Brave and uBlock Origin use, read the way their engines read them: network rules (regex, important, redirect to harmless stand-ins, badfilter, denyallow), hiding rules including `:style()` and procedural ones like `:has-text()`, and the lists' script fixes (`##+js`) that stop video ads, pop-unders and anti-adblock walls. Settings > Security: Standard or Aggressive (adds AdGuard, mobile ad, cookie notice and annoyance lists), switch any list on or off, add lists by address, write your own rules, and turn off blocking for chosen sites. An optional hosts list adds more blocked sites. |
+| Split panes | 2 side by side, 2 stacked, 3 columns, 1 + 2, 2 x 2 and 3 x 2, or split any pane right or below (up to 8). Drag dividers to resize (the handle grows when you touch it, and takes touches across a wider strip), double-tap a divider to even it out, tap one for a menu to swap the two sides, turn them top and bottom, even them out, bookmark the page in every pane at once (skipping ones already saved) or close one. Drag a tab, a bookmark off the bookmark bar, a home shortcut to a pane's edge, or hold a link on a page (or drag one in from another app) and move it: the pane under your finger lights up, and near an edge the half a new pane would take slides into view, so you can drop it into that pane or a new pane on any side. Panes glide into place when they open, close or swap. The bars slide away while you scroll down a page and come back when you scroll up (Settings > Look, on by default). |
+| Drag and drop | Drag any tab (its icon, its strip tab or its tab in the title bar) onto another pane to show it there, or near an edge of any pane's page to open it in a new pane on that side; markers at each edge show the choices while you drag. In All tabs, hold a card for drop spots: new group, leave group, close, and a small map of the panes to drop it into a pane or a new one. Drop links or files from other apps onto a pane. Long-press a download to drag the file into another app. |
 | Windows | Open a new window (opens beside the current one on tablets and foldables). |
-| Home screen | Your own background photo with a dim slider, or a gradient. Widgets you can add, move and resize on a grid: greeting, clock, search, shortcuts, photo, note, bookmarks and status. Shortcuts use the site's own icon, a letter or your photo, and can be dragged to reorder, edit or remove. |
-| Look | Light, dark or system theme. Pages can be darkened too. |
+| Home screen | Your own background photo with a dim slider, or a gradient. Or a slideshow of photos, videos and whole folders that fades between them, starting on a different picture in each new tab if you like. Widgets you can add, move and resize on a grid: greeting, clock, search, shortcuts, photo, slideshow, video, note, bookmarks and status. Slideshows can be framed by dragging and pinching, play part of each video on a loop, and turn each picture (or all of them) a quarter at a time; photos load the right way up. Shortcuts use the site's own icon, a letter or your photo, and can be dragged to reorder, edit or remove. Pictures are kept in memory so new and switched tabs show them at once, and a pin button keeps the current slideshow picture on every new tab. |
+| Look | Light, dark or system theme. Pages can be darkened too. Hold any icon button to see what it does. |
+| Backup | Sign in with Google in Settings > Backup and restore to back up settings, bookmarks, history and the home screen (shortcuts, widgets, background and widget photos) to a private secur-ify folder in your own Google Drive, and restore them on this or another phone. Optional daily backup. Or save the same backup as a file and restore from it, with no Google account. |
+| Widgets | Settings > Widgets: a network speed meter (down, up, units, small graph) and your country flag and IP address as sites see them for the tab you're on. Put each in the toolbar (the tab strip on tablets, several side by side when there's room) or floating over pages, where you drag it anywhere and it settles against the nearer side. Hold a widget for its options. |
+| Bookmarks | Folders, a bookmark bar, import and export. One editor for a bookmark's name, address and folder, with a folder tree and new folders right there. Edit straight from the Added to bookmarks notice. Add any bookmark or history page to the home screen from its menu. Any bookmark can show as its icon alone on the bookmark bar, and the bar's folder list slides between folders. |
 
 ## What secure mode protects, and what it can't
 
@@ -36,7 +39,7 @@ Browser can do are not possible here. This table is honest about both sides.
 | **Fingerprint shield** | Runs before any page script: adds tiny random noise to canvas, WebGL and audio reads, hides the real GPU name, reports common memory and CPU numbers, and sends a common user agent and client hints. The noise seed changes on every reset, like Brave's "farbling". | Scripts in web workers and OffscreenCanvas aren't covered, and screen size and installed fonts aren't changed. Very advanced fingerprinting can still narrow you down. It can be turned on for all tabs in settings. |
 | **WebRTC** | Secure tabs block WebRTC so your real IP can't leak around the proxy. | Video calls won't work in secure tabs. Turn this off in settings if you need them. |
 | **HTTPS only** | Secure tabs upgrade http links to https. | A site with no https version won't load in a secure tab. |
-| **Tracker blocking** | Blocks requests to known ad and tracker hosts and strips tracking parameters from links. | It works by host name, not by full filter rules like uBlock Origin. Downloading the optional list goes direct, not through Tor. |
+| **Ad and tracker blocking** | Blocks requests the filter lists name (EasyList, EasyPrivacy, uBlock Origin, AdGuard and more), hides what's left, and runs the lists' small script fixes before each page's own scripts. | Header and HTML rewriting rules are skipped, and general script fixes meant for every site are left out to keep pages fast. Downloading the lists goes direct, not through Tor. |
 | **No traces** | Secure tabs leave no history, no suggestions and no saved open tabs. Permission prompts are denied. | Screenshots aren't blocked, and downloads are kept until you delete them. |
 
 Other limits: `blob:` downloads aren't supported yet, and dropping files straight
@@ -135,6 +138,17 @@ over the last one:
 Without them the APK is signed with the debug key. Keep the `.jks` file and its
 password backed up outside the repository: losing them means users have to
 uninstall before they can update. Key files are listed in `.gitignore`.
+
+### Google backup set-up
+
+Backup uses Google Play services sign-in and the Drive API's private app folder
+(`drive.appdata` scope). It needs, once, in a Google Cloud project:
+
+1. The Google Drive API turned on.
+2. An OAuth consent screen (External, Testing is fine; add your own Google account as a test user).
+3. An OAuth client of type Android, for package `com.zr.securify` and the SHA-1 of the release signing key.
+
+No client ID goes in the code: Play services matches the app by its package and key.
 
 ## Building locally
 

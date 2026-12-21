@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -31,10 +32,10 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.VerticalSplit
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,6 +100,9 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
     var intoFolder by remember { mutableStateOf<String?>(null) }
     var gapX by remember { mutableStateOf<Float?>(null) }
     var barRect by remember { mutableStateOf(Rect.Zero) }
+    // A bookmark dragged off the bar, over a pane: a drop opens it there or in a new pane.
+    var outside by remember { mutableStateOf(false) }
+    val band = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     val current by rememberUpdatedState(entries)
 
     /** Where a drop at [at] would go: into a folder, or before the item at an index among its own kind. */
@@ -167,6 +171,8 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                             if (dragging) {
                                 translationX = dragBy.x
                                 translationY = dragBy.y
+                                // Over a pane the drop hints draw it under the finger instead.
+                                alpha = if (outside) 0f else 1f
                             }
                             scaleX = 1f + 0.06f * lift
                             scaleY = 1f + 0.06f * lift
@@ -211,7 +217,13 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                                         dragBy += d
                                         finger += d
                                         travel += d.getDistance()
-                                        if (travel > viewConfiguration.touchSlop) {
+                                        val url = e.link?.url
+                                        outside = url != null && travel > viewConfiguration.touchSlop &&
+                                            app.hoverPaneDrop(finger, e.link?.title.orEmpty().ifEmpty { url }, paneId, barRect, band)
+                                        if (outside) {
+                                            intoFolder = null
+                                            gapX = null
+                                        } else if (travel > viewConfiguration.touchSlop) {
                                             val (f, i) = target(finger)
                                             intoFolder = f
                                             gapX = if (f == null && i >= 0) {
@@ -223,7 +235,10 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                                         }
                                     }
                                     if (travel <= viewConfiguration.touchSlop) app.showBarMenu(e, tab, paneId, origin)
+                                    else if (outside && e.link != null) app.dropLink(e.link.url, false)
                                     else drop()
+                                    outside = false
+                                    app.drag.hoverLink(null, null)
                                     dragId = null
                                     dragBy = Offset.Zero
                                     intoFolder = null
@@ -235,13 +250,17 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
             }
         }
         Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(cs.outlineVariant))
+        // On a narrow bar only the icon shows, so the bookmarks get the room.
+        val narrow = with(androidx.compose.ui.platform.LocalDensity.current) { barRect.width.toDp() } in 1.dp..560.dp
         Row(
             Modifier.clip(RoundedCornerShape(12.dp)).clickable { app.openLibrary(tab, 0) }.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Bookmarks, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Text("All bookmarks", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Icon(Icons.Rounded.Bookmarks, if (narrow) "All bookmarks" else null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+            if (!narrow) {
+                Spacer(Modifier.width(8.dp))
+                Text("All bookmarks", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
         }
     }
     // Where the item would land, as a thin line in the accent colour.
@@ -271,11 +290,14 @@ private fun BarChip(e: BarEntry, highlighted: Boolean, modifier: Modifier) {
     ) {
         if (e.folder != null) Icon(if (highlighted) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = cs.primary)
         else SiteIcon(e.link!!.url, 18.dp, title = e.link.title)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            e.folder?.name ?: e.link!!.title.ifBlank { e.link.url },
-            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
-        )
+        // A bookmark set to icon only shows just its icon here.
+        if (e.link?.iconOnly != true) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                e.folder?.name ?: e.link!!.title.ifBlank { e.link.url },
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
+            )
+        }
     }
 }
 
@@ -291,30 +313,50 @@ private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, 
         val lib = LocalApp.current.library
         var folder by remember { mutableStateOf(id) }
         FloatingCard(width = 300.dp) {
-            val here = lib.folder(folder)
-            if (here == null) {
+            if (lib.folder(folder) == null) {
                 close()
                 return@FloatingCard
             }
-            FloatingHeader(here.name, "${lib.countIn(folder)} bookmarks")
-            if (folder != id) FloatingRow(Icons.AutoMirrored.Rounded.ArrowBack, lib.folder(here.parent)?.name ?: "Back") { folder = here.parent }
-            FloatingDivider()
-            val subs = lib.foldersIn(folder)
-            val marks = lib.bookmarksIn(folder)
-            if (subs.isEmpty() && marks.isEmpty()) {
-                Text("Nothing in here yet", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            for (f in subs) {
-                FloatingRow(Icons.Rounded.Folder, f.name, onLongClick = { close(); showBarMenu(BarEntry(f.id, f, null), tab, paneId, at) }) { folder = f.id }
-            }
-            for (m in marks) {
-                FloatingRow(
-                    null, m.title.ifBlank { m.url }, hint = com.zr.securify.core.UrlUtil.host(m.url),
-                    onLongClick = { close(); showBarMenu(BarEntry(m.url, null, m), tab, paneId, at) },
-                    trailing = { SiteIcon(m.url, 18.dp, title = m.title) },
-                ) {
-                    close()
-                    model.navigate(tab, m.url, fromHome = false)
+            // Going into a folder slides its list in from the right; going back slides from the left,
+            // and the card grows or shrinks to fit.
+            androidx.compose.animation.AnimatedContent(
+                folder,
+                transitionSpec = {
+                    val deeper = lib.pathTo(targetState).size > lib.pathTo(initialState).size
+                    val dir = if (deeper) 1 else -1
+                    (androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240)) { it / 3 * dir } +
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)))
+                        .togetherWith(
+                            androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(240)) { -it / 3 * dir } +
+                                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
+                        )
+                        .using(androidx.compose.animation.SizeTransform(clip = true) { _, _ -> androidx.compose.animation.core.tween(240) })
+                },
+                label = "barFolder",
+            ) { shown ->
+                val here = lib.folder(shown) ?: return@AnimatedContent
+                androidx.compose.foundation.layout.Column {
+                    FloatingHeader(here.name, "${lib.countIn(shown)} bookmarks")
+                    if (shown != id) FloatingRow(Icons.AutoMirrored.Rounded.ArrowBack, lib.folder(here.parent)?.name ?: "Back") { folder = here.parent }
+                    FloatingDivider()
+                    val subs = lib.foldersIn(shown)
+                    val marks = lib.bookmarksIn(shown)
+                    if (subs.isEmpty() && marks.isEmpty()) {
+                        Text("Nothing in here yet", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    for (f in subs) {
+                        FloatingRow(Icons.Rounded.Folder, f.name, onLongClick = { close(); showBarMenu(BarEntry(f.id, f, null), tab, paneId, at) }) { folder = f.id }
+                    }
+                    for (m in marks) {
+                        FloatingRow(
+                            null, m.title.ifBlank { m.url }, hint = com.zr.securify.core.UrlUtil.host(m.url),
+                            onLongClick = { close(); showBarMenu(BarEntry(m.url, null, m), tab, paneId, at) },
+                            trailing = { SiteIcon(m.url, 18.dp, title = m.title) },
+                        ) {
+                            close()
+                            model.navigate(tab, m.url, fromHome = false)
+                        }
+                    }
                 }
             }
         }
@@ -341,8 +383,8 @@ private fun AppState.showBarMenu(e: BarEntry, tab: BrowserTab, paneId: String, a
                 }
                 if (model.canSplit) FloatingRow(Icons.Rounded.VerticalSplit, "Open beside this page") { run { showSplitPicker(paneId, link.url, tab.secure) } }
                 FloatingDivider()
-                FloatingRow(Icons.Outlined.Edit, "Edit") { run { editBookmark(link) } }
-                FloatingRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to") { run { pickFolder(this@showBarMenu, null)?.let { lib.moveBookmark(link, it) } } }
+                FloatingRow(Icons.Outlined.Edit, "Edit or move", hint = "Name, address and folder") { run { editBookmark(link) } }
+                FloatingRow(Icons.Rounded.Home, "Add to home screen") { run { addToHome(link) } }
                 FloatingRow(Icons.Rounded.ContentCopy, "Copy address") {
                     run {
                         val cm = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -376,7 +418,7 @@ private fun AppState.showBarMenu(e: BarEntry, tab: BrowserTab, paneId: String, a
                     run { askName(this@showBarMenu, "Rename folder", folder.name, "Save")?.let { lib.renameFolder(folder.id, it) } }
                 }
                 FloatingRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to") {
-                    run { pickFolder(this@showBarMenu, folder.id)?.let { lib.moveFolder(folder.id, it) } }
+                    run { pickFolder(this@showBarMenu, folder.id, folder.parent)?.let { lib.moveFolder(folder.id, it) } }
                 }
                 FloatingRow(Icons.Outlined.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.error) {
                     run {
@@ -392,13 +434,4 @@ private fun AppState.showBarMenu(e: BarEntry, tab: BrowserTab, paneId: String, a
             }
         }
     }
-}
-
-/** Changes a bookmark's name and address. */
-private suspend fun AppState.editBookmark(link: SiteLink) {
-    val name = ui.prompt("Bookmark name", link.title, label = "Name") ?: return
-    val url = ui.prompt("Bookmark address", link.url, label = "Address") ?: return
-    if (url.isBlank()) return
-    val fixed = if (url.contains("://")) url.trim() else "https://" + url.trim()
-    library.updateBookmark(link, name, fixed)
 }

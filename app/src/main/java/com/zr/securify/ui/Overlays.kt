@@ -131,13 +131,6 @@ class Ui(val scope: CoroutineScope) {
     }
 
     /** Closes everything on top of the browser. */
-    /** Closes the floating menu or sheet on top, if that's what is showing. */
-    fun closeMenu() {
-        overlays.lastOrNull { !it.closing }
-            ?.takeIf { it.kind == OverlayKind.POPUP || it.kind == OverlayKind.SHEET }
-            ?.let { close(it, null) }
-    }
-
     fun closeAll() = overlays.toList().forEach { close(it, null) }
 
     val topIsScreen get() = overlays.lastOrNull()?.kind == OverlayKind.SCREEN
@@ -292,5 +285,11 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         sheetState = state,
         containerColor = App.colors.sheet,
         contentColor = MaterialTheme.colorScheme.onSurface,
-    ) { o.content(scope) }
+        // Back is handled inside the sheet, so something open in it (like a zip file in
+        // Downloads) can go back to the sheet first; back on the sheet itself closes it.
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+    ) {
+        androidx.activity.compose.BackHandler(enabled = !o.closing) { scope.close(null) }
+        o.content(scope)
+    }
 }

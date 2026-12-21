@@ -64,6 +64,7 @@ class BrowserHost(val activity: Activity) {
     private val torListener: () -> Unit = { main.post { emitGlobal("tor", torState()) } }
 
     init {
+        MediaCenter.init(activity)
         TorManager.listeners.add(torListener)
         Router.onProblem = { text -> main.post { emitGlobal("toast", mapOf("text" to text)) } }
     }
@@ -161,7 +162,7 @@ class BrowserHost(val activity: Activity) {
                     secure = call.argument<Boolean>("secure") ?: false,
                     desktop = call.argument<Boolean>("desktop") ?: false,
                 ).also { tabs[id] = it }
-                call.argument<String>("url")?.let { if (it.isNotEmpty()) t.load(it) }
+                call.argument<String>("url")?.let { if (it.isNotEmpty()) t.load(it, cached = call.argument<Boolean>("cached") == true) }
                 result.success(null)
             }
             "closeTab" -> {
@@ -188,7 +189,7 @@ class BrowserHost(val activity: Activity) {
                 t.clearSite(t.currentUrl) { result.success(null) }
             }
             "setSecure" -> { tab(call)?.changeSecure(call.argument<Boolean>("secure") ?: false); result.success(null) }
-            "setDesktop" -> { tab(call)?.changeDesktop(call.argument<Boolean>("desktop") ?: false); result.success(null) }
+            "setDesktop" -> { tab(call)?.changeDesktop(call.argument<Boolean>("desktop") ?: false, call.argument<Boolean>("reload") ?: true); result.success(null) }
             "find" -> { tab(call)?.webView?.findAllAsync(call.argument<String>("text") ?: ""); result.success(null) }
             "findNext" -> { tab(call)?.webView?.findNext(call.argument<Boolean>("forward") ?: true); result.success(null) }
             "clearFind" -> { tab(call)?.webView?.clearMatches(); result.success(null) }
@@ -737,7 +738,30 @@ class BrowserHost(val activity: Activity) {
 
     fun onDrop(data: Map<String, Any?>) = emitGlobal("drop", data)
 
+    /**
+     * Text and link drags over the app, at window pixels (x, y), from a page when
+     * inPage. Returns true when the app took the drop. Set by the activity.
+     */
+    var linkDrag: ((event: android.view.DragEvent, x: Float, y: Float, inPage: Boolean) -> Boolean)? = null
+
+    /**
+     * The app left the screen: every page stops its timers and scripts, so open
+     * tabs don't use the battery in the background. Downloads and Tor carry on.
+     */
+    fun pauseAll() {
+        // Media that's playing carries on (its tab keeps running), with its notification.
+        tabs.values.filter { !MediaCenter.keepsRunning(it.id) }.forEach { it.webView?.onPause() }
+        if (MediaCenter.tab == null || !MediaCenter.playing) tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
+    }
+
+    /** Back on screen: the pages showing in a pane run again. */
+    fun resumeAll() {
+        tabs.values.firstNotNullOfOrNull { it.webView }?.resumeTimers()
+        tabs.values.filter { it.owner != null }.forEach { it.webView?.onResume() }
+    }
+
     fun dispose() {
+        MediaCenter.stop()
         TorManager.listeners.remove(torListener)
         Router.onProblem = null
         listener = null

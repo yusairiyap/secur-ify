@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.outlined.WebAssetOff
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -139,16 +140,35 @@ fun BrowserScreen() {
             .fillMaxSize()
             .windowInsetsPadding(if (model.immersive) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
-        KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { keyboardComing, keyboardIn ->
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
+                    PaneGhostLayer()
+                    FloatingWidgetLayer()
+                    DropOverlay()
                 }
-                if (bottomBarShown() && !model.immersive) BottomToolbar()
+                // The bottom bar steps aside for the keyboard like Chrome's: it fades and slides
+                // down as the keyboard comes up, and leaves the layout once the keyboard is in, so
+                // the page resizes only once. It comes back as soon as the keyboard starts closing.
+                if (bottomBarShown() && !model.immersive && !keyboardIn) {
+                    val away by androidx.compose.animation.core.animateFloatAsState(
+                        if (keyboardComing) 1f else 0f,
+                        androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "barAway",
+                    )
+                    // Slides down out of the way while the page in focus scrolls down.
+                    val scrolled = app.barsScrolledAway(model.focusedPane)
+                    val gone by androidx.compose.animation.core.animateFloatAsState(
+                        if (scrolled) 1f else 0f,
+                        androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "barScroll",
+                    )
+                    Box(Modifier.slideAway({ gone }, fromTop = false).graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { BottomToolbar() }
+                }
                 if (!model.immersive) NavigationBarSpace()
             }
         }
-        DragBadge()
     }
     }
     OverlayHost(ui)
@@ -169,7 +189,7 @@ private fun NavigationBarSpace() {
  */
 @OptIn(FlowPreview::class)
 @Composable
-private fun KeyboardInset(modifier: Modifier, content: @Composable () -> Unit) {
+private fun KeyboardInset(modifier: Modifier, content: @Composable (coming: Boolean, isIn: Boolean) -> Unit) {
     val app = LocalApp.current
     val ime = WindowInsets.ime
     val density = LocalDensity.current
@@ -179,36 +199,18 @@ private fun KeyboardInset(modifier: Modifier, content: @Composable () -> Unit) {
             .debounce(140)
             .collect { if (it >= 0) applied = it }
     }
+    // Closing: the page takes its full height as soon as the keyboard starts going
+    // down, so the keyboard slides away over the page instead of leaving a gap.
+    val target = WindowInsets.imeAnimationTarget
+    LaunchedEffect(Unit) {
+        snapshotFlow { if (app.ui.overlays.isEmpty()) target.getBottom(density) else -1 }
+            .collect { if (it >= 0 && it < applied) applied = it }
+    }
     // The bottom inset under the keyboard is the navigation bar, already left out.
     val nav = with(density) { WindowInsets.navigationBars.getBottom(this) }
+    val coming by remember { androidx.compose.runtime.derivedStateOf { app.ui.overlays.isEmpty() && target.getBottom(density) > 0 } }
     Box(modifier.padding(bottom = with(density) { (applied - if (applied > 0) nav else 0).coerceAtLeast(0).toDp() })) {
-        content()
-    }
-}
-
-/** The tab being dragged, under the finger. */
-@Composable
-private fun DragBadge() {
-    val app = LocalApp.current
-    val tab = app.drag.tab ?: return
-    val pos = app.drag.position
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        modifier = Modifier
-            .zIndex(10f)
-            .offset { IntOffset(pos.x.roundToInt() - 40, pos.y.roundToInt() - 70) }
-            .widthIn(max = 220.dp),
-    ) {
-        androidx.compose.foundation.layout.Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SiteIcon(tab.url, image = tab.favicon, title = tab.label, lookUp = false)
-            androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
-            Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-        }
+        content(coming, applied > 0)
     }
 }
 
@@ -228,8 +230,6 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 video = e["video"] as? String,
             )
         }
-        // A held link is being dragged away, so its menu gets out of the way.
-        "linkDrag" -> ui.closeMenu()
         // Over a full-screen video the app's own notices are hidden, so the phone's toast shows instead.
         "videoNote" -> (e["text"] as? String)?.let {
             if (model.fullscreen) android.widget.Toast.makeText(activity, it, android.widget.Toast.LENGTH_SHORT).show() else ui.toast(it)
@@ -275,6 +275,12 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "crashed" -> ui.toast("The page stopped working, so it was reloaded")
         "toast" -> ui.toast(e["text"] as? String ?: "")
         "drop" -> drop(e)
+        // Moving on from a held link drags it, so its menu steps aside.
+        "linkDrag" -> ui.closeAll()
+        // The page scrolled down (hide) or up (show): its pane's bars slide away or back.
+        "bars" -> model.paneOfTab(e["tab"] as? String ?: "")?.let { pane ->
+            if (e["hide"] == true && settings.hideBarsOnScroll) barsAway[pane] = true else barsAway.remove(pane)
+        }
         "filePicker" -> runFilePicker(e)
     }
 }

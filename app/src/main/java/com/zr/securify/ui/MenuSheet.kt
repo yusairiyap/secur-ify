@@ -46,8 +46,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.SwipeLeft
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -318,14 +316,8 @@ fun AppState.bookmarkAddedNotice(url: String) {
     ui.notify(
         if (where == null) "Added to bookmarks" else "Added to $where", Icons.Rounded.Bookmark, tone = NoticeTone.GOOD,
         actions = listOf(
-            "Move" to {
-                ui.launch {
-                    val to = pickFolder(this@bookmarkAddedNotice, null) ?: return@launch
-                    val now = library.bookmarks.firstOrNull { it.url == url } ?: return@launch
-                    library.moveBookmark(now, to)
-                    settings.update { lastBookmarkFolder = to }
-                    ui.notify("Moved to " + (library.folder(to)?.name ?: "Bookmarks"), Icons.Rounded.Bookmark, tone = NoticeTone.GOOD)
-                }
+            "Edit" to {
+                ui.launch { library.bookmarks.firstOrNull { it.url == url }?.let { editBookmark(it) } }
                 Unit
             },
         ),

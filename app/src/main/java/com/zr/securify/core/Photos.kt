@@ -26,6 +26,75 @@ class Photos(private val activity: ComponentActivity) {
         waiting = null
     }
 
+    private var waitingMany: CancellableContinuation<List<Uri>>? = null
+    private val many = activity.registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+        waitingMany?.let { if (it.isActive) it.resume(uris) }
+        waitingMany = null
+    }
+    private var waitingTree: CancellableContinuation<Uri?>? = null
+    private val tree = activity.registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        waitingTree?.let { if (it.isActive) it.resume(uri) }
+        waitingTree = null
+    }
+
+    /**
+     * Lets the person pick up to 50 photos (and videos, when [videos]), and keeps a
+     * copy of each in the app: photos no bigger than [maxSide], videos as they are.
+     * Returns the copies' paths.
+     */
+    suspend fun pickManyAndKeep(prefix: String, maxSide: Int, videos: Boolean): List<String> {
+        val uris = suspendCancellableCoroutine<List<Uri>> { c ->
+            waitingMany?.let { if (it.isActive) it.resume(emptyList()) }
+            waitingMany = c
+            many.launch(PickVisualMediaRequest(if (videos) ActivityResultContracts.PickVisualMedia.ImageAndVideo else ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        if (uris.isEmpty()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            uris.mapIndexedNotNull { i, uri ->
+                runCatching {
+                    val resolver = activity.contentResolver
+                    val type = resolver.getType(uri).orEmpty()
+                    if (type.startsWith("video/")) {
+                        val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "mp4"
+                        val file = File(activity.filesDir, "${prefix}_${System.currentTimeMillis()}_$i.$ext")
+                        resolver.openInputStream(uri)?.use { input -> FileOutputStream(file).use { input.copyTo(it) } }
+                        file.absolutePath
+                    } else keepImage(uri, "${prefix}_${System.currentTimeMillis()}_$i", maxSide)
+                }.getOrNull()
+            }
+        }
+    }
+
+    /**
+     * Lets the person pick a folder and keeps permission to read it, so a
+     * slideshow can show what's in it later. Returns its address.
+     */
+    suspend fun pickFolder(): Uri? {
+        val uri = suspendCancellableCoroutine<Uri?> { c ->
+            waitingTree?.let { if (it.isActive) it.resume(null) }
+            waitingTree = c
+            tree.launch(null)
+        } ?: return null
+        runCatching { activity.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        return uri
+    }
+
+    private fun keepImage(uri: Uri, name: String, maxSide: Int): String? {
+        val resolver = activity.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+        val bmp = Upright.decode({ resolver.openInputStream(uri) }) {
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+        } ?: return null
+        val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
+        val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
+        val file = File(activity.filesDir, "$name.jpg")
+        FileOutputStream(file).use { out -> sized.compress(Bitmap.CompressFormat.JPEG, 88, out) }
+        return file.absolutePath
+    }
+
     /**
      * Lets the person pick a photo, then keeps a copy in the app no wider or
      * taller than [maxSide]. Returns the copy's path, or null if none was picked.
@@ -43,8 +112,8 @@ class Photos(private val activity: ComponentActivity) {
                 resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
                 var sample = 1
                 while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-                val bmp = resolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                val bmp = Upright.decode({ resolver.openInputStream(uri) }) {
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
                 } ?: return@runCatching null
                 val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
                 val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp

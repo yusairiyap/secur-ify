@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -39,8 +41,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.defaultMinSize
@@ -49,6 +49,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -174,6 +177,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
         "home" -> IconButton(onClick = { model.goHome(tab) }, enabled = !tab.showHome) {
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
+        "downloads" -> DownloadsBarButton(fg) { app.openDownloads() }
         else -> {
             val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
             val count = if (id == "pageMedia") tab.mediaCount else 0
@@ -182,27 +186,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
                 IconButton(onClick = entry.onTap) {
                     Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
                 }
-                if (count > 0) Box(
-                    Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp)
-                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp))
-                        .background(cs.primary)
-                        .padding(horizontal = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        if (count > 99) "99+" else count.toString(),
-                        color = cs.onPrimary, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        style = androidx.compose.ui.text.TextStyle(
-                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
-                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                                androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-                                androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
-                            ),
-                        ),
-                        maxLines = 1,
-                    )
-                }
+                if (count > 0) CountBadge(count, Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp))
             }
         }
     }
@@ -374,5 +358,135 @@ private fun EditRow(def: BarDef, added: Boolean, modifier: Modifier, onToggle: (
             if (added) Icon(Icons.Rounded.RemoveCircle, "Remove ${def.label}", tint = cs.error)
             else Icon(Icons.Rounded.AddCircle, "Add ${def.label}", tint = cs.primary)
         }
+    }
+}
+
+
+/**
+ * The downloads button. While files download, a ring around it fills with
+ * their progress (or turns when the size isn't known) and a count shows how
+ * many are going when there's more than one. When one finishes, a green tick
+ * pops in for a moment, then a green count of finished files you haven't
+ * looked at yet stays until you open Downloads.
+ */
+@Composable
+fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
+    val model = LocalApp.current.model
+    val cs = MaterialTheme.colorScheme
+    val good = App.colors.secondary
+    val active = model.activeDownloads
+    val count = active.size
+    val known = active.values.filter { it.second > 0 }
+    val progress = if (known.isEmpty()) null else known.sumOf { it.first }.toFloat() / known.sumOf { it.second }.coerceAtLeast(1)
+    val busy = count > 0
+    val unseen = model.downloadsUnseen.size
+    // The tick shows for a moment after each finished download.
+    // The button is made again when the layout changes (a split, the strip showing),
+    // so the tick only shows for what's left of its moment, not again from the start.
+    val left = { 1600L - (System.currentTimeMillis() - model.downloadDoneAt) }
+    var ticking by remember { mutableStateOf(model.downloadDoneAt != 0L && left() > 0) }
+    LaunchedEffect(model.downloadDoneAt) {
+        if (model.downloadDoneAt == 0L) return@LaunchedEffect
+        val wait = left()
+        if (wait <= 0) { ticking = false; return@LaunchedEffect }
+        ticking = true
+        kotlinx.coroutines.delay(wait)
+        ticking = false
+    }
+    val ring by androidx.compose.animation.core.animateFloatAsState(
+        if (busy || ticking) 1f else 0f, androidx.compose.animation.core.tween(220), label = "ring",
+    )
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (ticking && !busy) 1f else progress ?: 0f, androidx.compose.animation.core.tween(400), label = "progress",
+    )
+    val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
+    val turn by spin.animateFloat(
+        0f, 360f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "turn",
+    )
+    val ringColor by androidx.compose.animation.animateColorAsState(if (ticking && !busy) good else cs.primary, androidx.compose.animation.core.tween(220), label = "ringColor")
+    Box {
+        IconButton(
+            onClick = onClick,
+            tip = when {
+                busy -> "Downloads, $count going"
+                unseen > 0 -> "Downloads, $unseen new"
+                else -> "Downloads"
+            },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (ring > 0.01f) {
+                    val track = ringColor.copy(alpha = 0.18f * ring)
+                    val tint = ringColor.copy(alpha = ring)
+                    androidx.compose.foundation.Canvas(Modifier.size(34.dp)) {
+                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawCircle(track, style = stroke)
+                        if (progress != null || (ticking && !busy)) drawArc(tint, -90f, 360f * shown, false, style = stroke)
+                        else drawArc(tint, turn - 90f, 90f, false, style = stroke)
+                    }
+                }
+                androidx.compose.animation.AnimatedContent(
+                    when {
+                        busy -> 1
+                        ticking -> 2
+                        else -> 0
+                    },
+                    transitionSpec = {
+                        (androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f), 0.6f) + androidx.compose.animation.fadeIn()) togetherWith
+                            (androidx.compose.animation.scaleOut(targetScale = 0.6f) + androidx.compose.animation.fadeOut())
+                    },
+                    label = "dlIcon",
+                ) { state ->
+                    when (state) {
+                        1 -> Icon(Icons.Rounded.Download, "Downloads", Modifier.size(18.dp), tint = cs.primary)
+                        2 -> Icon(Icons.Rounded.Check, "Download finished", Modifier.size(20.dp), tint = good)
+                        else -> Icon(DownloadListIcon, "Downloads", Modifier.size(24.dp), tint = fg)
+                    }
+                }
+            }
+        }
+        // While downloading: how many are going (when more than one). After: how many finished that you haven't seen.
+        val badge = when {
+            busy && count > 1 -> count
+            !busy && !ticking && unseen > 0 -> -unseen
+            else -> 0
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            badge != 0,
+            Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp),
+            enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f)) + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+        ) {
+            CountBadge(kotlin.math.abs(badge).coerceAtLeast(1))
+        }
+    }
+}
+
+
+/** The small count on a toolbar button, the same on every button. */
+@Composable
+fun CountBadge(count: Int, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp))
+            .background(cs.primary)
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (count > 99) "99+" else count.toString(),
+            color = cs.onPrimary, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            style = androidx.compose.ui.text.TextStyle(
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                    androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                ),
+            ),
+            maxLines = 1,
+        )
     }
 }
