@@ -381,11 +381,16 @@ fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
     val busy = count > 0
     val unseen = model.downloadsUnseen.size
     // The tick shows for a moment after each finished download.
-    var ticking by remember { mutableStateOf(false) }
+    // The button is made again when the layout changes (a split, the strip showing),
+    // so the tick only shows for what's left of its moment, not again from the start.
+    val left = { 1600L - (System.currentTimeMillis() - model.downloadDoneAt) }
+    var ticking by remember { mutableStateOf(model.downloadDoneAt != 0L && left() > 0) }
     LaunchedEffect(model.downloadDoneAt) {
         if (model.downloadDoneAt == 0L) return@LaunchedEffect
+        val wait = left()
+        if (wait <= 0) { ticking = false; return@LaunchedEffect }
         ticking = true
-        kotlinx.coroutines.delay(1600)
+        kotlinx.coroutines.delay(wait)
         ticking = false
     }
     val ring by androidx.compose.animation.core.animateFloatAsState(

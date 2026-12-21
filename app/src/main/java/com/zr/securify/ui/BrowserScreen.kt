@@ -146,6 +146,7 @@ fun BrowserScreen() {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
                     PaneGhostLayer()
                     FloatingWidgetLayer()
+                    DropOverlay()
                 }
                 // The bottom bar steps aside for the keyboard like Chrome's: it fades and slides
                 // down as the keyboard comes up, and leaves the layout once the keyboard is in, so
@@ -161,7 +162,6 @@ fun BrowserScreen() {
                 if (!model.immersive) NavigationBarSpace()
             }
         }
-        DragBadge()
     }
     }
     OverlayHost(ui)
@@ -204,32 +204,6 @@ private fun KeyboardInset(modifier: Modifier, content: @Composable (coming: Bool
     val coming by remember { androidx.compose.runtime.derivedStateOf { app.ui.overlays.isEmpty() && target.getBottom(density) > 0 } }
     Box(modifier.padding(bottom = with(density) { (applied - if (applied > 0) nav else 0).coerceAtLeast(0).toDp() })) {
         content(coming, applied > 0)
-    }
-}
-
-/** The tab being dragged, under the finger. */
-@Composable
-private fun DragBadge() {
-    val app = LocalApp.current
-    val tab = app.drag.tab ?: return
-    val pos = app.drag.position
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        modifier = Modifier
-            .zIndex(10f)
-            .offset { IntOffset(pos.x.roundToInt() - 40, pos.y.roundToInt() - 70) }
-            .widthIn(max = 220.dp),
-    ) {
-        androidx.compose.foundation.layout.Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SiteIcon(tab.url, image = tab.favicon, title = tab.label, lookUp = false)
-            androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
-            Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-        }
     }
 }
 
@@ -294,6 +268,8 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "crashed" -> ui.toast("The page stopped working, so it was reloaded")
         "toast" -> ui.toast(e["text"] as? String ?: "")
         "drop" -> drop(e)
+        // Moving on from a held link drags it, so its menu steps aside.
+        "linkDrag" -> ui.closeAll()
         "filePicker" -> runFilePicker(e)
     }
 }

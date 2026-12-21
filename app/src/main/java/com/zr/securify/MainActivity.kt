@@ -21,6 +21,7 @@ import com.zr.securify.core.SecurifyTheme
 import com.zr.securify.data.IconCache
 import com.zr.securify.data.Library
 import com.zr.securify.data.Settings
+import com.zr.securify.ui.dropLink
 import com.zr.securify.ui.AppState
 import com.zr.securify.ui.BrowserScreen
 import com.zr.securify.ui.LocalApp
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
         }
 
         window.decorView.setOnDragListener(::onDrag)
+        h.linkDrag = ::linkDrag
 
         setContent {
             SecurifyTheme(settings.themeMode, settings.accent) {
@@ -173,11 +175,14 @@ class MainActivity : ComponentActivity() {
 
     /** Links, text and files dropped onto secur-ify from another app or window. */
     private fun onDrag(v: View, event: DragEvent): Boolean {
+        if (event.action != DragEvent.ACTION_DRAG_STARTED && !hasFiles(event)) linkDrag(event, event.x, event.y, false)
         when (event.action) {
             DragEvent.ACTION_DRAG_STARTED -> return true
             DragEvent.ACTION_DROP -> {
                 val h = host ?: return false
                 val clip = event.clipData ?: return false
+                // A link or text: opened where it was dropped, in that pane or a new one.
+                if (!hasFiles(event)) return true
                 val permissions = requestDragAndDropPermissions(event)
                 val texts = ArrayList<String>()
                 val files = ArrayList<String>()
@@ -203,6 +208,51 @@ class MainActivity : ComponentActivity() {
             }
         }
         return true
+    }
+
+    private fun hasFiles(event: DragEvent): Boolean {
+        val desc = event.clipDescription ?: return false
+        return (0 until desc.mimeTypeCount).any { val m = desc.getMimeType(it); !m.startsWith("text/") }
+    }
+
+    /** The dragged text, or the link it carries, or null. */
+    private fun dragText(event: DragEvent): String? {
+        (event.localState as? com.zr.securify.web.LinkDrag)?.let { return it.url }
+        val clip = event.clipData ?: return null
+        if (clip.itemCount == 0) return null
+        val item = clip.getItemAt(0)
+        return (item.uri?.toString()?.takeIf { it.startsWith("http") } ?: item.text?.toString())?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Links and text dragged over the app, from its pages or another app, at
+     * window pixels (x, y): the panes show where a drop would go, and a link
+     * dropped there opens in that pane, or in a new pane on the side it was
+     * dropped on. Returns true when the app took the drop.
+     */
+    private fun linkDrag(event: DragEvent, x: Float, y: Float, inPage: Boolean): Boolean {
+        val a = app ?: return false
+        val origin = IntArray(2)
+        findViewById<View>(android.R.id.content).getLocationInWindow(origin)
+        val at = androidx.compose.ui.geometry.Offset(x - origin[0], y - origin[1])
+        when (event.action) {
+            DragEvent.ACTION_DRAG_STARTED -> return false
+            DragEvent.ACTION_DRAG_ENTERED, DragEvent.ACTION_DRAG_LOCATION -> {
+                val label = (event.localState as? com.zr.securify.web.LinkDrag)?.url
+                    ?: event.clipDescription?.label?.toString()?.takeIf { it.isNotBlank() && it != "link" }
+                    ?: "Link"
+                if (a.drag.link == null || a.drag.linkText == null) a.drag.hoverLink(at, label) else a.drag.hoverLink(at, null)
+            }
+            DragEvent.ACTION_DRAG_ENDED -> a.drag.hoverLink(null, null)
+            DragEvent.ACTION_DROP -> {
+                val text = dragText(event)
+                a.drag.hoverLink(at, null)
+                val took = text != null && a.dropLink(text, inPage)
+                a.drag.hoverLink(null, null)
+                return took
+            }
+        }
+        return false
     }
 
     private fun urlFrom(intent: Intent?): String? {

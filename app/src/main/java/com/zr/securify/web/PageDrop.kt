@@ -18,6 +18,9 @@ import kotlin.concurrent.thread
  * neither, the files are saved to Downloads instead. Text and links are left to
  * the WebView itself.
  */
+/** Marks a link drag that started on one of the app's own pages. */
+class LinkDrag(val url: String)
+
 class PageDrop(private val host: BrowserHost, private val webView: WebView) {
     private val main = Handler(Looper.getMainLooper())
     private var fileDrag = false
@@ -26,8 +29,14 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
         if (event.action == DragEvent.ACTION_DRAG_STARTED) {
             fileDrag = isFileDrag(event)
         }
-        // Text and links: returning false lets the WebView handle them itself.
-        if (!fileDrag) return false
+        // Text and links: the app shows where a drop would go, and takes links
+        // dropped onto a pane's edge or onto another pane. Anything else (false)
+        // is left to the WebView itself, like text dropped into a text box.
+        if (!fileDrag) {
+            val where = IntArray(2)
+            webView.getLocationInWindow(where)
+            return host.linkDrag?.invoke(event, where[0] + event.x, where[1] + event.y, true) ?: false
+        }
         return when (event.action) {
             DragEvent.ACTION_DROP -> {
                 drop(event)

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
@@ -378,6 +379,23 @@ fun PaneGhostLayer() {
 }
 
 /** Tap a divider: swap the sides, turn the split, even it out or close a side. */
+/** Bookmarks the page showing in every pane, skipping ones already bookmarked. */
+fun AppState.bookmarkOpenPages() {
+    val pages = model.panes.map { model.tabInPane(it) }
+        .filter { !it.showHome && (it.url.startsWith("http://") || it.url.startsWith("https://")) }
+        .distinctBy { it.url }
+    val fresh = pages.filter { !library.isBookmarked(it.url) }
+    fresh.forEach { library.toggleBookmark(it.title.ifEmpty { it.url }, it.url) }
+    ui.toast(
+        when {
+            pages.isEmpty() -> "No pages open to bookmark"
+            fresh.isEmpty() -> if (pages.size == 1) "That page is already bookmarked" else "All ${pages.size} pages are already bookmarked"
+            fresh.size == pages.size -> if (fresh.size == 1) "Bookmarked 1 page" else "Bookmarked ${fresh.size} pages"
+            else -> "Bookmarked ${fresh.size} of ${pages.size} pages, the rest were already there"
+        },
+    )
+}
+
 fun AppState.showDividerMenu(node: SplitNode, i: Int, at: Offset) {
     val horizontal = node.axis == Axis.HORIZONTAL
     val first = if (horizontal) "left" else "top"
@@ -396,6 +414,7 @@ fun AppState.showDividerMenu(node: SplitNode, i: Int, at: Offset) {
                     if (horizontal) "Put them top and bottom" else "Put them side by side",
                 ) { close("flip") }
                 FloatingRow(Icons.Rounded.DragHandle, "Make them even", "Or double tap the bar") { close("even") }
+                FloatingRow(Icons.Rounded.BookmarkAdd, "Bookmark all open pages", "The page showing in each pane") { close("bookmarkAll") }
                 val canClose = node.children[i] is PaneNode || node.children[i + 1] is PaneNode
                 if (canClose) FloatingDivider()
                 if (node.children[i] is PaneNode) {
@@ -410,6 +429,7 @@ fun AppState.showDividerMenu(node: SplitNode, i: Int, at: Offset) {
             "swap" -> model.swapSplit(node, i)
             "flip" -> model.flipSplit(node)
             "even" -> model.evenSplit(node)
+            "bookmarkAll" -> bookmarkOpenPages()
             "closeFirst" -> (node.children.getOrNull(i) as? PaneNode)?.let { model.closePane(it.id) }
             "closeSecond" -> (node.children.getOrNull(i + 1) as? PaneNode)?.let { model.closePane(it.id) }
         }

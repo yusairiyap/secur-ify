@@ -104,7 +104,6 @@ fun PaneView(paneId: String) {
     val app = LocalApp.current
     val model = app.model
     val tab = model.tabInPane(paneId)
-    val dropHere = app.drag.active && app.drag.hoverPane == paneId
     androidx.compose.runtime.DisposableEffect(paneId) { onDispose { app.ui.bars.remove(paneId); app.drag.panes.remove(paneId) } }
     Box(
         Modifier
@@ -130,26 +129,7 @@ fun PaneView(paneId: String) {
             if (bars && tab.findOpen) FindBar(tab)
             Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
-        val spot = if (app.drag.active) app.drag.spot?.takeIf { it.pane == paneId } else null
-        SideDropHint(spot?.side)
-        DropGuide(paneId, spot)
-        if (dropHere) {
-            val cs = MaterialTheme.colorScheme
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .zIndex(2f)
-                    .background(cs.primary.copy(alpha = 0.12f))
-                    .border(3.dp, cs.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                AssistChip(
-                    onClick = {},
-                    label = { Text("Show tab here") },
-                    leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(18.dp)) },
-                )
-            }
-        }
+        // Drop hints for dragged tabs and links are drawn over every pane at once, in DropOverlay.
     }
 }
 
@@ -652,108 +632,3 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
 }
 
 
-/**
- * While a tab is dragged near an edge of this pane's page: the part a new pane
- * would take, sliding between sides as the finger moves, like Split screen.
- */
-@Composable
-private fun SideDropHint(side: SplitSide?) {
-    val last = remember { arrayOfNulls<SplitSide>(1) }
-    if (side != null) last[0] = side
-    val s = last[0] ?: SplitSide.RIGHT
-    val shown by animateFloatAsState(if (side != null) 1f else 0f, tween(160), label = "hintShown")
-    val spec = spring<Float>(dampingRatio = 0.8f, stiffness = 600f)
-    val l by animateFloatAsState(if (s == SplitSide.RIGHT) 0.5f else 0f, spec, label = "hintL")
-    val t by animateFloatAsState(if (s == SplitSide.BOTTOM) 0.5f else 0f, spec, label = "hintT")
-    val r by animateFloatAsState(if (s == SplitSide.LEFT) 0.5f else 1f, spec, label = "hintR")
-    val b by animateFloatAsState(if (s == SplitSide.TOP) 0.5f else 1f, spec, label = "hintB")
-    if (shown <= 0.01f) return
-    val cs = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxSize().zIndex(3f).graphicsLayer { alpha = shown }) {
-        Box(
-            Modifier
-                // The spring can overshoot a little past an edge, so the sizes are kept inside the pane.
-                .padding(start = maxWidth * l.coerceIn(0f, 1f), top = maxHeight * t.coerceIn(0f, 1f))
-                .size(maxWidth * (r - l).coerceIn(0f, 1f), maxHeight * (b - t).coerceIn(0f, 1f))
-                .padding(8.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(cs.primary.copy(alpha = 0.18f))
-                .border(3.dp, cs.primary, RoundedCornerShape(20.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            AssistChip(
-                onClick = {},
-                label = { Text("New pane on the ${s.label.lowercase()}") },
-                leadingIcon = { Icon(s.icon, null, Modifier.size(18.dp)) },
-            )
-        }
-    }
-}
-
-
-/**
- * While a tab is dragged over this pane (from a tab strip, the title bar or the
- * address bar), small markers at each edge show where it can go: a new pane on
- * that side, or this pane itself. The one under the finger lights up.
- */
-@Composable
-private fun DropGuide(paneId: String, spot: TabDrag.Spot?) {
-    val app = LocalApp.current
-    val model = app.model
-    val drag = app.drag
-    val r = drag.panes[paneId]?.takeIf { paneId in model.panes }
-    val here = drag.moving && r != null && r.contains(drag.position)
-    val shown by animateFloatAsState(if (here) 1f else 0f, tween(180), label = "guide")
-    if (shown <= 0.01f) return
-    val cs = MaterialTheme.colorScheme
-    val own = drag.tab?.let { model.paneTabs[paneId] == it.id } == true
-    BoxWithConstraints(Modifier.fillMaxSize().zIndex(4f).graphicsLayer { alpha = shown }) {
-        val wide = maxWidth > 420.dp
-        if (model.canSplit) for (side in SplitSide.values()) {
-            val on = spot?.side == side
-            val grow by animateFloatAsState(if (on) 1.15f else 1f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "edge")
-            val bg by animateColorAsState(if (on) cs.primary else cs.surfaceContainerHighest.copy(alpha = 0.92f), tween(140), label = "edgeBg")
-            val align = when (side) {
-                SplitSide.LEFT -> Alignment.CenterStart
-                SplitSide.RIGHT -> Alignment.CenterEnd
-                SplitSide.TOP -> Alignment.TopCenter
-                SplitSide.BOTTOM -> Alignment.BottomCenter
-            }
-            // The top marker sits under the bars, where the page starts.
-            val topPad = ((app.ui.bars[paneId]?.bottom ?: r?.top ?: 0f) - (r?.top ?: 0f)).coerceAtLeast(0f)
-            Box(
-                Modifier.align(align)
-                    .padding(top = if (side == SplitSide.TOP) with(androidx.compose.ui.platform.LocalDensity.current) { topPad.toDp() } + 12.dp else 12.dp, bottom = 12.dp, start = 12.dp, end = 12.dp)
-                    .graphicsLayer { scaleX = grow; scaleY = grow }
-                    .shadow(6.dp, RoundedCornerShape(16.dp))
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(bg)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(side.icon, null, Modifier.size(18.dp), tint = if (on) cs.onPrimary else cs.primary)
-                    if (wide || on) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(side.label, style = MaterialTheme.typography.labelLarge, color = if (on) cs.onPrimary else cs.onSurface)
-                    }
-                }
-            }
-        }
-        // In the middle: what letting go there does.
-        if (spot?.side == null && own) {
-            AssistChip(
-                onClick = {},
-                modifier = Modifier.align(Alignment.Center),
-                label = {
-                    Text(
-                        when {
-                            model.canSplit -> "Drag to an edge to split"
-                            else -> "Drag onto another pane"
-                        },
-                    )
-                },
-                leadingIcon = { Icon(Icons.Outlined.ViewQuilt, null, Modifier.size(18.dp)) },
-            )
-        }
-    }
-}

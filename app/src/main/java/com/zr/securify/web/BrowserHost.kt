@@ -739,6 +739,12 @@ class BrowserHost(val activity: Activity) {
     fun onDrop(data: Map<String, Any?>) = emitGlobal("drop", data)
 
     /**
+     * Text and link drags over the app, at window pixels (x, y), from a page when
+     * inPage. Returns true when the app took the drop. Set by the activity.
+     */
+    var linkDrag: ((event: android.view.DragEvent, x: Float, y: Float, inPage: Boolean) -> Boolean)? = null
+
+    /**
      * The app left the screen: every page stops its timers and scripts, so open
      * tabs don't use the battery in the background. Downloads and Tor carry on.
      */

@@ -40,6 +40,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
@@ -101,11 +104,24 @@ data class SlideConfig(
     val segB: Float = 1f,
     /** Backgrounds only: each new tab starts on a different picture. */
     val perTab: Boolean = true,
+    /** Turns every picture and video by this many degrees (0, 90, 180 or 270). */
+    val rotate: Int = 0,
+    /** Extra turns for single sources (a picture, a video or a whole folder), by source. */
+    val turns: Map<String, Int> = emptyMap(),
 ) {
+    /** How far a source is turned, all told. */
+    fun turnOf(src: String): Int = ((rotate + (turns[src] ?: 0)) % 360 + 360) % 360
+
+    /** The same, turned a quarter more: one source, or all of them when [src] is null. */
+    fun turned(src: String?): SlideConfig =
+        if (src == null) copy(rotate = (rotate + 90) % 360)
+        else copy(turns = (turns + (src to ((turns[src] ?: 0) + 90) % 360)).filterValues { it != 0 })
+
     fun toJson(): String = JSONObject()
         .put("src", JSONArray(src)).put("every", every).put("shuffle", shuffle)
         .put("zoom", zoom.toDouble()).put("ox", ox.toDouble()).put("oy", oy.toDouble())
         .put("segA", segA.toDouble()).put("segB", segB.toDouble()).put("perTab", perTab)
+        .put("rotate", rotate).put("turns", JSONObject(turns as Map<*, *>))
         .toString()
 
     companion object {
@@ -120,6 +136,8 @@ data class SlideConfig(
                 o.optDouble("ox", 0.0).toFloat(), o.optDouble("oy", 0.0).toFloat(),
                 o.optDouble("segA", 0.0).toFloat().coerceIn(0f, 1f), o.optDouble("segB", 1.0).toFloat().coerceIn(0f, 1f),
                 o.optBoolean("perTab", true),
+                (o.optInt("rotate", 0) / 90 * 90).mod(360),
+                o.optJSONObject("turns")?.let { t -> t.keys().asSequence().associateWith { (t.optInt(it) / 90 * 90).mod(360) }.filterValues { it != 0 } } ?: emptyMap(),
             )
         }.getOrDefault(SlideConfig())
     }
@@ -198,7 +216,9 @@ fun rememberSlideImage(ref: String, maxWidth: Int): ImageBitmap? {
                 open()?.use { BitmapFactory.decodeStream(it, null, b) }
                 var sample = 1
                 while (b.outWidth / (sample * 2) >= maxWidth.coerceAtLeast(64)) sample *= 2
-                open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }?.asImageBitmap()
+                com.zr.securify.core.Upright.decode({ open() }) {
+                    open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+                }?.asImageBitmap()
             }.getOrNull()
         }
     }
@@ -213,7 +233,10 @@ fun rememberSlideImage(ref: String, maxWidth: Int): ImageBitmap? {
 @Composable
 fun SlideShow(config: SlideConfig, modifier: Modifier = Modifier, seed: Any? = null, maxWidth: Int = 1440, playing: Boolean = true, fade: Int = 900) {
     val context = LocalContext.current
-    val items by produceState(emptyList<String>(), config.src) { value = MediaSources.expand(context, config.src) }
+    // Each picture or video with the source it came from, so a turned folder turns all of it.
+    val items by produceState(emptyList<Pair<String, String>>(), config.src) {
+        value = config.src.flatMap { s -> MediaSources.expand(context, listOf(s)).map { it to s } }
+    }
     if (items.isEmpty()) {
         Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.PhotoLibrary, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -232,21 +255,44 @@ fun SlideShow(config: SlideConfig, modifier: Modifier = Modifier, seed: Any? = n
         }
     }
     Box(modifier.clipToBounds()) {
-        Crossfade(order.getOrNull(index) ?: order.first(), Modifier.fillMaxSize(), animationSpec = tween(fade), label = "slide") { ref ->
+        Crossfade(order.getOrNull(index) ?: order.first(), Modifier.fillMaxSize(), animationSpec = tween(fade), label = "slide") { (ref, from) ->
+            val turn = config.turnOf(from)
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     scaleX = config.zoom; scaleY = config.zoom
                     translationX = config.ox * size.width; translationY = config.oy * size.height
                 },
             ) {
-                if (MediaSources.isVideo(ref)) VideoLoop(ref, config.segA, config.segB, playing, Modifier.fillMaxSize())
+                if (MediaSources.isVideo(ref)) VideoLoop(ref, config.segA, config.segB, playing, Modifier.fillMaxSize().turned(turn))
                 else {
                     val img = rememberSlideImage(ref, maxWidth)
-                    if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    if (img != null) Image(img, null, Modifier.fillMaxSize().turned(turn), contentScale = ContentScale.Crop)
                 }
             }
         }
     }
+}
+
+/**
+ * Turns content by [degrees] and still fills the box: for a quarter turn it's
+ * laid out tall where the box is wide (and the other way), then turned.
+ */
+fun Modifier.turned(degrees: Int): Modifier {
+    val d = ((degrees % 360) + 360) % 360
+    if (d == 0) return this
+    if (d == 180) return graphicsLayer { rotationZ = 180f }
+    return this
+        .layout { m, c ->
+            if (!c.hasBoundedWidth || !c.hasBoundedHeight) {
+                val p = m.measure(c)
+                return@layout layout(p.width, p.height) { p.place(0, 0) }
+            }
+            val w = c.maxWidth
+            val h = c.maxHeight
+            val p = m.measure(Constraints.fixed(h, w))
+            layout(w, h) { p.place((w - h) / 2, (h - w) / 2) }
+        }
+        .graphicsLayer { rotationZ = d.toFloat() }
 }
 
 /** A silent video playing [segA]..[segB] of its length over and over, filling its box. */
@@ -378,9 +424,15 @@ fun SlideSettings(config: SlideConfig, aspect: Float, background: Boolean, onCha
                             val name by produceState("Folder", src) { value = withContext(Dispatchers.IO) { MediaSources.folderName(context, src) } }
                             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                         }
-                        MediaSources.isVideo(src) -> Icon(Icons.Rounded.Movie, null, Modifier.align(Alignment.Center), tint = cs.primary)
-                        else -> rememberSlideImage(src, 160)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        MediaSources.isVideo(src) -> Icon(Icons.Rounded.Movie, null, Modifier.align(Alignment.Center).graphicsLayer { rotationZ = config.turnOf(src).toFloat() }, tint = cs.primary)
+                        else -> rememberSlideImage(src, 160)?.let { Image(it, null, Modifier.fillMaxSize().turned(config.turnOf(src)), contentScale = ContentScale.Crop) }
                     }
+                    // Turns this one a quarter, for a picture or video that shows sideways.
+                    Box(
+                        Modifier.align(Alignment.BottomStart).padding(3.dp).size(22.dp).clip(RoundedCornerShape(11.dp))
+                            .background(Color.Black.copy(alpha = 0.55f)).clickable { onChange(latest.turned(src)) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.RotateRight, "Turn", Modifier.size(15.dp), tint = Color.White) }
                     Box(
                         Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(RoundedCornerShape(10.dp))
                             .background(Color.Black.copy(alpha = 0.55f)).clickable { onChange(latest.copy(src = latest.src - src)) },
@@ -411,6 +463,21 @@ fun SlideSettings(config: SlideConfig, aspect: Float, background: Boolean, onCha
                 Spacer(Modifier.width(6.dp))
                 Text("Add a folder")
             }
+        }
+        SettingsGroup("Turn") {
+            SettingRow(null, "Turn everything", "Each picture's own turn button is on its corner above", below = {
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for ((v, label) in listOf(0 to "Upright", 90 to "Right", 180 to "Upside down", 270 to "Left")) {
+                        FilterChip(
+                            selected = config.rotate == v,
+                            onClick = { onChange(latest.copy(rotate = v)) },
+                            label = { Text(label) },
+                            leadingIcon = { Icon(Icons.Rounded.RotateRight, null, Modifier.size(16.dp).graphicsLayer { rotationZ = v.toFloat() }) },
+                        )
+                    }
+                }
+            })
         }
         SettingsGroup("Changes") {
             SettingRow(null, "Next picture", below = {

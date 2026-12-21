@@ -89,6 +89,9 @@ class TabHolder(
     private var touchX = 0f
     private var touchY = 0f
 
+    /** A link held long enough for its menu; moving the finger on from there drags it. */
+    private var heldLink: String? = null
+
     /** Video and stream addresses this page loaded, newest last, for "Download video". */
     private val media = ArrayList<String>()
 
@@ -270,10 +273,28 @@ class TabHolder(
         wv.setOnCreateContextMenuListener { _, _, _ -> onContextMenu(wv) }
         val where = IntArray(2)
         wv.setOnTouchListener { v, ev ->
-            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-                v.getLocationInWindow(where)
-                touchX = where[0] + ev.x
-                touchY = where[1] + ev.y
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    heldLink = null
+                    v.getLocationInWindow(where)
+                    touchX = where[0] + ev.x
+                    touchY = where[1] + ev.y
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val link = heldLink
+                    if (link != null) {
+                        v.getLocationInWindow(where)
+                        val dx = where[0] + ev.x - touchX
+                        val dy = where[1] + ev.y - touchY
+                        val far = 18f * v.resources.displayMetrics.density
+                        if (dx * dx + dy * dy > far * far) {
+                            heldLink = null
+                            startLinkDrag(v, link)
+                            return@setOnTouchListener true
+                        }
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> heldLink = null
             }
             false
         }
@@ -587,6 +608,7 @@ class TabHolder(
         fun send(data: Map<String, Any?>) {
             menuAt = System.currentTimeMillis()
             heldVideo = null
+            heldLink = (data["link"] as? String)?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
             host.emit(id, "contextMenu", data + touchPoint() + (if (video != null) mapOf("video" to video) else emptyMap()))
         }
         when (hit.type) {
@@ -603,6 +625,25 @@ class TabHolder(
             }
             else -> {}
         }
+    }
+
+    /**
+     * Holding a link and moving on drags it, like a desktop browser: onto a
+     * side of a pane for a new pane there, onto a pane to open it there, or out
+     * to another app. The app draws what's dragged, so the system's picture of
+     * it is left empty.
+     */
+    private fun startLinkDrag(v: View, link: String) {
+        host.emit(id, "linkDrag", mapOf("url" to link))
+        val clip = android.content.ClipData.newPlainText("link", link)
+        val empty = object : View.DragShadowBuilder() {
+            override fun onProvideShadowMetrics(size: android.graphics.Point, touch: android.graphics.Point) {
+                size.set(1, 1)
+                touch.set(0, 0)
+            }
+            override fun onDrawShadow(canvas: Canvas) {}
+        }
+        runCatching { v.startDragAndDrop(clip, empty, LinkDrag(link), View.DRAG_FLAG_GLOBAL) }
     }
 
     private fun onAdMessage(data: String?, reply: androidx.webkit.JavaScriptReplyProxy) {

@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -624,7 +625,19 @@ private fun AppState.configureWidget(item: HomeItem, change: (String, (HomeItem)
                 }
             }
         }
-        "photo" -> pickWidgetPhoto(item.id, item.text("path"), change)
+        "photo" -> if (item.text("path") == null) pickWidgetPhoto(item.id, null, change) else ui.launch {
+            val pick = ui.sheet<String> {
+                Column(Modifier.padding(bottom = 16.dp)) {
+                    Text("Photo", Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+                    SheetRow(Icons.Rounded.RotateRight, "Turn a quarter", "For a photo that shows sideways") { close("turn") }
+                    SheetRow(Icons.Outlined.PhotoLibrary, "Choose another photo") { close("pick") }
+                }
+            }
+            when (pick) {
+                "turn" -> change(item.id) { it.config["turn"] = (((it.number("turn") ?: 0.0).toInt() + 90) % 360).toDouble() }
+                "pick" -> pickWidgetPhoto(item.id, item.text("path"), change)
+            }
+        }
         "slideshow", "video" -> configureSlides(item, change)
         "note" -> editNote(item, change)
         else -> ui.toast("Hold and drag to move it. Drag the corner to resize.")

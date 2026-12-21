@@ -271,7 +271,9 @@ fun rememberFileImage(path: String?, maxWidth: Int): ImageBitmap? {
                 BitmapFactory.decodeFile(path, b)
                 var sample = 1
                 while (b.outWidth / (sample * 2) >= maxWidth) sample *= 2
-                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+                com.zr.securify.core.Upright.decode({ f.inputStream() }) {
+                    BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+                }?.asImageBitmap()
             }.getOrNull()
         }
     }
@@ -297,7 +299,7 @@ fun PhotoView(item: HomeItem, onPick: () -> Unit) {
         return
     }
     HomeCard(padding = PaddingValues(0.dp)) {
-        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (img != null) Image(img, null, Modifier.fillMaxSize().turned((item.number("turn") ?: 0.0).toInt()), contentScale = ContentScale.Crop)
     }
 }
 

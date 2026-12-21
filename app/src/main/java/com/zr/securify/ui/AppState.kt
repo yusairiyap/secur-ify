@@ -81,6 +81,15 @@ class TabDrag(private val app: AppState) {
         private set
     var position by mutableStateOf(Offset.Zero)
         private set
+
+    /** A link dragged from a page or another app, where it is now (root coordinates), or null. */
+    var link by mutableStateOf<Offset?>(null)
+
+    /** The dragged link's address, shown under the finger. */
+    var linkText by mutableStateOf<String?>(null)
+
+    /** Where the panes' area is on screen (root coordinates), for panes that haven't reported their own place. */
+    var area: Rect? = null
     private var fromPane: String? = null
     private var travel = 0f
 
@@ -88,10 +97,30 @@ class TabDrag(private val app: AppState) {
     val panes = HashMap<String, Rect>()
     val stripTabs = HashMap<String, Pair<String, Rect>>()
 
-    val active get() = tab != null
+    val active get() = tab != null || link != null
+
+    /** Where a pane on screen now is: its own report, or its share of the panes' area. */
+    fun paneRect(pane: String): Rect? {
+        val m = app.model
+        if (pane !in m.panes) return null
+        panes[pane]?.takeIf { it.width > 0f && it.height > 0f }?.let { return it }
+        val a = area ?: return null
+        val f = com.zr.securify.browser.Layouts.rects(m.root)[pane] ?: return null
+        return Rect(
+            (a.left + a.width * f.left).toFloat(), (a.top + a.height * f.top).toFloat(),
+            (a.left + a.width * (f.left + f.width)).toFloat(), (a.top + a.height * (f.top + f.height)).toFloat(),
+        )
+    }
+
+    /** The pane on screen under a point, with where it is. */
+    fun paneAt(point: Offset): Pair<String, Rect>? =
+        app.model.panes.firstNotNullOfOrNull { p -> paneRect(p)?.takeIf { it.contains(point) }?.let { p to it } }
+
+    /** Where the thing being dragged is: a tab or a link. */
+    val at: Offset get() = link ?: position
 
     /** Held and moved far enough that it's a drag, not a long press, and not along a tab strip. */
-    val moving: Boolean get() = tab != null && travel >= 40f && stripTabs.values.none { it.second.contains(position) }
+    val moving: Boolean get() = link != null || (tab != null && travel >= 40f && stripTabs.values.none { it.second.contains(position) })
 
     /** Where a drop would put the tab: a pane, and a side of it for a new pane (no side: show it in that pane). */
     class Spot(val pane: String, val side: SplitSide?)
@@ -104,12 +133,15 @@ class TabDrag(private val app: AppState) {
      */
     val spot: Spot?
         get() {
-            val t = tab ?: return null
-            if (travel < 40f) return null
-            if (stripTabs.values.any { it.second.contains(position) }) return null
+            val t = tab
+            if (link == null) {
+                if (t == null || travel < 40f) return null
+                if (stripTabs.values.any { it.second.contains(position) }) return null
+            }
+            val position = at
             val m = app.model
             // Only panes on screen now: a pane from an earlier split can leave its old place behind.
-            val (p, r) = panes.entries.firstOrNull { it.key in m.panes && it.value.contains(position) } ?: return null
+            val (p, r) = paneAt(position) ?: return null
             if (m.canSplit) {
                 // The page part of the pane, under its bars, so holding the toolbar doesn't pick the top.
                 val top = (app.ui.bars[p]?.bottom ?: r.top).coerceIn(r.top, r.bottom)
@@ -122,7 +154,7 @@ class TabDrag(private val app: AppState) {
                     if (d < 0.28f) return Spot(p, side)
                 }
             }
-            return if (m.paneTabs[p] == t.id) null else Spot(p, null)
+            return if (t != null && m.paneTabs[p] == t.id) null else Spot(p, null)
         }
 
     /** The pane under the finger that would take the tab, if any. */
@@ -176,5 +208,13 @@ class TabDrag(private val app: AppState) {
 
     fun cancel() {
         tab = null
+        link = null
+        linkText = null
+    }
+
+    /** A link dragged over the app is at [at] (root coordinates); null when it left. */
+    fun hoverLink(at: Offset?, text: String?) {
+        link = at
+        if (at == null) linkText = null else if (!text.isNullOrBlank()) linkText = text
     }
 }
