@@ -575,8 +575,7 @@ private fun PageGroups(page: SettingsPage) {
                 }
                 SwitchRow(Icons.Outlined.ZoomIn, "Zoom any page", "Pinch to zoom on pages that block it", s.forceZoom) { v -> prefs { forceZoom = v } }
                 SwitchRow(Icons.Rounded.Javascript, "JavaScript", "Most sites need it. Applies to new tabs", s.javaScript) { v -> prefs { javaScript = v } }
-            }
-            SwitchRow(Icons.Outlined.DarkMode, "Dark pages in dark mode", "Applies to new tabs", s.darkPages) { v -> prefs { darkPages = v } }
+                SwitchRow(Icons.Outlined.DarkMode, "Dark pages in dark mode", "Applies to new tabs", s.darkPages) { v -> prefs { darkPages = v } }
                 SliderRow(
                     Icons.Rounded.FormatSize, "Text size", s.textZoom.toFloat(), 50f..200f, 14, show = { "${it.toInt()}%" },
                 ) { v -> prefs { textZoom = v.toInt() } }

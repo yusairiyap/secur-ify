@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.graphics.Color
 import com.zr.securify.data.ThemeArea
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
