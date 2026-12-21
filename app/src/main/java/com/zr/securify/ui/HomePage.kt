@@ -441,7 +441,9 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
                     Modifier.offset {
                         val c = shortcutDrag.centre() ?: shortcutDrag.finger
                         IntOffset((c.x - origin.x - size.width / 2f).roundToInt(), (c.y - origin.y - size.height / 2f).roundToInt())
-                    }.onSizeChanged { size = it }.scale(lift),
+                    }.onSizeChanged { size = it }.scale(lift)
+                        // Over a pane's edge or another pane the drop hints draw it instead.
+                        .graphicsLayer { alpha = if (shortcutDrag.out) 0f else 1f },
                 ) {
                     ShortcutTile(onBg, true, link.title, { ShortcutIcon(link) }, lifted = !landing)
                 }

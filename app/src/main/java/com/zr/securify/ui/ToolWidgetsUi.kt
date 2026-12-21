@@ -188,13 +188,18 @@ object IpInfo {
         busy[route] = true
         try {
             val got = withContext(Dispatchers.IO) {
-                runCatching {
-                    val c = app.host.downloads.open("https://api.country.is/", null, null, null, proxyKey)
-                    try {
-                        val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                        Seen(j.optString("ip"), j.optString("country").uppercase(), System.currentTimeMillis())
-                    } finally { c.disconnect() }
-                }.getOrNull()
+                // ipwho.is first, the same place list as the site sheet, so the two agree.
+                // Place lists differ for some addresses; country.is is only the backup.
+                fun ask(url: String, read: (JSONObject) -> Seen?): Seen? = runCatching {
+                    val c = app.host.downloads.open(url, null, null, null, proxyKey)
+                    try { read(JSONObject(c.inputStream.bufferedReader().use { it.readText() })) } finally { c.disconnect() }
+                }.getOrNull()?.takeIf { it.ip.isNotBlank() }
+                ask("https://ipwho.is/") { j ->
+                    if (!j.optBoolean("success", true)) null
+                    else Seen(j.optString("ip"), j.optString("country_code").uppercase(), System.currentTimeMillis())
+                } ?: ask("https://api.country.is/") { j ->
+                    Seen(j.optString("ip"), j.optString("country").uppercase(), System.currentTimeMillis())
+                }
             }
             if (got != null && got.ip.isNotBlank()) {
                 seen[route] = got
@@ -673,7 +678,7 @@ fun WidgetGroups() {
     }
     SettingsGroup {
         Text(
-            "The IP widget asks api.country.is, over the same route as the tab you're on (Tor, a proxy or direct). " +
+            "The IP widget asks ipwho.is (the same place list as the site sheet), over the same route as the tab you're on (Tor, a proxy or direct). " +
                 "With Tor each site gets its own exit, so other sites may see a different address. The speed meter reads only secur-ify's own traffic.",
             Modifier.padding(20.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )

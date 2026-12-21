@@ -208,3 +208,27 @@ fun AppState.dropLink(text: String, inPage: Boolean): Boolean {
     }
     return true
 }
+
+/**
+ * A bookmark or home shortcut dragged out of its own place: when the finger
+ * is over another pane, outside [ownArea] (the bar it came from), or within
+ * [band] pixels of an edge of its own pane's page, the pane hints show and a
+ * drop there opens it with [dropLink]. Returns whether that's where it is now.
+ */
+fun AppState.hoverPaneDrop(finger: Offset, label: String, ownPane: String?, ownArea: Rect?, band: Float): Boolean {
+    val hit = drag.paneAt(finger)
+    val on = hit != null && (model.canSplit || model.panes.size > 1) && run {
+        val (p, r) = hit
+        when {
+            p != ownPane -> true
+            ownArea != null -> !ownArea.contains(finger)
+            !model.canSplit -> false
+            else -> {
+                val top = (ui.bars[p]?.bottom ?: r.top).coerceIn(r.top, r.bottom)
+                finger.x - r.left < band || r.right - finger.x < band || r.bottom - finger.y < band || (finger.y > top && finger.y - top < band)
+            }
+        }
+    }
+    if (on) drag.hoverLink(finger, label) else if (drag.tab == null) drag.hoverLink(null, null)
+    return on
+}

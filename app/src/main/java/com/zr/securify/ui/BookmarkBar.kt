@@ -99,6 +99,9 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
     var intoFolder by remember { mutableStateOf<String?>(null) }
     var gapX by remember { mutableStateOf<Float?>(null) }
     var barRect by remember { mutableStateOf(Rect.Zero) }
+    // A bookmark dragged off the bar, over a pane: a drop opens it there or in a new pane.
+    var outside by remember { mutableStateOf(false) }
+    val band = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     val current by rememberUpdatedState(entries)
 
     /** Where a drop at [at] would go: into a folder, or before the item at an index among its own kind. */
@@ -167,6 +170,8 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                             if (dragging) {
                                 translationX = dragBy.x
                                 translationY = dragBy.y
+                                // Over a pane the drop hints draw it under the finger instead.
+                                alpha = if (outside) 0f else 1f
                             }
                             scaleX = 1f + 0.06f * lift
                             scaleY = 1f + 0.06f * lift
@@ -211,7 +216,13 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                                         dragBy += d
                                         finger += d
                                         travel += d.getDistance()
-                                        if (travel > viewConfiguration.touchSlop) {
+                                        val url = e.link?.url
+                                        outside = url != null && travel > viewConfiguration.touchSlop &&
+                                            app.hoverPaneDrop(finger, e.link?.title.orEmpty().ifEmpty { url }, paneId, barRect, band)
+                                        if (outside) {
+                                            intoFolder = null
+                                            gapX = null
+                                        } else if (travel > viewConfiguration.touchSlop) {
                                             val (f, i) = target(finger)
                                             intoFolder = f
                                             gapX = if (f == null && i >= 0) {
@@ -223,7 +234,10 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                                         }
                                     }
                                     if (travel <= viewConfiguration.touchSlop) app.showBarMenu(e, tab, paneId, origin)
+                                    else if (outside && e.link != null) app.dropLink(e.link.url, false)
                                     else drop()
+                                    outside = false
+                                    app.drag.hoverLink(null, null)
                                     dragId = null
                                     dragBy = Offset.Zero
                                     intoFolder = null
