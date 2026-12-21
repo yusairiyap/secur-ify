@@ -96,7 +96,7 @@ class TabHolder(
     private var fingerY = 0f
     private var heldX = 0f
     private var heldY = 0f
-    private var heldAt = 0L
+    private var linkHeldAt = 0L
 
     /** Video and stream addresses this page loaded, newest last, for "Download video". */
     private val media = ArrayList<String>()
@@ -295,7 +295,7 @@ class TabHolder(
                     val link = heldLink
                     // Only a clear move after the menu is up drags the link: a finger
                     // that wobbles while holding still just gets the menu.
-                    if (link != null && System.currentTimeMillis() - heldAt > 150) {
+                    if (link != null && System.currentTimeMillis() - linkHeldAt > 150) {
                         val dx = fingerX - heldX
                         val dy = fingerY - heldY
                         val far = 48f * v.resources.displayMetrics.density
@@ -623,7 +623,7 @@ class TabHolder(
             heldLink = (data["link"] as? String)?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
             heldX = fingerX
             heldY = fingerY
-            heldAt = System.currentTimeMillis()
+            linkHeldAt = System.currentTimeMillis()
             host.emit(id, "contextMenu", data + touchPoint() + (if (video != null) mapOf("video" to video) else emptyMap()))
         }
         when (hit.type) {
