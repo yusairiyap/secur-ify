@@ -87,6 +87,9 @@ class TabHolder(
 
     /** Where the last touch on the page went down, in window pixels, for menus that open there. */
     private var touchX = 0f
+    private var fingerDown = false
+    /** The held link or picture that a further move would drag. */
+    private var dragUrl: String? = null
     private var touchY = 0f
 
     /** Video and stream addresses this page loaded, newest last, for "Download video". */
@@ -207,6 +210,7 @@ class TabHolder(
                 cores = if (Random.nextBoolean()) 4 else 8,
             )
             WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScript.build(options), setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(wv, NO_HOLD_DRAG_SCRIPT, setOf("*"))
             if (Prefs.forceZoom) WebViewCompat.addDocumentStartJavaScript(wv, FORCE_ZOOM_SCRIPT, setOf("*"))
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                 // WebView ignores <a download> and just opens the file; send those links to Files instead.
@@ -246,11 +250,33 @@ class TabHolder(
         }
         wv.setOnCreateContextMenuListener { _, _, _ -> onContextMenu(wv) }
         val where = IntArray(2)
+        // Holding a link only opens the menu. Keep holding and move to drag it.
+        val dragSlop = 24 * wv.resources.displayMetrics.density
+        var downX = 0f
+        var downY = 0f
         wv.setOnTouchListener { v, ev ->
-            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-                v.getLocationInWindow(where)
-                touchX = where[0] + ev.x
-                touchY = where[1] + ev.y
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    v.getLocationInWindow(where)
+                    touchX = where[0] + ev.x
+                    touchY = where[1] + ev.y
+                    downX = ev.x
+                    downY = ev.y
+                    fingerDown = true
+                    dragUrl = null
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    fingerDown = false
+                    dragUrl = null
+                }
+                android.view.MotionEvent.ACTION_MOVE -> dragUrl?.let { url ->
+                    if (kotlin.math.hypot(ev.x - downX, ev.y - downY) > dragSlop) {
+                        dragUrl = null
+                        startLinkDrag(wv, url)
+                    }
+                    // The page mustn't scroll under a held link.
+                    return@setOnTouchListener true
+                }
             }
             false
         }
@@ -517,6 +543,31 @@ class TabHolder(
 
     private fun touchPoint(): Map<String, Any?> = mapOf("x" to touchX.toDouble(), "y" to touchY.toDouble())
 
+    /** Drags a held link to another pane or app, once the finger has moved away with it. */
+    private fun startLinkDrag(wv: WebView, url: String) {
+        val d = wv.resources.displayMetrics.density
+        val chip = android.widget.TextView(wv.context).apply {
+            text = url.removePrefix("https://").removePrefix("http://").take(48)
+            textSize = 13f
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding((12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF0303030.toInt())
+                cornerRadius = 16 * d
+            }
+            val free = android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED)
+            measure(free, free)
+            layout(0, 0, measuredWidth, measuredHeight)
+        }
+        val started = wv.startDragAndDrop(
+            android.content.ClipData.newPlainText(url, url),
+            android.view.View.DragShadowBuilder(chip),
+            null,
+            android.view.View.DRAG_FLAG_GLOBAL,
+        )
+        if (started) host.emit(id, "linkDrag", emptyMap())
+    }
+
     /** The video the page reported as held just now, if any. */
     private fun recentVideo(): String? = heldVideo?.takeIf { System.currentTimeMillis() - heldAt < 1500 }
 
@@ -526,6 +577,10 @@ class TabHolder(
         fun send(data: Map<String, Any?>) {
             menuAt = System.currentTimeMillis()
             heldVideo = null
+            if (fingerDown && Features.documentStart) {
+                dragUrl = (data["link"] ?: data["image"]) as? String
+                if (dragUrl != null) wv.parent?.requestDisallowInterceptTouchEvent(true)
+            }
             host.emit(id, "contextMenu", data + touchPoint() + (if (video != null) mapOf("video" to video) else emptyMap()))
         }
         when (hit.type) {
@@ -920,6 +975,22 @@ class TabHolder(
         """.trimIndent()
 
         /** On each touch, tells the app whether the spot under the finger is scrolled down. */
+        /**
+         * WebView starts dragging a link or picture the moment it is held, which brings
+         * up the system's drop targets. This stops that; [startLinkDrag] does the drag.
+         * Elements a page marks draggable itself are left alone.
+         */
+        val NO_HOLD_DRAG_SCRIPT = """
+            (function(){
+              window.addEventListener('dragstart', function (e) {
+                var t = e.target;
+                if (t && t.nodeType !== 1) t = t.parentNode;
+                if (!t || !t.closest || t.getAttribute('draggable') === 'true') return;
+                if (t.closest('a[href], area[href], img')) e.preventDefault();
+              }, true);
+            })();
+        """.trimIndent()
+
         val SCROLL_SCRIPT = """
             (function(){
               var bridge = window.__sfsc; if (!bridge) return;

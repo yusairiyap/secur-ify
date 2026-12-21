@@ -16,7 +16,7 @@ per tab, split panes for tablets, and a home screen with your own photo.
 | Network | Direct, Tor (built in), or your own SOCKS5 or HTTP proxy. Encrypted DNS (DNS over HTTPS) with Cloudflare (default), Mullvad, Quad9, AdGuard, Google or your own. Tor identity can change on a timer. |
 | Tracker blocking | Built-in list of ad and tracker hosts, plus an optional hosts list you can load from a URL. Tracking parameters (`utm_*`, `fbclid`, `gclid` and others) are stripped from links. |
 | Split panes | 2 side by side, 2 stacked, 3 columns, 1 + 2, 2 x 2 and 3 x 2, or split any pane right or below (up to 8). Drag dividers to resize, double-tap a divider to even it out. |
-| Drag and drop | Drag a tab's icon onto another pane to show it there. Drop links or files from other apps onto a pane. Long-press a download to drag the file into another app. |
+| Drag and drop | Drag a tab's icon onto another pane to show it there. Drop links or files from other apps onto a pane. Long-press a download to drag the file into another app. Holding a link on a page only opens its menu; keep holding and move to drag the link. |
 | Windows | Open a new window (opens beside the current one on tablets and foldables). |
 | Home screen | Your own background photo with a dim slider, or a gradient. Widgets you can add, move and resize on a grid: greeting, clock, search, shortcuts, photo, note, bookmarks and status. Shortcuts use the site's own icon, a letter or your photo, and can be dragged to reorder, edit or remove. |
 | Look | Light, dark or system theme. Pages can be darkened too. |

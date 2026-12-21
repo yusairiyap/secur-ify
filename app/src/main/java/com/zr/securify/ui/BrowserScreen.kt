@@ -228,6 +228,8 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 video = e["video"] as? String,
             )
         }
+        // A held link is being dragged away, so its menu gets out of the way.
+        "linkDrag" -> ui.closeMenu()
         // Over a full-screen video the app's own notices are hidden, so the phone's toast shows instead.
         "videoNote" -> (e["text"] as? String)?.let {
             if (model.fullscreen) android.widget.Toast.makeText(activity, it, android.widget.Toast.LENGTH_SHORT).show() else ui.toast(it)
