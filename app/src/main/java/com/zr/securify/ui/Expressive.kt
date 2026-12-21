@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -118,12 +119,13 @@ private fun DrawScope.waveLine(from: Float, to: Float, y: Float, tall: Float, le
 fun WavyRing(
     value: Float?, modifier: Modifier = Modifier, moving: Boolean = true,
     color: Color = MaterialTheme.colorScheme.primary, track: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+    width: Dp = 3.dp,
 ) {
     val phase = rememberPhase(moving, 1600)
     val shown by animateFloatAsState((value ?: 0.3f).coerceIn(0f, 1f), tween(420), label = "value")
     val wave by animateFloatAsState(if (moving && (value ?: 0f) < 1f) 1f else 0f, tween(350), label = "height")
     Canvas(modifier) {
-        val stroke = 3.dp.toPx()
+        val stroke = width.toPx()
         val tall = 1.6.dp.toPx() * wave
         val r = size.minDimension / 2 - stroke / 2 - 1.6.dp.toPx()
         if (r <= 0f) return@Canvas

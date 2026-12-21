@@ -354,8 +354,8 @@ private fun EditRow(def: BarDef, added: Boolean, modifier: Modifier, onToggle: (
 
 
 /**
- * The downloads button. While files download, a ring around it fills with
- * their progress (or turns when the size isn't known) and a count shows how
+ * The downloads button. While files download, the same wavy ring as on the
+ * download message fills with their progress (or turns when the size isn't known) and a count shows how
  * many are going when there's more than one. When one finishes, a green tick
  * pops in for a moment, then a green count of finished files you haven't
  * looked at yet stays until you open Downloads.
@@ -387,15 +387,6 @@ fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
     val ring by androidx.compose.animation.core.animateFloatAsState(
         if (busy || ticking) 1f else 0f, androidx.compose.animation.core.tween(220), label = "ring",
     )
-    val shown by androidx.compose.animation.core.animateFloatAsState(
-        if (ticking && !busy) 1f else progress ?: 0f, androidx.compose.animation.core.tween(400), label = "progress",
-    )
-    val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
-    val turn by spin.animateFloat(
-        0f, 360f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "turn",
-    )
     val ringColor by androidx.compose.animation.animateColorAsState(if (ticking && !busy) good else cs.primary, androidx.compose.animation.core.tween(220), label = "ringColor")
     Box {
         IconButton(
@@ -407,16 +398,11 @@ fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
             },
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (ring > 0.01f) {
-                    val track = ringColor.copy(alpha = 0.18f * ring)
-                    val tint = ringColor.copy(alpha = ring)
-                    androidx.compose.foundation.Canvas(Modifier.size(34.dp)) {
-                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                        drawCircle(track, style = stroke)
-                        if (progress != null || (ticking && !busy)) drawArc(tint, -90f, 360f * shown, false, style = stroke)
-                        else drawArc(tint, turn - 90f, 90f, false, style = stroke)
-                    }
-                }
+                // Only there while it's needed, so nothing keeps moving once downloads are done.
+                if (ring > 0.01f) WavyRing(
+                    if (busy) progress else 1f, Modifier.size(38.dp).graphicsLayer { alpha = ring }, moving = busy,
+                    color = ringColor, track = ringColor.copy(alpha = 0.22f), width = 2.5.dp,
+                )
                 androidx.compose.animation.AnimatedContent(
                     when {
                         busy -> 1
