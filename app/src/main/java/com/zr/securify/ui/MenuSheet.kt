@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.SwipeLeft
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -95,7 +97,9 @@ fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false, floati
 
     val entries = MenuItems.forTab(app, paneId, tab, floating = floating, run = ::run)
 
-    Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).navigationBarsPadding()) {
+    // As a pane the menu fills the height, so its buttons rest on the bottom edge.
+    val side = LocalSidePanel.current
+    Column(Modifier.then(if (side) Modifier.fillMaxHeight() else Modifier).padding(start = 12.dp, end = 12.dp, bottom = 8.dp).navigationBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().background(cs.surfaceContainerHigh, RoundedCornerShape(28.dp)).padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -126,7 +130,7 @@ fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false, floati
         Spacer(Modifier.height(8.dp))
         AnimatedContent(
             editing,
-            modifier = Modifier.animateContentSize(tween(260)),
+            modifier = if (side) Modifier.weight(1f) else Modifier.animateContentSize(tween(260)),
             transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
             label = "menu",
         ) { edit ->
@@ -150,12 +154,17 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
     val scope = rememberCoroutineScope()
     if (LocalSidePanel.current) {
         // The pane on the right is tall enough for every item, so there are no pages to swipe.
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val cols = (maxWidth.value / 88).toInt().coerceIn(3, 6)
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                TileRows(entries, cols)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, "Edit menu") }
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { TileRows(entries, cols) }
+                // Same place as Done in the editor, so the finger can stay put.
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), horizontalArrangement = Arrangement.End) {
+                    FilledTonalButton(onClick = onEdit) {
+                        Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Edit menu")
+                    }
                 }
             }
         }

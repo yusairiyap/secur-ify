@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -85,13 +86,14 @@ fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
 
     fun visibleOrder() = MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it !in settings.menuHiddenOf(floating) }
 
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * if (LocalSidePanel.current) 0.8f else 0.55f).dp
+    val side = LocalSidePanel.current
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cols = (maxWidth.value / 88).toInt().coerceIn(4, 6)
         val w = with(androidx.compose.ui.platform.LocalDensity.current) { (constraints.maxWidth / cols).toDp() }
         // Reset and Done stay in view below the part that scrolls.
-        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState(), enabled = dragging == null)) {
+        Column(Modifier.fillMaxWidth().then(if (side) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxHeight))) {
+            Column(Modifier.weight(1f, fill = side).fillMaxWidth().verticalScroll(rememberScrollState(), enabled = dragging == null)) {
                 Text(
                     "Drag to move, tap a name to rename",
                     Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
