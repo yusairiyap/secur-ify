@@ -52,10 +52,11 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -122,7 +123,7 @@ private const val DRAG_SEEK = 2
 private const val DRAG_VOLUME = 3
 private const val DRAG_BRIGHTNESS = 4
 
-private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+private val speedList = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private val bar = Color(0xD91C1C22)
 private val onBar = Color.White
 private val mutedText = Color.White.copy(alpha = 0.7f)
@@ -340,7 +341,9 @@ fun VideoPlayer(
                     Spacer(Modifier.width(8.dp))
                     Text(formatTime(duration), color = mutedText, fontSize = 12.sp)
                     Spacer(Modifier.width(2.dp))
-                    IconButton({
+                    // On a narrow screen snap and sound move into the menu, so the timeline keeps its room.
+                    val narrow = rowAt.width > 0f && rowAt.width < with(LocalDensity.current) { 520.dp.toPx() }
+                    fun snap() {
                         val at = player?.currentPosition ?: 0L
                         scope.launch {
                             val bytes = withContext(Dispatchers.IO) {
@@ -366,37 +369,79 @@ fun VideoPlayer(
                             app.model.native.call("saveSnapshot", mapOf("name" to "$base %d-%02d.jpg".format(s / 60, s % 60), "bytes" to bytes))
                             showHint(Icons.Rounded.PhotoCamera, "Picture saved to downloads")
                         }
-                    }, Modifier.size(40.dp)) {
+                    }
+                    if (!narrow) IconButton({ snap() }, Modifier.size(40.dp)) {
                         Icon(Icons.Rounded.PhotoCamera, "Snap picture", tint = onBar)
                     }
-                    IconButton({ setMute(!muted) }, Modifier.size(40.dp)) {
+                    if (!narrow) IconButton({ setMute(!muted) }, Modifier.size(40.dp)) {
                         Icon(if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (muted) "Sound on" else "Mute", tint = onBar)
                     }
                     Box {
                         IconButton({ menu = true }, Modifier.size(40.dp)) { Icon(Icons.Rounded.MoreHoriz, "More", tint = onBar) }
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(
-                                { Text(if (loop) "Loop is on" else "Loop") },
-                                {
-                                    menu = false
-                                    loop = !loop
-                                    player?.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-                                    showHint(if (loop) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, if (loop) "Loop on" else "Loop off")
-                                },
-                                leadingIcon = { Icon(if (loop) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null) },
-                            )
-                            for (sp in speeds) {
-                                val label = "${sp}x".replace(".0x", "x")
+                        // Grouped like the page player: sound and snap (when they're off the bar),
+                        // then speed, which opens its own list, and loop.
+                        var speeds by remember { mutableStateOf(false) }
+                        fun speedLabel(sp: Float) = if (sp == 1f) "Normal" else "${sp}×".replace(".0×", "×")
+                        DropdownMenu(menu, { menu = false; speeds = false }) {
+                            if (!speeds) {
+                                if (narrow) {
+                                    DropdownMenuItem(
+                                        { Text(if (muted) "Sound on" else "Mute") },
+                                        { menu = false; setMute(!muted) },
+                                        leadingIcon = { Icon(if (muted) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, null) },
+                                    )
+                                    DropdownMenuItem(
+                                        { Text("Snap picture") },
+                                        { menu = false; snap() },
+                                        leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) },
+                                    )
+                                    androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                }
                                 DropdownMenuItem(
-                                    { Text(if (sp == speed) "Speed $label (now)" else "Speed $label") },
+                                    { Text("Speed") },
+                                    { speeds = true },
+                                    leadingIcon = { Icon(Icons.Rounded.Speed, null) },
+                                    trailingIcon = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(speedLabel(speed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Icon(Icons.Rounded.ChevronRight, null)
+                                        }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    { Text("Loop") },
                                     {
                                         menu = false
-                                        speed = sp
-                                        player?.playbackParameters = PlaybackParameters(sp)
-                                        showHint(Icons.Rounded.Speed, label)
+                                        loop = !loop
+                                        player?.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                                        showHint(if (loop) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, if (loop) "Loop on" else "Loop off")
                                     },
-                                    leadingIcon = { Icon(Icons.Rounded.Speed, null) },
+                                    leadingIcon = { Icon(if (loop) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null) },
+                                    trailingIcon = { if (loop) Icon(Icons.Rounded.Check, "On", tint = MaterialTheme.colorScheme.primary) },
                                 )
+                            } else {
+                                DropdownMenuItem(
+                                    { Text("Speed", fontWeight = FontWeight.Bold) },
+                                    { speeds = false },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") },
+                                )
+                                androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                for (sp in speedList) {
+                                    DropdownMenuItem(
+                                        { Text(speedLabel(sp)) },
+                                        {
+                                            menu = false
+                                            speeds = false
+                                            speed = sp
+                                            player?.playbackParameters = PlaybackParameters(sp)
+                                            showHint(Icons.Rounded.Speed, speedLabel(sp))
+                                        },
+                                        leadingIcon = {
+                                            if (sp == speed) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                            else Spacer(Modifier.size(24.dp))
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

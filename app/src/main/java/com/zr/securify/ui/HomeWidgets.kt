@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -263,7 +262,9 @@ fun SearchView(tab: BrowserTab) {
 /** A picture from a file, decoded no wider than the screen, off the main thread. */
 @Composable
 fun rememberFileImage(path: String?, maxWidth: Int): ImageBitmap? {
-    val img by produceState<ImageBitmap?>(null, path, maxWidth) {
+    val key = path?.let { ImageMemo.key(it, maxWidth) }
+    val img by produceState(key?.let { ImageMemo.get(it) }, path, maxWidth) {
+        if (key != null) ImageMemo.get(key)?.let { value = it; return@produceState }
         value = if (path == null) null else withContext(Dispatchers.IO) {
             runCatching {
                 val f = File(path)
@@ -272,8 +273,10 @@ fun rememberFileImage(path: String?, maxWidth: Int): ImageBitmap? {
                 BitmapFactory.decodeFile(path, b)
                 var sample = 1
                 while (b.outWidth / (sample * 2) >= maxWidth) sample *= 2
-                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
-            }.getOrNull()
+                com.zr.securify.core.Upright.decode({ f.inputStream() }) {
+                    BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+                }?.asImageBitmap()
+            }.getOrNull()?.also { if (key != null) ImageMemo.put(key, it) }
         }
     }
     return img
@@ -298,7 +301,7 @@ fun PhotoView(item: HomeItem, onPick: () -> Unit) {
         return
     }
     HomeCard(padding = PaddingValues(0.dp)) {
-        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (img != null) Image(img, null, Modifier.fillMaxSize().turned((item.number("turn") ?: 0.0).toInt()), contentScale = ContentScale.Crop)
     }
 }
 

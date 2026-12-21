@@ -14,7 +14,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun AppState.openOmnibox(tab: BrowserTab) = ui.launch {
     model.focusPane(model.paneOfTab(tab.id) ?: model.focusedPane)
     val input = ui.screen<String>(Enter.FADE) {
-        OmniboxPage(initial = if (tab.showHome) "" else tab.url, secure = tab.secure)
+        // Starts empty, like Chrome; the page you're on shows above with share, copy and edit.
+        OmniboxPage(
+            initial = "", secure = tab.secure,
+            page = if (tab.showHome || !tab.url.startsWith("http")) null else (tab.title.ifBlank { UrlUtil.host(tab.url) } to tab.url),
+        )
     }
     if (!input.isNullOrEmpty()) model.navigate(tab, input)
 }
@@ -44,7 +48,11 @@ fun AppState.openLibrary(tab: BrowserTab, page: Int) = ui.launch {
     if (url != null) model.navigate(tab, url)
 }
 
-fun AppState.openDownloads(restore: Boolean = false) = ui.launch { ui.sheet<Unit> { DownloadsSheet(restore) } }
+fun AppState.openDownloads(restore: Boolean = false) = ui.launch {
+    // Opening Downloads counts as seeing what finished.
+    model.downloadsUnseen.clear()
+    ui.sheet<Unit> { DownloadsSheet(restore) }
+}
 
 fun AppState.openSettings() = ui.launch { ui.screen<Unit> { SettingsScreen() } }
 

@@ -26,13 +26,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.ContentPasteGo
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +69,7 @@ import com.zr.securify.core.UrlUtil
 
 /** Full-screen address entry with suggestions from bookmarks and history. Closes with what to open. */
 @Composable
-fun OverlayScope.OmniboxPage(initial: String, secure: Boolean) {
+fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String, String>? = null) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     var text by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
@@ -94,7 +96,8 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean) {
     }
 
     val input = text.text.trim()
-    val suggestions = remember(input, secure) { app.library.suggest(input, bookmarksOnly = secure) }
+    // With nothing typed, the row of site icons already shows bookmarks, so the list stays empty.
+    val suggestions = remember(input, secure) { if (input.isEmpty()) emptyList() else app.library.suggest(input, bookmarksOnly = secure) }
     val isSearch = input.isNotEmpty() && UrlUtil.fromInput(input, "\u0000%s").startsWith("\u0000")
     val engineName = UrlUtil.engineName(app.settings.searchEngine)
     // What people often search for, from the search engine, as you type. Never in secure tabs.
@@ -147,6 +150,67 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean) {
             }
         }
         LazyColumn(Modifier.fillMaxSize().imePadding()) {
+            // The page you're on, like Chrome: share it, copy its address, or edit it.
+            if (input.isEmpty() && page != null) item(key = "page") {
+                val (title, url) = page
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                        .background(App.colors.pill, RoundedCornerShape(24.dp))
+                        .clickable { go(url) }
+                        .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SiteIcon(url, 28.dp, title = title, lookUp = app.settings.siteIcons)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        Text(UrlUtil.host(url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = cs.primary)
+                    }
+                    IconButton(onClick = { leave(); app.model.native.send("share", mapOf("text" to url)) }) {
+                        Icon(Icons.Rounded.Share, "Share page")
+                    }
+                    IconButton(onClick = {
+                        val cm = app.activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Address", url))
+                        app.ui.toast("Address copied")
+                    }) { Icon(Icons.Rounded.ContentCopy, "Copy address") }
+                    IconButton(onClick = { text = TextFieldValue(url, TextRange(0, url.length)) }) {
+                        Icon(Icons.Rounded.Edit, "Edit address")
+                    }
+                }
+            }
+            // Sites you go to most: your home screen shortcuts, bookmarks and recent pages, as icons.
+            if (input.isEmpty()) {
+                val sites = run {
+                    val seen = HashSet<String>()
+                    val all = app.library.shortcuts + app.library.bookmarks + (if (secure) emptyList() else app.library.history)
+                    all.filter { it.url.startsWith("http") && seen.add(UrlUtil.host(it.url)) }.take(16)
+                }
+                if (sites.isNotEmpty()) item(key = "sites") {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    ) {
+                        items(sites, key = { "s" + it.url }) { link ->
+                            Column(
+                                Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).clickable { go(link.url) }.padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(App.colors.pill),
+                                    contentAlignment = Alignment.Center,
+                                ) { SiteIcon(link.url, 28.dp, title = link.title, lookUp = app.settings.siteIcons) }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    link.title.ifBlank { UrlUtil.host(link.url) }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             if (input.isNotEmpty()) item {
                 ListItem(
                     headlineContent = { Text(input, maxLines = 1, overflow = TextOverflow.Ellipsis) },

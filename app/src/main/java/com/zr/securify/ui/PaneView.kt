@@ -1,5 +1,8 @@
 package com.zr.securify.ui
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.flow.first
 
 import androidx.compose.runtime.snapshotFlow
@@ -51,9 +54,9 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -70,6 +73,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -102,8 +107,7 @@ fun PaneView(paneId: String) {
     val app = LocalApp.current
     val model = app.model
     val tab = model.tabInPane(paneId)
-    val dropHere = app.drag.active && app.drag.hoverPane == paneId
-    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { app.ui.bars.remove(paneId) } }
+    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { app.ui.bars.remove(paneId); app.drag.panes.remove(paneId) } }
     Box(
         Modifier
             .fillMaxSize()
@@ -118,33 +122,25 @@ fun PaneView(paneId: String) {
                 }
             },
     ) {
+        // The bars slide up out of the way while the page scrolls down, and back when it scrolls up.
+        LaunchedEffect(tab.id) { app.barsAway.remove(paneId) }
+        val scrolled = app.barsScrolledAway(paneId)
+        val gone by androidx.compose.animation.core.animateFloatAsState(
+            if (scrolled) 1f else 0f, tween(220, easing = FastOutSlowInEasing), label = "barsAway",
+        )
         Column(Modifier.fillMaxSize()) {
             // In split full screen each pane is just its page.
             val bars = !model.paneFull
-            if (bars && tabStripShown()) TabStrip(paneId)
-            if (bars) PaneToolbar(paneId, tab)
-            if (bars && bookmarkBarShown() && !app.model.fullscreen) BookmarkBar(paneId, tab)
+            Column(Modifier.slideAway({ gone }, fromTop = true)) {
+                if (bars && tabStripShown()) TabStrip(paneId)
+                if (bars) PaneToolbar(paneId, tab)
+                if (bars && bookmarkBarShown() && !app.model.fullscreen) BookmarkBar(paneId, tab)
+            }
             if (bars) ProgressLine(tab)
             if (bars && tab.findOpen) FindBar(tab)
             Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
-        if (dropHere) {
-            val cs = MaterialTheme.colorScheme
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .zIndex(2f)
-                    .background(cs.primary.copy(alpha = 0.12f))
-                    .border(3.dp, cs.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                AssistChip(
-                    onClick = {},
-                    label = { Text("Show tab here") },
-                    leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(18.dp)) },
-                )
-            }
-        }
+        // Drop hints for dragged tabs and links are drawn over every pane at once, in DropOverlay.
     }
 }
 
@@ -158,6 +154,7 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
     var visible by remember { mutableStateOf(tab.id) }
     var cover by remember { mutableStateOf<String?>(null) }
     var rising by remember { mutableStateOf<String?>(null) }
+    val graphics = androidx.compose.ui.platform.LocalGraphicsContext.current
     LaunchedEffect(tab.id) {
         val old = visible.takeIf { it != tab.id }
         val opened = model.justOpened == tab.id
@@ -186,12 +183,29 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
         cover = null
         rising = null
         shown.removeAll { it != tab.id }
+        if (old != null && model.tabById(old) == null) TabDraw.shots.remove(old)
+        // Let go of pictures of home pages whose tabs are gone.
+        TabDraw.layers.keys.filter { model.tabById(it) == null && it !in shown }.forEach { gone ->
+            TabDraw.layers.remove(gone)?.let { graphics.releaseGraphicsLayer(it) }
+        }
         if (model.justOpened == tab.id) model.justOpened = null
     }
     Box(Modifier.fillMaxSize()) {
         for (id in shown) androidx.compose.runtime.key(id) {
             val t = model.tabById(id)
-            if (t != null) {
+            val shot = if (t == null) TabDraw.shots[id] else null
+            val homeLayer = if (t == null && shot == null) TabDraw.layers[id] else null
+            if (homeLayer != null) {
+                // A closed new-tab page, as it last looked, so the page under it never flashes white.
+                Box(Modifier.fillMaxSize().zIndex(1f).drawBehind { drawLayer(homeLayer) })
+            } else if (shot != null) {
+                // The tab that just closed, as it last looked, until the next one has drawn.
+                androidx.compose.foundation.Image(
+                    shot, null,
+                    Modifier.fillMaxSize().zIndex(1f),
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                )
+            } else if (t != null) {
                 val rise = remember { Animatable(if (rising == id) 0f else 1f) }
                 LaunchedEffect(rising == id) {
                     if (rising == id) rise.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
@@ -221,13 +235,24 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
     val homeState = remember(tab.id) { androidx.compose.animation.core.MutableTransitionState(tab.showHome || tab.revealing) }
     homeState.targetState = tab.showHome || tab.revealing
     val needWeb = !tab.showHome || !homeState.isIdle
+    // While the home page shows, keep the last frame of it, so closing this tab can
+    // leave that frame in place until the tab underneath has drawn.
+    val graphics = androidx.compose.ui.platform.LocalGraphicsContext.current
+    val homeLayer = if (tab.showHome && !needWeb) remember(tab.id) { TabDraw.layers.getOrPut(tab.id) { graphics.createGraphicsLayer() } } else null
     LaunchedEffect(tab.revealing) {
         if (tab.revealing) {
             kotlinx.coroutines.delay(8000)
             tab.revealing = false
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier.fillMaxSize().then(
+            if (homeLayer == null) Modifier else Modifier.drawWithContent {
+                homeLayer.record { this@drawWithContent.drawContent() }
+                drawLayer(homeLayer)
+            },
+        ),
+    ) {
         if (needWeb) {
             if (!tab.created) LaunchedEffect(tab.id) { app.model.ensureCreated(tab) }
             else WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))
@@ -377,9 +402,13 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             Box(Modifier.weight(1f)) { AddressPill(tab, fg, siteButton = lead != "site") }
             // The user's own buttons, as many as fit, sliding in and out as they change.
             val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
-            val room = ((barWidth - 48.dp - 150.dp - 48.dp * fixed) / 48.dp).toInt().coerceAtLeast(0)
+            // Without a tab strip, toolbar widgets sit here, before the buttons.
+            val widgetMax = if (strip) 0 else barWidgetRoom(barWidth - 250.dp)
+            val widgetCount = app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetMax)
+            val room = ((barWidth - 48.dp - 150.dp - 48.dp * fixed - 92.dp * widgetCount) / 48.dp).toInt().coerceAtLeast(0)
             val resetShown = tab.secure && tab.created && !tab.showHome
             val buttons = app.settings.barButtons.filter { BarButtons.byId(it) != null && (it != "resetIdentity" || resetShown) }.take(room)
+            if (widgetCount > 0) BarWidgets(paneId, widgetCount)
             Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
                 for (id in buttons) androidx.compose.runtime.key(id) {
                     PopIn { BarButton(id, paneId, tab, fg) { ResetButton(tab) } }
@@ -612,3 +641,26 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
         ) { content() }
     }
 }
+
+
+
+
+/** Whether a pane's bars are slid away because its page is scrolling down. */
+fun AppState.barsScrolledAway(paneId: String): Boolean {
+    if (!settings.hideBarsOnScroll || barsAway[paneId] != true || model.fullscreen) return false
+    val tab = model.tabInPane(paneId)
+    return !tab.showHome && !tab.findOpen
+}
+
+/**
+ * Shrinks to nothing as [fraction] goes from 0 to 1, sliding its content out
+ * of view: upward for bars at the top ([fromTop]), downward for bars at the bottom.
+ */
+fun Modifier.slideAway(fraction: () -> Float, fromTop: Boolean): Modifier = this
+    .clipToBounds()
+    .layout { m, c ->
+        val p = m.measure(c.copy(minHeight = 0))
+        val f = fraction().coerceIn(0f, 1f)
+        val h = (p.height * (1f - f)).roundToInt()
+        layout(p.width, h) { p.place(0, if (fromTop) h - p.height else 0) }
+    }

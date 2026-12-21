@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -195,6 +194,12 @@ private fun attachTab(host: BrowserHost, box: FrameLayout, tabId: String, tries:
 /** Whether each tab's page has drawn since it was last put on screen. */
 object TabDraw {
     val ready = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+
+    /** Pictures of tabs that just closed, shown in their place until the next tab has drawn. */
+    val shots = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+    /** The last drawn frame of each tab's home page, kept until the tab is gone. */
+    val layers = HashMap<String, androidx.compose.ui.graphics.layer.GraphicsLayer>()
 }
 
 // ---- Dialog helpers -----------------------------------------------------------
@@ -279,11 +284,14 @@ fun SheetRow(icon: ImageVector, label: String, hint: String? = null, danger: Boo
     ) {
         Icon(icon, null, tint = tint)
         Spacer(Modifier.width(20.dp))
-        Text(
-            label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-            color = if (!enabled) tint else if (danger) cs.error else cs.onSurface,
-        )
-        if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        // The hint goes under the label, so a long one never squeezes the label.
+        Column(Modifier.weight(1f)) {
+            Text(
+                label, style = MaterialTheme.typography.bodyLarge,
+                color = if (!enabled) tint else if (danger) cs.error else cs.onSurface,
+            )
+            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
     }
 }
 

@@ -1,0 +1,41 @@
+# CLAUDE.md
+
+Quick map of secur-ify for AI sessions. Read this first; open files only when the task needs them.
+
+## What it is
+Native Kotlin Android privacy browser (Jetpack Compose UI + Android WebView). Package `com.zr.securify`, minSdk 29, targetSdk 36. Tabs, secure tabs (own WebView profile each, Tor by default), split panes on tablets, tab groups, home page with widgets, downloads, Google Drive backup.
+
+## Build and ship
+- **No local Android SDK in AI sessions.** Builds run only in GitHub Actions (`.github/workflows/build-apk.yml`) on PR pushes and `main`. A new push cancels the running build for the same PR.
+- Each run uploads artifact `securify-<run_number>` (a signed APK). Version code is `100000 + run_number`, version name is the short commit hash.
+- Signing key comes from repo secrets (same key every build, installs over the last). Never change `applicationId` or the signing setup.
+- Unit tests: `app/src/test` (`./gradlew testDebugUnitTest`, runs in CI). Emulator tests in `app/src/androidTest` are skipped: the owner tests on their own phone and tablet.
+- Check a build: `gh api "repos/yusairiyap/secur-ify/actions/runs?branch=<branch>&per_page=3"`, then the failed job's log for `e: file:///...` Kotlin errors.
+
+## Working on it
+- Improving the app: if a PR is open, keep working on its branch; otherwise branch from the latest `main`. Use `.github/pull_request_template.md`. The owner merges.
+- Report every build with the PR link, the Actions run link and the artifact name.
+- Keep `README.md` feature rows up to date when adding features.
+
+## Layout (app/src/main/java/com/zr/securify)
+- `MainActivity.kt`: start-up, intents, Google backup object, daily auto backup.
+- `browser/`: `BrowserModel` (tabs, groups, panes, focus, events from WebViews, open-tab and layout saving), `Layout.kt` (split tree `PaneNode`/`SplitNode`, `Layouts.rects/positionNames`), `Tab.kt` (`BrowserTab` Compose state), `Native.kt` (`model.native.send/call/tab(...)` into `web/BrowserHost`).
+- `web/`: `BrowserHost` (WebView registry `host.tabs[id]`, method dispatch), `TabHolder` (one WebView: profile, user agent, document-start scripts, clients, snapshot), `Downloads` (through `LocalProxy`; `Downloads.open(url, ua, cookie, referer, proxyKey)` makes a request on a tab's route), `MediaCenter` (media notification + background play), `VideoScript` (web player skin JS), `PrivacyScript`.
+- `net/`: `LocalProxy` (127.0.0.1 proxy every WebView uses; tab named in Proxy-Authorization), `Router` (direct/Tor/SOCKS/HTTP per tab), `DohResolver`, `TorManager`, `AdFilter`/`Blocklist`.
+- `data/`: `Settings` (all settings as Compose state; add a field = var + load line + save line), `Library` (bookmarks with folders, history, home shortcuts, open tabs), `HomeLayout` (home widgets grid), `ToolWidgets` (toolbar/floating widgets model and kinds), `SavedPrefs` (shared prefs file `FlutterSharedPreferences`, keys prefixed `flutter.`).
+- `core/`: `GoogleBackup` + `BackupData` (export/import of every pref plus home pictures as base64), `DocFiles` (system file picker save/open), `Theme` (`App.colors`, `isTablet()`), `Url`, `Photos`, `Diagnostics`.
+- `ui/`: every screen. Key ones: `AppState` (holds model, host, ui, settings; `TabDrag` for dragging tabs to panes), `Overlays` (`ui.screen/sheet/dialog/popup`, `ui.notify/toast/snack`), `Common` (`SiteIcon`, `ui.confirm/prompt/choose`, `TabDraw` snapshots), `Tips.kt` (shadow `IconButton`/`Icon` with long-press tooltips), `BrowserScreen`, `PaneView` (toolbar, page, drop hints), `SplitView` (dividers, pane motion), `TabStrip`, `TabSwitcher`, `BottomBar`, `HomePage`/`HomeWidgets`/`HomeShortcuts`, `SettingsScreen` (pages enum `SettingsPage`), `BackupPage`, `BookmarkEditor` (edit/move dialog, folder tree, `pickFolder`), `BookmarksPane`, `BookmarkBar`, `ToolWidgetsUi` (`NetMeter`, `IpInfo`, bar and floating widgets), `TopBarButtons`, `MenuItems`, `DownloadsSheet`, `VideoPlayer`, `Omnibox`.
+
+## Conventions
+- In `ui/`, do NOT import `androidx.compose.material3.Icon` or `IconButton`: the package has its own (`Tips.kt`) that add tooltips. `IconButton(onClick, modifier, enabled, colors, interactionSource, tip, onLongClick, content)`.
+- User-facing text: plain, friendly sentences in sentence case; no jargon.
+- Comments explain why, in plain English. Keep the existing style.
+- Dialogs in the app's look: `DialogCard` + `DialogHeader` (BookmarkEditor.kt). Floating menus: `FloatingCard`/`FloatingRow` (PopupMenu.kt). Settings rows: `SettingsGroup`, `SettingRow`, `SwitchRow`, `Segments`.
+- Single-action notices: tapping the whole card runs its first action.
+- Secure tabs never keep history or open-tab state; anything leaving the phone goes through `LocalProxy` on the tab's route.
+- Watch for spring overshoot making padding or sizes negative (crashes); clamp with `coerceIn`.
+- Battery: avoid polling loops; start timers only while something on screen needs them (see `NetMeter.acquire/release`).
+
+## Things that need the owner
+- Google backup needs their Google Cloud project (Drive API, consent screen test users, Android OAuth client for `com.zr.securify` with the release SHA-1). It's set up.
+- No DRM or YouTube download bypass.

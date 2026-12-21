@@ -46,8 +46,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -169,38 +167,6 @@ private suspend fun exportBookmarks(app: AppState) {
     if (app.docFiles.save("secur-ify bookmarks $day.html", BookmarkFile.write(tree))) {
         app.ui.toast("Saved $n ${if (n == 1) "bookmark" else "bookmarks"}. Any browser can import this file")
     }
-}
-
-/** Lets the person pick a folder to move [what] into. Returns the folder id, "" for the top. */
-internal suspend fun pickFolder(app: AppState, exclude: String?): String? = app.ui.dialog<String> {
-    val lib = app.library
-    @Composable
-    fun Line(id: String, name: String, depth: Int) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { close(id) }
-                .padding(start = (12 + depth * 18).dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(if (id.isEmpty()) Icons.Rounded.Bookmarks else Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
-            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-    AlertDialog(
-        onDismissRequest = { close(null) },
-        title = { Text("Move to") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Line("", "Bookmarks", 0)
-                fun walk(parent: String, depth: Int): List<Pair<BookmarkFolder, Int>> =
-                    lib.foldersIn(parent).filter { exclude == null || !lib.isInside(it.id, exclude) }
-                        .flatMap { listOf(it to depth) + walk(it.id, depth + 1) }
-                for ((f, d) in walk("", 1)) Line(f.id, f.name, d)
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton({ close(null) }) { Text("Cancel") } },
-    )
 }
 
 /**
@@ -400,9 +366,9 @@ fun OverlayScope.BookmarksPane(
                                     lib.removeBookmark(link)
                                     app.ui.snack("Removed ${link.title}", "Undo") { lib.restoreBookmark(i, link) }
                                 }
-                                val move = { app.ui.launch { pickFolder(app, null)?.let { lib.moveBookmark(link, it) } }; Unit }
-                                if (grid) PageCard(link, false, open, newTab, remove, onMove = move, holdOpensTab = false)
-                                else PageRow(link, false, open, newTab, remove, onMove = move, holdOpensTab = false)
+                                val edit = { app.ui.launch { app.editBookmark(link) }; Unit }
+                                if (grid) PageCard(link, false, open, newTab, remove, onEdit = edit, holdOpensTab = false)
+                                else PageRow(link, false, open, newTab, remove, onEdit = edit, holdOpensTab = false)
                             }
                         }
                     }
@@ -538,7 +504,7 @@ private fun FolderMenu(f: BookmarkFolder, icon: @Composable () -> Unit) {
             })
             DropdownMenuItem({ Text("Move to") }, {
                 open = false
-                app.ui.launch { pickFolder(app, f.id)?.let { app.library.moveFolder(f.id, it) } }
+                app.ui.launch { pickFolder(app, f.id, f.parent)?.let { app.library.moveFolder(f.id, it) } }
             }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) })
             DropdownMenuItem({ Text("Delete") }, {
                 open = false

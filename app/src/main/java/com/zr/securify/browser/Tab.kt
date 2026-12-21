@@ -17,6 +17,8 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var secure by mutableStateOf(secure)
     var desktop by mutableStateOf(false)
     var created by mutableStateOf(false)
+    /** Reopened from the last time the app ran: its first load comes from the saved copy, so it shows at once. */
+    var reopened = false
     var showHome by mutableStateOf(true)
     /** Where this tab is in its page history (0 is the first page). */
     var historyIndex by mutableIntStateOf(-1)
@@ -28,6 +30,9 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var homeBefore = false
     /** The tab a link opened this one from: Back with no history returns there. */
     var openerId: String? = null
+
+    /** When the tab was made, so a tab that only opened to download a file can close again soon after. */
+    val openedAt: Long = System.currentTimeMillis()
     /** Leaving the home page for a link: home stays on top until the new page can be drawn. */
     var revealing by mutableStateOf(false)
     /** Stepping back in history: a cover shows the earlier page loading, like Chrome. */

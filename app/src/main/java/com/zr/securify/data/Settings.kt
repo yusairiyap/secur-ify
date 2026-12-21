@@ -33,10 +33,25 @@ class Settings(private val sp: SavedPrefs) {
     var captionTabs by mutableStateOf<Boolean>(true)
     var liveResize by mutableStateOf<Boolean>(true)
     var fastPages by mutableStateOf<Boolean>(true)
-    var highRefresh by mutableStateOf<Boolean>(true)
+    var highRefresh by mutableStateOf<Boolean>(false)
     var bottomBar by mutableStateOf<Boolean>(false)
     var swipeTabs by mutableStateOf<Boolean>(true)
     var homeLayout by mutableStateOf<String>("")
+    /** Live widgets in the toolbar or floating over pages, as JSON. */
+    var toolWidgets by mutableStateOf<String>("")
+    /** The home background as a slideshow (JSON of its pictures and timing), used when [homeBgSlidesOn]. */
+    var homeBgSlides by mutableStateOf<String>("")
+    var homeBgSlidesOn by mutableStateOf<Boolean>(false)
+    /** Desktop site for every tab, like Chrome's setting. */
+    var desktopSite by mutableStateOf<Boolean>(false)
+    /** Toolbar widgets: "tab" for one tab-shaped piece, "pill" for separate rounded cards. */
+    var barWidgetLook by mutableStateOf<String>("tab")
+    /** Hides the tab strips while more than one pane is on screen, for more page. */
+    var hideStripInSplit by mutableStateOf<Boolean>(false)
+    /** The bars slide away while you scroll down a page and come back when you scroll up. */
+    var hideBarsOnScroll by mutableStateOf<Boolean>(true)
+    /** The All tabs button at the end of the tab strip. */
+    var stripTabsButton by mutableStateOf<Boolean>(true)
     /** The home screen on tablets and wide windows, which has more room across. */
     var homeLayoutWide by mutableStateOf<String>("")
     var siteIcons by mutableStateOf<Boolean>(true)
@@ -212,10 +227,21 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("tabStrip")?.let { tabStrip = it }
         sp.getBool("liveResize")?.let { liveResize = it }
         sp.getBool("fastPages")?.let { fastPages = it }
-        sp.getBool("highRefresh")?.let { highRefresh = it }
+        // Holding the screen at its fastest rate all the time was the biggest drain on the
+        // battery, so it starts off for everyone once; Android still speeds up while scrolling.
+        if (sp.getBool("refreshAdaptive") == true) sp.getBool("highRefresh")?.let { highRefresh = it }
+        else sp.edit { putBool("refreshAdaptive", true); putBool("highRefresh", false) }
         sp.getBool("bottomBar")?.let { bottomBar = it }
         sp.getBool("swipeTabs")?.let { swipeTabs = it }
         sp.getString("homeLayout")?.let { homeLayout = it }
+        sp.getString("toolWidgets")?.let { toolWidgets = it }
+        sp.getString("homeBgSlides")?.let { homeBgSlides = it }
+        sp.getBool("homeBgSlidesOn")?.let { homeBgSlidesOn = it }
+        sp.getBool("desktopSite")?.let { desktopSite = it }
+        sp.getString("barWidgetLook")?.takeIf { it == "tab" || it == "pill" }?.let { barWidgetLook = it }
+        sp.getBool("hideStripInSplit")?.let { hideStripInSplit = it }
+        sp.getBool("hideBarsOnScroll")?.let { hideBarsOnScroll = it }
+        sp.getBool("stripTabsButton")?.let { stripTabsButton = it }
         sp.getString("homeLayoutWide")?.let { homeLayoutWide = it }
         sp.getBool("siteIcons")?.let { siteIcons = it }
         sp.getStringList("menuOrder")?.let { menuOrder = it }
@@ -330,6 +356,14 @@ class Settings(private val sp: SavedPrefs) {
             putBool("bottomBar", bottomBar)
             putBool("swipeTabs", swipeTabs)
             putString("homeLayout", homeLayout)
+            putString("toolWidgets", toolWidgets)
+            putString("homeBgSlides", homeBgSlides)
+            putBool("homeBgSlidesOn", homeBgSlidesOn)
+            putBool("desktopSite", desktopSite)
+            putString("barWidgetLook", barWidgetLook)
+            putBool("hideStripInSplit", hideStripInSplit)
+            putBool("hideBarsOnScroll", hideBarsOnScroll)
+            putBool("stripTabsButton", stripTabsButton)
             putString("homeLayoutWide", homeLayoutWide)
             putBool("siteIcons", siteIcons)
             putStringList("menuOrder", menuOrder)

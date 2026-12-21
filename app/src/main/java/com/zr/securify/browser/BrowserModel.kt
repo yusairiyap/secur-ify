@@ -104,6 +104,15 @@ class BrowserModel(
     /** Each download's latest state, by id, for the downloads sheet. */
     val downloadUpdates = mutableStateMapOf<String, Map<String, Any?>>()
 
+    /** Downloads still running: received and total bytes (total 0 when unknown), for the toolbar button. */
+    val activeDownloads = mutableStateMapOf<String, Pair<Long, Long>>()
+
+    /** Downloads that finished since Downloads was last opened, for the green count on its button. */
+    val downloadsUnseen = androidx.compose.runtime.mutableStateListOf<String>()
+
+    /** When the last download finished, so its button can show a tick. */
+    var downloadDoneAt by mutableStateOf(0L)
+
     private var paneSeq = 1
     private var tabSeq = 0
     private var rotate: Job? = null
@@ -183,6 +192,8 @@ class BrowserModel(
             tab.title = UrlUtil.host(url)
             tab.showHome = false
             tab.secure = false
+            tab.desktop = settings.desktopSite
+            tab.reopened = true
             if (i > 0) tabs.add(tab)
         }
     }
@@ -193,9 +204,10 @@ class BrowserModel(
     fun ensureCreated(tab: BrowserTab) {
         if (tab.created) return
         tab.created = true
+        tab.desktop = settings.desktopSite
         native.send(
             "createTab",
-            mapOf("id" to tab.id, "secure" to tab.secure, "desktop" to tab.desktop, "url" to tab.url),
+            mapOf("id" to tab.id, "secure" to tab.secure, "desktop" to tab.desktop, "url" to tab.url, "cached" to (tab.reopened && !tab.secure)),
         )
     }
 
@@ -217,9 +229,14 @@ class BrowserModel(
     }
 
     fun newTab(secure: Boolean? = null, url: String? = null, pane: String? = null, show: Boolean = true, opener: String? = null): BrowserTab {
-        val tab = BrowserTab(newTabId(), secure ?: settings.newTabsSecure)
+        prunePanes()
+        val target = (pane ?: focusedPane).takeIf { it in panes } ?: panes.first()
+        // A new tab keeps the mode of the tab you're on: secure stays secure, normal stays normal.
+        val current = tabById(paneTabs[target])
+        val tab = BrowserTab(newTabId(), secure ?: current?.secure ?: settings.newTabsSecure)
         tab.openerId = opener
-        val target = pane ?: focusedPane
+        // Desktop site is one setting for every tab.
+        tab.desktop = settings.desktopSite
         // New tabs go at the end of their pane, the way Chrome adds them.
         val at = tabs.indexOfLast { ownerOf(it) == target }
         tabs.add(if (at < 0) tabs.size else at + 1, tab)
@@ -243,8 +260,10 @@ class BrowserModel(
      * Shows [tabId] in [paneId] and moves it into that pane's tab strip. If
      * another pane was showing it, that pane shows its next tab instead.
      */
-    fun showTab(tabId: String, paneId: String) {
+    fun showTab(tabId: String, wantedPane: String) {
         val tab = tabById(tabId) ?: return
+        prunePanes()
+        val paneId = wantedPane.takeIf { it in panes } ?: focusedPane.takeIf { it in panes } ?: panes.first()
         val other = paneOfTab(tabId)
         val previous = paneTabs[paneId]
         if (other != null && other != paneId) {
@@ -270,8 +289,13 @@ class BrowserModel(
     /** Called when the only tab is closed, so the app can close too. */
     var onLastTabClosed: (() -> Unit)? = null
 
+    /** Called just before a tab on screen closes, so its pane can keep a picture of it until the next tab draws. */
+    var beforeClose: ((String) -> Unit)? = null
+
     fun closeTab(tabId: String) {
         val tab = tabById(tabId) ?: return
+        prunePanes()
+        if (paneOfTab(tabId) != null && tab.created && !tab.showHome) beforeClose?.invoke(tabId)
         val onlyTab = tabs.size == 1 && !multiPane
         // Closing the last tab of a split pane closes the pane too.
         val ownerPane = ownerOf(tab)
@@ -450,6 +474,20 @@ class BrowserModel(
     }
 
     /** A tab that no pane shows, closest to [near]; only from [pane]'s strip when given. */
+    /**
+     * Forgets any pane that's no longer on screen. A leftover one kept its tab counted as
+     * "shown", so closing a tab made a fresh one in its place and the tab count never went down.
+     */
+    private fun prunePanes() {
+        val live = root.panes.toSet()
+        for (p in paneTabs.keys.toList()) if (p !in live) paneTabs.remove(p)
+        for (p in live) if (paneTabs[p] == null || tabById(paneTabs[p]) == null) {
+            paneTabs[p] = (unshownTab(0, p) ?: addHiddenTab(settings.newTabsSecure, p)).id
+        }
+        if (focusedPane !in live) focusedPane = root.panes.first()
+        for ((k, v) in owner.toMap()) if (v !in live) owner[k] = focusedPane
+    }
+
     private fun unshownTab(near: Int = 0, pane: String? = null): BrowserTab? {
         val shown = paneTabs.values.toSet()
         return tabs.filter { it.id !in shown && (pane == null || ownerOf(it) == pane) }
@@ -494,9 +532,18 @@ class BrowserModel(
         native.call("clearSite", mapOf("id" to tab.id))
     }
 
+    /**
+     * Turns desktop site on or off for every tab, like Chrome. The tab you're on
+     * reloads now; the others switch on their next page.
+     */
     fun setDesktop(tab: BrowserTab, desktop: Boolean) {
-        tab.desktop = desktop
-        if (tab.created) native.tab("setDesktop", tab.id, mapOf("desktop" to desktop))
+        settings.update { desktopSite = desktop }
+        for (t in tabs) {
+            if (t.desktop == desktop) continue
+            t.desktop = desktop
+            if (t.created) native.tab("setDesktop", t.id, mapOf("desktop" to desktop, "reload" to (t.id == tab.id)))
+        }
+        saveLayoutSoon()
     }
 
     /**
@@ -625,18 +672,28 @@ class BrowserModel(
 
     /** Moves [tabId] into a new pane beside [fromPane]; [fromPane] shows its next tab instead. */
     fun moveTabToNewPane(tabId: String, fromPane: String, axis: Axis, before: Boolean = false) {
-        if (panes.size >= MAX_PANES || tabById(tabId) == null || fromPane !in panes) return
+        val tab = tabById(tabId) ?: return
+        if (panes.size >= MAX_PANES || fromPane !in panes) return
         val newPane = newPaneId()
+        val old = paneOfTab(tabId)
+        // The tab goes straight into the new pane, so the new pane never gets a blank tab of its own.
+        paneTabs[newPane] = tabId
+        owner[tabId] = newPane
+        if (old != null) paneTabs[old] = (unshownTab(tabs.indexOf(tab), old) ?: addHiddenTab(tab.secure, old)).id
         root = Layouts.split(root, fromPane, newPane, axis, before)
         layoutTick++
+        focusedPane = newPane
         saveLayoutSoon()
-        showTab(tabId, newPane)
     }
 
     val canSplit get() = panes.size < MAX_PANES
 
+    /** Called just before a pane closes, so the screen can fade a picture of it out. */
+    var beforePaneClose: ((String) -> Unit)? = null
+
     fun closePane(paneId: String) {
         if (!multiPane) return
+        beforePaneClose?.invoke(paneId)
         root = Layouts.remove(root, paneId)
         layoutTick++
         saveLayoutSoon()
@@ -672,6 +729,36 @@ class BrowserModel(
         Layouts.resize(node, i, fraction)
         layoutTick++
         saveLayoutSoon()
+    }
+
+    /** Swaps the two sides of the divider after child [i] of [node]; the panes glide past each other. */
+    fun swapSplit(node: SplitNode, i: Int) {
+        if (i < 0 || i + 1 >= node.children.size) return
+        val a = node.children[i]
+        node.children[i] = node.children[i + 1]
+        node.children[i + 1] = a
+        val w = node.weights[i]
+        node.weights[i] = node.weights[i + 1]
+        node.weights[i + 1] = w
+        layoutTick++
+        saveLayoutSoon()
+    }
+
+    /** Turns side by side into top and bottom, or back. */
+    fun flipSplit(node: SplitNode) {
+        val flipped = SplitNode(
+            if (node.axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL,
+            node.children, node.weights,
+        )
+        root = replaceNode(root, node, flipped)
+        layoutTick++
+        saveLayoutSoon()
+    }
+
+    private fun replaceNode(at: LayoutNode, old: LayoutNode, new: LayoutNode): LayoutNode {
+        if (at === old) return new
+        if (at is SplitNode) for (i in at.children.indices) at.children[i] = replaceNode(at.children[i], old, new)
+        return at
     }
 
     fun evenSplit(node: SplitNode) {
@@ -752,7 +839,7 @@ class BrowserModel(
     fun saveLayoutNow() {
         val kept = tabs.filter { !it.secure && it.url.startsWith("http") }
         val list = org.json.JSONArray()
-        kept.forEach { t -> list.put(org.json.JSONObject().put("u", t.url).put("t", t.title).put("p", ownerOf(t))) }
+        kept.forEach { t -> list.put(org.json.JSONObject().put("u", t.url).put("t", t.title).put("p", ownerOf(t)).apply { if (t.desktop) put("d", true) }) }
         val show = org.json.JSONObject()
         for ((p, id) in paneTabs) {
             val i = kept.indexOfFirst { it.id == id }
@@ -780,8 +867,10 @@ class BrowserModel(
             val tab = if (made.isEmpty()) first else BrowserTab(newTabId())
             tab.url = url
             tab.title = t.optString("t").ifEmpty { UrlUtil.host(url) }
+            tab.desktop = settings.desktopSite
             tab.showHome = false
             tab.secure = false
+            tab.reopened = true
             if (tab !== first) tabs.add(tab)
             made.add(tab)
             owner[tab.id] = t.optString("p").takeIf { it in ids } ?: ids.first()
@@ -861,9 +950,33 @@ class BrowserModel(
                 newTab(url = e["url"] as? String, secure = e["secure"] == true, pane = pane ?: focusedPane, show = !settings.newTabsInBackground, opener = tab?.id)
             }
             "openUrl" -> (e["url"] as? String)?.let { openUrl(it) }
+            // A tab a link opened just to download a file closes again, like Chrome,
+            // and the page the link was on comes back.
+            "downloadStarted" -> {
+                val t = tab
+                if (t != null && e["empty"] == true && t.openerId != null && tabs.size > 1 &&
+                    System.currentTimeMillis() - t.openedAt < 20_000
+                ) {
+                    val pane = paneOfTab(t.id)
+                    val back = tabById(t.openerId)
+                    closeTab(t.id)
+                    if (pane != null && back != null && pane in panes) showTab(back.id, pane)
+                }
+            }
             "tor" -> applyTor(e)
             else -> {
-                if (type == "download") (e["id"] as? String)?.let { downloadUpdates[it] = e }
+                if (type == "download") (e["id"] as? String)?.let { id ->
+                    downloadUpdates[id] = e
+                    if (e["status"] == "running") {
+                        activeDownloads[id] = ((e["received"] as? Number)?.toLong() ?: 0L) to ((e["total"] as? Number)?.toLong() ?: 0L)
+                    } else {
+                        val was = activeDownloads.remove(id) != null
+                        if (was && e["status"] == "done") {
+                            if (id !in downloadsUnseen) downloadsUnseen.add(id)
+                            downloadDoneAt = System.currentTimeMillis()
+                        }
+                    }
+                }
                 ui.trySend(e + mapOf("type" to type, "tab" to tabId))
             }
         }

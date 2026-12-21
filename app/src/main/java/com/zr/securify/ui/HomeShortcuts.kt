@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -93,6 +92,8 @@ class ShortcutDrag {
     var start = Offset.Zero
     var spot by mutableStateOf<String?>(null)
     val spots = HashMap<String, Rect>()
+    /** Dragged near a pane's edge or over another pane, where a drop opens it in a pane. */
+    var out by mutableStateOf(false)
     /** The finger on screen, for the Edit and Remove spots. */
     var finger = Offset.Zero
     var landing by mutableStateOf(false)
@@ -190,11 +191,15 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                     val root = drag.toScreen(p)
                     drag.finger = root
                     drag.spot = drag.spots.entries.firstOrNull { it.value.contains(root) }?.key
+                    // Near an edge of this pane, or over another pane: the pane hints show.
+                    val link = drag.link
+                    drag.out = link != null && drag.spot == null &&
+                        app.hoverPaneDrop(root, link.title.ifEmpty { link.url }, app.model.paneOfTab(tab.id), null, 36f * density)
                 },
                 onMove = { from, to ->
                     val list = app.library.shortcuts
                     val t = to.coerceAtMost(list.size - 1)
-                    if (drag.spot == null && from in list.indices && t in list.indices && t != from) {
+                    if (drag.spot == null && !drag.out && from in list.indices && t in list.indices && t != from) {
                         app.library.moveShortcut(list[from], list[t])
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
@@ -203,8 +208,11 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                     scope.launch { kotlinx.coroutines.delay(600); if (drag.held == id) drag.held = null }
                     val link = drag.link
                     val moved = (drag.finger - drag.start).getDistance()
+                    val out = drag.out
+                    drag.out = false
                     when {
                         link == null -> drag.clear()
+                        out -> { app.dropLink(link.url, false); app.drag.hoverLink(null, null); drag.clear() }
                         drag.spot == "edit" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.editShortcut(link) }
                         drag.spot == "remove" -> { drag.clear(); haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.removeShortcutWithUndo(link) }
                         moved < 14f * density && drag.grid.moves == 0 -> { drag.clear(); app.showShortcutOptions(link) }
