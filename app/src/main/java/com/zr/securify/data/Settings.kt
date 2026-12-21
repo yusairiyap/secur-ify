@@ -33,7 +33,7 @@ class Settings(private val sp: SavedPrefs) {
     var captionTabs by mutableStateOf<Boolean>(true)
     var liveResize by mutableStateOf<Boolean>(true)
     var fastPages by mutableStateOf<Boolean>(true)
-    var highRefresh by mutableStateOf<Boolean>(true)
+    var highRefresh by mutableStateOf<Boolean>(false)
     var bottomBar by mutableStateOf<Boolean>(false)
     var swipeTabs by mutableStateOf<Boolean>(true)
     var homeLayout by mutableStateOf<String>("")
@@ -212,7 +212,10 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("tabStrip")?.let { tabStrip = it }
         sp.getBool("liveResize")?.let { liveResize = it }
         sp.getBool("fastPages")?.let { fastPages = it }
-        sp.getBool("highRefresh")?.let { highRefresh = it }
+        // Holding the screen at its fastest rate all the time was the biggest drain on the
+        // battery, so it starts off for everyone once; Android still speeds up while scrolling.
+        if (sp.getBool("refreshAdaptive") == true) sp.getBool("highRefresh")?.let { highRefresh = it }
+        else sp.edit { putBool("refreshAdaptive", true); putBool("highRefresh", false) }
         sp.getBool("bottomBar")?.let { bottomBar = it }
         sp.getBool("swipeTabs")?.let { swipeTabs = it }
         sp.getString("homeLayout")?.let { homeLayout = it }

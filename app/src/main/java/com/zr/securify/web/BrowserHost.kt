@@ -737,6 +737,21 @@ class BrowserHost(val activity: Activity) {
 
     fun onDrop(data: Map<String, Any?>) = emitGlobal("drop", data)
 
+    /**
+     * The app left the screen: every page stops its timers and scripts, so open
+     * tabs don't use the battery in the background. Downloads and Tor carry on.
+     */
+    fun pauseAll() {
+        tabs.values.forEach { it.webView?.onPause() }
+        tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
+    }
+
+    /** Back on screen: the pages showing in a pane run again. */
+    fun resumeAll() {
+        tabs.values.firstNotNullOfOrNull { it.webView }?.resumeTimers()
+        tabs.values.filter { it.owner != null }.forEach { it.webView?.onResume() }
+    }
+
     fun dispose() {
         TorManager.listeners.remove(torListener)
         Router.onProblem = null

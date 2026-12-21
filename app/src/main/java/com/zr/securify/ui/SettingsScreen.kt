@@ -752,7 +752,7 @@ private fun PageGroups(page: SettingsPage) {
         SettingsPage.SPEED -> SettingsGroup {
             SwitchRow(
                 Icons.Rounded.Bolt, "High refresh rate",
-                "Use your screen's fastest rate, like 90 or 120 Hz. Off saves battery", s.highRefresh,
+                "Keeps the screen at its fastest rate, like 120 Hz, even on a still page. Uses much more battery; when off, Android speeds up only while things move", s.highRefresh,
             ) { v -> s.update { highRefresh = v } }
         }
         SettingsPage.TABS -> SettingsGroup {

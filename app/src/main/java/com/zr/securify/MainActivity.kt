@@ -149,8 +149,14 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
+    override fun onStart() {
+        super.onStart()
+        host?.resumeAll()
+    }
+
     override fun onStop() {
         super.onStop()
+        host?.pauseAll()
         // The app can be swiped away from here, so the pane layout is saved now.
         app?.model?.saveLayoutNow()
     }

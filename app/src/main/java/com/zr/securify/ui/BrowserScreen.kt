@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -178,6 +179,13 @@ private fun KeyboardInset(modifier: Modifier, content: @Composable () -> Unit) {
         snapshotFlow { if (app.ui.overlays.isEmpty()) ime.getBottom(density) else -1 }
             .debounce(140)
             .collect { if (it >= 0) applied = it }
+    }
+    // Closing: the page takes its full height as soon as the keyboard starts going
+    // down, so the keyboard slides away over the page instead of leaving a gap.
+    val target = WindowInsets.imeAnimationTarget
+    LaunchedEffect(Unit) {
+        snapshotFlow { if (app.ui.overlays.isEmpty()) target.getBottom(density) else -1 }
+            .collect { if (it >= 0 && it < applied) applied = it }
     }
     // The bottom inset under the keyboard is the navigation bar, already left out.
     val nav = with(density) { WindowInsets.navigationBars.getBottom(this) }
