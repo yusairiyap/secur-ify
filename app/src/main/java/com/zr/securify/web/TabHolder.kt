@@ -89,8 +89,14 @@ class TabHolder(
     private var touchX = 0f
     private var touchY = 0f
 
-    /** A link held long enough for its menu; moving the finger on from there drags it. */
+    /** A link held long enough for its menu; moving the finger well away from there drags it. */
     private var heldLink: String? = null
+    /** Where the finger is now and where it was when the link's menu opened, in window pixels. */
+    private var fingerX = 0f
+    private var fingerY = 0f
+    private var heldX = 0f
+    private var heldY = 0f
+    private var heldAt = 0L
 
     /** Video and stream addresses this page loaded, newest last, for "Download video". */
     private val media = ArrayList<String>()
@@ -279,14 +285,20 @@ class TabHolder(
                     v.getLocationInWindow(where)
                     touchX = where[0] + ev.x
                     touchY = where[1] + ev.y
+                    fingerX = touchX
+                    fingerY = touchY
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
+                    v.getLocationInWindow(where)
+                    fingerX = where[0] + ev.x
+                    fingerY = where[1] + ev.y
                     val link = heldLink
-                    if (link != null) {
-                        v.getLocationInWindow(where)
-                        val dx = where[0] + ev.x - touchX
-                        val dy = where[1] + ev.y - touchY
-                        val far = 18f * v.resources.displayMetrics.density
+                    // Only a clear move after the menu is up drags the link: a finger
+                    // that wobbles while holding still just gets the menu.
+                    if (link != null && System.currentTimeMillis() - heldAt > 150) {
+                        val dx = fingerX - heldX
+                        val dy = fingerY - heldY
+                        val far = 48f * v.resources.displayMetrics.density
                         if (dx * dx + dy * dy > far * far) {
                             heldLink = null
                             startLinkDrag(v, link)
@@ -609,6 +621,9 @@ class TabHolder(
             menuAt = System.currentTimeMillis()
             heldVideo = null
             heldLink = (data["link"] as? String)?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            heldX = fingerX
+            heldY = fingerY
+            heldAt = System.currentTimeMillis()
             host.emit(id, "contextMenu", data + touchPoint() + (if (video != null) mapOf("video" to video) else emptyMap()))
         }
         when (hit.type) {
