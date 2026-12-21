@@ -105,6 +105,10 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
     var outside by remember { mutableStateOf(false) }
     val band = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     val current by rememberUpdatedState(entries)
+    // The bar stays while its pane switches tabs, and each item's touch handler starts only once,
+    // so it has to look these up on each touch or it would open pages in an older tab.
+    val tabNow by rememberUpdatedState(tab)
+    val paneNow by rememberUpdatedState(paneId)
 
     /** Where a drop at [at] would go: into a folder, or before the item at an index among its own kind. */
     fun target(at: Offset): Pair<String?, Int> {
@@ -185,6 +189,8 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                             awaitPointerEventScope {
                                 while (true) {
                                     val down = awaitPointerEvent(PointerEventPass.Main).changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                                    // The bookmark as it is now, with any edits made since the handler started.
+                                    val item = current.firstOrNull { it.id == e.id } ?: e
                                     val origin = (bounds[e.id]?.topLeft ?: Offset.Zero) + down.position
                                     var moved = Offset.Zero
                                     var released = false
@@ -200,7 +206,7 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                                         false
                                     } == null
                                     if (released) {
-                                        app.openBarEntry(e, tab, paneId, origin)
+                                        app.openBarEntry(item, tabNow, paneNow, origin)
                                         continue
                                     }
                                     if (!held) continue
@@ -218,9 +224,9 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                                         dragBy += d
                                         finger += d
                                         travel += d.getDistance()
-                                        val url = e.link?.url
+                                        val url = item.link?.url
                                         outside = url != null && travel > viewConfiguration.touchSlop &&
-                                            app.hoverPaneDrop(finger, e.link?.title.orEmpty().ifEmpty { url }, paneId, barRect, band)
+                                            app.hoverPaneDrop(finger, item.link?.title.orEmpty().ifEmpty { url }, paneNow, barRect, band)
                                         if (outside) {
                                             intoFolder = null
                                             gapX = null
@@ -235,8 +241,8 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                                             } else null
                                         }
                                     }
-                                    if (travel <= viewConfiguration.touchSlop) app.showBarMenu(e, tab, paneId, origin)
-                                    else if (outside && e.link != null) app.dropLink(e.link.url, false)
+                                    if (travel <= viewConfiguration.touchSlop) app.showBarMenu(item, tabNow, paneNow, origin)
+                                    else if (outside && item.link != null) app.dropLink(item.link.url, false)
                                     else drop()
                                     outside = false
                                     app.drag.hoverLink(null, null)

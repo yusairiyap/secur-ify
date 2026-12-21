@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -186,11 +187,14 @@ fun OverlayScope.BookmarksPane(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val searching = query.isNotBlank()
-    val entries: List<Entry> = if (searching) {
+    val listed: List<Entry> = if (searching) {
         lib.bookmarks.filter { it.title.contains(query, true) || it.url.contains(query, true) }.map { Entry.Mark(it) }
     } else {
         lib.foldersIn(folder).map { Entry.Dir(it) } + lib.bookmarksIn(folder).map { Entry.Mark(it) }
     }
+    // The drag handler starts once per folder, so it reads the list through this. With the list
+    // it started with, a second reorder would put back the order from before the first.
+    val entries by rememberUpdatedState(listed)
 
     // Each item's resting place, in the list's own coordinates, so a sheet that
     // grows or slides can't put the finger and the tiles out of step.
