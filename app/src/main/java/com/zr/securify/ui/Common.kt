@@ -284,11 +284,14 @@ fun SheetRow(icon: ImageVector, label: String, hint: String? = null, danger: Boo
     ) {
         Icon(icon, null, tint = tint)
         Spacer(Modifier.width(20.dp))
-        Text(
-            label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-            color = if (!enabled) tint else if (danger) cs.error else cs.onSurface,
-        )
-        if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        // The hint goes under the label, so a long one never squeezes the label.
+        Column(Modifier.weight(1f)) {
+            Text(
+                label, style = MaterialTheme.typography.bodyLarge,
+                color = if (!enabled) tint else if (danger) cs.error else cs.onSurface,
+            )
+            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
     }
 }
 

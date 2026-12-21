@@ -14,6 +14,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -320,6 +326,7 @@ fun VideoLoop(ref: String, segA: Float, segB: Float, playing: Boolean, modifier:
  * framing (drag and pinch the preview) and which part of the videos plays.
  * [aspect] is the shape of where it shows, for the preview.
  */
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SlideSettings(config: SlideConfig, aspect: Float, background: Boolean, onChange: (SlideConfig) -> Unit) {
     val app = LocalApp.current
@@ -328,8 +335,10 @@ fun SlideSettings(config: SlideConfig, aspect: Float, background: Boolean, onCha
     val latest by rememberUpdatedState(config)
     Column {
         // The preview: drag to move, pinch to zoom.
+        // Kept short (a tall phone screen would fill the sheet), in the shape of where it shows.
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).aspectRatio(aspect.coerceIn(0.4f, 4f))
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = 240.dp)
+                .wrapContentWidth().aspectRatio(aspect.coerceIn(0.4f, 4f), matchHeightConstraintsFirst = aspect < 1f)
                 .clip(RoundedCornerShape(18.dp)).border(1.dp, cs.outlineVariant, RoundedCornerShape(18.dp))
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
@@ -406,10 +415,17 @@ fun SlideSettings(config: SlideConfig, aspect: Float, background: Boolean, onCha
         SettingsGroup("Changes") {
             SettingRow(null, "Next picture", below = {
                 Spacer(Modifier.height(8.dp))
-                Segments(
-                    listOf(0 to "Never", 5 to "5 s", 15 to "15 s", 60 to "1 min", 300 to "5 min"),
-                    config.every,
-                ) { v -> onChange(latest.copy(every = v)) }
+                // Chips that wrap, so every choice reads in full on a phone.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for ((v, label) in listOf(0 to "Never", 5 to "Every 5 s", 15 to "Every 15 s", 60 to "Every minute", 300 to "Every 5 min")) {
+                        FilterChip(
+                            selected = config.every == v,
+                            onClick = { onChange(latest.copy(every = v)) },
+                            label = { Text(label) },
+                            leadingIcon = if (config.every == v) ({ Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) }) else null,
+                        )
+                    }
+                }
             })
             SwitchRow(Icons.Rounded.Shuffle, "Shuffle", "Pictures and videos in a random order", config.shuffle) { v -> onChange(latest.copy(shuffle = v)) }
             if (background) SwitchRow(
