@@ -944,6 +944,19 @@ class BrowserModel(
                 newTab(url = e["url"] as? String, secure = e["secure"] == true, pane = pane ?: focusedPane, show = !settings.newTabsInBackground, opener = tab?.id)
             }
             "openUrl" -> (e["url"] as? String)?.let { openUrl(it) }
+            // A tab a link opened just to download a file closes again, like Chrome,
+            // and the page the link was on comes back.
+            "downloadStarted" -> {
+                val t = tab
+                if (t != null && e["empty"] == true && t.openerId != null && tabs.size > 1 &&
+                    System.currentTimeMillis() - t.openedAt < 20_000
+                ) {
+                    val pane = paneOfTab(t.id)
+                    val back = tabById(t.openerId)
+                    closeTab(t.id)
+                    if (pane != null && back != null && pane in panes) showTab(back.id, pane)
+                }
+            }
             "tor" -> applyTor(e)
             else -> {
                 if (type == "download") (e["id"] as? String)?.let { id ->

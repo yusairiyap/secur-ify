@@ -30,6 +30,9 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var homeBefore = false
     /** The tab a link opened this one from: Back with no history returns there. */
     var openerId: String? = null
+
+    /** When the tab was made, so a tab that only opened to download a file can close again soon after. */
+    val openedAt: Long = System.currentTimeMillis()
     /** Leaving the home page for a link: home stays on top until the new page can be drawn. */
     var revealing by mutableStateOf(false)
     /** Stepping back in history: a cover shows the earlier page loading, like Chrome. */

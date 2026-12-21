@@ -292,21 +292,38 @@ suspend fun AppState.editBookmark(link: SiteLink) {
                 Column(Modifier.padding(top = 6.dp)) { FolderTree(folder, { folder = it }, maxHeight = 260.dp) }
             }
             Spacer(Modifier.size(10.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ close(Result(name, fixed, folder, delete = true)) }) {
-                    Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(18.dp), tint = cs.error)
+            // On a narrow screen Delete and Home become plain icons, so Save keeps its room.
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+                val narrow = maxWidth < 380.dp
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val addHome = {
+                        if (!lib.shortcuts.any { it.url == link.url }) lib.addShortcut(name.ifBlank { link.url }, link.url)
+                        appUi.toast("Added to your home screen")
+                    }
+                    if (narrow) {
+                        IconButton({ close(Result(name, fixed, folder, delete = true)) }, tip = "Delete") {
+                            Icon(Icons.Outlined.DeleteOutline, "Delete", tint = cs.error)
+                        }
+                        IconButton({ addHome() }, tip = "Add to home screen") {
+                            Icon(Icons.Rounded.Home, "Add to home screen", tint = cs.primary)
+                        }
+                    } else {
+                        TextButton({ close(Result(name, fixed, folder, delete = true)) }) {
+                            Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(18.dp), tint = cs.error)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Delete", color = cs.error)
+                        }
+                        TextButton({ addHome() }) {
+                            Icon(Icons.Rounded.Home, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Home")
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton({ close(null) }) { Text("Cancel", maxLines = 1, softWrap = false) }
                     Spacer(Modifier.width(6.dp))
-                    Text("Delete", color = cs.error)
+                    Button({ close(Result(name, fixed, folder)) }, enabled = fixed.isNotEmpty() && !clash) { Text("Save", maxLines = 1, softWrap = false) }
                 }
-                TextButton({ if (!lib.shortcuts.any { it.url == link.url }) lib.addShortcut(name.ifBlank { link.url }, link.url); appUi.toast("Added to your home screen") }) {
-                    Icon(Icons.Rounded.Home, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Home")
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton({ close(null) }) { Text("Cancel") }
-                Spacer(Modifier.width(6.dp))
-                Button({ close(Result(name, fixed, folder)) }, enabled = fixed.isNotEmpty() && !clash) { Text("Save") }
             }
         }
     } ?: return

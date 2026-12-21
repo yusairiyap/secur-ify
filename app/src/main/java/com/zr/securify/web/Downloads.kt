@@ -133,6 +133,9 @@ class Downloads(private val host: BrowserHost) {
         items[item.id] = item
         emit(item)
         launch(item)
+        // A new tab that only opened to start this download can close again.
+        val tell = { host.emit(tabId, "downloadStarted", mapOf("empty" to (host.tabs[tabId]?.showsNoPage ?: false))) }
+        if (Looper.myLooper() == Looper.getMainLooper()) tell() else main.post { tell() }
     }
 
     /** Saves bytes the app already has, like a frame taken from a video, as a finished download. */

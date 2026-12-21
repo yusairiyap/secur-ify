@@ -235,13 +235,17 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
             }
         }
         Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(cs.outlineVariant))
+        // On a narrow bar only the icon shows, so the bookmarks get the room.
+        val narrow = with(androidx.compose.ui.platform.LocalDensity.current) { barRect.width.toDp() } in 1.dp..560.dp
         Row(
             Modifier.clip(RoundedCornerShape(12.dp)).clickable { app.openLibrary(tab, 0) }.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Bookmarks, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Text("All bookmarks", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Icon(Icons.Rounded.Bookmarks, if (narrow) "All bookmarks" else null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+            if (!narrow) {
+                Spacer(Modifier.width(8.dp))
+                Text("All bookmarks", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
         }
     }
     // Where the item would land, as a thin line in the accent colour.

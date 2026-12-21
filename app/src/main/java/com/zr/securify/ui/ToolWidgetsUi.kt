@@ -358,15 +358,17 @@ private fun IpFace(w: ToolWidget, floating: Boolean, scale: Float) {
             )
             return@Row
         }
+        val top = buildList {
+            if (w.flag("code", true)) add(seen.country)
+            if (floating && w.flag("name", false)) add(IpInfo.countryName(seen.country))
+        }.joinToString(" · ")
+        val words = top.isNotEmpty() || w.flag("ip", true)
         if (w.flag("flag", true)) {
-            Text(IpInfo.flag(seen.country), fontSize = ((if (floating) 20f else 17f) * scale).sp)
-            Spacer(Modifier.width(6.dp))
+            // A flag alone sits in the middle, with the same room on every side.
+            Text(IpInfo.flag(seen.country), fontSize = ((if (floating) 20f else 17f) * scale).sp, lineHeight = ((if (floating) 20f else 17f) * scale).sp)
+            if (words) Spacer(Modifier.width(6.dp))
         }
-        Column {
-            val top = buildList {
-                if (w.flag("code", true)) add(seen.country)
-                if (floating && w.flag("name", false)) add(IpInfo.countryName(seen.country))
-            }.joinToString(" · ")
+        if (words) Column {
             if (top.isNotEmpty()) Text(top, fontSize = text, lineHeight = text, fontWeight = FontWeight.SemiBold, maxLines = 1)
             if (w.flag("ip", true)) Text(
                 seen.ip, fontSize = text * 0.92f, lineHeight = text, fontFamily = FontFamily.Monospace,

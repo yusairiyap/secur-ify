@@ -155,6 +155,17 @@ class TabHolder(
 
     val currentUrl: String? get() = webView?.url ?: lastUrl
 
+    /**
+     * True when the tab never showed a page of its own: a new tab a link opened
+     * only to start a download. Read it on the main thread.
+     */
+    val showsNoPage: Boolean
+        get() {
+            val wv = webView ?: return true
+            val url = wv.url
+            return url.isNullOrBlank() || url == "about:blank" || wv.copyBackForwardList().size == 0
+        }
+
     private fun create() {
         val activity = host.activity
         val wv = WebView(activity)
