@@ -99,12 +99,14 @@ fun BottomToolbar() {
                     .background(cs.primaryContainer)
                     .combinedClickable(
                         onClickLabel = "New tab",
-                        onLongClickLabel = "New secure tab",
-                        onClick = { model.newTab(secure = false, pane = paneId) },
+                        onLongClickLabel = if (tab.secure) "New normal tab" else "New secure tab",
+                        // Same mode as the tab you're on; a hold opens the other kind.
+                        onClick = { model.newTab(pane = paneId) },
                         onLongClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            model.newTab(secure = true, pane = paneId)
-                            app.ui.toast("New secure tab")
+                            val secure = !tab.secure
+                            model.newTab(secure = secure, pane = paneId)
+                            app.ui.toast(if (secure) "New secure tab" else "New normal tab")
                         },
                     ),
                 contentAlignment = Alignment.Center,

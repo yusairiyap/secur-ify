@@ -643,8 +643,9 @@ private fun SideDropHint(side: SplitSide?) {
     BoxWithConstraints(Modifier.fillMaxSize().zIndex(3f).graphicsLayer { alpha = shown }) {
         Box(
             Modifier
-                .padding(start = maxWidth * l, top = maxHeight * t)
-                .size(maxWidth * (r - l), maxHeight * (b - t))
+                // The spring can overshoot a little past an edge, so the sizes are kept inside the pane.
+                .padding(start = maxWidth * l.coerceIn(0f, 1f), top = maxHeight * t.coerceIn(0f, 1f))
+                .size(maxWidth * (r - l).coerceIn(0f, 1f), maxHeight * (b - t).coerceIn(0f, 1f))
                 .padding(8.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(cs.primary.copy(alpha = 0.18f))

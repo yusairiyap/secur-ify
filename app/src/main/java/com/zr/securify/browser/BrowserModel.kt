@@ -217,9 +217,11 @@ class BrowserModel(
     }
 
     fun newTab(secure: Boolean? = null, url: String? = null, pane: String? = null, show: Boolean = true, opener: String? = null): BrowserTab {
-        val tab = BrowserTab(newTabId(), secure ?: settings.newTabsSecure)
-        tab.openerId = opener
         val target = pane ?: focusedPane
+        // A new tab keeps the mode of the tab you're on: secure stays secure, normal stays normal.
+        val current = tabById(paneTabs[target])
+        val tab = BrowserTab(newTabId(), secure ?: current?.secure ?: settings.newTabsSecure)
+        tab.openerId = opener
         // New tabs go at the end of their pane, the way Chrome adds them.
         val at = tabs.indexOfLast { ownerOf(it) == target }
         tabs.add(if (at < 0) tabs.size else at + 1, tab)
