@@ -210,7 +210,7 @@ class TabHolder(
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            textZoom = Prefs.textZoom
+            textZoom = zoomPercent
             setGeolocationEnabled(true)
         }
         applyUserAgent(wv)
@@ -417,8 +417,32 @@ class TabHolder(
 
     /** Settings that change open tabs at once: pull to refresh and its colour. */
     fun applyLivePrefs() {
+        webView?.settings?.textZoom = zoomPercent
         refresh.isEnabled = Prefs.pullToRefresh
         refresh.setColorSchemeColors(Prefs.accentColor)
+    }
+
+    /** This tab's own text size from the zoom buttons; null follows Settings. */
+    private var ownZoom: Int? = null
+    private val zoomPercent get() = ownZoom ?: Prefs.textZoom
+
+    /**
+     * Zooms the page's text, so lines wrap again to fit, unlike a pinch that
+     * only magnifies. [step] is 1 for bigger, -1 for smaller, 0 for the size in
+     * Settings (which also undoes a pinch) and null just to ask. Returns the size.
+     */
+    fun zoomText(step: Int?): Int {
+        when {
+            step == null -> return zoomPercent
+            step > 0 -> ownZoom = ZOOM_STEPS.firstOrNull { it > zoomPercent } ?: zoomPercent
+            step < 0 -> ownZoom = ZOOM_STEPS.lastOrNull { it < zoomPercent } ?: zoomPercent
+            else -> {
+                ownZoom = null
+                webView?.let { var n = 0; while (n++ < 30 && it.zoomOut()) {} }
+            }
+        }
+        webView?.settings?.textZoom = zoomPercent
+        return zoomPercent
     }
 
     fun load(url: String, cached: Boolean = false) {
@@ -1112,6 +1136,8 @@ class TabHolder(
         const val PROXY_REALM = "secur-ify"
         private val VIDEO_FILE = Regex("\\.(mp4|webm|m4v|mov|mkv)$")
         private val STREAM_PART = Regex("(seg|chunk|frag|fragment|part)[-_]?\\d+|init[-_.]|/range/|bytes=", RegexOption.IGNORE_CASE)
+        private val ZOOM_STEPS = listOf(50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)
+
         const val DOWNLOAD_BRIDGE = "__sfdl"
         const val SCROLL_BRIDGE = "__sfsc"
         const val VIDEO_BRIDGE = "__sfvd"

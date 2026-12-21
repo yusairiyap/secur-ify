@@ -15,27 +15,40 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.zr.securify.browser.BrowserTab
+import kotlinx.coroutines.launch
 
-/** Zoom out, back to normal, or zoom in on the page, from the menu. */
+/** Smaller or bigger text on this tab's pages, or back to the size in Settings, from the menu. */
 fun AppState.showZoom(tab: BrowserTab) = ui.launch { ui.sheet<Unit> { ZoomSheet(tab) } }
 
 @Composable
 private fun ZoomSheet(tab: BrowserTab) {
     val model = LocalApp.current.model
+    val scope = rememberCoroutineScope()
+    var percent by remember { mutableStateOf<Int?>(null) }
+    fun zoom(method: String) {
+        scope.launch { (model.native.call(method, mapOf("id" to tab.id)) as? Int)?.let { percent = it } }
+    }
+    LaunchedEffect(tab.id) { zoom("zoomLevel") }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).navigationBarsPadding(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Text("Zoom", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        FilledTonalIconButton({ model.native.tab("zoomOut", tab.id) }) { Icon(Icons.Rounded.ZoomOut, "Zoom out") }
+        Text(percent?.let { "Text size $it%" } ?: "Text size", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        FilledTonalIconButton({ zoom("zoomOut") }) { Icon(Icons.Rounded.ZoomOut, "Zoom out") }
         Spacer(Modifier.width(8.dp))
-        TextButton({ model.native.tab("zoomReset", tab.id) }) { Text("Reset") }
+        TextButton({ zoom("zoomReset") }) { Text("Reset") }
         Spacer(Modifier.width(8.dp))
-        FilledTonalIconButton({ model.native.tab("zoomIn", tab.id) }) { Icon(Icons.Rounded.ZoomIn, "Zoom in") }
+        FilledTonalIconButton({ zoom("zoomIn") }) { Icon(Icons.Rounded.ZoomIn, "Zoom in") }
     }
 }
