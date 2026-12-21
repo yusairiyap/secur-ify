@@ -158,7 +158,7 @@ fun BrowserScreen() {
                         label = "barAway",
                     )
                     // Slides down out of the way while the page in focus scrolls down.
-                    val scrolled = barsScrolledAway(model.focusedPane)
+                    val scrolled = app.barsScrolledAway(model.focusedPane)
                     val gone by androidx.compose.animation.core.animateFloatAsState(
                         if (scrolled) 1f else 0f,
                         androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
