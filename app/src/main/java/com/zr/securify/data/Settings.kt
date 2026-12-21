@@ -75,6 +75,9 @@ class Settings(private val sp: SavedPrefs) {
     var networkSecure by mutableStateOf<String>("tor")
     var dns by mutableStateOf<String>("cloudflare")
     var dnsCustom by mutableStateOf<String>("")
+    /** The same two for secure tabs, used while those connect directly. */
+    var dnsSecure by mutableStateOf<String>("cloudflare")
+    var dnsSecureCustom by mutableStateOf<String>("")
     var proxyHost by mutableStateOf<String>("")
     var proxyPort by mutableStateOf<Int>(0)
     var proxyUser by mutableStateOf<String>("")
@@ -186,8 +189,15 @@ class Settings(private val sp: SavedPrefs) {
     val searchTemplate: String
         get() = SearchEngines.all[searchEngine]?.second ?: SearchEngines.all.getValue("duckduckgo").second
 
-    val dohUrl: String
-        get() = if (dns == "custom") dnsCustom.trim() else DnsProviders.all[dns]?.second.orEmpty()
+    /** The encrypted DNS service picked for secure or normal tabs. */
+    fun dnsFor(secure: Boolean): String = if (secure) dnsSecure else dns
+
+    fun dnsCustomFor(secure: Boolean): String = if (secure) dnsSecureCustom else dnsCustom
+
+    /** That service's address, or empty for the phone's own DNS. */
+    fun dohUrl(secure: Boolean): String = dnsFor(secure).let { key ->
+        if (key == "custom") dnsCustomFor(secure).trim() else DnsProviders.all[key]?.second.orEmpty()
+    }
 
     val prefsMap: Map<String, Any?>
         get() = mapOf(
@@ -243,7 +253,8 @@ class Settings(private val sp: SavedPrefs) {
         get() = mapOf(
             "mode" to networkMode,
             "secureMode" to networkSecure,
-            "doh" to dohUrl,
+            "doh" to dohUrl(false),
+            "dohSecure" to dohUrl(true),
             "host" to proxyHost,
             "port" to proxyPort,
             "user" to proxyUser,
@@ -318,6 +329,9 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("networkSecure")?.let { networkSecure = it }
         sp.getString("dns")?.let { dns = it }
         sp.getString("dnsCustom")?.let { dnsCustom = it }
+        // Both kinds of tab shared one choice before, so secure tabs start with that one.
+        dnsSecure = sp.getString("dnsSecure") ?: dns
+        dnsSecureCustom = sp.getString("dnsSecureCustom") ?: dnsCustom
         sp.getString("proxyHost")?.let { proxyHost = it }
         sp.getInt("proxyPort")?.let { proxyPort = it }
         sp.getString("proxyUser")?.let { proxyUser = it }
@@ -445,6 +459,8 @@ class Settings(private val sp: SavedPrefs) {
             putString("networkSecure", networkSecure)
             putString("dns", dns)
             putString("dnsCustom", dnsCustom)
+            putString("dnsSecure", dnsSecure)
+            putString("dnsSecureCustom", dnsSecureCustom)
             putString("proxyHost", proxyHost)
             putInt("proxyPort", proxyPort)
             putString("proxyUser", proxyUser)

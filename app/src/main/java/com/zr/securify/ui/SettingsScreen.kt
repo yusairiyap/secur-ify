@@ -1,5 +1,8 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Info
@@ -468,6 +471,14 @@ private fun PageGroups(page: SettingsPage) {
                         Segments(
                             listOf("direct" to "Direct", "tor" to "Tor", "socks" to "SOCKS5", "http" to "HTTP"), current,
                         ) { v -> network { if (secureKind) networkSecure = v else networkMode = v } }
+                        // Tor and proxies look sites up themselves, so this only matters without them. When secure
+                        // tabs can't be told apart, the safer way is used for all, and normal tabs' choice counts.
+                        val direct = if (Features.multiProfile) current == "direct" else !secureKind && !s.usesTor && !s.usesProxy
+                        AnimatedVisibility(
+                            direct,
+                            enter = expandVertically(Motion.move()) + fadeIn(Motion.fade()),
+                            exit = shrinkVertically(Motion.move()) + fadeOut(Motion.fade()),
+                        ) { DnsLine(s.dnsFor(secureKind)) { ui.launch { app.pickDns(secureKind) { network(it) } } } }
                     },
                 )
             }
@@ -508,11 +519,6 @@ private fun PageGroups(page: SettingsPage) {
                 })
             }
             if (s.usesProxy) ProxyForm { network(it) }
-            if (s.networkMode == "direct" || s.networkSecure == "direct") {
-                SettingRow(Icons.Outlined.Dns, "Encrypted DNS", help = "Hides site look-ups from your network", value = DnsProviders.name(s.dns), art = if (Brands.has(s.dns)) ({ BrandBadge(s.dns) }) else null, onTap = {
-                    ui.launch { app.pickDns { network(it) } }
-                })
-            }
         }
         SettingsPage.SECURITY -> {
             SettingsGroup {
@@ -843,17 +849,39 @@ private fun PageGroups(page: SettingsPage) {
     }
 }
 
-private suspend fun AppState.pickDns(save: (Settings.() -> Unit) -> Unit) {
+/** Who looks up sites for one kind of tab, inside that kind's own tile. */
+@Composable
+private fun DnsLine(dns: String, onTap: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHighest)
+            .clickable(onClick = onTap).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (Brands.has(dns)) BrandBadge(dns, 32.dp) else SettingIcon(Icons.Outlined.Dns, size = 32.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Encrypted DNS", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+            if (LocalApp.current.settings.showHelp) {
+                Text("Hides site look-ups from your network", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        ValuePill(if (dns == "off") "Off" else DnsProviders.name(dns))
+    }
+}
+
+private suspend fun AppState.pickDns(secure: Boolean, save: (Settings.() -> Unit) -> Unit) {
     val choices = DnsProviders.all.keys.map { key ->
         Choice(key, DnsProviders.name(key), DnsProviders.note(key)) {
             if (Brands.has(key)) BrandBadge(key) else SettingIcon(if (key == "off") Icons.Rounded.PhoneAndroid else Icons.Rounded.Edit)
         }
     }
-    val key = ui.pick("Encrypted DNS", Icons.Outlined.Dns, choices, settings.dns) ?: return
+    val key = ui.pick(if (secure) "DNS for secure tabs" else "DNS for normal tabs", Icons.Outlined.Dns, choices, settings.dnsFor(secure)) ?: return
     if (key == "custom") {
-        val url = ui.prompt("DNS address", settings.dnsCustom, hint = "https://example.com/dns-query", icon = Icons.Outlined.Dns)?.trim() ?: return
-        save { dns = "custom"; dnsCustom = url }
-    } else save { dns = key }
+        val url = ui.prompt("DNS address", settings.dnsCustomFor(secure), hint = "https://example.com/dns-query", icon = Icons.Outlined.Dns)?.trim() ?: return
+        save { if (secure) { dnsSecure = "custom"; dnsSecureCustom = url } else { dns = "custom"; dnsCustom = url } }
+    } else save { if (secure) dnsSecure = key else dns = key }
 }
 
 /** The key of the fake location typed in by hand. */

@@ -95,7 +95,7 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
                 mode = s.networkFor(tab.secure),
                 torReady = model.torReady,
                 torProgress = model.torProgress,
-                dnsName = if (s.dohUrl.isEmpty()) null else (DnsProviders.all[s.dns]?.first?.substringBefore('(')?.trim() ?: "encrypted DNS"),
+                dnsName = if (s.dohUrl(tab.secure).isEmpty()) null else DnsProviders.name(s.dnsFor(tab.secure)),
                 secureTab = tab.secure,
                 hasPage = hasPage,
                 https = https,

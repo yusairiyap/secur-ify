@@ -24,7 +24,12 @@ object Router {
 
     /** False when this WebView can't give secure tabs their own profile, so they can't be told apart. */
     @Volatile var canTellTabs = true
+
+    /** Encrypted DNS for tabs that go out directly, or null for the phone's own. */
     @Volatile var resolver: DohResolver? = null
+
+    /** The same for secure tabs. It's the same object as [resolver] when both use one service. */
+    @Volatile var secureResolver: DohResolver? = null
     @Volatile var upstreamHost = ""
     @Volatile var upstreamPort = 0
     @Volatile var upstreamUser = ""
@@ -33,9 +38,9 @@ object Router {
     /** Tor only: give each secure tab its own circuits (the tab is named in proxy login). */
     @Volatile var perTab = true
 
-    /** Tor + [perTab]: the browser must name its tab before the proxy forwards anything. */
+    /** Tor + [perTab], or different routes or DNS for secure tabs: the browser must name its tab before the proxy forwards anything. */
     val wantsTabLogin: Boolean
-        get() = (secureMode != mode && canTellTabs) || ((mode == Mode.TOR || secureMode == Mode.TOR) && perTab)
+        get() = (canTellTabs && (secureMode != mode || (mode == Mode.DIRECT && secureResolver !== resolver))) || ((mode == Mode.TOR || secureMode == Mode.TOR) && perTab)
 
     /** Any tab uses Tor. */
     val usesTor: Boolean get() = mode == Mode.TOR || secureMode == Mode.TOR
@@ -51,6 +56,9 @@ object Router {
         if (!canTellTabs) return listOf(mode, secureMode).maxBy { rank(it) }
         return if (isSecure(tab)) secureMode else mode
     }
+
+    /** Who looks up names for [tab] when it goes out directly. */
+    fun resolverFor(tab: String?): DohResolver? = if (canTellTabs && isSecure(tab)) secureResolver else resolver
 
     private fun rank(m: Mode) = when (m) { Mode.TOR -> 3; Mode.SOCKS -> 2; Mode.HTTP -> 1; Mode.DIRECT -> 0 }
 
@@ -121,7 +129,7 @@ object Router {
      */
     private fun route(host: String, port: Int, tab: String?, site: String): Socket {
         return when (modeFor(tab)) {
-            Mode.DIRECT -> direct(host, port)
+            Mode.DIRECT -> direct(host, port, resolverFor(tab))
             Mode.TOR -> {
                 val torPort = TorManager.socksPort
                 // Kill switch: never fall back to a direct connection.
@@ -174,8 +182,7 @@ object Router {
         return labels.takeLast(take).joinToString(".")
     }
 
-    private fun direct(host: String, port: Int): Socket {
-        val r = resolver
+    private fun direct(host: String, port: Int, r: DohResolver?): Socket {
         val addresses = if (r != null) r.resolve(host) else java.net.InetAddress.getAllByName(host).toList()
         var last: IOException? = null
         for (address in addresses.take(4)) {
