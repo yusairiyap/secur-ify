@@ -28,6 +28,10 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Which lists are used, and your own lists and rules, come from [AdLists].
  * Header and HTML rewriting rules are skipped.
+ *
+ * The big lists hold hundreds of thousands of rules, too many to keep as objects. They stay
+ * in their files ([RuleText]), and only an index of where each one is ([RuleIndex]) is kept.
+ * A rule is read from its line again when a page needs it.
  */
 object AdFilter {
     @Volatile var enabled = true
@@ -39,6 +43,7 @@ object AdFilter {
     val blocked = AtomicLong(0)
 
     private class Rule(
+        val exception: Boolean,
         val pattern: String,
         val hostAnchor: Boolean,
         val startAnchor: Boolean,
@@ -53,17 +58,40 @@ object AdFilter {
         val types: Int,
         val notTypes: Int,
         val important: Boolean = false,
-        val regex: Regex? = null,
+        /** The pattern of a "/regex/" rule. Got ready the first time it's needed. */
+        val regexText: String? = null,
+        val matchCase: Boolean = false,
         /** A stand-in to serve instead of a plain block. */
         val redirect: String? = null,
         /** Request hosts the rule leaves alone (denyallow=), and the only ones it's for (to=). */
         val denyAllow: Array<String>? = null,
         val toHosts: Array<String>? = null,
         val notToHosts: Array<String>? = null,
-    )
+    ) {
+        /** The site of a plain "||site^" rule, the common kind. */
+        val host: String? = if (hostAnchor && isPlainHost(pattern)) pattern.trimEnd('^') else null
+        val regex: Regex? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+            regexText?.let { runCatching { Regex(it, if (matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)) }.getOrNull() }
+        }
+    }
 
     /** A script fix for a site: the site names it applies to, the fix and its arguments. */
-    private class Call(val domains: List<String>, val name: String, val args: List<String>, val raw: String)
+    private class Call(val domains: List<String>, val name: String, val args: List<String>, val raw: String) {
+        val keys get() = keysOf(domains)
+    }
+
+    /** Turns off a site's script fixes: one by its text, or all of them when that's empty. */
+    private class CallOff(val sites: List<String>, val raw: String)
+
+    private enum class HideKind { HIDE, UNHIDE, STYLE, PROCEDURAL }
+
+    /** A hiding rule. [text] is its selector, or whole CSS for a style. */
+    private class Hide(val kind: HideKind, val domains: List<String>, val text: String) {
+        val sites = domains.filter { !it.startsWith("~") }
+    }
+
+    /** "@@||site^$generichide": no general hiding there, or no hiding at all. */
+    private class HideOff(val site: String, val all: Boolean)
 
     // Kinds of request, as the lists name them.
     const val T_DOC = 1
@@ -87,32 +115,49 @@ object AdFilter {
         "object-subrequest" to T_OTHER, "ping" to T_PING, "beacon" to T_PING, "websocket" to T_SOCKET,
     )
 
-    private class Engine {
-        val hostRules = HashMap<String, MutableList<Rule>>()
-        val tokenRules = HashMap<String, MutableList<Rule>>()
+    private class Engine(val text: RuleText) {
+        val hostRules = RuleIndex()
+        val tokenRules = RuleIndex()
         val looseRules = ArrayList<Rule>()
-        val hostExceptions = HashMap<String, MutableList<Rule>>()
-        val tokenExceptions = HashMap<String, MutableList<Rule>>()
+        val hostExceptions = RuleIndex()
+        val tokenExceptions = RuleIndex()
         val looseExceptions = ArrayList<Rule>()
-        val siteHide = HashMap<String, MutableList<String>>()
-        val siteUnhide = HashMap<String, MutableSet<String>>()
-        val genericByKey = HashMap<String, MutableList<String>>()
+        val siteHide = RuleIndex()
+        val siteUnhide = RuleIndex()
+        val genericByKey = RuleIndex()
         val genericAlways = ArrayList<String>()
         val genericUnhide = HashSet<String>()
         /** `:style()` rules as CSS, by site name and for all sites. */
-        val siteStyle = HashMap<String, MutableList<String>>()
+        val siteStyle = RuleIndex()
+        val styleAlways = ArrayList<String>()
         /** Sites (and their subdomains) where general hiding, or all hiding, is off. */
         val noGeneric = HashSet<String>()
         val noCosmetic = HashSet<String>()
         /** Script fixes and procedural hiding, by the registrable site they're for. */
-        val siteCalls = HashMap<String, MutableList<Call>>()
+        val siteCalls = RuleIndex()
         val siteCallExceptions = HashMap<String, MutableSet<String>>()
-        val siteProcedural = HashMap<String, MutableList<Pair<List<String>, String>>>()
+        val siteProcedural = RuleIndex()
         val badfilters = HashSet<String>()
         var count = 0
+
+        /** Rules read lately, by where their line starts, since a page asks for many addresses alike. */
+        private val recent = java.util.concurrent.atomic.AtomicReferenceArray<Pair<Int, Rule>?>(1024)
+
+        fun rule(at: Int): Rule? {
+            val slot = (at * -0x61c88647) ushr 22
+            recent.get(slot)?.let { if (it.first == at) return it.second }
+            val r = parse(text.line(at)) as? Rule ?: return null
+            recent.set(slot, at to r)
+            return r
+        }
+
+        fun seal() {
+            for (i in listOf(hostRules, tokenRules, hostExceptions, tokenExceptions, siteHide, siteUnhide, genericByKey, siteStyle, siteCalls, siteProcedural)) i.seal()
+            badfilters.clear()
+        }
     }
 
-    @Volatile private var engine = Engine()
+    @Volatile private var engine = Engine(RuleText(emptyList(), "")).apply { seal() }
     @Volatile var loadedAt = 0L
         private set
     val ruleCount get() = engine.count
@@ -120,7 +165,15 @@ object AdFilter {
     private fun dir(context: Context) = File(context.filesDir, "filters").apply { mkdirs() }
     private fun fileOf(context: Context, id: String) = File(dir(context), "$id.txt")
 
-    /** Reads the saved lists you have on, and your own rules. Returns false when none are saved yet. */
+    /** What [engine] was read from, so asking again when nothing changed costs nothing. */
+    private var readFrom: Any? = null
+
+    /**
+     * Reads the saved lists you have on, and your own rules. Returns false when none are saved yet.
+     * One at a time: turning on several lists in a row used to read them all side by side,
+     * which could take more memory than an app may use.
+     */
+    @Synchronized
     fun load(context: Context): Boolean {
         val config = AdLists.read(context)
         cosmetic = config.cosmetic
@@ -129,16 +182,57 @@ object AdFilter {
         // Lists saved by older versions, until the new ones are downloaded.
         if (files.isEmpty()) files = (0..2).map { File(dir(context), "list$it.txt") }.filter { it.exists() }
         if (files.isEmpty() && config.customRules.isBlank()) return false
-        val e = Engine()
-        // Rules that switch off another rule ("badfilter") are read first, wherever they are.
-        for (f in files) runCatching { f.bufferedReader().useLines { lines -> lines.forEach { noteBadfilter(e, it) } } }
-        config.customRules.lineSequence().forEach { noteBadfilter(e, it) }
-        for (f in files) runCatching { f.bufferedReader().useLines { lines -> lines.forEach { runCatching { parseLine(e, it) } } } }
-        config.customRules.lineSequence().forEach { runCatching { parseLine(e, it) } }
-        engine = e
-        version++
+        val from = listOf(files.map { Triple(it.path, it.length(), it.lastModified()) }, config.customRules)
+        if (from != readFrom) {
+            read(files, config.customRules)
+            readFrom = from
+            val r = Runtime.getRuntime()
+            com.zr.securify.Diag.log("info", "ad blocker", "%,d rules ready, %d of %d MB memory in use".format(ruleCount, (r.totalMemory() - r.freeMemory()) shr 20, r.maxMemory() shr 20))
+        }
         loadedAt = files.maxOfOrNull { it.lastModified() } ?: System.currentTimeMillis()
         return true
+    }
+
+    /** Reads the rules in [files] and [custom], and uses them from now on. */
+    internal fun read(files: List<File>, custom: String) {
+        val e = Engine(RuleText(files, custom))
+        // Rules that switch off another rule ("badfilter") are read first, wherever they are.
+        e.text.forEach { line, _ -> noteBadfilter(e, line) }
+        e.text.forEach { line, at -> runCatching { file(e, line, at) } }
+        e.seal()
+        engine = e
+        version++
+    }
+
+    /** Files one line under the words it's looked up by. The few rules that apply everywhere are kept whole. */
+    private fun file(e: Engine, line: String, at: Int) {
+        if (e.badfilters.isNotEmpty() && line.trim() in e.badfilters) return
+        when (val x = parse(line)) {
+            is Rule -> {
+                val token = if (x.host != null || x.regexText != null) null else bestToken(x.pattern)
+                when {
+                    x.host != null -> (if (x.exception) e.hostExceptions else e.hostRules).add(x.host, at)
+                    token != null -> (if (x.exception) e.tokenExceptions else e.tokenRules).add(token, at)
+                    else -> (if (x.exception) e.looseExceptions else e.looseRules).add(x)
+                }
+                if (!x.exception) e.count++
+            }
+            is Hide -> {
+                when (x.kind) {
+                    HideKind.PROCEDURAL -> for (key in keysOf(x.domains)) e.siteProcedural.add(key, at)
+                    HideKind.STYLE -> if (x.sites.isEmpty()) e.styleAlways.add(x.text) else for (d in x.sites) e.siteStyle.add(d, at)
+                    HideKind.UNHIDE -> if (x.sites.isEmpty()) e.genericUnhide.add(x.text) else for (d in x.sites) e.siteUnhide.add(d, at)
+                    HideKind.HIDE -> if (x.sites.isEmpty()) {
+                        val key = keyOf(x.text)
+                        if (key != null) e.genericByKey.add(key, at) else e.genericAlways.add(x.text)
+                    } else for (d in x.sites) e.siteHide.add(d, at)
+                }
+                if (x.kind != HideKind.UNHIDE) e.count++
+            }
+            is Call -> for (key in x.keys) e.siteCalls.add(key, at)
+            is CallOff -> for (d in x.sites) e.siteCallExceptions.getOrPut(d) { HashSet() }.add(x.raw)
+            is HideOff -> (if (x.all) e.noCosmetic else e.noGeneric).add(x.site)
+        }
     }
 
     /** True when a list you have on is missing or more than four days old. */
@@ -155,7 +249,7 @@ object AdFilter {
      * Downloads the lists you have on (all of them, or only missing ones when
      * [onlyMissing]) and reads them again. Returns the number of rules in use.
      */
-    fun update(context: Context, onlyMissing: Boolean = false): Int {
+    fun update(context: Context, onlyMissing: Boolean = false): Int = synchronized(downloading) {
         var got = 0
         var tried = 0
         for ((id, address) in AdLists.read(context).lists()) {
@@ -182,8 +276,11 @@ object AdFilter {
         }
         if (tried > 0 && got == 0 && !load(context)) throw java.io.IOException("Couldn't download the filter lists")
         load(context)
-        return ruleCount
+        ruleCount
     }
+
+    /** Held while lists download, so two updates never write the same file. */
+    private val downloading = Any()
 
     // ---- Reading rules ------------------------------------------------------------
 
@@ -203,29 +300,29 @@ object AdFilter {
         e.badfilters.add(if (opts.isEmpty()) line.substring(0, dollar) else line.substring(0, dollar) + "$" + opts.joinToString(","))
     }
 
-    private fun parseLine(e: Engine, raw: String) {
+    /** Reads one line of a list: a [Rule], [Hide], [Call], [CallOff] or [HideOff], or null when there's nothing to use. */
+    private fun parse(raw: String): Any? {
         val line = raw.trim()
-        if (line.isEmpty() || line[0] == '!' || line[0] == '[' || line.startsWith("# ") || line == "#") return
-        if (line in e.badfilters) return
+        if (line.isEmpty() || line[0] == '!' || line[0] == '[' || line.startsWith("# ") || line == "#") return null
         val hideAt = line.indexOf("##")
         val unhideAt = line.indexOf("#@#")
-        when {
+        return when {
             unhideAt >= 0 -> {
                 val body = line.substring(unhideAt + 3)
-                if (body.startsWith("+js(")) parseScriptlet(e, line.substring(0, unhideAt), body, exception = true)
-                else parseHide(e, line.substring(0, unhideAt), body, unhide = true)
+                if (body.startsWith("+js(")) parseScriptlet(line.substring(0, unhideAt), body, exception = true)
+                else parseHide(line.substring(0, unhideAt), body, unhide = true)
             }
             hideAt >= 0 -> {
                 val body = line.substring(hideAt + 2)
-                if (body.startsWith("+js(")) parseScriptlet(e, line.substring(0, hideAt), body, exception = false)
-                else parseHide(e, line.substring(0, hideAt), body, unhide = false)
+                if (body.startsWith("+js(")) parseScriptlet(line.substring(0, hideAt), body, exception = false)
+                else parseHide(line.substring(0, hideAt), body, unhide = false)
             }
             // AdGuard's ways of writing the same things.
             line.contains("#%#//scriptlet(") -> {
                 val at = line.indexOf("#%#//scriptlet(")
-                parseScriptlet(e, line.substring(0, at), "+js(" + line.substring(at + "#%#//scriptlet(".length), exception = false)
+                parseScriptlet(line.substring(0, at), "+js(" + line.substring(at + "#%#//scriptlet(".length), exception = false)
             }
-            line.contains("#?#") -> { val at = line.indexOf("#?#"); parseHide(e, line.substring(0, at), line.substring(at + 3), unhide = false) }
+            line.contains("#?#") -> { val at = line.indexOf("#?#"); parseHide(line.substring(0, at), line.substring(at + 3), unhide = false) }
             line.contains("#$#") -> {
                 val at = line.indexOf("#$#")
                 val body = line.substring(at + 3).trim()
@@ -233,11 +330,11 @@ object AdFilter {
                 if (brace > 0 && body.endsWith("}")) {
                     val sel = body.substring(0, brace).trim()
                     val decl = body.substring(brace + 1, body.length - 1).trim()
-                    parseHide(e, line.substring(0, at), "$sel:style($decl)", unhide = false)
-                }
+                    parseHide(line.substring(0, at), "$sel:style($decl)", unhide = false)
+                } else null
             }
-            line.contains("#%#") || line.contains("#@?#") || line.contains("#@$#") || line.contains("#@%#") -> return
-            else -> parseNetwork(e, line)
+            line.contains("#%#") || line.contains("#@?#") || line.contains("#@$#") || line.contains("#@%#") -> null
+            else -> parseNetwork(line)
         }
     }
 
@@ -246,70 +343,52 @@ object AdFilter {
     /** The key a site name is filed under: its registrable site, or the name itself for "google.*". */
     private fun siteKey(d: String) = if (d.endsWith(".*")) d else site(d)
 
+    private fun keysOf(domains: List<String>): Set<String> = domains.filter { !it.startsWith("~") }.mapTo(LinkedHashSet()) { siteKey(it) }
+
     /** Reads `site##+js(name, args)`: a script fix for those sites. */
-    private fun parseScriptlet(e: Engine, domainsPart: String, body: String, exception: Boolean) {
-        if (!body.endsWith(")")) return
+    private fun parseScriptlet(domainsPart: String, body: String, exception: Boolean): Any? {
+        if (!body.endsWith(")")) return null
         val inner = body.substring(4, body.length - 1)
         val domains = domainsOf(domainsPart)
         val positive = domains.filter { !it.startsWith("~") }
-        if (exception) {
-            // "#@#+js()" turns off every fix on the site; with a name, just that one.
-            for (d in positive) e.siteCallExceptions.getOrPut(d) { HashSet() }.add(inner.trim())
-            return
-        }
-        if (positive.isEmpty()) return // general fixes for every site are left out
-        val parts = Scriptlets.splitArgs(inner) ?: return
-        if (parts.isEmpty()) return
-        val name = Scriptlets.canonical(parts[0]) ?: return
-        val call = Call(domains, name, parts.drop(1), inner.trim())
-        for (key in positive.map { siteKey(it) }.toSet()) e.siteCalls.getOrPut(key) { ArrayList(2) }.add(call)
+        // "#@#+js()" turns off every fix on the site; with a name, just that one.
+        if (exception) return CallOff(positive, inner.trim())
+        if (positive.isEmpty()) return null // general fixes for every site are left out
+        val parts = Scriptlets.splitArgs(inner) ?: return null
+        if (parts.isEmpty()) return null
+        val name = Scriptlets.canonical(parts[0]) ?: return null
+        return Call(domains, name, parts.drop(1), inner.trim())
     }
 
     private val unsupportedSelector = Regex(":(-abp-properties|matches-css|xpath|watch-attr|matches-attr|matches-media|others|if|if-not|nth-ancestor|matches-prop)", RegexOption.IGNORE_CASE)
     /** Steps the page has to run itself; the rest is plain CSS. */
     private val procedural = Regex(":(has-text|-abp-contains|contains|upward|min-text-length|matches-path|remove-attr|remove-class)\\(")
 
-    private fun parseHide(e: Engine, domainsPart: String, selector0: String, unhide: Boolean) {
+    private val styleEnd = Regex(":style\\((.*)\\)$")
+
+    private fun parseHide(domainsPart: String, selector0: String, unhide: Boolean): Hide? {
         var selector = selector0.trim().replace(":-abp-has(", ":has(")
-        if (selector.isEmpty() || selector.startsWith("+js") || selector.startsWith("^") || unsupportedSelector.containsMatchIn(selector)) return
+        if (selector.isEmpty() || selector.startsWith("+js") || selector.startsWith("^") || unsupportedSelector.containsMatchIn(selector)) return null
         val domains = domainsOf(domainsPart)
-        val positive = domains.filter { !it.startsWith("~") }
-        val isProcedural = procedural.containsMatchIn(selector)
-        val styled = Regex(":style\\((.*)\\)$").find(selector)
-        if (!unhide && (isProcedural || (styled != null && procedural.containsMatchIn(selector)))) {
+        val everywhere = domains.all { it.startsWith("~") }
+        if (!unhide && procedural.containsMatchIn(selector)) {
             // Only for named sites: running these on every page would slow pages down.
-            if (positive.isEmpty() || !cosmeticSafe(selector)) return
-            for (key in positive.map { siteKey(it) }.toSet()) e.siteProcedural.getOrPut(key) { ArrayList(2) }.add(domains to selector)
-            e.count++
-            return
+            return if (everywhere || !cosmeticSafe(selector)) null else Hide(HideKind.PROCEDURAL, domains, selector)
         }
+        val styled = if (selector.contains(":style(")) styleEnd.find(selector) else null
         if (styled != null) {
-            if (unhide) return
+            if (unhide) return null
             val sel = selector.substring(0, styled.range.first).trim()
             val decl = styled.groupValues[1].trim()
-            if (sel.isEmpty() || decl.contains("url(", ignoreCase = true) || decl.contains('{')) return
+            if (sel.isEmpty() || decl.contains("url(", ignoreCase = true) || decl.contains('{')) return null
             val css = "$sel{" + decl.split(';').filter { it.isNotBlank() }.joinToString(";") { if (it.contains("!important")) it else "$it !important" } + "}"
-            if (positive.isEmpty()) e.siteStyle.getOrPut("") { ArrayList() }.add(css)
-            else for (d in positive) e.siteStyle.getOrPut(d) { ArrayList(2) }.add(css)
-            e.count++
-            return
+            return Hide(HideKind.STYLE, domains, css)
         }
         // ":remove()" on a plain selector: hiding it does the same job.
         if (selector.endsWith(":remove()")) selector = selector.removeSuffix(":remove()")
-        if (selector.contains(":remove(") || selector.contains(":style(")) return
-        if (domains.isNotEmpty() && positive.isEmpty()) return // only "not on" sites: skipped
-        if (positive.isEmpty()) {
-            if (unhide) { e.genericUnhide.add(selector); return }
-            val key = keyOf(selector)
-            if (key != null) e.genericByKey.getOrPut(key) { ArrayList(2) }.add(selector) else e.genericAlways.add(selector)
-            e.count++
-            return
-        }
-        for (d in positive) {
-            if (unhide) e.siteUnhide.getOrPut(d) { HashSet() }.add(selector)
-            else e.siteHide.getOrPut(d) { ArrayList(2) }.add(selector)
-        }
-        if (!unhide) e.count++
+        if (selector.contains(":remove(") || selector.contains(":style(")) return null
+        if (domains.isNotEmpty() && everywhere) return null // only "not on" sites: skipped
+        return Hide(if (unhide) HideKind.UNHIDE else HideKind.HIDE, domains, selector)
     }
 
     /** A procedural rule the page can run safely: balanced brackets and no script in it. */
@@ -319,16 +398,18 @@ object AdFilter {
         return depth == 0 && !sel.contains("</") && sel.length < 600
     }
 
+    private val keyRx = Regex("([.#])([A-Za-z_][A-Za-z0-9_-]*)")
+
     /** The first class (".x") or id ("#x") a selector names, as "c:x" or "i:x". */
     private fun keyOf(selector: String): String? {
-        val m = Regex("([.#])([A-Za-z_][A-Za-z0-9_-]*)").find(selector) ?: return null
+        val m = keyRx.find(selector) ?: return null
         // A class or id inside :not() doesn't say the element has it.
         val before = selector.substring(0, m.range.first)
         if (before.contains(":not(") && !before.substringAfterLast(":not(").contains(')')) return null
         return (if (m.groupValues[1] == ".") "c:" else "i:") + m.groupValues[2]
     }
 
-    private fun parseNetwork(e: Engine, line0: String) {
+    private fun parseNetwork(line0: String): Any? {
         var line = line0
         val exception = line.startsWith("@@")
         if (exception) line = line.substring(2)
@@ -339,11 +420,9 @@ object AdFilter {
             line = line.substring(0, dollar)
         }
         // A regex rule: "/pattern/".
-        var regex: Regex? = null
+        var regex: String? = null
         if (line.length > 2 && line.startsWith("/") && line.endsWith("/")) {
-            regex = runCatching {
-                Regex(line.substring(1, line.length - 1), if (options.contains("match-case")) emptySet() else setOf(RegexOption.IGNORE_CASE))
-            }.getOrNull() ?: return
+            regex = line.substring(1, line.length - 1)
         }
         var third = 0
         var domains: Array<String>? = null
@@ -362,16 +441,16 @@ object AdFilter {
             for (o0 in options.split(',')) {
                 val o = o0.trim().lowercase()
                 val name = o.substringBefore('=').removePrefix("~")
-                if (name in skipOptions) return
+                if (name in skipOptions) return null
                 when {
-                    o == "badfilter" -> return
+                    o == "badfilter" -> return null
                     name == "generichide" || name == "ghide" || name == "elemhide" || name == "ehide" -> {
                         // "@@||site^$generichide": no general hiding there; "elemhide": no hiding at all.
                         if (exception && line.startsWith("||")) {
                             val h = line.substring(2).trimEnd('^', '|', '*', '/').lowercase()
-                            if (h.isNotEmpty() && !h.contains('/')) (if (name.startsWith("e")) e.noCosmetic else e.noGeneric).add(h)
+                            if (h.isNotEmpty() && !h.contains('/')) return HideOff(h, all = name.startsWith("e"))
                         }
-                        return
+                        return null
                     }
                     o == "important" -> important = true
                     o.startsWith("redirect=") -> redirect = o.substringAfter('=').substringBefore(':')
@@ -412,33 +491,24 @@ object AdFilter {
         } else p = ""
         if (regex == null && (p.isEmpty() || p == "*")) {
             // "*$script,domain=x" style rules need a site; a bare "*" alone blocks everything.
-            if (!exception && domains == null && toHosts == null) return
-            if (exception && !document && domains == null) return
+            if (!exception && domains == null && toHosts == null) return null
+            if (exception && !document && domains == null) return null
         }
         // A rule only for pop-ups or for whole pages never blocks what a page loads.
         if (!exception && (popupOnly || (types == T_DOC && !popup))) {
-            if (!popup) return
+            if (!popup) return null
         }
-        val rule = Rule(
-            p, hostAnchor, start, end, third, domains, notDomains, popup, popupOnly, document && exception && !typedOther, types, notTypes,
-            important, regex, redirect, denyAllow, toHosts, notToHosts,
+        return Rule(
+            exception, p, hostAnchor, start, end, third, domains, notDomains, popup, popupOnly, document && exception && !typedOther, types, notTypes,
+            important, regex, options.contains("match-case"), redirect, denyAllow, toHosts, notToHosts,
         )
-        if (regex != null) {
-            (if (exception) e.looseExceptions else e.looseRules).add(rule)
-            if (!exception) e.count++
-            return
-        }
-        // A plain "||host^" is the common case: kept by host.
-        val plainHost = hostAnchor && Regex("^[a-z0-9.-]+\\^?$").matches(p)
-        if (plainHost) {
-            val h = p.trimEnd('^')
-            (if (exception) e.hostExceptions else e.hostRules).getOrPut(h) { ArrayList(1) }.add(rule)
-        } else {
-            val token = bestToken(p)
-            if (token == null) (if (exception) e.looseExceptions else e.looseRules).add(rule)
-            else (if (exception) e.tokenExceptions else e.tokenRules).getOrPut(token) { ArrayList(1) }.add(rule)
-        }
-        if (!exception) e.count++
+    }
+
+    /** Whether a pattern is just a site's name, with or without a "^" after it. */
+    private fun isPlainHost(p: String): Boolean {
+        val end = if (p.endsWith("^")) p.length - 1 else p.length
+        for (i in 0 until end) { val c = p[i]; if (c !in 'a'..'z' && c !in '0'..'9' && c != '.' && c != '-') return false }
+        return end > 0
     }
 
     private val tokenRx = Regex("[a-z0-9%]{2,}")
@@ -490,7 +560,7 @@ object AdFilter {
     }
 
     private fun matchPattern(r: Rule, url: String, hostStart: Int, hostEnd: Int): Boolean {
-        r.regex?.let { return it.containsMatchIn(url) }
+        if (r.regexText != null) return r.regex?.containsMatchIn(url) == true
         if (r.hostAnchor) {
             // At the start of the host or after any dot in it.
             var i = hostStart
@@ -566,13 +636,13 @@ object AdFilter {
 
     private fun find(
         url: String, reqHost: String, pageHost: String, popup: Boolean, kind: Int,
-        hosts: Map<String, List<Rule>>, tokens: Map<String, List<Rule>>, loose: List<Rule>,
+        e: Engine, hosts: RuleIndex, tokens: RuleIndex, loose: List<Rule>,
     ): Rule? {
         val hs = url.indexOf("://").let { if (it < 0) 0 else it + 3 }
         val he = hs + reqHost.length
         var h = reqHost
         while (true) {
-            hosts[h]?.forEach { r -> if (optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost)) return r }
+            hosts.forEach(h) { at -> val r = e.rule(at); if (r != null && r.host == h && optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost)) return r }
             val dot = h.indexOf('.')
             if (dot < 0) break
             h = h.substring(dot + 1)
@@ -581,7 +651,7 @@ object AdFilter {
         for (m in tokenRx.findAll(url)) {
             val t = m.value
             if (!seen.add(t)) continue
-            tokens[t]?.forEach { r -> if (optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost) && matchPattern(r, url, hs, he)) return r }
+            tokens.forEach(t) { at -> val r = e.rule(at); if (r != null && optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost) && matchPattern(r, url, hs, he)) return r }
         }
         for (r in loose) if (optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost) && matchPattern(r, url, hs, he)) return r
         return null
@@ -603,7 +673,7 @@ object AdFilter {
         if (host.isEmpty()) return false
         var h = host
         while (true) {
-            e.hostExceptions[h]?.forEach { r -> if (r.document) return true }
+            e.hostExceptions.forEach(h) { at -> val r = e.rule(at); if (r != null && r.host == h && r.document) return true }
             val dot = h.indexOf('.')
             if (dot < 0) break
             h = h.substring(dot + 1)
@@ -625,8 +695,8 @@ object AdFilter {
         val lower = url.lowercase()
         val reqHost = runCatching { URL(url).host.lowercase() }.getOrDefault("")
         if (reqHost.isEmpty()) return null
-        val hit = find(lower, reqHost, pageHost, false, kind, e.hostRules, e.tokenRules, e.looseRules) ?: return null
-        if (!hit.important && find(lower, reqHost, pageHost, false, kind, e.hostExceptions, e.tokenExceptions, e.looseExceptions) != null) return null
+        val hit = find(lower, reqHost, pageHost, false, kind, e, e.hostRules, e.tokenRules, e.looseRules) ?: return null
+        if (!hit.important && find(lower, reqHost, pageHost, false, kind, e, e.hostExceptions, e.tokenExceptions, e.looseExceptions) != null) return null
         blocked.incrementAndGet()
         return hit.redirect ?: ""
     }
@@ -639,8 +709,8 @@ object AdFilter {
         val reqHost = runCatching { URL(url).host.lowercase() }.getOrDefault("")
         if (reqHost.isEmpty()) return false
         if (Blocklist.isBlocked(reqHost)) return true
-        if (find(lower, reqHost, pageHost, true, T_DOC, e.hostRules, e.tokenRules, e.looseRules) == null) return false
-        return find(lower, reqHost, pageHost, true, T_DOC, e.hostExceptions, e.tokenExceptions, e.looseExceptions) == null
+        if (find(lower, reqHost, pageHost, true, T_DOC, e, e.hostRules, e.tokenRules, e.looseRules) == null) return false
+        return find(lower, reqHost, pageHost, true, T_DOC, e, e.hostExceptions, e.tokenExceptions, e.looseExceptions) == null
     }
 
     /** The hiding rules for a site's pages, plus the general ones that need no class or id. */
@@ -652,16 +722,21 @@ object AdFilter {
         val unhide = HashSet<String>()
         val styles = ArrayList<String>()
         for (h in namesOf(host)) {
-            e.siteHide[h]?.let { out.addAll(it) }
-            e.siteUnhide[h]?.let { unhide.addAll(it) }
-            e.siteStyle[h]?.let { styles.addAll(it) }
+            hides(e, e.siteHide, h, out)
+            hides(e, e.siteUnhide, h, unhide)
+            hides(e, e.siteStyle, h, styles)
         }
         val generic = !underAny(host, e.noGeneric)
         if (generic) {
             out.addAll(e.genericAlways)
-            e.siteStyle[""]?.let { styles.addAll(it) }
+            styles.addAll(e.styleAlways)
         }
         return css(out.filter { it !in unhide && it !in e.genericUnhide }.distinct()) + styles.distinct().joinToString("\n")
+    }
+
+    /** Adds what the rules filed under site [name] say to [out]. */
+    private fun hides(e: Engine, index: RuleIndex, name: String, out: MutableCollection<String>) {
+        index.forEach(name) { at -> (parse(e.text.line(at)) as? Hide)?.let { if (name in it.sites) out.add(it.text) } }
     }
 
     /** A host's own name, the names above it, and "name.*" forms, for looking up site rules. */
@@ -698,16 +773,21 @@ object AdFilter {
         if (!enabled || !scripts) return null
         val e = engine
         val keys = namesOf(site).filter { it == site || it.endsWith(".*") }
-        val calls = keys.flatMap { e.siteCalls[it].orEmpty() }.distinct()
-        val proc = if (cosmetic) keys.flatMap { e.siteProcedural[it].orEmpty() }.distinct() else emptyList()
+        // By line, so one filed under two of the names isn't run twice.
+        val calls = LinkedHashMap<Int, Call>()
+        for (k in keys) e.siteCalls.forEach(k) { at -> (parse(e.text.line(at)) as? Call)?.let { if (k in it.keys) calls[at] = it } }
+        val proc = LinkedHashSet<Pair<List<String>, String>>()
+        if (cosmetic) for (k in keys) e.siteProcedural.forEach(k) { at ->
+            (parse(e.text.line(at)) as? Hide)?.let { if (k in keysOf(it.domains)) proc.add(it.domains to it.text) }
+        }
         if (calls.isEmpty() && proc.isEmpty()) return null
         // Fixes a site's exception rules turn off: all of them ("") or by their text.
         val off = HashSet<String>()
         for ((d, set) in e.siteCallExceptions) if (d == site || d.endsWith(".$site") || site.endsWith(".$d")) off.addAll(set)
-        if ("" in off) return if (proc.isEmpty()) null else Scriptlets.build(emptyList(), proc)
-        val kept = calls.filter { it.raw !in off }.map { Triple(it.domains, it.name, it.args) }
+        if ("" in off) return if (proc.isEmpty()) null else Scriptlets.build(emptyList(), proc.toList())
+        val kept = calls.values.filter { it.raw !in off }.map { Triple(it.domains, it.name, it.args) }
         if (kept.isEmpty() && proc.isEmpty()) return null
-        return Scriptlets.build(kept, proc)
+        return Scriptlets.build(kept, proc.toList())
     }
 
     /** General hiding rules for the classes and ids a page has, as CSS. */
@@ -718,13 +798,16 @@ object AdFilter {
         val unhide = HashSet<String>()
         var h = host.lowercase()
         while (true) {
-            e.siteUnhide[h]?.let { unhide.addAll(it) }
+            hides(e, e.siteUnhide, h, unhide)
             val dot = h.indexOf('.')
             if (dot < 0) break
             h = h.substring(dot + 1)
         }
         val out = ArrayList<String>()
-        for (k in keys) e.genericByKey[k]?.forEach { if (it !in unhide && it !in e.genericUnhide) out.add(it) }
+        for (k in keys) e.genericByKey.forEach(k) { at ->
+            val s = (parse(e.text.line(at)) as? Hide)?.text
+            if (s != null && s !in unhide && s !in e.genericUnhide && keyOf(s) == k) out.add(s)
+        }
         return css(out.distinct())
     }
 

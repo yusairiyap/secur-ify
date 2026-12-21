@@ -1136,7 +1136,7 @@ class TabHolder(
         const val PROXY_REALM = "secur-ify"
         private val VIDEO_FILE = Regex("\\.(mp4|webm|m4v|mov|mkv)$")
         private val STREAM_PART = Regex("(seg|chunk|frag|fragment|part)[-_]?\\d+|init[-_.]|/range/|bytes=", RegexOption.IGNORE_CASE)
-        private val ZOOM_STEPS = listOf(50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)
+        val ZOOM_STEPS = listOf(50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)
 
         const val DOWNLOAD_BRIDGE = "__sfdl"
         const val SCROLL_BRIDGE = "__sfsc"

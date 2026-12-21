@@ -95,7 +95,8 @@ object MenuItems {
                 "closePane" -> if (model.multiPane) e { model.closePane(paneId) } else off()
                 "find" -> if (hasPage) e { model.openFind(tab) } else off()
                 "desktop" -> e(active = tab.desktop) { model.setDesktop(tab, !tab.desktop) }
-                "zoom" -> if (hasPage) e { app.showZoom(tab) } else off()
+                // Drawn as its own line with buttons (ZoomRow), so there is nothing to tap here.
+                "zoom" -> MenuEntry(d, d.icon, settings.menuLabelsOf(floating)[d.id] ?: d.label, false, enabled = hasPage) {}
                 "addHome" -> if (hasPage) e {
                     app.library.addShortcut(tab.title.ifEmpty { tab.url }, tab.url)
                     app.ui.toast("Added to your home screen")

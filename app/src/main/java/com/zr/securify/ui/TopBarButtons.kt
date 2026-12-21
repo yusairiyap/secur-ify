@@ -175,6 +175,19 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
         "downloads" -> DownloadsBarButton(fg) { app.openDownloads() }
+        "zoom" -> {
+            // The menu's zoom line on its own, right under the button.
+            val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
+            val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+            IconButton(
+                onClick = {
+                    val c = at[0]?.takeIf { it.isAttached }
+                    val under = c?.localToRoot(Offset(0f, c.size.height.toFloat())) ?: Offset.Unspecified
+                    app.ui.launch { app.ui.popup<Unit>(under) { FloatingCard(width = 280.dp) { ZoomRow(entry, tab) } } }
+                },
+                modifier = Modifier.onGloballyPositioned { at[0] = it },
+            ) { Icon(entry.icon, entry.label, tint = fg) }
+        }
         else -> {
             val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
             val count = if (id == "pageMedia") tab.mediaCount else 0

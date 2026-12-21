@@ -131,7 +131,14 @@ fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false, floati
             label = "menu",
         ) { edit ->
             if (edit) MenuEditGrid(floating = floating, onDone = { if (floating) close() else editing = false })
-            else MenuPages(entries) { editing = true }
+            else Column(Modifier.fillMaxWidth()) {
+                // Zoom needs the full width for its buttons, so it sits above the tiles.
+                entries.firstOrNull { it.def.id == "zoom" }?.let { e ->
+                    ZoomRow(e, tab, Modifier.background(cs.surfaceContainerHigh, RoundedCornerShape(28.dp)).padding(vertical = 2.dp))
+                    Spacer(Modifier.height(8.dp))
+                }
+                MenuPages(entries.filter { it.def.id != "zoom" }) { editing = true }
+            }
         }
     }
 }
@@ -383,7 +390,8 @@ fun OverlayScope.FloatingPageMenu(paneId: String) {
             )
         }
         for (e in entries) {
-            FloatingRow(e.icon, e.label, active = e.active, enabled = e.enabled) { e.onTap() }
+            if (e.def.id == "zoom") ZoomRow(e, tab)
+            else FloatingRow(e.icon, e.label, active = e.active, enabled = e.enabled) { e.onTap() }
         }
         FloatingDivider()
         FloatingRow(Icons.Outlined.Edit, "Edit menu") {
