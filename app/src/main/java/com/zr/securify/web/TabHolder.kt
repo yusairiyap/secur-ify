@@ -233,6 +233,11 @@ class TabHolder(
                     onAdMessage(message.data, reply)
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, VideoScript.ADS, setOf("*"))
+                // Audio and video playing: the media notification and playing on in the background.
+                WebViewCompat.addWebMessageListener(wv, MediaCenter.BRIDGE, setOf("*")) { _, message, _, _, reply ->
+                    MediaCenter.onMessage(this@TabHolder, message.data, reply)
+                }
+                WebViewCompat.addDocumentStartJavaScript(wv, MediaCenter.SCRIPT, setOf("*"))
             }
         }
 
@@ -479,7 +484,11 @@ class TabHolder(
         return true
     }
 
+    /** The site's icon, for the media notification. */
+    var icon: Bitmap? = null
+
     fun close() {
+        MediaCenter.tabGone(id)
         val old = profileName
         destroyWebView()
         if (secure) wipeProfile(old)
@@ -732,6 +741,8 @@ class TabHolder(
             synchronized(media) { media.clear() }
             videoReplies.clear()
             videoMain = null
+            icon = null
+            MediaCenter.tabGone(id)
             setPage(url)
             host.emit(id, "pageStarted", mapOf("url" to url))
         }
@@ -824,6 +835,7 @@ class TabHolder(
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
             if (icon == null) return
+            this@TabHolder.icon = icon
             val scaled = Bitmap.createScaledBitmap(icon, 48, 48, true)
             val out = ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.PNG, 100, out)

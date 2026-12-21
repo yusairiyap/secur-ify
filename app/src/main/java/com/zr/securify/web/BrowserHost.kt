@@ -64,6 +64,7 @@ class BrowserHost(val activity: Activity) {
     private val torListener: () -> Unit = { main.post { emitGlobal("tor", torState()) } }
 
     init {
+        MediaCenter.init(activity)
         TorManager.listeners.add(torListener)
         Router.onProblem = { text -> main.post { emitGlobal("toast", mapOf("text" to text)) } }
     }
@@ -742,8 +743,9 @@ class BrowserHost(val activity: Activity) {
      * tabs don't use the battery in the background. Downloads and Tor carry on.
      */
     fun pauseAll() {
-        tabs.values.forEach { it.webView?.onPause() }
-        tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
+        // Media that's playing carries on (its tab keeps running), with its notification.
+        tabs.values.filter { !MediaCenter.keepsRunning(it.id) }.forEach { it.webView?.onPause() }
+        if (MediaCenter.tab == null || !MediaCenter.playing) tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
     }
 
     /** Back on screen: the pages showing in a pane run again. */
@@ -753,6 +755,7 @@ class BrowserHost(val activity: Activity) {
     }
 
     fun dispose() {
+        MediaCenter.stop()
         TorManager.listeners.remove(torListener)
         Router.onProblem = null
         listener = null
