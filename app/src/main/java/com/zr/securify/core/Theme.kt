@@ -80,8 +80,12 @@ data class AppColors(
     fun tone(step: Int): Color {
         val hsl = FloatArray(3)
         androidx.core.graphics.ColorUtils.colorToHSL(primary.toArgb(), hsl)
-        if (hsl[1] < 0.2f) return lerp(primary, secondary, (step % 4) / 4f)
-        hsl[0] = (hsl[0] + step * 38f) % 360f
+        if (hsl[1] < 0.2f) return lerp(primary, secondary, step.mod(4) / 4f)
+        hsl[0] = (hsl[0] + step * 38f + 720f) % 360f
+        // Calm rather than neon, and always dark enough for a white picture on top.
+        hsl[1] = hsl[1].coerceAtMost(0.62f)
+        hsl[2] = hsl[2].coerceIn(0.4f, 0.58f)
+        while (hsl[2] > 0.2f && androidx.core.graphics.ColorUtils.calculateContrast(-1, androidx.core.graphics.ColorUtils.HSLToColor(hsl)) < 3.4) hsl[2] -= 0.02f
         return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
     }
 
@@ -159,11 +163,11 @@ fun schemeFor(accent: Accent, dark: Boolean): ColorScheme {
         lightColorScheme(
             primary = p,
             onPrimary = Color.White,
-            primaryContainer = lerp(p, Color.White, 0.82f),
+            primaryContainer = lerp(p, Color.White, 0.78f),
             onPrimaryContainer = lerp(p, Color.Black, 0.6f),
             secondary = lerp(s, Color.Black, 0.15f),
             onSecondary = Color.White,
-            secondaryContainer = lerp(p, Color.White, 0.88f),
+            secondaryContainer = lerp(p, Color.White, 0.76f),
             onSecondaryContainer = lerp(p, Color.Black, 0.6f),
             tertiary = lerp(s, Color.Black, 0.25f),
             tertiaryContainer = lerp(s, Color.White, 0.8f),
@@ -317,11 +321,11 @@ fun BaseTheme.paint(area: ThemeArea, solid: Boolean): Pair<AppColors, ColorSchem
     val next = seen(own.secondary)
     val s = own.copy(
         primary = main,
-        onPrimary = Color(Ink.on(main.toArgb())),
+        onPrimary = Color(Ink.onAccent(main.toArgb())),
         primaryContainer = mainBox,
         onPrimaryContainer = Color(Ink.lift(main.toArgb(), mainBox.toArgb(), ink.toArgb(), 4.5)),
         secondary = next,
-        onSecondary = Color(Ink.on(next.toArgb())),
+        onSecondary = Color(Ink.onAccent(next.toArgb())),
         secondaryContainer = lerp(back, main, 0.18f),
         onSecondaryContainer = ink,
         background = back,

@@ -15,6 +15,17 @@ class ThemeTest {
     private val black = 0xFF000000.toInt()
     private val white = 0xFFFFFFFF.toInt()
 
+    @Test fun accentLabelsStayReadable() {
+        for (hue in 0 until 360 step 15) for (light in listOf(0.2, 0.4, 0.6, 0.8)) {
+            fun part(n: Int): Int {
+                val h = (n + hue / 30.0) % 12
+                return ((light - 0.8 * minOf(light, 1 - light) * maxOf(-1.0, minOf(h - 3, 9 - h, 1.0))) * 255).toInt()
+            }
+            val back = (0xFF shl 24) or (part(0) shl 16) or (part(8) shl 8) or part(4)
+            assertTrue("hue $hue light $light", Ink.contrast(Ink.onAccent(back), back) >= 3.0)
+        }
+    }
+
     @Test fun contrastMatchesTheUsualScale() {
         assertEquals(21.0, Ink.contrast(black, white), 0.01)
         assertEquals(1.0, Ink.contrast(white, white), 0.001)

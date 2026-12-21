@@ -607,7 +607,7 @@ private fun ModelSettings() = ModelPage("Settings") {
     for (pair in tiles.chunked(2).withIndex()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((j, t) in pair.value.withIndex()) Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(c.pill).padding(10.dp)) {
             val tone = c.tone(pair.index * 2 + j)
-            Box(Modifier.size(26.dp).background(tone, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) { Mark(t.first, 14.dp, Color(Ink.on(tone.toArgb()))) }
+            Box(Modifier.size(26.dp).background(tone, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) { Mark(t.first, 14.dp, Color(Ink.onAccent(tone.toArgb()))) }
             Text(t.second, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

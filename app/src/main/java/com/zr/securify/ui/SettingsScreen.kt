@@ -172,8 +172,8 @@ private class Look(val title: String, val icon: ImageVector, val color: Color)
 private fun lookOf(p: SettingsPage): Look {
     val c = App.colors
     return when (p) {
-        SettingsPage.NETWORK -> Look("Network", Icons.Rounded.Public, c.primary)
-        SettingsPage.SECURITY -> Look("Security", Icons.Rounded.Shield, c.secondary)
+        SettingsPage.NETWORK -> Look("Network", Icons.Rounded.Public, c.tone(0))
+        SettingsPage.SECURITY -> Look("Security", Icons.Rounded.Shield, c.tone(-2))
         SettingsPage.PAGES -> Look("Browsing", Icons.Rounded.Web, c.tone(1))
         SettingsPage.LOOK -> Look("Appearance", Icons.Rounded.Palette, c.tone(2))
         SettingsPage.LAYOUT -> Look("Layout", Icons.Rounded.SpaceDashboard, c.tone(3))
@@ -369,7 +369,7 @@ private fun CategoryIcon(look: Look, size: androidx.compose.ui.unit.Dp) {
         Modifier.size(size).clip(RoundedCornerShape(size * 0.36f)).background(look.color),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(look.icon, null, Modifier.size(size * 0.52f), tint = Color(Ink.on(look.color.toArgb())))
+        Icon(look.icon, null, Modifier.size(size * 0.52f), tint = Color(Ink.onAccent(look.color.toArgb())))
     }
 }
 

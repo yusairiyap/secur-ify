@@ -166,6 +166,12 @@ object Ink {
     /** Light or dark text, whichever reads better on [back]. */
     fun on(back: Int): Int = if (contrast(LIGHT, back) >= contrast(DARK, back)) LIGHT else DARK
 
+    /**
+     * Icons and short labels on a strong colour, like a filled button: white wherever it's clear
+     * enough, so buttons side by side don't mix black and white.
+     */
+    fun onAccent(back: Int): Int = if (contrast(LIGHT, back) >= 3.0) LIGHT else on(back)
+
     /** [color], moved toward [ink] only as far as it takes to stand out on [back]. */
     fun lift(color: Int, back: Int, ink: Int, need: Double = 3.0): Int {
         var c = color
