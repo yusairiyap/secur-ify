@@ -96,7 +96,8 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
     }
 
     val input = text.text.trim()
-    val suggestions = remember(input, secure) { app.library.suggest(input, bookmarksOnly = secure) }
+    // With nothing typed, the row of site icons already shows bookmarks, so the list stays empty.
+    val suggestions = remember(input, secure) { if (input.isEmpty()) emptyList() else app.library.suggest(input, bookmarksOnly = secure) }
     val isSearch = input.isNotEmpty() && UrlUtil.fromInput(input, "\u0000%s").startsWith("\u0000")
     val engineName = UrlUtil.engineName(app.settings.searchEngine)
     // What people often search for, from the search engine, as you type. Never in secure tabs.
