@@ -17,6 +17,8 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var secure by mutableStateOf(secure)
     var desktop by mutableStateOf(false)
     var created by mutableStateOf(false)
+    /** Reopened from the last time the app ran: its first load comes from the saved copy, so it shows at once. */
+    var reopened = false
     var showHome by mutableStateOf(true)
     /** Where this tab is in its page history (0 is the first page). */
     var historyIndex by mutableIntStateOf(-1)

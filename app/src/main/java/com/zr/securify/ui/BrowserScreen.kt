@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -139,13 +140,23 @@ fun BrowserScreen() {
             .fillMaxSize()
             .windowInsetsPadding(if (model.immersive) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
-        KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { keyboardComing, keyboardIn ->
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
                     PaneGhostLayer()
                 }
-                if (bottomBarShown() && !model.immersive) BottomToolbar()
+                // The bottom bar steps aside for the keyboard like Chrome's: it fades and slides
+                // down as the keyboard comes up, and leaves the layout once the keyboard is in, so
+                // the page resizes only once. It comes back as soon as the keyboard starts closing.
+                if (bottomBarShown() && !model.immersive && !keyboardIn) {
+                    val away by androidx.compose.animation.core.animateFloatAsState(
+                        if (keyboardComing) 1f else 0f,
+                        androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "barAway",
+                    )
+                    Box(Modifier.graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { BottomToolbar() }
+                }
                 if (!model.immersive) NavigationBarSpace()
             }
         }
@@ -170,7 +181,7 @@ private fun NavigationBarSpace() {
  */
 @OptIn(FlowPreview::class)
 @Composable
-private fun KeyboardInset(modifier: Modifier, content: @Composable () -> Unit) {
+private fun KeyboardInset(modifier: Modifier, content: @Composable (coming: Boolean, isIn: Boolean) -> Unit) {
     val app = LocalApp.current
     val ime = WindowInsets.ime
     val density = LocalDensity.current
@@ -189,8 +200,9 @@ private fun KeyboardInset(modifier: Modifier, content: @Composable () -> Unit) {
     }
     // The bottom inset under the keyboard is the navigation bar, already left out.
     val nav = with(density) { WindowInsets.navigationBars.getBottom(this) }
+    val coming by remember { androidx.compose.runtime.derivedStateOf { app.ui.overlays.isEmpty() && target.getBottom(density) > 0 } }
     Box(modifier.padding(bottom = with(density) { (applied - if (applied > 0) nav else 0).coerceAtLeast(0).toDp() })) {
-        content()
+        content(coming, applied > 0)
     }
 }
 

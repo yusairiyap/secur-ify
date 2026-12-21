@@ -162,7 +162,7 @@ class BrowserHost(val activity: Activity) {
                     secure = call.argument<Boolean>("secure") ?: false,
                     desktop = call.argument<Boolean>("desktop") ?: false,
                 ).also { tabs[id] = it }
-                call.argument<String>("url")?.let { if (it.isNotEmpty()) t.load(it) }
+                call.argument<String>("url")?.let { if (it.isNotEmpty()) t.load(it, cached = call.argument<Boolean>("cached") == true) }
                 result.success(null)
             }
             "closeTab" -> {

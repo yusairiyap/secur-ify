@@ -285,5 +285,11 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         sheetState = state,
         containerColor = App.colors.sheet,
         contentColor = MaterialTheme.colorScheme.onSurface,
-    ) { o.content(scope) }
+        // Back is handled inside the sheet, so something open in it (like a zip file in
+        // Downloads) can go back to the sheet first; back on the sheet itself closes it.
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+    ) {
+        androidx.activity.compose.BackHandler(enabled = !o.closing) { scope.close(null) }
+        o.content(scope)
+    }
 }

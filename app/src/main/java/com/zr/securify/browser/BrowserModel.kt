@@ -183,6 +183,7 @@ class BrowserModel(
             tab.title = UrlUtil.host(url)
             tab.showHome = false
             tab.secure = false
+            tab.reopened = true
             if (i > 0) tabs.add(tab)
         }
     }
@@ -195,7 +196,7 @@ class BrowserModel(
         tab.created = true
         native.send(
             "createTab",
-            mapOf("id" to tab.id, "secure" to tab.secure, "desktop" to tab.desktop, "url" to tab.url),
+            mapOf("id" to tab.id, "secure" to tab.secure, "desktop" to tab.desktop, "url" to tab.url, "cached" to (tab.reopened && !tab.secure)),
         )
     }
 
@@ -217,7 +218,8 @@ class BrowserModel(
     }
 
     fun newTab(secure: Boolean? = null, url: String? = null, pane: String? = null, show: Boolean = true, opener: String? = null): BrowserTab {
-        val target = pane ?: focusedPane
+        prunePanes()
+        val target = (pane ?: focusedPane).takeIf { it in panes } ?: panes.first()
         // A new tab keeps the mode of the tab you're on: secure stays secure, normal stays normal.
         val current = tabById(paneTabs[target])
         val tab = BrowserTab(newTabId(), secure ?: current?.secure ?: settings.newTabsSecure)
@@ -245,8 +247,10 @@ class BrowserModel(
      * Shows [tabId] in [paneId] and moves it into that pane's tab strip. If
      * another pane was showing it, that pane shows its next tab instead.
      */
-    fun showTab(tabId: String, paneId: String) {
+    fun showTab(tabId: String, wantedPane: String) {
         val tab = tabById(tabId) ?: return
+        prunePanes()
+        val paneId = wantedPane.takeIf { it in panes } ?: focusedPane.takeIf { it in panes } ?: panes.first()
         val other = paneOfTab(tabId)
         val previous = paneTabs[paneId]
         if (other != null && other != paneId) {
@@ -277,6 +281,7 @@ class BrowserModel(
 
     fun closeTab(tabId: String) {
         val tab = tabById(tabId) ?: return
+        prunePanes()
         if (paneOfTab(tabId) != null && tab.created && !tab.showHome) beforeClose?.invoke(tabId)
         val onlyTab = tabs.size == 1 && !multiPane
         // Closing the last tab of a split pane closes the pane too.
@@ -456,6 +461,20 @@ class BrowserModel(
     }
 
     /** A tab that no pane shows, closest to [near]; only from [pane]'s strip when given. */
+    /**
+     * Forgets any pane that's no longer on screen. A leftover one kept its tab counted as
+     * "shown", so closing a tab made a fresh one in its place and the tab count never went down.
+     */
+    private fun prunePanes() {
+        val live = root.panes.toSet()
+        for (p in paneTabs.keys.toList()) if (p !in live) paneTabs.remove(p)
+        for (p in live) if (paneTabs[p] == null || tabById(paneTabs[p]) == null) {
+            paneTabs[p] = (unshownTab(0, p) ?: addHiddenTab(settings.newTabsSecure, p)).id
+        }
+        if (focusedPane !in live) focusedPane = root.panes.first()
+        for ((k, v) in owner.toMap()) if (v !in live) owner[k] = focusedPane
+    }
+
     private fun unshownTab(near: Int = 0, pane: String? = null): BrowserTab? {
         val shown = paneTabs.values.toSet()
         return tabs.filter { it.id !in shown && (pane == null || ownerOf(it) == pane) }
@@ -822,6 +841,7 @@ class BrowserModel(
             tab.title = t.optString("t").ifEmpty { UrlUtil.host(url) }
             tab.showHome = false
             tab.secure = false
+            tab.reopened = true
             if (tab !== first) tabs.add(tab)
             made.add(tab)
             owner[tab.id] = t.optString("p").takeIf { it in ids } ?: ids.first()

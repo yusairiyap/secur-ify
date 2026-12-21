@@ -134,9 +134,10 @@ class TabHolder(
     private fun noteMedia(url: String) {
         val path = url.substringBefore('?').substringBefore('#').lowercase()
         val stream = path.endsWith(".m3u8") || path.endsWith(".mpd") || url.contains("format=m3u8", true)
-        val file = Regex("\\.(mp4|webm|m4v|mov|mkv)$").containsMatchIn(path) &&
+        // Runs for every request a page makes, so the patterns are made once (below) and the cheap checks go first.
+        val file = VIDEO_FILE.containsMatchIn(path) &&
             // Parts of a stream look like files; skip the ones named like parts.
-            !Regex("(seg|chunk|frag|fragment|part)[-_]?\\d+|init[-_.]|/range/|bytes=", RegexOption.IGNORE_CASE).containsMatchIn(url)
+            !STREAM_PART.containsMatchIn(url)
         if (!stream && !file) return
         synchronized(media) {
             media.remove(url)
@@ -193,6 +194,11 @@ class TabHolder(
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages)
+        }
+        // Going back shows the earlier page at once from memory, the way Chrome does,
+        // instead of loading it again. Normal tabs only: secure tabs keep nothing.
+        if (!secure && WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)) {
+            runCatching { WebSettingsCompat.setBackForwardCacheEnabled(wv.settings, true) }
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !(shielded || Prefs.blockThirdPartyCookies))
 
@@ -335,9 +341,12 @@ class TabHolder(
         refresh.setColorSchemeColors(Prefs.accentColor)
     }
 
-    fun load(url: String) {
+    fun load(url: String, cached: Boolean = false) {
         val clean = if (Prefs.stripTrackingParams) Prefs.stripTracking(url) else url
         lastUrl = clean
+        // A tab reopened after the app restarts shows the saved copy of its page at once,
+        // without waiting for the network; the next load goes back to normal.
+        if (cached && !secure) webView?.settings?.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
         webView?.loadUrl(clean)
     }
 
@@ -366,6 +375,8 @@ class TabHolder(
     }
 
     fun detached() {
+        // Media playing here carries on when you switch tabs or go to the home page.
+        if (MediaCenter.keepsRunning(id)) return
         webView?.onPause()
     }
 
@@ -753,6 +764,7 @@ class TabHolder(
 
         override fun onPageFinished(view: WebView, url: String) {
             lastUrl = url
+            if (view.settings.cacheMode != WebSettings.LOAD_DEFAULT) view.settings.cacheMode = WebSettings.LOAD_DEFAULT
             refresh.isRefreshing = false
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
@@ -922,6 +934,8 @@ class TabHolder(
         const val SECURE_PREFIX = "sec_"
         const val SHARED_KEY = "shared"
         const val PROXY_REALM = "secur-ify"
+        private val VIDEO_FILE = Regex("\\.(mp4|webm|m4v|mov|mkv)$")
+        private val STREAM_PART = Regex("(seg|chunk|frag|fragment|part)[-_]?\\d+|init[-_.]|/range/|bytes=", RegexOption.IGNORE_CASE)
         const val DOWNLOAD_BRIDGE = "__sfdl"
         const val SCROLL_BRIDGE = "__sfsc"
         const val VIDEO_BRIDGE = "__sfvd"

@@ -143,7 +143,7 @@ object VideoScript {
             var o = info(v); o.kind = 'hold'; post(o);
           }, true);
 
-          var host = null, root = null, items = [], pending = 0;
+          var host = null, root = null, items = [], pending = 0, scanSoon = 0;
           var ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="#fff"><path d="M12 3a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42l2.3 2.3V4a1 1 0 0 1 1-1zM5 18a1 1 0 0 1 1 1h12a1 1 0 1 1 0 2H6a2 2 0 0 1-2-2 1 1 0 0 1 1-1z"/></svg>';
           function make(v) {
             var b = document.createElement('button');
@@ -187,7 +187,8 @@ object VideoScript {
             '.sf-flash{position:absolute;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}.sf-flash.sf-go{opacity:.7;transition:none}' +
             '.sf-back{position:absolute!important;top:8px;right:8px;width:34px!important;height:34px!important;background:rgba(28,28,34,.7);display:none!important}' +
             '.sf-site{background:transparent!important;pointer-events:none!important}.sf-site>*{display:none!important}.sf-site>.sf-back{display:flex!important;pointer-events:auto}' +
-            '.sf-small .sf-d,.sf-small .sf-snap,.sf-small .sf-more{display:none}.sf-small .sf-bar{left:6px;right:6px;bottom:6px}';
+            '.sf-mi{display:none}.sf-narrow .sf-mi{display:block}.sf-narrow .sf-snap,.sf-narrow .sf-mute,.sf-narrow .sf-dl{display:none}' +
+            '.sf-small .sf-d{display:none}.sf-small .sf-bar{left:6px;right:6px;bottom:6px}';
           function svg(p, s) { s = s || 24; return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="#fff"><path d="' + p + '"/></svg>'; }
           var P = {
             play: 'M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z',
@@ -247,7 +248,8 @@ object VideoScript {
             L.innerHTML = '<div class="sf-flash"></div><div class="sf-big">' + svg(P.play, 34) + '</div>' +
               '<div class="sf-hint"><span class="sf-hi"></span><b></b></div>' +
               '<div class="sf-prev"><canvas width="320" height="180"></canvas><span>0:00</span></div>' +
-              '<div class="sf-menu"><div class="sf-loop">Loop</div><div data-s="0.5">Speed 0.5×</div><div data-s="1">Speed 1×</div>' +
+              '<div class="sf-menu"><div class="sf-mi" data-a="mute">Mute</div><div class="sf-mi" data-a="snap">Snap picture</div>' +
+              '<div class="sf-mi" data-a="dl">Download video</div><div class="sf-loop">Loop</div><div data-s="0.5">Speed 0.5×</div><div data-s="1">Speed 1×</div>' +
               '<div data-s="1.25">Speed 1.25×</div><div data-s="1.5">Speed 1.5×</div><div data-s="2">Speed 2×</div>' +
               '<div class="sf-orig">Show site player</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 18) + '</button>' +
               '<div class="sf-bar"><button class="sf-play" aria-label="Play"></button><span class="sf-t">0:00</span>' +
@@ -264,6 +266,8 @@ object VideoScript {
               frames = L.querySelectorAll('.sf-frames canvas'), mute = q('.sf-mute'), snapB = q('.sf-snap'), dl = q('.sf-dl'),
               full = q('.sf-fs'), moreB = q('.sf-more'), menu = q('.sf-menu'), hint = q('.sf-hint'), prev = q('.sf-prev'),
               prevC = prev.querySelector('canvas'), prevT = prev.querySelector('span'), flash = q('.sf-flash');
+            var drawn = '';
+            q('.sf-big').innerHTML = svg(P.play, 34);
             var hideT = 0, hintT = 0, tapT = 0, lastTap = 0, lastZone = 9, scrub = -1, sx = 0, sy = 0, seekAt = 0;
             var pv = null, pvSrc = '', framesDone = false, wantPrev = -1, busy = false, frameQ = [];
             function show() {
@@ -287,13 +291,20 @@ object VideoScript {
             }
             function update() {
               var d = v.duration;
-              L.classList.toggle('sf-paused', v.paused);
-              play.innerHTML = svg(v.paused ? P.play : P.pause, 24);
-              q('.sf-big').innerHTML = svg(P.play, 34);
-              mute.innerHTML = svg((v.muted || v.volume === 0) ? P.mute : P.vol, 22);
-              full.innerHTML = svg(fsEl() ? P.unfs : P.fs, 22);
-              dl.style.display = on ? '' : 'none';
-              q('.sf-loop').textContent = v.loop ? 'Loop is on' : 'Loop';
+              // Runs on every time update, so the buttons are only redrawn when they change.
+              var muted = v.muted || v.volume === 0;
+              var key = (v.paused ? 1 : 0) + ',' + (muted ? 1 : 0) + ',' + (fsEl() ? 1 : 0) + ',' + (on ? 1 : 0) + ',' + (v.loop ? 1 : 0);
+              if (key !== drawn) {
+                drawn = key;
+                L.classList.toggle('sf-paused', v.paused);
+                play.innerHTML = svg(v.paused ? P.play : P.pause, 24);
+                mute.innerHTML = svg(muted ? P.mute : P.vol, 22);
+                full.innerHTML = svg(fsEl() ? P.unfs : P.fs, 22);
+                dl.style.display = on ? '' : 'none';
+                q('.sf-mi[data-a=dl]').style.display = on ? '' : 'none';
+                q('.sf-mi[data-a=mute]').textContent = muted ? 'Sound on' : 'Mute';
+                q('.sf-loop').textContent = v.loop ? 'Loop is on' : 'Loop';
+              }
               if (scrub < 0) cur.textContent = fmt(v.currentTime);
               dur.textContent = isFinite(d) ? fmt(d) : 'Live';
               var f = frac() * 100;
@@ -418,6 +429,9 @@ object VideoScript {
             menu.addEventListener('click', function (e) {
               var t = e.target;
               if (t.classList.contains('sf-orig')) { siteMode(true); menu.classList.remove('sf-go'); return; }
+              // On a narrow video these buttons live in this menu instead of the bar.
+              var a = t.getAttribute('data-a');
+              if (a) { menu.classList.remove('sf-go'); (a === 'mute' ? mute : a === 'snap' ? snapB : dl).click(); return; }
               if (t.classList.contains('sf-loop')) { v.loop = !v.loop; showHint(P.fwd, v.loop ? 'Loop on' : 'Loop off'); }
               else if (t.getAttribute('data-s')) { v.playbackRate = parseFloat(t.getAttribute('data-s')); showHint(P.fwd, t.getAttribute('data-s') + '×'); }
               menu.classList.remove('sf-go');
@@ -505,6 +519,9 @@ object VideoScript {
                 L.style.transform = 'translate(' + Math.round(r.left) + 'px,' + Math.round(r.top) + 'px)';
                 L.style.width = Math.round(r.width) + 'px';
                 L.style.height = Math.round(r.height) + 'px';
+                // Narrow videos keep play, times, the timeline, full screen and the menu on the
+                // bar; the other buttons move into the menu so the timeline stays usable.
+                L.classList.toggle('sf-narrow', r.width < 640);
                 L.classList.toggle('sf-small', r.width < 380);
                 if (!site) hideSite();
                 if (L.style.display !== 'block') {
@@ -542,7 +559,7 @@ object VideoScript {
               }
             }
           }
-          function schedule() { if (!pending) pending = requestAnimationFrame(place); }
+          function schedule() { if (!pending && items.length) pending = requestAnimationFrame(place); }
           function scan() {
             if (!host) return;
             var fs = document.fullscreenElement || document.webkitFullscreenElement;
@@ -578,7 +595,9 @@ object VideoScript {
             document.addEventListener('webkitfullscreenchange', function () { fullChanged(); scan(); });
             if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
             scan();
-            setInterval(scan, 1200);
+            // Looks again only when the page adds or removes something, a moment later.
+            new MutationObserver(function () { if (!scanSoon) scanSoon = setTimeout(function () { scanSoon = 0; scan(); }, 400); })
+              .observe(document.documentElement, { childList: true, subtree: true });
           }
           bridge.onmessage = function (ev) {
             try {
