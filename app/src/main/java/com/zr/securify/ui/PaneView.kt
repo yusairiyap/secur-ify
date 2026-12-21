@@ -708,6 +708,7 @@ private fun DropGuide(paneId: String, spot: TabDrag.Spot?) {
     val cs = MaterialTheme.colorScheme
     val own = drag.tab?.let { model.paneTabs[paneId] == it.id } == true
     BoxWithConstraints(Modifier.fillMaxSize().zIndex(4f).graphicsLayer { alpha = shown }) {
+        val wide = maxWidth > 420.dp
         if (model.canSplit) for (side in SplitSide.values()) {
             val on = spot?.side == side
             val grow by animateFloatAsState(if (on) 1.15f else 1f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "edge")
@@ -731,7 +732,7 @@ private fun DropGuide(paneId: String, spot: TabDrag.Spot?) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(side.icon, null, Modifier.size(18.dp), tint = if (on) cs.onPrimary else cs.primary)
-                    if (maxWidth > 420.dp || on) {
+                    if (wide || on) {
                         Spacer(Modifier.width(6.dp))
                         Text(side.label, style = MaterialTheme.typography.labelLarge, color = if (on) cs.onPrimary else cs.onSurface)
                     }

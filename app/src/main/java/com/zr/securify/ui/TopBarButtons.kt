@@ -1,6 +1,7 @@
 package com.zr.securify.ui
 
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.CleaningServices
