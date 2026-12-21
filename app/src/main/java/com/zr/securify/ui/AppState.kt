@@ -107,9 +107,9 @@ class TabDrag(private val app: AppState) {
             val t = tab ?: return null
             if (travel < 40f) return null
             if (stripTabs.values.any { it.second.contains(position) }) return null
-            val (p, r) = panes.entries.firstOrNull { it.value.contains(position) } ?: return null
             val m = app.model
-            if (p !in m.panes) return null
+            // Only panes on screen now: a pane from an earlier split can leave its old place behind.
+            val (p, r) = panes.entries.firstOrNull { it.key in m.panes && it.value.contains(position) } ?: return null
             if (m.canSplit) {
                 // The page part of the pane, under its bars, so holding the toolbar doesn't pick the top.
                 val top = (app.ui.bars[p]?.bottom ?: r.top).coerceIn(r.top, r.bottom)

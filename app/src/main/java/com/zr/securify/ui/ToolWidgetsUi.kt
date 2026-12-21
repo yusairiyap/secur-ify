@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -38,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -224,10 +226,25 @@ fun AppState.changeToolWidget(id: String, change: (ToolWidget) -> ToolWidget) =
 /** A widget's face: what it shows, in a rounded pill. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ToolWidgetFace(w: ToolWidget, floating: Boolean, modifier: Modifier = Modifier, onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null) {
+fun ToolWidgetFace(w: ToolWidget, floating: Boolean, modifier: Modifier = Modifier, bare: Boolean = false, onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val scale = when (w.text("size", "normal")) { "small" -> 0.85f; "large" -> 1.2f; else -> 1f }
     val shape = RoundedCornerShape((if (floating) 16 else 12).dp)
+    if (bare) {
+        // Part of a shared tab-shaped bar: no card of its own.
+        Box(
+            modifier.clip(shape).then(
+                if (onTap != null || onHold != null) Modifier.combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier,
+            ),
+        ) {
+            when (w.type) {
+                "speed" -> SpeedFace(w, false, scale)
+                "ip" -> IpFace(w, false, scale)
+                "media" -> MediaFace(w, false, scale)
+            }
+        }
+        return
+    }
     Surface(
         modifier.clip(shape).then(
             if (onTap != null || onHold != null) Modifier.combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier,
@@ -241,6 +258,7 @@ fun ToolWidgetFace(w: ToolWidget, floating: Boolean, modifier: Modifier = Modifi
             when (w.type) {
                 "speed" -> SpeedFace(w, floating, scale)
                 "ip" -> IpFace(w, floating, scale)
+                "media" -> MediaFace(w, floating, scale)
             }
         }
     }
@@ -259,7 +277,8 @@ private fun SpeedFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val graph = w.flag("graph", true)
     val downColor = cs.primary
     val upColor = App.colors.secondary
-    Box(Modifier.height((if (floating) 44 else 34).dp * scale).widthIn(min = (if (floating) 104 else 84).dp * scale)) {
+    // A fixed width, so the widget doesn't grow and shrink as the numbers change.
+    Box(Modifier.height((if (floating) 44 else 34).dp * scale).width((if (floating) 112 else 96).dp * scale)) {
         if (graph) {
             val downs = NetMeter.downs
             val ups = NetMeter.ups
@@ -295,7 +314,7 @@ private fun SpeedFace(w: ToolWidget, floating: Boolean, scale: Float) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (arrows) Icon(icon, null, Modifier.size((11 * scale).dp), tint = tint)
                     if (arrows) Spacer(Modifier.width(3.dp))
-                    Text(NetMeter.format(value, bits), fontSize = size, lineHeight = size, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
+                    Text(NetMeter.format(value, bits).padStart(9, '\u2007'), fontSize = size, lineHeight = size, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
                 }
             }
             if (show != "up") Line(Icons.Rounded.ArrowDownward, NetMeter.down, downColor)
@@ -361,6 +380,19 @@ private fun IpFace(w: ToolWidget, floating: Boolean, scale: Float) {
     }
 }
 
+@Composable
+private fun MediaFace(w: ToolWidget, floating: Boolean, scale: Float) {
+    val config = SlideConfig.parse(w.text("slides", ""))
+    val shape = w.text("shape", "wide")
+    val h = (if (floating) 110 else 34).dp * scale
+    val ratio = when (shape) { "square" -> 1f; "tall" -> 0.75f; else -> if (floating) 1.6f else 2.2f }
+    SlideShow(
+        config,
+        Modifier.height(h).width(h * ratio).clip(RoundedCornerShape((if (floating) 16 else 10).dp)),
+        maxWidth = if (floating) 600 else 240,
+    )
+}
+
 /** What a tap on a widget does: the IP widget looks again; others open their options. */
 private fun AppState.tapWidget(w: ToolWidget) {
     if (w.type == "ip") {
@@ -374,32 +406,50 @@ private fun AppState.tapWidget(w: ToolWidget) {
  * them, so they don't repeat. [max] is how many fit.
  */
 @Composable
-fun BarWidgets(paneId: String, max: Int) {
+fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false) {
     val app = LocalApp.current
     val list = app.toolWidgets.filter { it.place == "bar" }.take(max)
     if (list.isEmpty()) return
     val mine = !app.model.multiPane || app.model.focusedPane == paneId
     val haptics = LocalHapticFeedback.current
+    val cs = MaterialTheme.colorScheme
+    val tabLook = app.settings.barWidgetLook == "tab"
     AnimatedVisibility(mine, enter = fadeIn(tween(200)) + scaleIn(tween(200), 0.9f), exit = fadeOut(tween(150)) + scaleOut(tween(150), 0.9f)) {
-        Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (w in list) androidx.compose.runtime.key(w.id) {
-                ToolWidgetFace(
-                    w, floating = false,
-                    onTap = { app.tapWidget(w) },
-                    onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
-                )
+        if (tabLook) {
+            // One piece shaped like a tab, in the open tab's colour, with thin lines between widgets.
+            val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp) else RoundedCornerShape(12.dp)
+            Row(
+                Modifier.padding(horizontal = 4.dp).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(40.dp))
+                    .clip(shape).background(if (inStrip) App.colors.bar else cs.surfaceContainerHigh).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                list.forEachIndexed { i, w ->
+                    androidx.compose.runtime.key(w.id) {
+                        if (i > 0) Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(cs.outlineVariant.copy(alpha = 0.7f)))
+                        ToolWidgetFace(
+                            w, floating = false, bare = true,
+                            onTap = { app.tapWidget(w) },
+                            onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (w in list) androidx.compose.runtime.key(w.id) {
+                    ToolWidgetFace(
+                        w, floating = false,
+                        onTap = { app.tapWidget(w) },
+                        onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
+                    )
+                }
             }
         }
     }
 }
 
 /** How many toolbar widgets a toolbar this wide has room for, after its own buttons. */
-fun barWidgetRoom(width: androidx.compose.ui.unit.Dp): Int = when {
-    width >= 900.dp -> 3
-    width >= 600.dp -> 2
-    width >= 380.dp -> 1
-    else -> 0
-}
+fun barWidgetRoom(width: androidx.compose.ui.unit.Dp): Int = (width / 112.dp).toInt().coerceIn(0, 4)
 
 /**
  * Floating widgets over the pages. Drag one to move it; it settles against the
@@ -489,7 +539,7 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
         val kind = ToolWidgetKinds.byType(w.type) ?: return@sheet
         val cs = MaterialTheme.colorScheme
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            DialogHeader(kind.label, kind.about, if (w.type == "speed") Icons.Rounded.Speed else Icons.Rounded.Language)
+            DialogHeader(kind.label, kind.about, when (w.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language })
             // The widget itself, live, so each change shows at once.
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).clip(RoundedCornerShape(20.dp))
@@ -509,6 +559,14 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                     )
                 }
+            }
+            if (w.type == "media") {
+                val shape = w.text("shape", "wide")
+                SlideSettings(
+                    SlideConfig.parse(w.text("slides", "")),
+                    aspect = when (shape) { "square" -> 1f; "tall" -> 0.75f; else -> 1.8f },
+                    background = false,
+                ) { c -> app.changeToolWidget(id) { it.with("slides", c.toJson()) } }
             }
             SettingsGroup("Show") {
                 for (o in kind.options + ToolWidgetKinds.common) {
@@ -554,7 +612,7 @@ fun AppState.addToolWidget(place: String? = null) = ui.launch {
                         .background(cs.surfaceContainerHigh).clickable { close(k.type) }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(if (k.type == "speed") Icons.Rounded.Speed else Icons.Rounded.Language, null, tint = cs.primary)
+                    Icon(when (k.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language }, null, tint = cs.primary)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(k.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -603,7 +661,13 @@ fun WidgetGroups() {
                 Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
             }
         }
-        SettingRow(Icons.Rounded.Add, "Add a widget", "More kinds will come", onTap = { app.addToolWidget() })
+        SettingRow(Icons.Rounded.Add, "Add a widget", "Network speed, country and IP, or a slideshow", onTap = { app.addToolWidget() })
+    }
+    SettingsGroup("Toolbar look") {
+        SettingRow(null, "How toolbar widgets look", "In the tab strip or title bar, and by the address bar", below = {
+            Spacer(Modifier.height(8.dp))
+            Segments(listOf("tab" to "Like a tab", "pill" to "Rounded cards"), app.settings.barWidgetLook) { v -> app.settings.update { barWidgetLook = v } }
+        })
     }
     SettingsGroup {
         Text(

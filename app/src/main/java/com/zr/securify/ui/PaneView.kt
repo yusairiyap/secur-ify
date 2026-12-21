@@ -105,7 +105,7 @@ fun PaneView(paneId: String) {
     val model = app.model
     val tab = model.tabInPane(paneId)
     val dropHere = app.drag.active && app.drag.hoverPane == paneId
-    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { app.ui.bars.remove(paneId) } }
+    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { app.ui.bars.remove(paneId); app.drag.panes.remove(paneId) } }
     Box(
         Modifier
             .fillMaxSize()
@@ -701,7 +701,7 @@ private fun DropGuide(paneId: String, spot: TabDrag.Spot?) {
     val app = LocalApp.current
     val model = app.model
     val drag = app.drag
-    val r = drag.panes[paneId]
+    val r = drag.panes[paneId]?.takeIf { paneId in model.panes }
     val here = drag.moving && r != null && r.contains(drag.position)
     val shown by animateFloatAsState(if (here) 1f else 0f, tween(180), label = "guide")
     if (shown <= 0.01f) return

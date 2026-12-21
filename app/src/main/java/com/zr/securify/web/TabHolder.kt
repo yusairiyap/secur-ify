@@ -366,9 +366,9 @@ class TabHolder(
         host.emit(id, "nav", navState())
     }
 
-    fun changeDesktop(value: Boolean) {
+    fun changeDesktop(value: Boolean, reload: Boolean = true) {
         desktop = value
-        webView?.let { applyUserAgent(it); applyDesktopView(it); it.reload() }
+        webView?.let { applyUserAgent(it); applyDesktopView(it); if (reload) it.reload() }
     }
 
     private var desktopScript: androidx.webkit.ScriptHandler? = null

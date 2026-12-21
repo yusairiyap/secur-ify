@@ -59,6 +59,8 @@ object HomeKinds {
         HomeKind("search", "Search", "Search or type an address", w = 8, h = 2, minW = 3, minH = 1),
         HomeKind("shortcuts", "Shortcuts", "Your favourite sites", w = 8, h = 5),
         HomeKind("photo", "Photo", "A picture from your phone", w = 4, h = 4),
+        HomeKind("slideshow", "Slideshow", "Photos that change on their own, from picks or folders", w = 8, h = 5),
+        HomeKind("video", "Video", "A video or part of one, playing over and over without sound", w = 8, h = 5),
         HomeKind("note", "Note", "A few lines to remember", w = 4, h = 3),
         HomeKind("bookmarks", "Bookmarks", "Your latest bookmarks", w = 4, h = 4, minW = 3),
         HomeKind("status", "Privacy status", "Network and protection at a glance", w = 8, h = 3, minW = 4),

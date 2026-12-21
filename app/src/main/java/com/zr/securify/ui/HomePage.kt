@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -152,7 +153,7 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
     fun change(id: String, f: (HomeItem) -> Unit) = save(items().onEach { if (it.id == id) f(it) })
     fun setEditing(on: Boolean) {
         if (on) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        if (on && !editing && s.homeBackground != null && !HomeHints.pinchShown) {
+        if (on && !editing && s.homeBackground != null && !s.homeBgSlidesOn && !HomeHints.pinchShown) {
             HomeHints.pinchShown = true
             app.ui.toast("Pinch with two fingers to zoom and move the background")
         }
@@ -163,9 +164,10 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
     androidx.activity.compose.BackHandler(enabled = editing) { setEditing(false) }
 
     val screenW = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
-    val photo = s.homeBackground?.takeIf { File(it).exists() }
+    val slides = if (s.homeBgSlidesOn) SlideConfig.parse(s.homeBgSlides).takeIf { it.src.isNotEmpty() } else null
+    val photo = if (slides != null) null else s.homeBackground?.takeIf { File(it).exists() }
     val bg = rememberFileImage(photo, screenW)
-    val hasPhoto = photo != null
+    val hasPhoto = photo != null || slides != null
     val onBg = if (hasPhoto) Color.White else MaterialTheme.colorScheme.onSurface
     val m = move
     val shown = m?.preview ?: m?.base ?: items()
@@ -176,8 +178,8 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
     var bgY by remember(s.homeBgY) { mutableFloatStateOf(s.homeBgY.toFloat()) }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().clipToBounds().pointerInput(editing, hasPhoto) {
-            if (!editing || !hasPhoto) return@pointerInput
+        Modifier.fillMaxSize().clipToBounds().pointerInput(editing, photo) {
+            if (!editing || photo == null) return@pointerInput
             awaitEachGesture {
                 var event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                 while (event.changes.count { it.pressed } < 2) {
@@ -253,7 +255,11 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
         }
 
         // Background
-        if (bg != null) {
+        if (slides != null) {
+            // A slideshow: each new tab can start on its own picture, and pictures fade into each other.
+            SlideShow(slides, Modifier.fillMaxSize(), seed = if (slides.perTab) tab.id else "home", maxWidth = screenW, fade = 1200)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = s.homeDim.toFloat())))
+        } else if (bg != null) {
             Image(
                 bg, null,
                 Modifier.fillMaxSize().graphicsLayer {
@@ -338,6 +344,7 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
                                         "search" -> SearchView(tab)
                                         "shortcuts" -> ShortcutsGrid(tab, onBg, hasPhoto, editing, shortcutDrag)
                                         "photo" -> PhotoView(item) { app.pickWidgetPhoto(item.id, item.text("path"), ::change) }
+                                        "slideshow", "video" -> SlideWidget(item) { app.configureSlides(item, ::change) }
                                         "note" -> NoteView(item) { app.editNote(item, ::change) }
                                         "bookmarks" -> BookmarksView(tab)
                                         "status" -> StatusView(tab) { px ->
@@ -618,6 +625,7 @@ private fun AppState.configureWidget(item: HomeItem, change: (String, (HomeItem)
             }
         }
         "photo" -> pickWidgetPhoto(item.id, item.text("path"), change)
+        "slideshow", "video" -> configureSlides(item, change)
         "note" -> editNote(item, change)
         else -> ui.toast("Hold and drag to move it. Drag the corner to resize.")
     }
@@ -662,6 +670,8 @@ private fun widgetIcon(type: String): ImageVector = when (type) {
     "search" -> Icons.Rounded.Search
     "shortcuts" -> Icons.Rounded.Apps
     "photo" -> Icons.Outlined.PhotoLibrary
+    "slideshow" -> Icons.Outlined.PhotoLibrary
+    "video" -> Icons.Rounded.Movie
     "note" -> Icons.Outlined.StickyNote2
     "bookmarks" -> Icons.Outlined.BookmarkBorder
     else -> Icons.Outlined.Shield
@@ -672,19 +682,23 @@ fun AppState.showBackgroundSheet() = ui.launch {
     val s = settings
     ui.sheet<Unit> {
         Column(Modifier.padding(bottom = 8.dp)) {
+            SheetRow(Icons.Outlined.PhotoLibrary, "Slideshow", hint = if (s.homeBgSlidesOn) "On: photos change with a fade" else "Several photos or folders, changing on their own or with each new tab") {
+                close()
+                showBackgroundSlides()
+            }
             SheetRow(Icons.Outlined.PhotoLibrary, "Choose a photo") {
                 close()
                 ui.launch {
                     val path = photos.pickAndKeep("home_bg", 2560) ?: return@launch
                     val old = s.homeBackground
-                    s.update { homeBackground = path; homeBgScale = 1.0; homeBgX = 0.0; homeBgY = 0.0 }
+                    s.update { homeBackground = path; homeBgSlidesOn = false; homeBgScale = 1.0; homeBgX = 0.0; homeBgY = 0.0 }
                     if (old != null && old != path) runCatching { File(old).delete() }
                 }
             }
-            if (s.homeBackground != null) {
+            if (s.homeBackground != null || s.homeBgSlidesOn) {
                 SheetRow(Icons.Outlined.HideImage, "Use the plain background") {
                     val old = s.homeBackground
-                    s.update { homeBackground = null }
+                    s.update { homeBackground = null; homeBgSlidesOn = false }
                     if (old != null) runCatching { File(old).delete() }
                     close()
                 }
@@ -702,6 +716,60 @@ fun AppState.showBackgroundSheet() = ui.launch {
                         Slider(s.homeDim.toFloat(), { v -> s.update { homeDim = v.toDouble() } }, valueRange = 0f..0.7f)
                     }
                 }
+            }
+        }
+    }
+}
+
+
+/** A slideshow or video widget on the home page. Empty, it asks for pictures. */
+@Composable
+private fun SlideWidget(item: HomeItem, onPick: () -> Unit) {
+    val config = SlideConfig.parse(item.text("slides"))
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp))) {
+        if (config.src.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize().background(cs.surfaceContainerHigh.copy(alpha = 0.85f)).clickable(onClick = onPick),
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(if (item.type == "video") Icons.Rounded.Movie else Icons.Outlined.PhotoLibrary, null, tint = cs.primary)
+                Spacer(Modifier.height(6.dp))
+                Text(if (item.type == "video") "Pick a video" else "Pick photos or a folder", style = MaterialTheme.typography.labelLarge)
+            }
+        } else SlideShow(config, Modifier.fillMaxSize(), seed = item.id)
+    }
+}
+
+/** The slideshow or video widget's settings, with a live preview. */
+private fun AppState.configureSlides(item: HomeItem, change: (String, (HomeItem) -> Unit) -> Unit) = ui.launch {
+    ui.sheet<Unit> {
+        var config by remember { mutableStateOf(SlideConfig.parse(item.text("slides")).let { if (item.text("slides") == null && item.type == "video") it.copy(every = 0) else it }) }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            DialogHeader(if (item.type == "video") "Video" else "Slideshow", "Pick what plays, then frame it", if (item.type == "video") Icons.Rounded.Movie else Icons.Outlined.PhotoLibrary)
+            Spacer(Modifier.height(14.dp))
+            SlideSettings(config, aspect = (item.w * 1.5f / item.h.coerceAtLeast(1)), background = false) { c ->
+                config = c
+                change(item.id) { it.config["slides"] = c.toJson() }
+            }
+        }
+    }
+}
+
+
+/** The home background slideshow: pictures, folders, timing and framing, with a preview. */
+fun AppState.showBackgroundSlides() = ui.launch {
+    val s = settings
+    ui.sheet<Unit> {
+        val screen = androidx.compose.ui.platform.LocalConfiguration.current
+        var config by remember { mutableStateOf(SlideConfig.parse(s.homeBgSlides)) }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            DialogHeader("Background slideshow", "Photos and videos behind your home page", Icons.Outlined.PhotoLibrary)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow(null, "Use a slideshow", "Instead of one photo", s.homeBgSlidesOn) { v -> s.update { homeBgSlidesOn = v } }
+            SlideSettings(config, aspect = screen.screenWidthDp.toFloat() / screen.screenHeightDp.coerceAtLeast(1), background = true) { c ->
+                config = c
+                s.update { homeBgSlides = c.toJson(); if (c.src.isNotEmpty()) homeBgSlidesOn = true }
             }
         }
     }

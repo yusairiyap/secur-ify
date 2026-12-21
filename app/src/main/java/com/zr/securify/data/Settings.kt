@@ -39,6 +39,13 @@ class Settings(private val sp: SavedPrefs) {
     var homeLayout by mutableStateOf<String>("")
     /** Live widgets in the toolbar or floating over pages, as JSON. */
     var toolWidgets by mutableStateOf<String>("")
+    /** The home background as a slideshow (JSON of its pictures and timing), used when [homeBgSlidesOn]. */
+    var homeBgSlides by mutableStateOf<String>("")
+    var homeBgSlidesOn by mutableStateOf<Boolean>(false)
+    /** Desktop site for every tab, like Chrome's setting. */
+    var desktopSite by mutableStateOf<Boolean>(false)
+    /** Toolbar widgets: "tab" for one tab-shaped piece, "pill" for separate rounded cards. */
+    var barWidgetLook by mutableStateOf<String>("tab")
     /** Hides the tab strips while more than one pane is on screen, for more page. */
     var hideStripInSplit by mutableStateOf<Boolean>(false)
     /** The All tabs button at the end of the tab strip. */
@@ -226,6 +233,10 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("swipeTabs")?.let { swipeTabs = it }
         sp.getString("homeLayout")?.let { homeLayout = it }
         sp.getString("toolWidgets")?.let { toolWidgets = it }
+        sp.getString("homeBgSlides")?.let { homeBgSlides = it }
+        sp.getBool("homeBgSlidesOn")?.let { homeBgSlidesOn = it }
+        sp.getBool("desktopSite")?.let { desktopSite = it }
+        sp.getString("barWidgetLook")?.takeIf { it == "tab" || it == "pill" }?.let { barWidgetLook = it }
         sp.getBool("hideStripInSplit")?.let { hideStripInSplit = it }
         sp.getBool("stripTabsButton")?.let { stripTabsButton = it }
         sp.getString("homeLayoutWide")?.let { homeLayoutWide = it }
@@ -343,6 +354,10 @@ class Settings(private val sp: SavedPrefs) {
             putBool("swipeTabs", swipeTabs)
             putString("homeLayout", homeLayout)
             putString("toolWidgets", toolWidgets)
+            putString("homeBgSlides", homeBgSlides)
+            putBool("homeBgSlidesOn", homeBgSlidesOn)
+            putBool("desktopSite", desktopSite)
+            putString("barWidgetLook", barWidgetLook)
             putBool("hideStripInSplit", hideStripInSplit)
             putBool("stripTabsButton", stripTabsButton)
             putString("homeLayoutWide", homeLayoutWide)

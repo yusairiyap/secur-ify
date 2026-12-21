@@ -158,9 +158,11 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
     ) {
         // In the window's title bar only + shows; All tabs is a swipe down on the address bar.
         val tabsButton = caption == null && app.settings.stripTabsButton
-        val widgetRoom = barWidgetRoom(maxWidth - 520.dp)
-        val widgetsWidth = 96.dp * app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetRoom)
-        val buttons = (if (tabsButton) 48.dp * 2 else 48.dp) + widgetsWidth
+        // Widgets get room as long as a tab or two still fit beside them, so they stay in narrow panes too.
+        val ownButtons = if (tabsButton) 48.dp * 2 else 48.dp
+        val widgetRoom = barWidgetRoom(maxWidth - ownButtons - 48.dp - 112.dp * list.size.coerceIn(1, 2))
+        val widgetsWidth = 116.dp * app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetRoom)
+        val buttons = ownButtons + widgetsWidth
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
         // The tabs take only the room they need, so the + sits right after the last one.
         val stripWidth by animateDpAsState(
@@ -195,7 +197,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     })
                 },
             )
-            Box(own) { BarWidgets(paneId, widgetRoom) }
+            Box(own.fillMaxHeight()) { BarWidgets(paneId, widgetRoom, inStrip = true) }
             if (tabsButton) {
                 IconButton(
                     onClick = { app.openTabs(paneId) },
@@ -216,6 +218,7 @@ private fun StripTab(paneId: String, tab: BrowserTab, width: Dp, active: Boolean
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     val dragging = app.drag.tab?.id == tab.id
+    androidx.compose.runtime.DisposableEffect(tab.id, paneId) { onDispose { app.drag.stripTabs.remove(tab.id) } }
     Box(
         modifier
             .width(width)

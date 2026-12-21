@@ -83,6 +83,12 @@ object ToolWidgetKinds {
                 WidgetOption.Choice("refresh", "Check again", listOf("5" to "Every 5 min", "15" to "Every 15 min", "0" to "Only when the route changes"), "15"),
             ),
         ),
+        ToolWidgetKind(
+            "media", "Slideshow", "Your photos and videos playing in the toolbar or over the page",
+            listOf(
+                WidgetOption.Choice("shape", "Shape", listOf("wide" to "Wide", "square" to "Square", "tall" to "Tall"), "wide"),
+            ),
+        ),
     )
 
     /** Settings every widget has, whatever its kind. */

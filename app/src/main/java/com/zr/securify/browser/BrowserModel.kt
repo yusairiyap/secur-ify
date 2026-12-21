@@ -107,6 +107,12 @@ class BrowserModel(
     /** Downloads still running: received and total bytes (total 0 when unknown), for the toolbar button. */
     val activeDownloads = mutableStateMapOf<String, Pair<Long, Long>>()
 
+    /** Downloads that finished since Downloads was last opened, for the green count on its button. */
+    val downloadsUnseen = androidx.compose.runtime.mutableStateListOf<String>()
+
+    /** When the last download finished, so its button can show a tick. */
+    var downloadDoneAt by mutableStateOf(0L)
+
     private var paneSeq = 1
     private var tabSeq = 0
     private var rotate: Job? = null
@@ -186,6 +192,7 @@ class BrowserModel(
             tab.title = UrlUtil.host(url)
             tab.showHome = false
             tab.secure = false
+            tab.desktop = settings.desktopSite
             tab.reopened = true
             if (i > 0) tabs.add(tab)
         }
@@ -197,6 +204,7 @@ class BrowserModel(
     fun ensureCreated(tab: BrowserTab) {
         if (tab.created) return
         tab.created = true
+        tab.desktop = settings.desktopSite
         native.send(
             "createTab",
             mapOf("id" to tab.id, "secure" to tab.secure, "desktop" to tab.desktop, "url" to tab.url, "cached" to (tab.reopened && !tab.secure)),
@@ -227,8 +235,8 @@ class BrowserModel(
         val current = tabById(paneTabs[target])
         val tab = BrowserTab(newTabId(), secure ?: current?.secure ?: settings.newTabsSecure)
         tab.openerId = opener
-        // A link opened from a page in desktop view opens in desktop view too.
-        if (opener != null && tabById(opener)?.desktop == true) tab.desktop = true
+        // Desktop site is one setting for every tab.
+        tab.desktop = settings.desktopSite
         // New tabs go at the end of their pane, the way Chrome adds them.
         val at = tabs.indexOfLast { ownerOf(it) == target }
         tabs.add(if (at < 0) tabs.size else at + 1, tab)
@@ -524,9 +532,17 @@ class BrowserModel(
         native.call("clearSite", mapOf("id" to tab.id))
     }
 
+    /**
+     * Turns desktop site on or off for every tab, like Chrome. The tab you're on
+     * reloads now; the others switch on their next page.
+     */
     fun setDesktop(tab: BrowserTab, desktop: Boolean) {
-        tab.desktop = desktop
-        if (tab.created) native.tab("setDesktop", tab.id, mapOf("desktop" to desktop))
+        settings.update { desktopSite = desktop }
+        for (t in tabs) {
+            if (t.desktop == desktop) continue
+            t.desktop = desktop
+            if (t.created) native.tab("setDesktop", t.id, mapOf("desktop" to desktop, "reload" to (t.id == tab.id)))
+        }
         saveLayoutSoon()
     }
 
@@ -845,7 +861,7 @@ class BrowserModel(
             val tab = if (made.isEmpty()) first else BrowserTab(newTabId())
             tab.url = url
             tab.title = t.optString("t").ifEmpty { UrlUtil.host(url) }
-            tab.desktop = t.optBoolean("d", false)
+            tab.desktop = settings.desktopSite
             tab.showHome = false
             tab.secure = false
             tab.reopened = true
@@ -934,7 +950,13 @@ class BrowserModel(
                     downloadUpdates[id] = e
                     if (e["status"] == "running") {
                         activeDownloads[id] = ((e["received"] as? Number)?.toLong() ?: 0L) to ((e["total"] as? Number)?.toLong() ?: 0L)
-                    } else activeDownloads.remove(id)
+                    } else {
+                        val was = activeDownloads.remove(id) != null
+                        if (was && e["status"] == "done") {
+                            if (id !in downloadsUnseen) downloadsUnseen.add(id)
+                            downloadDoneAt = System.currentTimeMillis()
+                        }
+                    }
                 }
                 ui.trySend(e + mapOf("type" to type, "tab" to tabId))
             }

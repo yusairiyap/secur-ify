@@ -70,6 +70,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -360,18 +361,23 @@ private fun DropSpot(
     val over = drag.id != null && drag.spotUnder() == id
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(over) { if (over) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    DisposableEffect(id) { onDispose { drag.spots.remove(id) } }
+    // Lights up the same way as the pane map: a soft fill in its colour, an edge and a small lift.
     val tint = if (danger) cs.error else cs.primary
-    val fg = if (over) (if (danger) cs.onError else cs.onPrimary) else cs.onSurface
-    val bg by animateColorAsState(if (over) tint else cs.surfaceContainerHighest, tween(140), label = "spot")
-    val grow by animateFloatAsState(if (over) 1.05f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 600f), label = "grow")
+    val fill = if (danger) cs.errorContainer else cs.primaryContainer
+    val fg by animateColorAsState(if (over) (if (danger) cs.onErrorContainer else cs.onPrimaryContainer) else cs.onSurface, tween(160), label = "spotFg")
+    val bg by animateColorAsState(if (over) fill else cs.surfaceContainerHighest, tween(160), label = "spot")
+    val edge by animateColorAsState(if (over) tint else Color.Transparent, tween(160), label = "spotEdge")
+    val grow by animateFloatAsState(if (over) 1.03f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 600f), label = "grow")
     Row(
         modifier
             .height(64.dp)
-            .graphicsLayer { scaleX = grow; scaleY = grow }
             .onGloballyPositioned { drag.spots[id] = it.boundsInRoot() }
+            .graphicsLayer { scaleX = grow; scaleY = grow }
             .shadow(8.dp, RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
-            .background(bg),
+            .background(bg)
+            .border(2.dp, edge, RoundedCornerShape(20.dp)),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -894,6 +900,7 @@ private fun SplitMapSpot(drag: CardDrag, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     val rects = Layouts.rects(model.root)
     val names = Layouts.positionNames(model.root)
+    DisposableEffect(Unit) { onDispose { drag.spots.remove("map") } }
     val t = drag.target
     val over = t != null
     val bg by animateColorAsState(if (over) cs.primaryContainer else cs.surfaceContainerHighest, tween(160), label = "mapBg")
@@ -922,6 +929,7 @@ private fun SplitMapSpot(drag: CardDrag, modifier: Modifier) {
             .shadow(8.dp, RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
             .background(bg)
+            .border(2.dp, if (over) cs.primary else Color.Transparent, RoundedCornerShape(20.dp))
             .padding(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
