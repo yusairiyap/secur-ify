@@ -14,7 +14,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun AppState.openOmnibox(tab: BrowserTab) = ui.launch {
     model.focusPane(model.paneOfTab(tab.id) ?: model.focusedPane)
     val input = ui.screen<String>(Enter.FADE) {
-        OmniboxPage(initial = if (tab.showHome) "" else tab.url, secure = tab.secure)
+        // Starts empty, like Chrome; the page you're on shows above with share, copy and edit.
+        OmniboxPage(
+            initial = "", secure = tab.secure,
+            page = if (tab.showHome || !tab.url.startsWith("http")) null else (tab.title.ifBlank { UrlUtil.host(tab.url) } to tab.url),
+        )
     }
     if (!input.isNullOrEmpty()) model.navigate(tab, input)
 }

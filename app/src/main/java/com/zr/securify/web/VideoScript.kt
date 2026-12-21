@@ -182,8 +182,14 @@ object VideoScript {
             '.sf-prev canvas{width:168px;height:94px;border-radius:14px;border:1px solid rgba(255,255,255,.6);background:#000;display:block}' +
             '.sf-prev.sf-notime canvas{display:none}' +
             '.sf-prev span{padding:2px 8px;border-radius:8px;background:rgba(28,28,34,.85);font-weight:600}' +
-            '.sf-menu{position:absolute;left:0;bottom:72px;min-width:170px;padding:6px 0;border-radius:16px;background:rgba(40,40,48,.97);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none}' +
-            '.sf-menu.sf-go{display:block}.sf-menu div{padding:11px 18px;font-size:14px;cursor:pointer}.sf-menu div:active{background:rgba(255,255,255,.1)}' +
+            '.sf-menu{position:absolute;left:0;bottom:72px;width:236px;max-height:70%;overflow-y:auto;padding:6px;border-radius:20px;background:rgba(40,40,48,.97);border:.5px solid rgba(255,255,255,.12);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none}' +
+            '.sf-menu.sf-go{display:block}' +
+            '.sf-row{display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:14px;font-size:14px;cursor:pointer}.sf-row:active{background:rgba(255,255,255,.1)}' +
+            '.sf-row svg{flex:none;opacity:.9}.sf-lb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sf-tr{flex:none;color:rgba(255,255,255,.62);font-variant-numeric:tabular-nums}' +
+            '.sf-tr svg{display:block}.sf-sep{height:1px;margin:4px 10px;background:rgba(255,255,255,.12)}' +
+            '.sf-head{display:flex;align-items:center;gap:10px;padding:6px 8px 8px;font-weight:700;font-size:14px;cursor:pointer}' +
+            '.sf-sub{display:none}.sf-menu.sf-subon .sf-main{display:none}.sf-menu.sf-subon .sf-sub{display:block}' +
+            '.sf-off{visibility:hidden}' +
             '.sf-flash{position:absolute;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}.sf-flash.sf-go{opacity:.7;transition:none}' +
             '.sf-back{position:absolute!important;top:8px;right:8px;width:34px!important;height:34px!important;background:rgba(28,28,34,.7);display:none!important}' +
             '.sf-site{background:transparent!important;pointer-events:none!important}.sf-site>*{display:none!important}.sf-site>.sf-back{display:flex!important;pointer-events:auto}' +
@@ -201,7 +207,13 @@ object VideoScript {
             unfs: 'M7 4h2v4a1 1 0 0 1-1 1H4V7h3V4zm8 0h2v3h3v2h-4a1 1 0 0 1-1-1V4zM4 15h4a1 1 0 0 1 1 1v4H7v-3H4v-2zm11 1a1 1 0 0 1 1-1h4v2h-3v3h-2v-4z',
             more: 'M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
             fwd: 'M18 13a6 6 0 1 1-6-6v3l4-4-4-4v3a8 8 0 1 0 8 8h-2z',
-            back: 'M6 13a6 6 0 1 0 6-6v3L8 6l4-4v3a8 8 0 1 1-8 8h2z'
+            back: 'M6 13a6 6 0 1 0 6-6v3L8 6l4-4v3a8 8 0 1 1-8 8h2z',
+            speed: 'M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z',
+            loop: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
+            check: 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+            chev: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
+            arrowBack: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+            site: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 17.93A8 8 0 0 1 4 12c0-.62.08-1.21.21-1.79L9 15v1a2 2 0 0 0 2 2v1.93zm6.9-2.54A2 2 0 0 0 16 16h-1v-3a1 1 0 0 0-1-1H8v-2h2a1 1 0 0 0 1-1V7h2a2 2 0 0 0 2-2v-.41a7.98 7.98 0 0 1 2.9 12.8z'
           };
           function fmt(t) {
             if (!isFinite(t) || t < 0) t = 0;
@@ -248,10 +260,19 @@ object VideoScript {
             L.innerHTML = '<div class="sf-flash"></div><div class="sf-big">' + svg(P.play, 34) + '</div>' +
               '<div class="sf-hint"><span class="sf-hi"></span><b></b></div>' +
               '<div class="sf-prev"><canvas width="320" height="180"></canvas><span>0:00</span></div>' +
-              '<div class="sf-menu"><div class="sf-mi" data-a="mute">Mute</div><div class="sf-mi" data-a="snap">Snap picture</div>' +
-              '<div class="sf-mi" data-a="dl">Download video</div><div class="sf-loop">Loop</div><div data-s="0.5">Speed 0.5×</div><div data-s="1">Speed 1×</div>' +
-              '<div data-s="1.25">Speed 1.25×</div><div data-s="1.5">Speed 1.5×</div><div data-s="2">Speed 2×</div>' +
-              '<div class="sf-orig">Show site player</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 18) + '</button>' +
+              // The menu: grouped rows with icons; speed opens its own small list.
+              '<div class="sf-menu"><div class="sf-main">' +
+              '<div class="sf-mi"><div class="sf-row" data-a="mute"><span class="sf-ic"></span><span class="sf-lb">Mute</span></div>' +
+              '<div class="sf-row" data-a="snap">' + svg(P.snap, 20) + '<span class="sf-lb">Snap picture</span></div>' +
+              '<div class="sf-row" data-a="dl">' + svg(P.dl, 20) + '<span class="sf-lb">Download video</span></div><div class="sf-sep"></div></div>' +
+              '<div class="sf-row" data-a="speed">' + svg(P.speed, 20) + '<span class="sf-lb">Speed</span><span class="sf-tr sf-rate">1×</span>' + svg(P.chev, 18) + '</div>' +
+              '<div class="sf-row" data-a="loop">' + svg(P.loop, 20) + '<span class="sf-lb">Loop</span><span class="sf-tr sf-loopck">' + svg(P.check, 18) + '</span></div>' +
+              '<div class="sf-sep"></div>' +
+              '<div class="sf-row" data-a="site">' + svg(P.site, 20) + '<span class="sf-lb">Show site player</span></div></div>' +
+              '<div class="sf-sub"><div class="sf-head" data-a="main">' + svg(P.arrowBack, 20) + '<span>Speed</span></div>' +
+              [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (r) {
+                return '<div class="sf-row" data-a="rate" data-s="' + r + '"><span class="sf-tr sf-ck">' + svg(P.check, 18) + '</span><span class="sf-lb">' + (r === 1 ? 'Normal' : r + '×') + '</span></div>';
+              }).join('') + '</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 18) + '</button>' +
               '<div class="sf-bar"><button class="sf-play" aria-label="Play"></button><span class="sf-t">0:00</span>' +
               '<div class="sf-strip"><div class="sf-frames">' + strip + '</div><div class="sf-fill"></div><div class="sf-knob"></div></div>' +
               '<span class="sf-d">0:00</span>' +
@@ -266,7 +287,7 @@ object VideoScript {
               frames = L.querySelectorAll('.sf-frames canvas'), mute = q('.sf-mute'), snapB = q('.sf-snap'), dl = q('.sf-dl'),
               full = q('.sf-fs'), moreB = q('.sf-more'), menu = q('.sf-menu'), hint = q('.sf-hint'), prev = q('.sf-prev'),
               prevC = prev.querySelector('canvas'), prevT = prev.querySelector('span'), flash = q('.sf-flash');
-            var drawn = '';
+            var drawn = '', shownRate = -1;
             q('.sf-big').innerHTML = svg(P.play, 34);
             var hideT = 0, hintT = 0, tapT = 0, lastTap = 0, lastZone = 9, scrub = -1, sx = 0, sy = 0, seekAt = 0;
             var pv = null, pvSrc = '', framesDone = false, wantPrev = -1, busy = false, frameQ = [];
@@ -301,9 +322,17 @@ object VideoScript {
                 mute.innerHTML = svg(muted ? P.mute : P.vol, 22);
                 full.innerHTML = svg(fsEl() ? P.unfs : P.fs, 22);
                 dl.style.display = on ? '' : 'none';
-                q('.sf-mi[data-a=dl]').style.display = on ? '' : 'none';
-                q('.sf-mi[data-a=mute]').textContent = muted ? 'Sound on' : 'Mute';
-                q('.sf-loop').textContent = v.loop ? 'Loop is on' : 'Loop';
+                q('.sf-row[data-a=dl]').style.display = on ? '' : 'none';
+                var mr = q('.sf-row[data-a=mute]');
+                mr.querySelector('.sf-ic').innerHTML = svg(muted ? P.vol : P.mute, 20);
+                mr.querySelector('.sf-lb').textContent = muted ? 'Sound on' : 'Mute';
+                q('.sf-loopck').classList.toggle('sf-off', !v.loop);
+              }
+              if (v.playbackRate !== shownRate) {
+                shownRate = v.playbackRate;
+                q('.sf-rate').textContent = shownRate === 1 ? 'Normal' : shownRate + '×';
+                var cks = L.querySelectorAll('.sf-sub .sf-row');
+                for (var ci = 0; ci < cks.length; ci++) cks[ci].querySelector('.sf-ck').classList.toggle('sf-off', parseFloat(cks[ci].getAttribute('data-s')) !== shownRate);
               }
               if (scrub < 0) cur.textContent = fmt(v.currentTime);
               dur.textContent = isFinite(d) ? fmt(d) : 'Live';
@@ -416,6 +445,7 @@ object VideoScript {
             full.addEventListener('click', function () { toggleFull(v); show(); });
             dl.addEventListener('click', function () { var o = info(v); o.kind = 'tap'; post(o); show(); });
             moreB.addEventListener('click', function () {
+              menu.classList.remove('sf-subon');
               menu.classList.toggle('sf-go');
               if (menu.classList.contains('sf-go')) {
                 // Right above the button, kept inside the video.
@@ -427,14 +457,17 @@ object VideoScript {
               show();
             });
             menu.addEventListener('click', function (e) {
-              var t = e.target;
-              if (t.classList.contains('sf-orig')) { siteMode(true); menu.classList.remove('sf-go'); return; }
+              var row = e.target.closest ? e.target.closest('[data-a]') : null;
+              if (!row) return;
+              var a = row.getAttribute('data-a');
+              if (a === 'speed') { menu.classList.add('sf-subon'); show(); return; }
+              if (a === 'main') { menu.classList.remove('sf-subon'); show(); return; }
+              menu.classList.remove('sf-go', 'sf-subon');
+              if (a === 'site') { siteMode(true); return; }
               // On a narrow video these buttons live in this menu instead of the bar.
-              var a = t.getAttribute('data-a');
-              if (a) { menu.classList.remove('sf-go'); (a === 'mute' ? mute : a === 'snap' ? snapB : dl).click(); return; }
-              if (t.classList.contains('sf-loop')) { v.loop = !v.loop; showHint(P.fwd, v.loop ? 'Loop on' : 'Loop off'); }
-              else if (t.getAttribute('data-s')) { v.playbackRate = parseFloat(t.getAttribute('data-s')); showHint(P.fwd, t.getAttribute('data-s') + '×'); }
-              menu.classList.remove('sf-go');
+              if (a === 'mute' || a === 'snap' || a === 'dl') { (a === 'mute' ? mute : a === 'snap' ? snapB : dl).click(); return; }
+              if (a === 'loop') { v.loop = !v.loop; showHint(P.loop, v.loop ? 'Loop on' : 'Loop off'); }
+              else if (a === 'rate') { var r = parseFloat(row.getAttribute('data-s')); v.playbackRate = r; showHint(P.speed, r === 1 ? 'Normal speed' : r + '×'); }
               update(); show();
             });
             snapB.addEventListener('click', function () {
