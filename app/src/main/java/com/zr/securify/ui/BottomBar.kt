@@ -127,7 +127,8 @@ fun BottomToolbar() {
 @Composable
 fun TabsButton(paneId: String, fg: Color, fromBottom: Boolean = false) {
     val app = LocalApp.current
-    val count = app.model.tabs.size
+    // With split panes each pane counts only its own tabs, the ones its tab list shows.
+    val count = if (app.model.multiPane) app.model.tabsIn(paneId).size else app.model.tabs.size
     // A new tab drops into the counter: it bounces, fills with colour for a moment,
     // and the number rolls up. Closing one rolls it down.
     val bounce = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
