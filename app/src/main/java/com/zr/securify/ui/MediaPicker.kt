@@ -31,11 +31,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -65,7 +63,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,8 +72,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -84,12 +79,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.zr.securify.browser.NativeBrowser
 import com.zr.securify.core.App
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** What the page's file box will take. */
 private class PickRequest(val images: Boolean, val videos: Boolean, val multiple: Boolean)
@@ -122,35 +114,7 @@ fun AppState.runFilePicker(e: Map<String, Any?>) {
 }
 
 /** Phone picture thumbnails, kept while the app runs. */
-private object MediaThumbs {
-    val cache = mutableStateMapOf<String, ImageBitmap>()
-    private val order = ArrayDeque<String>()
-    private val loading = HashSet<String>()
-    private val tries = HashMap<String, Int>()
-
-    /**
-     * Loads [uri] at about [size] pixels. A tile scrolled away mid-load, or a
-     * load that failed, tries again next time it shows, so none stay blank.
-     */
-    suspend fun fetch(native: NativeBrowser, uri: String, size: Int) {
-        if (cache.containsKey(uri) || !loading.add(uri)) return
-        try {
-            val n = tries.getOrDefault(uri, 0)
-            if (n >= 3) return
-            val bytes = runCatching { native.call("mediaThumb", mapOf("uri" to uri, "size" to size)) as? ByteArray }.getOrNull()
-            val img = bytes?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }
-            if (img == null) {
-                tries[uri] = n + 1
-                return
-            }
-            cache[uri] = img
-            order.addLast(uri)
-            while (order.size > 500) cache.remove(order.removeFirst())
-        } finally {
-            loading.remove(uri)
-        }
-    }
-}
+private val mediaThumbs = ThumbStore { native, uri, size -> native.call("mediaThumb", mapOf("uri" to uri, "size" to size)) as? ByteArray }
 
 /**
  * Albums across the top, the album's pictures in a grid below. Tap to pick
@@ -458,7 +422,7 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
                         text = {
                             Column {
                                 Text(if (req.multiple) "Add $n smaller" else "Add smaller")
-                                if (saved > 0) Text("about ${fileSize(saved)} less", fontSize = 11.sp)
+                                if (saved > 0) Text("about ${fileSize(saved)} less", style = MaterialTheme.typography.labelSmall)
                             }
                         },
                     )
@@ -519,7 +483,7 @@ private fun pickerChips(d: Map<String, Any?>, quality: Int?): List<ViewerChip> {
         val k = if (long > 4096) 4096f / long else 1f
         val est = smallerSize(d, quality!!)
         out += ViewerChip(
-            "Add smaller: ${(w * k).toInt()} × ${(h * k).toInt()} · $quality%" + (est?.let { " · about ${fileSize(it)}" } ?: ""),
+            "Smaller: ${(w * k).toInt()} × ${(h * k).toInt()}" + (est?.let { " · about ${fileSize(it)}" } ?: ""),
             Icons.Rounded.Upload, accent = true,
         )
     }
@@ -595,10 +559,10 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
     val mime = d["mime"] as? String ?: ""
     val video = d["video"] == true || mime.startsWith("video/")
     val ms = (d["duration"] as? Number)?.toLong() ?: 0L
-    val pad by animateDpAsState(if (isSelected) 10.dp else 0.dp, tween(160), label = "tilePad")
-    val corner by animateDpAsState(if (isSelected) 20.dp else 6.dp, tween(160), label = "tileCorner")
+    val pad by animateDpAsState(if (isSelected) 10.dp else 0.dp, Motion.lively(), label = "tilePad")
+    val corner by animateDpAsState(if (isSelected) 24.dp else 8.dp, Motion.lively(), label = "tileCorner")
     Box(Modifier.aspectRatio(1f).combinedClickable(onClick = onTap, onLongClick = onPreview)) {
-        Box(Modifier.fillMaxSize().padding(pad).clip(RoundedCornerShape(corner))) {
+        Box(Modifier.fillMaxSize().padding(pad.coerceAtLeast(0.dp)).clip(RoundedCornerShape(corner.coerceAtLeast(0.dp)))) {
             if (uri != null) MediaThumb(native, uri) else FileThumb(native, d)
         }
         if (video) {
@@ -608,7 +572,7 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(14.dp), tint = Color.White)
-                if (ms > 0) Text("${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                if (ms > 0) Text("${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}", color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
         }
         val bytes = (d["size"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (d["total"] as? Number)?.toLong()?.takeIf { it > 0 }
@@ -619,7 +583,7 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
                 if (small != null) "≈" + fileSize(small) else fileSize(bytes),
                 Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
-                color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1,
             )
         }
         if (multiple) {
@@ -628,7 +592,7 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
                     .background(if (isSelected) cs.primary else Color(0x55000000)).border(2.dp, Color.White, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                if (number != null) Text("$number", color = cs.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (number != null) Text("$number", color = cs.onPrimary, style = MaterialTheme.typography.labelMedium)
             }
         }
         Box(
@@ -645,11 +609,14 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
 /** A phone picture's thumbnail, sharp enough for the tile it fills. */
 @Composable
 private fun MediaThumb(native: NativeBrowser, uri: String) {
+    val quality = LocalApp.current.settings.thumbQuality
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        val px = constraints.maxWidth.coerceIn(256, 640)
-        LaunchedEffect(uri) { MediaThumbs.fetch(native, uri, px) }
-        val img = MediaThumbs.cache[uri]
-        if (img == null) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))
-        else Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+        val img = rememberThumb(mediaThumbs, native, uri, thumbPixels(constraints.maxWidth, quality))
+        val shown by androidx.compose.animation.core.animateFloatAsState(if (img != null) 1f else 0f, tween(180), label = "thumb")
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))
+        if (img != null) Image(
+            img, null, Modifier.fillMaxSize().graphicsLayer { alpha = shown }, contentScale = ContentScale.Crop,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+        )
     }
 }

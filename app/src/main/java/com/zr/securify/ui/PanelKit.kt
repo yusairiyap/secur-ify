@@ -1,0 +1,122 @@
+package com.zr.securify.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+// What downloads, bookmarks, history and the other panels share, so they all look alike.
+
+/** A panel's name, a few words about it, and its buttons. */
+@Composable
+fun PanelHeader(icon: ImageVector, title: String, detail: String? = null, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SettingIcon(icon, on = true, size = 44.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!detail.isNullOrEmpty()) Text(
+                detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        actions()
+    }
+}
+
+/** Material 3 Expressive's soft cookie: a circle with rounded bumps. */
+val CookieShape = GenericShape { size, _ ->
+    val r = size.minDimension / 2
+    var deg = 0
+    while (deg < 360) {
+        val a = deg * PI / 180
+        val rr = r * (0.94 + 0.06 * cos(a * 9))
+        val x = size.width / 2 + (rr * cos(a)).toFloat()
+        val y = size.height / 2 + (rr * sin(a)).toFloat()
+        if (deg == 0) moveTo(x, y) else lineTo(x, y)
+        deg += 3
+    }
+    close()
+}
+
+/** What an empty panel shows: a picture and a couple of words. */
+@Composable
+fun EmptyState(icon: ImageVector, title: String, hint: String? = null, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val pop = remember { Animatable(0.6f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, Motion.lively()) }
+    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value; rotationZ = (1f - pop.value) * -60f }
+                .size(112.dp).clip(CookieShape).background(cs.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, Modifier.size(48.dp), tint = cs.onSecondaryContainer) }
+        Spacer(Modifier.height(20.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (hint != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(hint, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** A filter as a picture and a number. Only the picked one spells out its name. */
+@Composable
+fun FilterPill(icon: ImageVector, label: String, count: Int?, picked: Boolean, onPick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val back by animateColorAsState(if (picked) cs.primary else cs.surfaceContainerHighest, Motion.fade(), label = "pillBack")
+    val ink by animateColorAsState(if (picked) cs.onPrimary else cs.onSurfaceVariant, Motion.fade(), label = "pillInk")
+    val corner by animateDpAsState(if (picked) 20.dp else 12.dp, Motion.lively(), label = "pillShape")
+    Row(
+        Modifier.height(40.dp).clip(RoundedCornerShape(corner.coerceIn(0.dp, 20.dp))).background(back)
+            .clickable(role = Role.Tab, onClick = onPick)
+            .semantics { contentDescription = label; selected = picked }
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = ink)
+        AnimatedVisibility(picked, enter = expandHorizontally(Motion.move()) + fadeIn(), exit = shrinkHorizontally(Motion.move()) + fadeOut()) {
+            Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+        }
+        if (count != null) Text("$count", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = ink.copy(alpha = 0.75f), maxLines = 1)
+    }
+}

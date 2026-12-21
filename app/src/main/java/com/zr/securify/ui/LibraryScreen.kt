@@ -20,11 +20,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -46,9 +44,6 @@ import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -73,10 +68,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zr.securify.core.App
 import com.zr.securify.core.UrlUtil
 import com.zr.securify.data.PageShots
 import com.zr.securify.data.SiteLink
@@ -105,25 +98,12 @@ fun OverlayScope.LibraryScreen(page: Int) {
         it.title.contains(query, true) || it.url.contains(query, true)
     }
 
-    Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
-        Row(Modifier.padding(start = 20.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(App.colors.brandGradient), contentAlignment = Alignment.Center) {
-                Icon(if (tab == 0) Icons.Rounded.Bookmarks else Icons.Rounded.History, null, tint = Color.White)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (tab == 0) "Bookmarks" else "History", style = MaterialTheme.typography.titleLarge)
-                val folders = library.folders.size
-                Text(
-                    when {
-                        tab == 0 && all.isEmpty() && folders == 0 -> "Pages you save show up here"
-                        all.isEmpty() && tab == 1 -> "Pages you visit in normal tabs"
-                        tab == 0 -> "${all.size} saved" + if (folders > 0) " · $folders ${if (folders == 1) "folder" else "folders"}" else ""
-                        else -> "${all.size} pages"
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                )
-            }
+    Column(Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.92f))) {
+        PanelHeader(
+            if (tab == 0) Icons.Rounded.Bookmarks else Icons.Rounded.History, if (tab == 0) "Bookmarks" else "History",
+            if (all.isEmpty()) null else if (tab == 0) "${all.size} saved" else "${all.size} pages",
+            Modifier.padding(start = 20.dp, end = 8.dp),
+        ) {
             IconButton({ searching = !searching; if (!searching) query = "" }) { Icon(Icons.Rounded.Search, "Search") }
             IconButton({ s.update { libraryGrid = !libraryGrid } }) {
                 Icon(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Show as list" else "Show as pictures")
@@ -135,14 +115,11 @@ fun OverlayScope.LibraryScreen(page: Int) {
                 }
             }) { Icon(Icons.Outlined.DeleteSweep, "Clear history") }
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-            listOf("Bookmarks" to Icons.Outlined.BookmarkBorder, "History" to Icons.Outlined.History).forEachIndexed { i, (label, icon) ->
-                SegmentedButton(
-                    tab == i, { tab = i },
-                    SegmentedButtonDefaults.itemShape(i, 2),
-                    icon = { Icon(icon, null, Modifier.size(18.dp)) },
-                ) { Text(label) }
-            }
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Segments(
+                listOf(0 to "Bookmarks", 1 to "History"), tab,
+                mapOf(0 to Icons.Outlined.BookmarkBorder, 1 to Icons.Outlined.History),
+            ) { tab = it }
         }
         if (searching) {
             val focus = remember { FocusRequester() }
@@ -171,19 +148,10 @@ fun OverlayScope.LibraryScreen(page: Int) {
             if (t == 0) {
                 BookmarksPane(key.removePrefix("b:"), { folder = it }, g, query)
             } else if (empty) {
-                Column(Modifier.fillMaxSize().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(if (t == 0) Icons.Outlined.BookmarkBorder else Icons.Outlined.History, null, Modifier.size(56.dp), tint = cs.outline)
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        if (query.isNotBlank()) "Nothing matches" else if (t == 0) "No bookmarks yet" else "No history yet",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        if (t == 0) "Tap the star in the menu to save a page" else "Secure tabs never leave history",
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
-                    )
-                }
+                EmptyState(
+                    Icons.Outlined.History, if (query.isNotBlank()) "Nothing found" else "No history yet",
+                    if (query.isBlank()) "Secure tabs leave none" else null,
+                )
             } else {
                 val list = if (t == tab) shown else emptyList()
                 LinkGrid(list, g, byDay = t == 1, onRemove = { link ->
@@ -235,7 +203,7 @@ private fun OverlayScope.LinkGrid(links: List<SiteLink>, grid: Boolean, byDay: B
     ) {
         for ((day, list) in groups) {
             if (day.isNotEmpty()) item(key = "day$day", span = { GridItemSpan(maxLineSpan) }) {
-                Text(day, Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                Text(day, Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall, color = cs.primary)
             }
             items(list, key = { it.url + it.time }) { link ->
                 val open = { close(link.url) }
@@ -293,7 +261,7 @@ internal fun PageCard(
     val shot = pageShot(link.url)
     val shown by animateFloatAsState(if (shot != null) 1f else 0f, tween(220), label = "shot")
     val tint = siteTint(link.url)
-    Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp)) {
+    Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.combinedClickable(onClick = onOpen, onLongClick = if (holdOpensTab) onNewTab else null)) {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(1.25f)
@@ -325,11 +293,11 @@ internal fun PageCard(
                     Spacer(Modifier.width(8.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(link.title.ifEmpty { link.url }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                    Text(link.title.ifEmpty { link.url }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                     Text(
                         if (showTime) "${UrlUtil.host(link.url)} · ${whenText(link.time)}" else UrlUtil.host(link.url),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                     )
                 }
             }
@@ -361,7 +329,7 @@ internal fun PageRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(link.title.ifEmpty { link.url }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(link.title.ifEmpty { link.url }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             Text(
                 if (showTime) "${UrlUtil.host(link.url)} · ${whenText(link.time)}" else UrlUtil.host(link.url),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,

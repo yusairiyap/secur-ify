@@ -1,23 +1,22 @@
 package com.zr.securify.ui
 
-import androidx.compose.material3.CircularProgressIndicator
+import com.zr.securify.data.ThemeArea
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -40,7 +38,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,7 +45,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -114,7 +110,7 @@ fun NoticeHost(ui: Ui) {
                             androidx.compose.animation.SizeTransform(clip = false)
                     },
                     label = "notice",
-                ) { n -> if (n != null) NoticeCard(ui, n) }
+                ) { n -> if (n != null) ThemedArea(ThemeArea.NOTICE) { NoticeCard(ui, n) } }
             }
         }
     }
@@ -133,21 +129,31 @@ private fun NoticeCard(ui: Ui, n: Notice) {
         n.tone == NoticeTone.BAD -> Icons.Rounded.ErrorOutline
         else -> Icons.Rounded.Info
     }
-    val badge = when (n.tone) {
-        NoticeTone.BAD -> androidx.compose.ui.graphics.SolidColor(cs.error)
-        else -> App.colors.brandGradient
+    // Round for news, squarer for things that went wrong, so the shape says it too.
+    val back = when (n.tone) {
+        NoticeTone.BAD -> cs.errorContainer
+        NoticeTone.GOOD -> cs.primary
+        else -> cs.primaryContainer
     }
+    val ink = when (n.tone) {
+        NoticeTone.BAD -> cs.onErrorContainer
+        NoticeTone.GOOD -> cs.onPrimary
+        else -> cs.onPrimaryContainer
+    }
+    val running = dl != null && (dl["status"] as? String ?: "running") != "done"
+    val pop = remember(n.key) { Animatable(0.5f) }
+    LaunchedEffect(n.key) { pop.animateTo(1f, Motion.lively()) }
     Surface(
         Modifier
             .widthIn(max = 520.dp)
             .fillMaxWidth()
             .offset { IntOffset(0, drag.value.roundToInt()) }
             .then(if (drag.value != 0f) Modifier.graphicsLayer { alpha = 1f - (-drag.value / 300f).coerceIn(0f, 0.8f) } else Modifier)
-            .shadow(12.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.3f))
+            .shadow(12.dp, RoundedCornerShape(28.dp), ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.3f))
             .semantics { liveRegion = LiveRegionMode.Polite }
             // Tapping anywhere on the card does its first button's action (Downloads while a
             // file comes in, Open once it's done), so the small label needn't be hit.
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(28.dp))
             .then(
                 if (n.actions.isEmpty()) Modifier
                 else Modifier.clickable(onClickLabel = n.actions.first().first) {
@@ -175,96 +181,83 @@ private fun NoticeCard(ui: Ui, n: Notice) {
                     scope.launch { drag.snapTo((drag.value + dy).coerceAtMost(24f)) }
                 }
             },
-        shape = RoundedCornerShape(22.dp),
-        // A card in the app's own theme: white with a shadow in light mode, raised grey in dark.
-        color = if (App.colors.isDark) cs.surfaceContainerHigh else cs.surfaceContainerLowest,
+        shape = RoundedCornerShape(28.dp),
+        color = App.colors.sheet,
         contentColor = cs.onSurface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant.copy(alpha = if (App.colors.isDark) 0.25f else 0.5f)),
     ) {
-        Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                if (dl != null) DownloadRing(dl)
-                Box(Modifier.size(if (dl != null) 28.dp else 34.dp).clip(CircleShape).background(badge), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, Modifier.size(if (dl != null) 16.dp else 19.dp), tint = Color.White)
+        Box(Modifier.areaBackground(ThemeArea.NOTICE)) {
+            Row(
+                Modifier.heightIn(min = 64.dp).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    if (running) {
+                        val received = (dl!!["received"] as? Number)?.toLong() ?: 0L
+                        val total = (dl["total"] as? Number)?.toLong() ?: 0L
+                        WavyRing(
+                            if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else null,
+                            Modifier.fillMaxSize(), moving = dl["status"] == "running" || dl["status"] == null,
+                        )
+                        Icon(icon, null, Modifier.size(20.dp), tint = cs.primary)
+                    } else Box(
+                        Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }.size(40.dp)
+                            .clip(if (n.tone == NoticeTone.BAD) RoundedCornerShape(12.dp) else if (n.tone == NoticeTone.GOOD) CookieShape else CircleShape)
+                            .background(back),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(icon, null, Modifier.size(22.dp), tint = ink) }
                 }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(n.text, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                // Progress only while it's still coming; a finished one already says its size.
-                if (dl != null && (dl["status"] as? String ?: "running") != "done") DownloadLine(dl)
-            }
-            // Buttons sit beside the message, so the card stays one short line.
-            for ((label, act) in n.actions) {
-                TextButton(
-                    { ui.dismissNotice(); act() },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.primary),
-                ) { Text(label, maxLines = 1) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    // Progress only while it's still coming; a finished one says its size.
+                    val detail = if (running) downloadInfo(dl!!) else n.detail
+                    Text(
+                        n.text, maxLines = if (detail == null) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (!detail.isNullOrEmpty()) Text(
+                        detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    )
+                }
+                // The first button stands out; any other is quiet.
+                n.actions.asReversed().forEachIndexed { i, (label, act) ->
+                    Spacer(Modifier.width(4.dp))
+                    val press = { ui.dismissNotice(); act() }
+                    val room = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
+                    if (i == n.actions.lastIndex) FilledTonalButton(press, contentPadding = room) { Text(label, maxLines = 1) }
+                    else TextButton(press, contentPadding = room) { Text(label, maxLines = 1) }
+                }
             }
         }
     }
 }
 
-/** The same round progress ring as the downloads list, around the message's icon. */
-@Composable
-private fun DownloadRing(d: Map<String, Any?>) {
-    val cs = MaterialTheme.colorScheme
-    val received = (d["received"] as? Number)?.toLong() ?: 0L
-    val total = (d["total"] as? Number)?.toLong() ?: 0L
-    val status = d["status"] as? String ?: "running"
-    val value = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else null
-    val shown by animateFloatAsState(value ?: 0f, tween(300), label = "ring")
-    if (status == "running" && value == null) {
-        CircularProgressIndicator(Modifier.size(40.dp), color = cs.primary, strokeWidth = 3.dp, trackColor = cs.primary.copy(alpha = 0.18f))
-    } else {
-        CircularProgressIndicator(
-            { if (status == "done") 1f else shown }, Modifier.size(40.dp),
-            color = cs.primary, strokeWidth = 3.dp, trackColor = cs.primary.copy(alpha = 0.18f), gapSize = 0.dp,
-        )
+/** "3.1 MB of 7.4 MB", or just what has come in while the full size isn't known. */
+fun downloadSize(received: Long, total: Long): String =
+    if (total > 0) "${fileSize(received)} of ${fileSize(total)}" else fileSize(received)
+
+/** "1.2 MB/s · 4 s left". */
+fun downloadPace(received: Long, total: Long, speed: Long): String {
+    if (speed <= 0) return "Starting"
+    val pace = "${fileSize(speed)}/s"
+    if (total <= received) return pace
+    val secs = (total - received) / speed
+    return pace + " · " + when {
+        secs < 60 -> "$secs s left"
+        secs < 3600 -> "${secs / 60} min left"
+        else -> "${secs / 3600} h ${(secs % 3600) / 60} min left"
     }
 }
 
-/** Progress, size and speed of a running download, inside a notice. */
-@Composable
-private fun DownloadLine(d: Map<String, Any?>) {
-    val cs = MaterialTheme.colorScheme
+/** "42% · 1.2 MB/s · 4 s left" for a message about a file on its way in. */
+private fun downloadInfo(d: Map<String, Any?>): String {
     val received = (d["received"] as? Number)?.toLong() ?: 0L
     val total = (d["total"] as? Number)?.toLong() ?: 0L
     val speed = (d["speed"] as? Number)?.toLong() ?: 0L
-    val status = d["status"] as? String ?: "running"
-    val value = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else null
-    Column(Modifier.padding(top = 2.dp)) {
-        Text(
-            downloadInfo(status, received, total, speed),
-            style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1,
-        )
+    val far = if (total > 0) "${received * 100 / total}%" else fileSize(received)
+    return when (d["status"]) {
+        "paused" -> "$far · Paused"
+        "failed" -> "Failed"
+        else -> "$far · ${downloadPace(received, total, speed)}"
     }
-}
-
-/** "42% · 3.1 MB of 7.4 MB · 1.2 MB/s · 4 s left", and the like. */
-fun downloadInfo(status: String, received: Long, total: Long, speed: Long): String {
-    val parts = mutableListOf<String>()
-    when (status) {
-        "paused" -> parts += "Paused"
-        "done" -> parts += "Done"
-        "failed" -> parts += "Failed"
-    }
-    if (status == "done") parts += fileSize(if (total > 0) total else received)
-    else if (total > 0) {
-        parts += "${(received * 100 / total).toInt()}%"
-        parts += "${fileSize(received)} of ${fileSize(total)}"
-    } else parts += fileSize(received)
-    if (status == "running" && speed > 0) {
-        parts += "${fileSize(speed)}/s"
-        if (total > received) {
-            val secs = (total - received) / speed
-            parts += when {
-                secs < 60 -> "$secs s left"
-                secs < 3600 -> "${secs / 60} min left"
-                else -> "${secs / 3600} h ${(secs % 3600) / 60} min left"
-            }
-        }
-    }
-    return parts.joinToString(" · ")
 }

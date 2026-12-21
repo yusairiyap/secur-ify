@@ -128,19 +128,13 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
             SettingRow(
                 if (tab.secure) Icons.Rounded.CleaningServices else Icons.Outlined.DeleteSweep,
                 if (tab.secure) "New identity" else "Clear this site's data",
-                if (tab.secure) "Wipes everything in this tab and reloads as someone new" else "Cookies, storage and cache for $host",
+                help = if (tab.secure) "Wipes this tab and reloads as someone new" else "Cookies, storage and cache for $host",
                 onTap = {
                     close()
                     app.ui.launch { if (tab.secure) app.resetTab(tab) else app.clearSite(tab) }
                 },
             )
         }
-        Text(
-            "Places come from ipwho.is, asked the same way this page loads, only when you open this sheet.",
-            Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurfaceVariant,
-        )
     }
 }
 

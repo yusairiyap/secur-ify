@@ -240,7 +240,7 @@ fun StudioCard() {
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
             Text("Theme studio", style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Text("Colours and pictures for every part", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f))
+            Text("Colours and pictures", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f))
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
     }

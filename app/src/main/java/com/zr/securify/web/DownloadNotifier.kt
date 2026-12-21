@@ -89,7 +89,12 @@ class DownloadNotifier(private val activity: Activity, onAction: (what: String, 
         // Android drops updates that come too fast, so progress goes out a little over once a second.
         if (status == "running" && !changed && now - (last[id] ?: 0L) < 900) return
         last[id] = now
-        val info = com.zr.securify.ui.downloadInfo(status, received, total, speed)
+        val size = com.zr.securify.ui.downloadSize(received, total)
+        val info = when {
+            status == "paused" -> "Paused · $size"
+            status == "done" -> com.zr.securify.ui.fileSize(if (total > 0) total else received)
+            else -> "$size · ${com.zr.securify.ui.downloadPace(received, total, speed)}"
+        }
         try {
             when (status) {
                 "running", "paused" -> {
@@ -119,7 +124,7 @@ class DownloadNotifier(private val activity: Activity, onAction: (what: String, 
                         NotificationCompat.Builder(app, DONE)
                             .setSmallIcon(android.R.drawable.stat_sys_download_done)
                             .setContentTitle(name)
-                            .setContentText("Downloaded · $info. Tap to open")
+                            .setContentText("Downloaded · $info")
                             .setAutoCancel(true)
                             .setContentIntent(tap)
                             .build(),

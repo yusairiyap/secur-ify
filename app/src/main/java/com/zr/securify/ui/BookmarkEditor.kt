@@ -96,15 +96,14 @@ internal fun DialogCard(width: Dp = 440.dp, content: @Composable ColumnScope.() 
 internal fun DialogHeader(title: String, subtitle: String?, icon: ImageVector? = null, lead: (@Composable () -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.14f)),
+        if (lead == null && icon != null) SettingIcon(icon, on = true, size = 44.dp)
+        else Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.secondaryContainer),
             contentAlignment = Alignment.Center,
-        ) {
-            if (lead != null) lead() else if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = cs.primary)
-        }
+        ) { lead?.invoke() }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -266,7 +265,7 @@ suspend fun AppState.editBookmark(link: SiteLink) {
                 OutlinedTextField(
                     address, { address = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Address") },
                     shape = RoundedCornerShape(16.dp), isError = clash || fixed.isEmpty(),
-                    supportingText = if (clash) ({ Text("You already have a bookmark for this address") }) else null,
+                    supportingText = if (clash) ({ Text("Already bookmarked") }) else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                 )
                 Spacer(Modifier.size(12.dp))
@@ -300,9 +299,8 @@ suspend fun AppState.editBookmark(link: SiteLink) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Icon only on the bookmark bar", style = MaterialTheme.typography.bodyLarge)
-                    Text("Hides its name there to fit more bookmarks", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
-                androidx.compose.material3.Switch(iconOnly, { iconOnly = it })
+                AppSwitch(iconOnly) { iconOnly = it }
             }
             Spacer(Modifier.size(10.dp))
             // On a narrow screen Delete and Home become plain icons, so Save keeps its room.

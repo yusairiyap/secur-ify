@@ -389,9 +389,9 @@ fun AppState.bookmarkOpenPages() {
     ui.toast(
         when {
             pages.isEmpty() -> "No pages open to bookmark"
-            fresh.isEmpty() -> if (pages.size == 1) "That page is already bookmarked" else "All ${pages.size} pages are already bookmarked"
+            fresh.isEmpty() -> "Already bookmarked"
             fresh.size == pages.size -> if (fresh.size == 1) "Bookmarked 1 page" else "Bookmarked ${fresh.size} pages"
-            else -> "Bookmarked ${fresh.size} of ${pages.size} pages, the rest were already there"
+            else -> "Bookmarked ${fresh.size} of ${pages.size} pages"
         },
     )
 }

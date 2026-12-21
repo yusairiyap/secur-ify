@@ -259,7 +259,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
             }
             if (secure && input.isEmpty()) item {
                 Text(
-                    "Secure tabs don't show or save history.",
+                    "No history in secure tabs",
                     Modifier.fillMaxWidth().padding(24.dp),
                     textAlign = TextAlign.Center,
                 )

@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -51,7 +50,6 @@ import androidx.compose.material.icons.rounded.ViewDay
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,7 +66,6 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -546,7 +543,7 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
         val kind = ToolWidgetKinds.byType(w.type) ?: return@sheet
         val cs = MaterialTheme.colorScheme
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            DialogHeader(kind.label, kind.about, when (w.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language })
+            DialogHeader(kind.label, null, when (w.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language })
             // The widget itself, live, so each change shows at once.
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).clip(RoundedCornerShape(20.dp))
@@ -617,7 +614,6 @@ fun AppState.addToolWidget(place: String? = null) = ui.launch {
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(k.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(k.about, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
                     Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
                 }

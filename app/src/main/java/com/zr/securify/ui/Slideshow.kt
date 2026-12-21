@@ -504,7 +504,7 @@ fun SlideSettings(config: SlideConfig, aspect: Float, background: Boolean, onCha
             }
         }
         SettingsGroup("Turn") {
-            SettingRow(null, "Turn everything", "Each picture's own turn button is on its corner above", below = {
+            SettingRow(null, "Turn everything", below = {
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((v, label) in listOf(0 to "Upright", 90 to "Right", 180 to "Upside down", 270 to "Left")) {
@@ -533,17 +533,17 @@ fun SlideSettings(config: SlideConfig, aspect: Float, background: Boolean, onCha
                     }
                 }
             })
-            SwitchRow(Icons.Rounded.Shuffle, "Shuffle", "Pictures and videos in a random order", config.shuffle) { v -> onChange(latest.copy(shuffle = v)) }
+            SwitchRow(Icons.Rounded.Shuffle, "Shuffle", null, config.shuffle) { v -> onChange(latest.copy(shuffle = v)) }
             if (background) SwitchRow(
-                Icons.Outlined.PhotoLibrary, "A different picture on each new tab",
-                "Every new tab starts on its own picture", config.perTab,
+                Icons.Outlined.PhotoLibrary, "New picture on each new tab",
+                null, config.perTab,
             ) { v -> onChange(latest.copy(perTab = v)) }
         }
         if (config.src.any { MediaSources.isVideo(it) || MediaSources.isFolder(it) }) {
             SettingsGroup("Part of each video to play") {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                     Text(
-                        "From ${(config.segA * 100).toInt()}% to ${(config.segB * 100).toInt()}% of each video, over and over, without sound",
+                        "${(config.segA * 100).toInt()}% to ${(config.segB * 100).toInt()}%",
                         style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
                     )
                     RangeSlider(

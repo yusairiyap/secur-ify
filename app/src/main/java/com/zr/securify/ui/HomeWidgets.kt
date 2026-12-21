@@ -50,7 +50,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -331,7 +330,7 @@ fun BookmarksView(tab: BrowserTab) {
             Text("Bookmarks", Modifier.padding(start = 10.dp, end = 10.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
             if (marks.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Tap the star on a page to keep it here", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text("No bookmarks yet", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
             } else {
                 Column(Modifier.verticalScroll(rememberScrollState())) {

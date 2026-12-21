@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
  * thread and answers on it.
  */
 class MediaLibrary(private val activity: Activity) {
-    private val work = Executors.newFixedThreadPool(2)
+    private val work = Executors.newFixedThreadPool(3)
     private val main = Handler(Looper.getMainLooper())
 
     /** "full", "partial" (Android 14 "selected photos only") or "none". */

@@ -22,12 +22,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -149,9 +147,9 @@ private suspend fun importBookmarks(app: AppState) {
     val added = app.library.importBookmarks(tree)
     app.ui.toast(
         when {
-            added == 0 -> "You already have all $found of those bookmarks"
+            added == 0 -> "You already have them all"
             added == found -> "Added $added ${if (added == 1) "bookmark" else "bookmarks"}"
-            else -> "Added $added of $found bookmarks. The rest were already saved"
+            else -> "Added $added of $found bookmarks"
         },
     )
 }
@@ -467,28 +465,11 @@ private fun Crumb(text: String, current: Boolean = false, onClick: () -> Unit) {
 @Composable
 private fun EmptyFolder(searching: Boolean, inFolder: Boolean) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().padding(top = 64.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(if (inFolder) Icons.Outlined.Folder else Icons.Rounded.Bookmarks, null, Modifier.size(56.dp), tint = cs.outline)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            when {
-                searching -> "Nothing matches"
-                inFolder -> "This folder is empty"
-                else -> "No bookmarks yet"
-            },
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            when {
-                searching -> "Try another word"
-                inFolder -> "Hold a bookmark and drop it on this folder to move it here"
-                else -> "Tap the star in the menu to save a page, or import bookmarks from another browser"
-            },
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-    }
+    EmptyState(
+        if (inFolder) Icons.Outlined.Folder else Icons.Rounded.Bookmarks,
+        if (searching) "Nothing found" else if (inFolder) "Empty folder" else "No bookmarks yet",
+        if (searching || inFolder) null else "Save a page with the star in the menu",
+    )
 }
 
 @Composable

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -125,7 +124,7 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
         val (folder, index) = target(finger)
         if (folder != null) {
             if (moving.folder != null) lib.moveFolder(moving.id, folder) else moving.link?.let { lib.moveBookmark(it, folder) }
-            app.ui.toast("Moved into ${lib.folder(folder)?.name ?: "the folder"}")
+            app.ui.toast("Moved to ${lib.folder(folder)?.name ?: "the folder"}")
         } else if (index >= 0 && barRect.contains(finger)) {
             val folders = current.filter { it.folder != null }.map { it.id }.toMutableList()
             val marks = current.filter { it.link != null }.map { it.id }.toMutableList()

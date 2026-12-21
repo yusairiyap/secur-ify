@@ -67,7 +67,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -244,12 +243,7 @@ private fun TopBarEditor() {
             }
             if (!s.bottomBar) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.MoreVert, null, tint = cs.onSurfaceVariant) }
         }
-        Text(
-            "On a narrow screen, buttons that don't fit are left out, starting from the end.",
-            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
-
+        Spacer(Modifier.height(8.dp))
         SettingsGroup("Button before the address") {
             Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Segments(BarButtons.leads, s.barLead) { v -> s.update { barLead = v } }

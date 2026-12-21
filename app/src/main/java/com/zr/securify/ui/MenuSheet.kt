@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
@@ -139,6 +141,19 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
+    if (LocalSidePanel.current) {
+        // The pane on the right is tall enough for every item, so there are no pages to swipe.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cols = (maxWidth.value / 88).toInt().coerceIn(3, 6)
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                TileRows(entries, cols)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, "Edit menu") }
+                }
+            }
+        }
+        return
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cols = (maxWidth.value / 88).toInt().coerceIn(4, 6)
         val perPage = cols * 2
@@ -161,10 +176,10 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
         }
 
         Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(212.dp)) {
+            Box(Modifier.fillMaxWidth().height(224.dp)) {
                 if (entries.isEmpty()) {
                     Text(
-                        "Every item is hidden. Tap the pencil to bring some back.",
+                        "Everything is hidden",
                         Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodyMedium,
@@ -172,18 +187,7 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
                     )
                 } else {
                     HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { p ->
-                        // Fixed columns that share the width, so a row never wraps early.
-                        Column(Modifier.fillMaxWidth()) {
-                            entries.drop(p * perPage).take(perPage).chunked(cols).forEach { row ->
-                                Row(Modifier.fillMaxWidth()) {
-                                    for (i in 0 until cols) {
-                                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                            row.getOrNull(i)?.let { e -> ActionTile(e.icon, e.label, e.active, e.onTap, enabled = e.enabled) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        TileRows(entries.drop(p * perPage).take(perPage), cols)
                     }
                 }
             }
@@ -223,19 +227,29 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
     }
 }
 
+/** Menu items in fixed columns that share the width, so a row never wraps early. */
+@Composable
+private fun TileRows(entries: List<MenuEntry>, cols: Int) {
+    Column(Modifier.fillMaxWidth()) {
+        entries.chunked(cols).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                for (i in 0 until cols) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        row.getOrNull(i)?.let { e -> ActionTile(e.icon, e.label, e.active, e.onTap, enabled = e.enabled) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Pick a pane layout: one, two, three, 2 x 2, 3 x 2 and more. */
 fun AppState.showLayoutSheet() = ui.launch {
     ui.sheet<Unit> {
         val model = LocalApp.current.model
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).navigationBarsPadding()) {
-            Text("Pane layout", style = MaterialTheme.typography.titleMedium)
+            Text("Pane layout", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
-            Text(
-                "Each pane has its own tab and address bar. Drag the dividers to resize, double-tap one to even out. " +
-                    "Long-press a tab's icon and drop it on another pane to move it.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(16.dp))
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LayoutPreset.entries.forEach { preset ->
@@ -248,7 +262,7 @@ fun AppState.showLayoutSheet() = ui.launch {
                     ) {
                         LayoutIcon(preset)
                         Spacer(Modifier.height(6.dp))
-                        Text(preset.label, style = MaterialTheme.typography.labelSmall)
+                        Text(preset.label, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -363,7 +377,7 @@ fun OverlayScope.FloatingPageMenu(paneId: String) {
         FloatingDivider()
         if (entries.isEmpty()) {
             Text(
-                "Every item is hidden. Tap Edit menu to bring some back.",
+                "Everything is hidden",
                 Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
             )

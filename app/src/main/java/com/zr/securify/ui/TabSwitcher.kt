@@ -55,17 +55,14 @@ import androidx.compose.material.icons.rounded.Circle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.HorizontalSplit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Output
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -105,8 +102,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.zr.securify.browser.Axis
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.browser.FRect
 import com.zr.securify.browser.Layouts
@@ -330,7 +325,7 @@ private fun DropBar(tabId: String, drag: CardDrag) {
                 "leave" -> "Let go to take it out of its group"
                 "close" -> "Let go to close it"
                 "map" -> "Let go to put it in that pane"
-                else -> if (split) "Drop on a spot below, or on a pane to open it there" else "Drop on a spot below"
+                else -> "Drop on a spot below"
             },
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -654,7 +649,7 @@ private fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Stri
                 Spacer(Modifier.width(8.dp))
                 Text(
                     tab.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface,
+                    style = MaterialTheme.typography.labelLarge, color = cs.onSurface,
                 )
                 MiniButton(Icons.Rounded.MoreVert, "More", enabled = !lifted) {
                     app.showTabOptions(tab, paneId, onClose, this@TabCard)
@@ -687,7 +682,7 @@ private fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Stri
                         Modifier.align(Alignment.BottomStart).padding(8.dp)
                             .clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.54f))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
-                        color = Color.White, fontSize = 11.sp,
+                        color = Color.White, style = MaterialTheme.typography.labelSmall,
                     )
                 }
             }
@@ -726,10 +721,10 @@ fun ListRow(
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = 24.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onTap).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) { icon() }
+        Box(Modifier.size(40.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) { icon() }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
@@ -758,7 +753,7 @@ private fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: ()
             ListRow(
                 { Icon(Icons.Outlined.ViewQuilt, null, tint = cs.onSurfaceVariant) },
                 "Move to another pane",
-                if (model.multiPane) "Pick a pane, or a side for a new one" else "Split the screen and show it there",
+                null,
                 Icons.Rounded.ChevronRight,
             ) { close("pane") }
             ListRow({ Icon(Icons.Rounded.ContentCopy, null, tint = cs.onSurfaceVariant) }, "Duplicate tab") {
@@ -822,13 +817,13 @@ private fun OverlayScope.GroupHeader(group: TabGroup, paneId: String, drag: Card
             Spacer(Modifier.width(10.dp))
             Text(
                 group.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = FontWeight.Bold, fontSize = 15.sp, color = cs.onSurface,
+                style = MaterialTheme.typography.titleSmall, color = cs.onSurface,
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 "${members.size}",
                 Modifier.clip(RoundedCornerShape(10.dp)).background(group.value.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp),
-                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface,
+                style = MaterialTheme.typography.labelMedium, color = cs.onSurface,
             )
             if (group.collapsed) {
                 Spacer(Modifier.width(8.dp))

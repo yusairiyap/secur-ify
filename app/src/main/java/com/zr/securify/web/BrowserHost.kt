@@ -421,11 +421,9 @@ class BrowserHost(val activity: Activity) {
         val doh = (map["doh"] as? String)?.trim().orEmpty()
         Router.resolver = if (doh.startsWith("https://")) {
             DohResolver(doh).apply {
-                val name = runCatching { java.net.URI(doh).host }.getOrNull() ?: doh
                 onUnreachable = {
                     Router.report(
-                        "Encrypted DNS ($name) can't be reached on this network, so pages use your " +
-                            "phone's DNS for now. A VPN or ad blocker may be blocking it.",
+                        "Encrypted DNS is blocked here, so your phone's DNS is used for now",
                     )
                 }
             }

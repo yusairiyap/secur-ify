@@ -17,11 +17,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material3.CircularProgressIndicator
@@ -129,7 +126,7 @@ private fun ArchiveScreen(title: String, file: File, temp: File, close: () -> Un
             } catch (e: Archives.Problem) {
                 app.ui.notify(e.message ?: "Couldn't open it", tone = NoticeTone.BAD)
             } catch (e: Exception) {
-                app.ui.notify("Couldn't take ${n.name} out of the archive", tone = NoticeTone.BAD)
+                app.ui.notify("Couldn't open ${n.name}", tone = NoticeTone.BAD)
             } finally {
                 opening = null
             }

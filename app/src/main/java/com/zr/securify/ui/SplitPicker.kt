@@ -40,7 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.East
 import androidx.compose.material.icons.rounded.North
 import androidx.compose.material.icons.rounded.South
-import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.West
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.zr.securify.browser.Axis
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class SplitSide(val label: String, val icon: ImageVector) {
@@ -80,7 +78,7 @@ enum class SplitSide(val label: String, val icon: ImageVector) {
  */
 fun AppState.showSplitPicker(paneId: String, url: String? = null, secure: Boolean? = null) {
     if (!model.canSplit) {
-        ui.toast("You already have the most panes this screen can hold")
+        ui.toast("No room for another pane")
         return
     }
     ui.launch {
@@ -193,22 +191,15 @@ private fun OverlayScope.SplitPicker(paneId: String, moving: BrowserTab?) {
                 Spacer(Modifier.height(14.dp))
                 Text(
                     when {
-                        hotPane != null -> "Showing it in the ${names[hotPane]?.lowercase() ?: "pane"} pane"
+                        hotPane != null -> "Move to the ${names[hotPane]?.lowercase() ?: "other"} pane"
                         hot != null -> "New pane on the ${hot?.label?.lowercase()}"
-                        moving != null && canMove && canSplit -> "Tap a pane to move this tab there, or a side for a new pane"
-                        moving != null && canMove -> "Tap a pane to move this tab there"
+                        moving != null && canMove && canSplit -> "Pick a pane, or a side"
+                        moving != null && canMove -> "Pick a pane"
                         else -> "Where should the new pane go?"
                     },
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Press and hold a side to see it first. Tap outside to cancel.",
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.7f),
                 )
             }
         }

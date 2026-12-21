@@ -1,5 +1,9 @@
 package com.zr.securify.ui
 
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
@@ -118,19 +122,20 @@ fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
 @Composable
 fun ActionTile(icon: ImageVector, label: String, active: Boolean = false, onTap: () -> Unit, enabled: Boolean = true) {
     val cs = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (active) cs.primary else cs.surfaceContainerHighest, label = "tile")
+    val bg by animateColorAsState(if (active) cs.primary else cs.surfaceContainerHighest, Motion.fade(), label = "tile")
+    val corner by animateDpAsState(if (active) 16.dp else 26.dp, Motion.lively(), label = "tileShape")
     Column(
-        Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onTap).padding(vertical = 8.dp)
+        Modifier.width(84.dp).clip(RoundedCornerShape(20.dp)).clickable(enabled = enabled, onClick = onTap).padding(vertical = 8.dp)
             .alpha(if (enabled) 1f else 0.38f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(48.dp).background(bg, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = if (active) cs.onPrimary else cs.onSurfaceVariant)
+        Box(Modifier.size(52.dp).background(bg, RoundedCornerShape(corner.coerceIn(0.dp, 26.dp))), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (active) cs.onPrimary else cs.onSurface)
         }
         Spacer(Modifier.height(6.dp))
         Text(
             label, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
         )
     }
 }
@@ -212,9 +217,10 @@ suspend fun Ui.confirm(title: String, text: String? = null, yes: String = "OK", 
             title = { Text(title) },
             text = text?.let { { Text(it) } },
             confirmButton = {
-                TextButton({ close(true) }) {
-                    Text(yes, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified)
-                }
+                Button(
+                    { close(true) },
+                    colors = if (danger) ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors(),
+                ) { Text(yes) }
             },
             dismissButton = { TextButton({ close(false) }) { Text(no) } },
         )
@@ -234,13 +240,14 @@ suspend fun Ui.prompt(title: String, initial: String = "", label: String? = null
                     value, { value = it },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
                     label = label?.let { { Text(it) } },
                     placeholder = hint?.let { { Text(it) } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { close(value.text) }),
                 )
             },
-            confirmButton = { TextButton({ close(value.text) }) { Text(ok) } },
+            confirmButton = { Button({ close(value.text) }) { Text(ok) } },
             dismissButton = { TextButton({ close(null) }) { Text("Cancel") } },
         )
     }
@@ -279,11 +286,15 @@ fun SheetRow(icon: ImageVector, label: String, hint: String? = null, danger: Boo
         else -> cs.onSurfaceVariant
     }
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onTap).padding(horizontal = 24.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp))
+            .clickable(enabled = enabled, onClick = onTap).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = tint)
-        Spacer(Modifier.width(20.dp))
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(if (danger) cs.errorContainer else cs.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, Modifier.size(21.dp), tint = if (!enabled) tint else if (danger) cs.onErrorContainer else cs.onSecondaryContainer) }
+        Spacer(Modifier.width(16.dp))
         // The hint goes under the label, so a long one never squeezes the label.
         Column(Modifier.weight(1f)) {
             Text(
