@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.VerticalSplit
@@ -340,8 +341,8 @@ private fun AppState.showBarMenu(e: BarEntry, tab: BrowserTab, paneId: String, a
                 }
                 if (model.canSplit) FloatingRow(Icons.Rounded.VerticalSplit, "Open beside this page") { run { showSplitPicker(paneId, link.url, tab.secure) } }
                 FloatingDivider()
-                FloatingRow(Icons.Outlined.Edit, "Edit") { run { editBookmark(link) } }
-                FloatingRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to") { run { pickFolder(this@showBarMenu, null)?.let { lib.moveBookmark(link, it) } } }
+                FloatingRow(Icons.Outlined.Edit, "Edit or move", hint = "Name, address and folder") { run { editBookmark(link) } }
+                FloatingRow(Icons.Rounded.Home, "Add to home screen") { run { addToHome(link) } }
                 FloatingRow(Icons.Rounded.ContentCopy, "Copy address") {
                     run {
                         val cm = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -375,7 +376,7 @@ private fun AppState.showBarMenu(e: BarEntry, tab: BrowserTab, paneId: String, a
                     run { askName(this@showBarMenu, "Rename folder", folder.name, "Save")?.let { lib.renameFolder(folder.id, it) } }
                 }
                 FloatingRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to") {
-                    run { pickFolder(this@showBarMenu, folder.id)?.let { lib.moveFolder(folder.id, it) } }
+                    run { pickFolder(this@showBarMenu, folder.id, folder.parent)?.let { lib.moveFolder(folder.id, it) } }
                 }
                 FloatingRow(Icons.Outlined.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.error) {
                     run {
@@ -391,13 +392,4 @@ private fun AppState.showBarMenu(e: BarEntry, tab: BrowserTab, paneId: String, a
             }
         }
     }
-}
-
-/** Changes a bookmark's name and address. */
-private suspend fun AppState.editBookmark(link: SiteLink) {
-    val name = ui.prompt("Bookmark name", link.title, label = "Name") ?: return
-    val url = ui.prompt("Bookmark address", link.url, label = "Address") ?: return
-    if (url.isBlank()) return
-    val fixed = if (url.contains("://")) url.trim() else "https://" + url.trim()
-    library.updateBookmark(link, name, fixed)
 }

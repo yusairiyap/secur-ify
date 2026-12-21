@@ -197,6 +197,9 @@ object TabDraw {
 
     /** Pictures of tabs that just closed, shown in their place until the next tab has drawn. */
     val shots = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+    /** The last drawn frame of each tab's home page, kept until the tab is gone. */
+    val layers = HashMap<String, androidx.compose.ui.graphics.layer.GraphicsLayer>()
 }
 
 // ---- Dialog helpers -----------------------------------------------------------

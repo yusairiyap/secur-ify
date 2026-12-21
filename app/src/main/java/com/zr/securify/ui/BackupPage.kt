@@ -17,6 +17,8 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -62,7 +64,7 @@ fun BackupGroups() {
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "Your settings, bookmarks and history go to a private secur-ify folder in your own Google Drive. " +
+                "Your settings, bookmarks, history and home screen (shortcuts, widgets and background) go to a private secur-ify folder in your own Google Drive. " +
                     "Only secur-ify can open it. Secure tabs never keep history, so nothing from them is in it. " +
                     "Backups go straight to Google, not through Tor.",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
@@ -97,7 +99,7 @@ fun BackupGroups() {
             )
             SettingRow(
                 Icons.Rounded.CloudDownload, "Restore from Google Drive",
-                "Replaces this phone's settings, bookmarks and history with the backup",
+                "Replaces this phone's settings, bookmarks, history and home screen with the backup",
                 onTap = { if (g.busy == null) app.googleRestore() },
             )
             SwitchRow(
@@ -112,6 +114,38 @@ fun BackupGroups() {
             }
         }
     }
+    SettingsGroup("Backup file") {
+        SettingRow(
+            Icons.Rounded.SaveAlt, "Save a backup file",
+            "Everything above in one file you keep yourself, with no Google account",
+            onTap = { app.saveBackupFile() },
+        )
+        SettingRow(
+            Icons.Rounded.FileOpen, "Restore from a file",
+            "Pick a secur-ify backup file to bring everything back",
+            onTap = { app.restoreBackupFile() },
+        )
+    }
+}
+
+/** Saves a backup as a file the person picks a place for. */
+fun AppState.saveBackupFile() = ui.launch {
+    val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupData.export(activity) }
+    val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(Date())
+    if (docFiles.save("secur-ify backup $day.json", json, json = true)) {
+        ui.notify("Backup file saved", Icons.Rounded.SaveAlt, tone = NoticeTone.GOOD)
+    }
+}
+
+/** Restores from a backup file the person picks. */
+fun AppState.restoreBackupFile() = ui.launch {
+    val json = docFiles.openText("application/json", "application/octet-stream", "text/plain", "*/*", maxBytes = 80 shl 20) ?: return@launch
+    val info = BackupData.describe(json)
+    if (info == null) {
+        ui.toast("That isn't a secur-ify backup file")
+        return@launch
+    }
+    askRestore(json, info, found = false)
 }
 
 fun AppState.googleSignIn() = ui.launch {
@@ -126,7 +160,7 @@ fun AppState.googleSignIn() = ui.launch {
             ui.toast("Signed in as $email")
             return@launch
         }
-        askRestore(remote, found = true)
+        askRestore(remote.json, remote.info, found = true)
     } catch (e: GoogleBackup.Failure) {
         ui.toast(e.message ?: "Sign-in failed")
     } catch (e: Exception) {
@@ -151,7 +185,8 @@ fun AppState.googleBackUp() = ui.launch {
     val g = google
     g.busy = "Backing up"
     try {
-        g.upload(BackupData.export(activity), interactive = true)
+        val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupData.export(activity) }
+        g.upload(json, interactive = true)
         ui.notify("Backed up to Google Drive", androidx.compose.material.icons.Icons.Rounded.CloudUpload, tone = NoticeTone.GOOD)
     } catch (e: GoogleBackup.Failure) {
         ui.toast(e.message ?: "Backup failed")
@@ -169,7 +204,7 @@ fun AppState.googleRestore() = ui.launch {
         val remote = g.download(interactive = true)
         g.busy = null
         if (remote == null) ui.toast("There's no backup in ${g.account ?: "this account"} yet")
-        else askRestore(remote, found = false)
+        else askRestore(remote.json, remote.info, found = false)
     } catch (e: GoogleBackup.Failure) {
         ui.toast(e.message ?: "Restore failed")
     } catch (e: Exception) {
@@ -179,12 +214,12 @@ fun AppState.googleRestore() = ui.launch {
     }
 }
 
-private suspend fun AppState.askRestore(remote: GoogleBackup.Remote, found: Boolean) {
+private suspend fun AppState.askRestore(json: String, info: BackupData.Info, found: Boolean) {
     val made = buildString {
-        append("Made ${backupTime(remote.time)}")
-        if (remote.device.isNotBlank()) append(" on ${remote.device}")
-        append(", with ${remote.bookmarks} bookmarks and ${remote.history} history entries. ")
-        append("This phone's settings, bookmarks and history are replaced and secur-ify restarts. Open tabs stay.")
+        append("Made ${backupTime(info.time)}")
+        if (info.device.isNotBlank()) append(" on ${info.device}")
+        append(", with ${info.summary()}. ")
+        append("This phone's settings, bookmarks, history and home screen are replaced and secur-ify restarts. Open tabs stay.")
     }
     val ok = ui.confirm(
         if (found) "Restore your backup?" else "Restore this backup?",
@@ -193,7 +228,8 @@ private suspend fun AppState.askRestore(remote: GoogleBackup.Remote, found: Bool
         no = if (found) "Not now" else "Cancel",
     )
     if (!ok) return
-    if (!BackupData.import(activity, remote.json)) {
+    val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupData.import(activity, json) }
+    if (!done) {
         ui.toast("That backup couldn't be read")
         return
     }

@@ -68,6 +68,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -158,6 +160,7 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
     var visible by remember { mutableStateOf(tab.id) }
     var cover by remember { mutableStateOf<String?>(null) }
     var rising by remember { mutableStateOf<String?>(null) }
+    val graphics = androidx.compose.ui.platform.LocalGraphicsContext.current
     LaunchedEffect(tab.id) {
         val old = visible.takeIf { it != tab.id }
         val opened = model.justOpened == tab.id
@@ -187,13 +190,21 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
         rising = null
         shown.removeAll { it != tab.id }
         if (old != null && model.tabById(old) == null) TabDraw.shots.remove(old)
+        // Let go of pictures of home pages whose tabs are gone.
+        TabDraw.layers.keys.filter { model.tabById(it) == null && it !in shown }.forEach { gone ->
+            TabDraw.layers.remove(gone)?.let { graphics.releaseGraphicsLayer(it) }
+        }
         if (model.justOpened == tab.id) model.justOpened = null
     }
     Box(Modifier.fillMaxSize()) {
         for (id in shown) androidx.compose.runtime.key(id) {
             val t = model.tabById(id)
             val shot = if (t == null) TabDraw.shots[id] else null
-            if (shot != null) {
+            val homeLayer = if (t == null && shot == null) TabDraw.layers[id] else null
+            if (homeLayer != null) {
+                // A closed new-tab page, as it last looked, so the page under it never flashes white.
+                Box(Modifier.fillMaxSize().zIndex(1f).drawBehind { drawLayer(homeLayer) })
+            } else if (shot != null) {
                 // The tab that just closed, as it last looked, until the next one has drawn.
                 androidx.compose.foundation.Image(
                     shot, null,
@@ -230,13 +241,24 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
     val homeState = remember(tab.id) { androidx.compose.animation.core.MutableTransitionState(tab.showHome || tab.revealing) }
     homeState.targetState = tab.showHome || tab.revealing
     val needWeb = !tab.showHome || !homeState.isIdle
+    // While the home page shows, keep the last frame of it, so closing this tab can
+    // leave that frame in place until the tab underneath has drawn.
+    val graphics = androidx.compose.ui.platform.LocalGraphicsContext.current
+    val homeLayer = if (tab.showHome && !needWeb) remember(tab.id) { TabDraw.layers.getOrPut(tab.id) { graphics.createGraphicsLayer() } } else null
     LaunchedEffect(tab.revealing) {
         if (tab.revealing) {
             kotlinx.coroutines.delay(8000)
             tab.revealing = false
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier.fillMaxSize().then(
+            if (homeLayer == null) Modifier else Modifier.drawWithContent {
+                homeLayer.record { this@drawWithContent.drawContent() }
+                drawLayer(homeLayer)
+            },
+        ),
+    ) {
         if (needWeb) {
             if (!tab.created) LaunchedEffect(tab.id) { app.model.ensureCreated(tab) }
             else WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))

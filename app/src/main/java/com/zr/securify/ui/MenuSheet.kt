@@ -316,14 +316,8 @@ fun AppState.bookmarkAddedNotice(url: String) {
     ui.notify(
         if (where == null) "Added to bookmarks" else "Added to $where", Icons.Rounded.Bookmark, tone = NoticeTone.GOOD,
         actions = listOf(
-            "Move" to {
-                ui.launch {
-                    val to = pickFolder(this@bookmarkAddedNotice, null) ?: return@launch
-                    val now = library.bookmarks.firstOrNull { it.url == url } ?: return@launch
-                    library.moveBookmark(now, to)
-                    settings.update { lastBookmarkFolder = to }
-                    ui.notify("Moved to " + (library.folder(to)?.name ?: "Bookmarks"), Icons.Rounded.Bookmark, tone = NoticeTone.GOOD)
-                }
+            "Edit" to {
+                ui.launch { library.bookmarks.firstOrNull { it.url == url }?.let { editBookmark(it) } }
                 Unit
             },
         ),

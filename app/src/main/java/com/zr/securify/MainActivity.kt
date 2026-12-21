@@ -108,7 +108,10 @@ class MainActivity : ComponentActivity() {
         if (System.currentTimeMillis() - g.lastBackup < 24 * 60 * 60 * 1000L) return
         lifecycleScope.launch {
             kotlinx.coroutines.delay(8000)
-            runCatching { g.upload(com.zr.securify.core.BackupData.export(this@MainActivity), interactive = false) }
+            runCatching {
+                val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.zr.securify.core.BackupData.export(this@MainActivity) }
+                g.upload(json, interactive = false)
+            }
                 .onFailure { com.zr.securify.Diag.log("warn", "backup", "Daily backup failed: ${it.message}") }
         }
     }
