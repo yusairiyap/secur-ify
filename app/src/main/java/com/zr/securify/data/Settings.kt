@@ -37,6 +37,12 @@ class Settings(private val sp: SavedPrefs) {
     var bottomBar by mutableStateOf<Boolean>(false)
     var swipeTabs by mutableStateOf<Boolean>(true)
     var homeLayout by mutableStateOf<String>("")
+    /** Live widgets in the toolbar or floating over pages, as JSON. */
+    var toolWidgets by mutableStateOf<String>("")
+    /** Hides the tab strips while more than one pane is on screen, for more page. */
+    var hideStripInSplit by mutableStateOf<Boolean>(false)
+    /** The All tabs button at the end of the tab strip. */
+    var stripTabsButton by mutableStateOf<Boolean>(true)
     /** The home screen on tablets and wide windows, which has more room across. */
     var homeLayoutWide by mutableStateOf<String>("")
     var siteIcons by mutableStateOf<Boolean>(true)
@@ -219,6 +225,9 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("bottomBar")?.let { bottomBar = it }
         sp.getBool("swipeTabs")?.let { swipeTabs = it }
         sp.getString("homeLayout")?.let { homeLayout = it }
+        sp.getString("toolWidgets")?.let { toolWidgets = it }
+        sp.getBool("hideStripInSplit")?.let { hideStripInSplit = it }
+        sp.getBool("stripTabsButton")?.let { stripTabsButton = it }
         sp.getString("homeLayoutWide")?.let { homeLayoutWide = it }
         sp.getBool("siteIcons")?.let { siteIcons = it }
         sp.getStringList("menuOrder")?.let { menuOrder = it }
@@ -333,6 +342,9 @@ class Settings(private val sp: SavedPrefs) {
             putBool("bottomBar", bottomBar)
             putBool("swipeTabs", swipeTabs)
             putString("homeLayout", homeLayout)
+            putString("toolWidgets", toolWidgets)
+            putBool("hideStripInSplit", hideStripInSplit)
+            putBool("stripTabsButton", stripTabsButton)
             putString("homeLayoutWide", homeLayoutWide)
             putBool("siteIcons", siteIcons)
             putStringList("menuOrder", menuOrder)

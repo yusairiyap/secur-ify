@@ -408,9 +408,13 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             Box(Modifier.weight(1f)) { AddressPill(tab, fg, siteButton = lead != "site") }
             // The user's own buttons, as many as fit, sliding in and out as they change.
             val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
-            val room = ((barWidth - 48.dp - 150.dp - 48.dp * fixed) / 48.dp).toInt().coerceAtLeast(0)
+            // Without a tab strip, toolbar widgets sit here, before the buttons.
+            val widgetMax = if (strip) 0 else barWidgetRoom(barWidth - 250.dp)
+            val widgetCount = app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetMax)
+            val room = ((barWidth - 48.dp - 150.dp - 48.dp * fixed - 92.dp * widgetCount) / 48.dp).toInt().coerceAtLeast(0)
             val resetShown = tab.secure && tab.created && !tab.showHome
             val buttons = app.settings.barButtons.filter { BarButtons.byId(it) != null && (it != "resetIdentity" || resetShown) }.take(room)
+            if (widgetCount > 0) BarWidgets(paneId, widgetCount)
             Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
                 for (id in buttons) androidx.compose.runtime.key(id) {
                     PopIn { BarButton(id, paneId, tab, fg) { ResetButton(tab) } }

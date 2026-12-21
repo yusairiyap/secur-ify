@@ -74,7 +74,11 @@ import com.zr.securify.core.isTablet
 
 /** Whether panes show a tab strip (tablets, unless turned off in settings). */
 @Composable
-fun tabStripShown(): Boolean = isTablet() && LocalApp.current.settings.tabStrip && !captionTabsShown()
+fun tabStripShown(): Boolean {
+    val app = LocalApp.current
+    if (app.settings.hideStripInSplit && app.model.multiPane) return false
+    return isTablet() && app.settings.tabStrip && !captionTabsShown()
+}
 
 /** True when the tabs sit in the window's title bar instead of above the pane. */
 @Composable
@@ -153,7 +157,10 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
         },
     ) {
         // In the window's title bar only + shows; All tabs is a swipe down on the address bar.
-        val buttons = if (caption != null) 48.dp else 48.dp * 2
+        val tabsButton = caption == null && app.settings.stripTabsButton
+        val widgetRoom = barWidgetRoom(maxWidth - 520.dp)
+        val widgetsWidth = 96.dp * app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetRoom)
+        val buttons = (if (tabsButton) 48.dp * 2 else 48.dp) + widgetsWidth
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
         // The tabs take only the room they need, so the + sits right after the last one.
         val stripWidth by animateDpAsState(
@@ -188,7 +195,8 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     })
                 },
             )
-            if (caption == null) {
+            Box(own) { BarWidgets(paneId, widgetRoom) }
+            if (tabsButton) {
                 IconButton(
                     onClick = { app.openTabs(paneId) },
                     onLongClick = {

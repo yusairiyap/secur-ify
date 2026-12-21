@@ -145,6 +145,7 @@ fun BrowserScreen() {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
                     PaneGhostLayer()
+                    FloatingWidgetLayer()
                 }
                 // The bottom bar steps aside for the keyboard like Chrome's: it fades and slides
                 // down as the keyboard comes up, and leaves the layout once the keyboard is in, so

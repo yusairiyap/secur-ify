@@ -97,6 +97,9 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.TabUnselected
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Web
@@ -145,7 +148,7 @@ import com.zr.securify.data.Settings
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class SettingsPage { SECURITY, NETWORK, PAGES, LOOK, LAYOUT, SPEED, TABS, DOWNLOADS, BACKUP, DIAGNOSTICS }
+enum class SettingsPage { SECURITY, NETWORK, PAGES, LOOK, LAYOUT, WIDGETS, SPEED, TABS, DOWNLOADS, BACKUP, DIAGNOSTICS }
 
 private class Look(val title: String, val icon: ImageVector, val color: Color)
 
@@ -158,6 +161,7 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.PAGES -> Look("Pages", Icons.Rounded.Web, c.tone(1))
         SettingsPage.LOOK -> Look("Look and search", Icons.Rounded.Palette, c.tone(2))
         SettingsPage.LAYOUT -> Look("Toolbar, menu and panes", Icons.Rounded.SpaceDashboard, c.tone(3))
+        SettingsPage.WIDGETS -> Look("Widgets", Icons.Rounded.Widgets, c.tone(9))
         SettingsPage.SPEED -> Look("Speed and display", Icons.Rounded.Speed, c.tone(4))
         SettingsPage.TABS -> Look("Tabs and history", Icons.Rounded.Tab, c.tone(5))
         SettingsPage.DOWNLOADS -> Look("Downloads", Icons.Rounded.Download, c.tone(6))
@@ -188,6 +192,9 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String {
             when (s.themeMode) { 1 -> "Light"; 2 -> "Dark"; else -> "System" }
         } theme · ${Accents.of(s.accent).name} · ${UrlUtil.engineName(s.searchEngine)}"
         SettingsPage.LAYOUT -> if (s.bottomBar) "Bottom navigation bar" else "Toolbar at the top"
+        SettingsPage.WIDGETS -> app.toolWidgets.let { l ->
+            if (l.isEmpty()) "Network speed, country and IP" else l.mapNotNull { com.zr.securify.data.ToolWidgetKinds.byType(it.type)?.label }.joinToString(" · ")
+        }
         SettingsPage.SPEED -> if (s.highRefresh) "Fastest refresh rate" else "Standard refresh rate"
         SettingsPage.TABS -> listOf(
             if (s.restoreTabs) "Tabs reopen" else "Fresh start",
@@ -743,6 +750,17 @@ private fun PageGroups(page: SettingsPage) {
                         s.captionTabs,
                     ) { v -> s.update { captionTabs = v } }
                 }
+                if (tablet) {
+                    SwitchRow(
+                        Icons.Rounded.TabUnselected, "Hide tabs while split",
+                        "With more than one pane on screen the tab strips go away, so pages get more room. Swipe down on the address bar for all tabs",
+                        s.hideStripInSplit,
+                    ) { v -> s.update { hideStripInSplit = v } }
+                    SwitchRow(
+                        Icons.Rounded.GridView, "All tabs button in the tab strip",
+                        "Turn off if you open all tabs by swiping down on the address bar", s.stripTabsButton,
+                    ) { v -> s.update { stripTabsButton = v } }
+                }
                 SwitchRow(
                     Icons.Outlined.VerticalSplit, "Live resize of split panes",
                     "Off: show an outline while you drag a divider, then resize when you let go. Smoother with heavy pages", s.liveResize,
@@ -834,6 +852,7 @@ private fun PageGroups(page: SettingsPage) {
             }
         }
         SettingsPage.BACKUP -> BackupGroups()
+        SettingsPage.WIDGETS -> WidgetGroups()
         SettingsPage.DIAGNOSTICS -> Unit
     }
 }
