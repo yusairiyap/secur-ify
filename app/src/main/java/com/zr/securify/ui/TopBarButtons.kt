@@ -186,27 +186,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
                 IconButton(onClick = entry.onTap) {
                     Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
                 }
-                if (count > 0) Box(
-                    Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp)
-                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp))
-                        .background(cs.primary)
-                        .padding(horizontal = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        if (count > 99) "99+" else count.toString(),
-                        color = cs.onPrimary, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        style = androidx.compose.ui.text.TextStyle(
-                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
-                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                                androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-                                androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
-                            ),
-                        ),
-                        maxLines = 1,
-                    )
-                }
+                if (count > 0) CountBadge(count, Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp))
             }
         }
     }
@@ -473,20 +453,35 @@ fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
             enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f)) + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
         ) {
-            val done = badge < 0
-            val n = kotlin.math.abs(badge).coerceAtLeast(1)
-            Box(
-                Modifier.defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp))
-                    .background(if (done) good else cs.primary).padding(horizontal = 5.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (n > 99) "99+" else n.toString(),
-                    color = if (done) Color.White else cs.onPrimary, fontSize = 10.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1,
-                )
-            }
+            CountBadge(kotlin.math.abs(badge).coerceAtLeast(1))
         }
+    }
+}
+
+
+/** The small count on a toolbar button, the same on every button. */
+@Composable
+fun CountBadge(count: Int, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp))
+            .background(cs.primary)
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (count > 99) "99+" else count.toString(),
+            color = cs.onPrimary, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            style = androidx.compose.ui.text.TextStyle(
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                    androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                ),
+            ),
+            maxLines = 1,
+        )
     }
 }
