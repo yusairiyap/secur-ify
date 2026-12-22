@@ -595,6 +595,7 @@ class ScreensTestPlaying : ScreensBase() {
         for ((k, c) in listOf("SLOW" to "ERR_TIMED_OUT", "NOT_FOUND" to "ERR_NAME_NOT_RESOLVED", "UNSAFE" to "ERR_CERT_DATE_INVALID", "BLOCKED" to "", "OTHER" to "ERR_CONNECTION_REFUSED", "TOR" to "")) {
             t.failed = null; idle(400); app.settings.update { themeMode = if (k == "UNSAFE" || k == "OTHER") 1 else 2 }
             fail(com.zr.securify.net.PageProblem.Kind.valueOf(k), c); shot("$name-$k", 1200); check(!t.retrying) { "$k retried" }
+            if (name == "off-tab" && k == "SLOW") { app.openSiteSheet(t, app.model.focusedPane); shot("$name-connection-failed", 1500); app.ui.closeAll(); idle(800) }
         }
         // A problem met while online turns into the offline page when the connection goes.
         t.failed = null; fail(com.zr.securify.net.PageProblem.Kind.SLOW); idle(300); net(O); idle(500); check(t.failed?.kind == com.zr.securify.net.PageProblem.Kind.OFFLINE)
