@@ -46,6 +46,12 @@ class OnlineTest {
         assertEquals(Kind.UNSAFE, kind("net::ERR_CERT_DATE_INVALID", State.OFF))
         assertEquals(Kind.UNSAFE, kind("", error = -11))
         assertEquals(Kind.BLOCKED, kind("net::ERR_TUNNEL_CONNECTION_FAILED", State.OFF, Kind.BLOCKED))
+        // What WebView really sends when the proxy can't connect: the number of a failed security check.
+        assertEquals(Kind.OFFLINE, kind("net::ERR_TUNNEL_CONNECTION_FAILED", State.OFF, Kind.OFFLINE, -11))
+        assertEquals(Kind.OFFLINE, kind("net::ERR_TUNNEL_CONNECTION_FAILED", State.LIMITED, error = -11))
+        assertEquals(Kind.SLOW, kind("net::ERR_TUNNEL_CONNECTION_FAILED", route = Kind.SLOW, error = -11))
+        assertEquals(Kind.OTHER, kind("net::ERR_TUNNEL_CONNECTION_FAILED", error = -11))
+        assertEquals(Kind.OFFLINE, kind("net::ERR_SSL_PROTOCOL_ERROR", State.OFF, error = -11))
         // Stopped by the user, or it became a download.
         assertNull(kind("net::ERR_ABORTED"))
     }
@@ -57,6 +63,7 @@ class OnlineTest {
     @Test fun offlineFailsAtOnceExceptNearby() {
         Online.set(State.OFF)
         assertThrows(OfflineException::class.java) { Router.open("example.test", 443) }
+        assertThrows(OfflineException::class.java) { Router.fetch("https://example.test/", "", null) }
         assertEquals(Kind.OFFLINE, Router.problemWith("example.test"))
         assertNull(Router.problemWith("other.test"))
         java.net.ServerSocket(0).use { s -> Router.open("127.0.0.1", s.localPort).close() }

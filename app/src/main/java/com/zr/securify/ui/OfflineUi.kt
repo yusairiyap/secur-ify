@@ -72,7 +72,7 @@ import com.zr.securify.net.PageProblem.Kind
 import kotlinx.coroutines.delay
 
 /** Short words for having no internet. */
-private fun offWord() = if (Online.state == Online.State.LIMITED) "No internet" else "You're offline"
+internal fun offWord() = if (Online.state == Online.State.LIMITED) "No internet" else "You're offline"
 
 private class Words(val icon: ImageVector, val title: String, val hint: String)
 

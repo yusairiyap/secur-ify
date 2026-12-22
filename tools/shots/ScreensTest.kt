@@ -586,6 +586,7 @@ class ScreensTestPlaying : ScreensBase() {
             app.settings.update { themeMode = mode }; idle(1500)
             net(O); fail(com.zr.securify.net.PageProblem.Kind.OFFLINE); shot("$name-$mode-offline", 1200)
             check(t.failed != null && !t.retrying)
+            if (name == "off-tab") { app.openSiteSheet(t, app.model.focusedPane); shot("$name-$mode-connection", 1500); app.ui.closeAll(); idle(800) }
         }
         // Back online: it tries again by itself, and stays covered until the page can be seen.
         net(on); idle(500); shot("$name-reconnecting", 100); idle(700); check(t.tries == 1) { "tries ${t.tries}" }; check(t.retrying); shot("$name-trying", 100)

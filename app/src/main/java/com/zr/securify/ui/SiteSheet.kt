@@ -24,7 +24,10 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Lock
+import com.zr.securify.net.Online
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -72,7 +75,14 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
     var info by remember { mutableStateOf<Map<*, *>?>(null) }
     var loading by remember { mutableStateOf(true) }
     var asks by remember { mutableIntStateOf(0) }
-    LaunchedEffect(asks) {
+    // Looks again by itself when the internet comes back.
+    val online = Online.state == Online.State.ON
+    LaunchedEffect(asks, online) {
+        if (!online) {
+            info = null
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         info = runCatching {
             model.native.call("connectionInfo", mapOf("id" to tab.id, "url" to if (hasPage) tab.url else ""))
@@ -91,6 +101,8 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
             RouteCard(
                 info = info,
                 loading = loading,
+                offline = !online,
+                reached = online && tab.failed == null,
                 onRefresh = { asks++ },
                 mode = s.networkFor(tab.secure),
                 torReady = model.torReady,
@@ -126,6 +138,9 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
 private fun RouteCard(
     info: Map<*, *>?,
     loading: Boolean,
+    offline: Boolean,
+    /** The page itself came through. */
+    reached: Boolean,
     onRefresh: () -> Unit,
     mode: String,
     torReady: Boolean,
@@ -140,7 +155,7 @@ private fun RouteCard(
     val cs = MaterialTheme.colorScheme
     val tor = mode == "tor"
     val perTab = info?.get("perTab") == true
-    val routeColor = if (tor) App.colors.secondary else App.colors.primary
+    val routeColor = if (offline) cs.outline else if (tor) App.colors.secondary else App.colors.primary
     val routeLabel = when (mode) {
         "tor" -> if (!torReady) "Tor connecting ($torProgress%)" else if (perTab) "Tor · own circuit for this tab" else "Tor · own circuit for this site"
         "socks" -> "Your SOCKS5 proxy"
@@ -160,29 +175,32 @@ private fun RouteCard(
             Icon(Icons.Rounded.Hub, null, Modifier.size(18.dp), tint = routeColor)
             Spacer(Modifier.width(8.dp))
             Text("Connection", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            IconButton(onRefresh, enabled = !loading) {
+            if (offline) Icon(Icons.Rounded.CloudOff, null, Modifier.padding(14.dp).size(20.dp), tint = cs.onSurfaceVariant)
+            else IconButton(onRefresh, enabled = !loading) {
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Rounded.Refresh, "Look up again", Modifier.size(20.dp))
             }
         }
         Node({ Icon(Icons.Rounded.TabletAndroid, null, tint = cs.onSurface) }, "This device", lines = listOf(if (secureTab) "Secure tab" else "Normal tab"))
-        Hop(routeColor, routeLabel, if (tor) Icons.Rounded.AltRoute else Icons.Rounded.Bolt)
-        Place(you, "Sites see you as", loading, { Icon(Icons.Rounded.Public, null, tint = routeColor) })
+        if (offline) Hop(cs.onSurfaceVariant, offWord(), Icons.Rounded.CloudOff)
+        else Hop(routeColor, routeLabel, if (tor) Icons.Rounded.AltRoute else Icons.Rounded.Bolt)
+        Place(you, "Sites see you as", loading, offline, { Icon(Icons.Rounded.Public, null, tint = routeColor) })
         if (hasPage) {
-            Hop(
+            if (!reached) Hop(cs.onSurfaceVariant, "Not connected", Icons.Rounded.LinkOff)
+            else Hop(
                 if (https) App.colors.secondary else Color(0xFFFF9800),
                 if (https) "Encrypted (HTTPS)" else "Not encrypted",
                 if (https) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
             )
-            Place(site, host, loading, siteIcon ?: { Icon(Icons.Rounded.Dns, null) }, server = true)
+            Place(site, host, loading, offline, siteIcon ?: { Icon(Icons.Rounded.Dns, null) }, server = true)
         }
     }
 }
 
 @Composable
-private fun Place(data: Map<*, *>?, title: String, loading: Boolean, fallback: @Composable () -> Unit, server: Boolean = false) {
+private fun Place(data: Map<*, *>?, title: String, loading: Boolean, offline: Boolean, fallback: @Composable () -> Unit, server: Boolean = false) {
     if (data == null) {
-        Node(fallback, title, lines = listOf(if (loading) "Looking up…" else "Not available"), faded = true)
+        Node(fallback, title, lines = listOf(if (offline) "Shows once you're back" else if (loading) "Looking up…" else "Not available"), faded = true)
         return
     }
     val error = data["error"] as? String

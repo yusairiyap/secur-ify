@@ -195,6 +195,7 @@ object Router {
         val u = java.net.URI(url)
         val host = u.host ?: throw IOException("Bad address")
         val port = if (u.port > 0) u.port else 443
+        if (Online.now == Online.State.OFF) throw OfflineException()
         val raw = route(host, port, tab, siteOf(pageHost.ifEmpty { host }))
         raw.soTimeout = 20000
         val factory = javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory
