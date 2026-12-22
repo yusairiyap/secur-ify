@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.VerticalSplit
+import androidx.compose.material.icons.rounded.Circle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.SpaceDashboard
@@ -694,6 +695,12 @@ private fun PageGroups(page: SettingsPage) {
                 SettingRow(
                     Icons.Rounded.Tune, "Top bar buttons", help = "The buttons beside the address", value = s.barButtons.count { BarButtons.byId(it) != null }.let { if (it == 0) "None" else "$it" },
                     onTap = { app.editTopBar() },
+                )
+                SettingRow(
+                    Icons.Rounded.Circle, "Save from page badge", help = "Shows on its toolbar button when the page has pictures or videos to save", below = {
+                        Spacer(Modifier.height(8.dp))
+                        Segments(listOf(true to "Dot", false to "Number"), s.mediaDot) { v -> s.update { mediaDot = v } }
+                    },
                 )
                 SettingRow(
                     Icons.Rounded.EditNote, "Menu order", help = "Tap the pencil in the menu to change it",

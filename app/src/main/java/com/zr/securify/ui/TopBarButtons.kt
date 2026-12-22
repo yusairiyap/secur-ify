@@ -193,10 +193,10 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             val count = if (id == "pageMedia") tab.mediaCount else 0
             // The badge sits beside the button, not inside it, so the button's round edge doesn't cut it.
             Box {
-                IconButton(onClick = entry.onTap) {
+                IconButton(onClick = entry.onTap, tip = if (count > 0) "${entry.label}, $count found" else entry.label) {
                     Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
                 }
-                if (count > 0) CountBadge(count, Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp))
+                ButtonBadge(count, dot = app.settings.mediaDot)
             }
         }
     }
@@ -370,7 +370,7 @@ private fun EditRow(def: BarDef, added: Boolean, modifier: Modifier, onToggle: (
  * The downloads button. While files download, the same wavy ring as on the
  * download message fills with their progress (or turns when the size isn't known) and a count shows how
  * many are going when there's more than one. When one finishes, a green tick
- * pops in for a moment, then a green count of finished files you haven't
+ * pops in for a moment, then a count of finished files you haven't
  * looked at yet stays until you open Downloads.
  */
 @Composable
@@ -439,17 +439,28 @@ fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
         // While downloading: how many are going (when more than one). After: how many finished that you haven't seen.
         val badge = when {
             busy && count > 1 -> count
-            !busy && !ticking && unseen > 0 -> -unseen
+            !busy && !ticking && unseen > 0 -> unseen
             else -> 0
         }
-        androidx.compose.animation.AnimatedVisibility(
-            badge != 0,
-            Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp),
-            enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f)) + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
-        ) {
-            CountBadge(kotlin.math.abs(badge).coerceAtLeast(1))
-        }
+        // Always a number: it tells the button apart from Save from page, and how many files are ready.
+        ButtonBadge(badge, dot = false)
+    }
+}
+
+/** What a toolbar button has to show, as a [dot] on its icon or a number. Put it in a Box with the button. */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.ButtonBadge(count: Int, dot: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    // The number stays as it was while the badge shrinks away.
+    val last = remember { intArrayOf(1) }
+    if (count > 0) last[0] = count
+    PopVisible(count > 0 && !dot, Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp)) { CountBadge(last[0]) }
+    // The thin edge keeps the dot apart from the icon's lines.
+    PopVisible(count > 0 && dot, Modifier.align(Alignment.TopEnd).offset(x = (-8).dp, y = 8.dp)) {
+        Box(
+            Modifier.size(11.dp).clip(androidx.compose.foundation.shape.CircleShape).background(cs.surface).padding(1.5.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape).background(cs.primary),
+        )
     }
 }
 

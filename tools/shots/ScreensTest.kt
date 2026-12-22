@@ -127,6 +127,15 @@ class ScreensTestTools : ScreensBase() {
         check(!app.barsScrolledAway(m.focusedPane)) { "A new download should bring the bars back" }
         app.barsAway[m.focusedPane] = true; news(40); idle()
         check(app.barsScrolledAway(m.focusedPane)) { "Progress alone should leave the bars alone" }
+        app.barsAway.clear()
+        app.host.emitGlobal("download", mapOf("id" to "d1", "name" to "file.zip", "status" to "done", "received" to 100L, "total" to 100L))
+        t.mediaCount = 12
+        // The tick is timed by the real clock.
+        Thread.sleep(1700); idle(3000); m.downloadDoneAt = 0; idle(9000)
+        for (dark in 1..2) {
+            app.settings.update { themeMode = dark; mediaDot = true }; idle(1500); shot("badge-dot$dark")
+            app.settings.update { mediaDot = false }; shot("badge-number$dark")
+        }
     }
 
     /** The panel caught halfway in and out, and the menu's dark mode. */

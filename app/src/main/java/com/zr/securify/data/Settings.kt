@@ -71,6 +71,9 @@ class Settings(private val sp: SavedPrefs) {
     var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload", "resetIdentity", "pageMedia"))
     /** What the button before the address bar does: site, home or back. */
     var barLead by mutableStateOf("site")
+
+    /** Save from page shows just a dot when there's something to save, or how many when this is off. */
+    var mediaDot by mutableStateOf<Boolean>(true)
     var menuHidden by mutableStateOf<Set<String>>(emptySet())
     var menuLabels by mutableStateOf<Map<String, String>>(emptyMap())
     var menuHintSeen by mutableStateOf<Boolean>(false)
@@ -338,6 +341,7 @@ class Settings(private val sp: SavedPrefs) {
             if (r >= 0) barButtons = barButtons.toMutableList().apply { add(r + 1, "resetIdentity") }
         }
         sp.getString("barLead")?.let { barLead = it }
+        sp.getBool("mediaDot")?.let { mediaDot = it }
         sp.getStringList("menuHidden")?.let { menuHidden = it.toSet() }
         sp.getString("menuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); menuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("menuHintSeen")?.let { menuHintSeen = it }
@@ -475,6 +479,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("pageMediaMoved", true)
             putBool("resetSplit", true)
             putString("barLead", barLead)
+            putBool("mediaDot", mediaDot)
             putStringList("menuHidden", menuHidden.toList())
             putString("menuLabels", JSONObject(menuLabels).toString())
             putBool("menuHintSeen", menuHintSeen)
