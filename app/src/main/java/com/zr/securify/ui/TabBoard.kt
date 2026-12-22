@@ -356,9 +356,10 @@ private fun OverlayScope.Board(pane: String, drag: CardDrag, modifier: Modifier)
             .clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerLow.copy(alpha = if (over) 1f else 0.7f)).border(2.dp, edge, RoundedCornerShape(24.dp)),
     ) {
         Row(Modifier.fillMaxWidth().height(46.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(names[pane]?.ifBlank { null } ?: "Pane", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${model.tabsIn(pane).size}", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(names[pane]?.ifBlank { null } ?: "Pane", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${model.tabsIn(pane).size}", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+            }
             IconButton({ model.newTab(pane = pane); close() }) { Icon(Icons.Rounded.Add, "New tab in this pane", Modifier.size(20.dp)) }
             IconButton({ model.closePane(pane) }) { Icon(Icons.Outlined.CloseFullscreen, "Close this pane. Its tabs move to another one", Modifier.size(18.dp)) }
         }
@@ -370,7 +371,7 @@ private fun OverlayScope.Board(pane: String, drag: CardDrag, modifier: Modifier)
 @Composable
 private fun OverlayScope.Tabs(pane: String, drag: CardDrag, modifier: Modifier) {
     val app = LocalApp.current
-    if (!app.settings.switcherList) return TabGrid(pane, pane, drag, modifier, cell = 170, fewest = 1)
+    if (!app.settings.switcherList) return TabGrid(pane, pane, drag, modifier, cell = 170, fewest = 1, badges = false)
     val haptics = LocalHapticFeedback.current
     LazyColumn(modifier, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 80.dp)) {
         items(app.model.tabsIn(pane), key = { it.id }) { t ->

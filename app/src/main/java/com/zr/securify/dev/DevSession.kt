@@ -71,7 +71,7 @@ class DevSession(
                 val c = connection
                 connection = null
                 c?.close()
-                problem = e.message ?: "The tools couldn't connect"
+                problem = if (e is CdpException) e.message.orEmpty() else "The tools couldn't connect to this page. Try again, or reload the page first."
                 state = DevState.FAILED
             }
         }

@@ -417,6 +417,8 @@ internal fun OverlayScope.TabGrid(
     paneId: String, only: String?, drag: CardDrag, modifier: Modifier,
     /** How wide a card is at least, and the fewest side by side. */
     cell: Int = 200, fewest: Int = 2,
+    /** Whether a card says which pane shows it. */
+    badges: Boolean = true,
 ) {
     val app = LocalApp.current
     val model = app.model
@@ -424,7 +426,7 @@ internal fun OverlayScope.TabGrid(
     val initial = remember { model.tabs.map { it.id }.toSet() }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val names = if (model.multiPane) Layouts.positionNames(model.root) else emptyMap()
+    val names = if (badges && model.multiPane) Layouts.positionNames(model.root) else emptyMap()
     @Suppress("UNUSED_VARIABLE") val tick = model.layoutTick
 
     fun closeCard(id: String) {

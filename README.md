@@ -10,6 +10,7 @@ per tab, split panes for tablets, and a home screen with your own photo.
 | --- | --- |
 | Tabs | Unlimited tabs, a tab grid with live thumbnails, close all, restore open tabs on start. Tabs keep running when you switch away. |
 | Tablet tab strips | Chrome-style tabs above every pane, each pane with its own tabs (can hide while split, and the All tabs button can go): tap to switch, x to close, long-press and drag to reorder or onto another pane to move it, and a menu (tap the open tab or hold it) with duplicate, new tab to the right, move to pane, secure mode, close and close others. Can be turned off in Settings. |
+| Tablet tab overview | On tablets, All tabs shows every pane side by side with its own tabs, a small map of the layout, and lists for groups, secure tabs and tabs you closed lately. Search by name or address (arrows and Enter pick one), switch between cards and a list, and drag a tab onto another pane. Settings > Layout > Tablet tab overview turns it off and brings back the cards phones use. |
 | Browsing | Back, forward, reload, find in page, text zoom for each tab with − and + right in the menu (the text reflows; pinch still magnifies), desktop site, downloads, file uploads, camera, mic and location prompts, full-screen video, print, share, add to home, bookmarks and history, open links in other apps. |
 | Secure mode | One tap on the shield turns a tab secure; a teal shield shows it's on. A secure tab gets its own private storage, a fake location, a fingerprint shield, HTTPS only, no WebRTC leaks and no history. |
 | Reset (broom) | One tap wipes everything the site stored in that tab and gives it a new identity: new storage, new fingerprint seed, new Tor circuit. |
@@ -23,6 +24,8 @@ per tab, split panes for tablets, and a home screen with your own photo.
 | Setup guide | A short guide on the first start: look, layout, protection and search engine, or bring back a backup. Run it again from the secur-ify card at the top of Settings. |
 | Panels | Downloads, bookmarks, history, menus and the other sheets open as a pane on the right on tablets. Drag its edge to resize it, or turn it off in Settings > Layout to get sheets from the bottom. The page information pane opens from the left, next to its button. |
 | Downloads and previews | Progress as a moving wave, filters by kind, a grid or a list, sharp previews of pictures, videos, PDFs and song covers. Settings > Performance picks light, balanced or sharp previews. |
+| Keyboard and mouse | The shortcuts you know from a computer: tabs, address bar, find, zoom, panes, whole screen (press Ctrl + / for the list). Start typing on the home page to search. Right-click for menus, middle-click to open links in a new tab or close tabs, Ctrl + wheel to zoom, drag dividers with a resize pointer, and rest the pointer on a button to see its name. |
+| Developer tools | Off until you turn them on in Settings > Browsing. Then open them from the menu, with Inspect in the menu you get by holding or right-clicking a page, or with F12. Elements with live style editing, Console that runs JavaScript, Network with timing and responses, Device to try other screen sizes, slower connections and dark mode, Sources, Storage and a Page check. They sit beside the page on tablets and under it on phones. No breakpoints. |
 | Settings | Tiles and short names. Hold a setting to read what it does, or tap the info button at the top of Settings to always show a line under each one. Choices open in a pane with flags and logos. |
 | Backup | Sign in with Google in Settings > Backup and restore to back up settings, bookmarks, history and the home screen (shortcuts, widgets, background and widget photos) to a private secur-ify folder in your own Google Drive, and restore them on this or another phone. Optional daily backup. Or save the same backup as a file and restore from it, with no Google account. |
 | Widgets | Settings > Widgets: a network speed meter (down, up, units, small graph) and your country flag and IP address as sites see them for the tab you're on. Put each in the toolbar (the tab strip on tablets, several side by side when there's room) or floating over pages, where you drag it anywhere and it settles against the nearer side. Hold a widget for its options. |
@@ -73,6 +76,7 @@ app/src/main/java/com/zr/securify/
   ui/                       Every screen in Compose: browser, panes, tab switcher,
                             menu, home page and widgets, settings, library,
                             downloads, picture viewer, photo picker, site sheet
+  dev/                      Developer tools: talks to the page's own debugger
   web/
     BrowserHost.kt          Tabs, prompts, downloads, network, media
     TabHolder.kt            One tab's WebView, its profile, clients and reset
@@ -86,6 +90,7 @@ app/src/main/java/com/zr/securify/
     Blocklist.kt            Tracker host list
 app/src/test/               Address bar, pane layout and saved settings tests
 app/src/androidTest/        Emulator tests that open every screen
+tools/                      Set-up, short build output and screen pictures without a phone
 ```
 
 How it fits together:
@@ -156,9 +161,10 @@ No client ID goes in the code: Play services matches the app by its package and 
 
 ## Building locally
 
-Needs JDK 17 and the Android SDK (platform 37).
+Needs JDK 17 and the Android SDK (platform 37). On Linux, `tools/setup.sh` installs the SDK.
 
 ```bash
+tools/shots.sh                       # pictures of the main screens, no phone needed
 ./gradlew testDebugUnitTest          # unit tests
 ./gradlew connectedDebugAndroidTest  # emulator tests, with a device running
 ./gradlew assembleRelease            # app/build/outputs/apk/release/

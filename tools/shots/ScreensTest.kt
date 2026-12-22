@@ -1,0 +1,170 @@
+package com.zr.securify
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.KeyEvent
+import com.zr.securify.browser.Axis
+import com.zr.securify.dev.*
+import com.zr.securify.ui.*
+import org.json.JSONObject
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Duration
+
+abstract class ScreensBase {
+    lateinit var act: MainActivity
+    val app get() = act.app!!
+    @get:org.junit.Rule val rule = androidx.compose.ui.test.junit4.createEmptyComposeRule()
+    fun idle(ms: Long = 700) {
+        rule.mainClock.autoAdvance = false
+        // The clock is stepped by hand, and Compose is told about changes itself: without that the
+        // pictures lag one step behind.
+        repeat(((ms + 99) / 100).toInt()) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(100) }
+    }
+    fun shot(name: String) {
+        idle()
+        val v = act.window.decorView
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b))
+        File(System.getProperty("shots"), "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        println("SHOT $name ${v.width}x${v.height}")
+    }
+    fun key(code: Int, meta: Int = 0) {
+        val t = android.os.SystemClock.uptimeMillis()
+        for (a in listOf(0, 1)) act.dispatchKeyEvent(KeyEvent(t, t, a, code, 0, meta))
+        idle()
+    }
+    fun start(devTools: Boolean) {
+        act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        app.settings.update { onboarded = true; this.devTools = devTools }
+        idle(1500)
+        app.ui.closeAll(); idle()
+    }
+    fun tabs() {
+        val m = app.model
+        val names = listOf("News today" to "https://www.bbc.test/", "Kotlin docs" to "https://kotlinlang.test/docs", "Weather" to "https://weather.test/", "Recipes for a rainy day" to "https://food.test/r/1", "Maps" to "https://maps.test/")
+        for ((t, u) in names) m.newTab(secure = false, url = u).title = t
+        m.newTab(secure = true, url = "https://secret.test/").title = "Private thing"
+        val g = m.newGroup(m.tabs[2].id, "Work"); m.addToGroup(m.tabs[3].id, g.id)
+        m.splitPane(m.focusedPane, Axis.values()[0]); m.newTab(secure = false, url = "https://two.test/").title = "In the other pane"
+        idle()
+    }
+    fun fill(s: DevSession) {
+        fun f(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (DevSession::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(s) as androidx.compose.runtime.MutableState<Any?>).value = v }
+        s.console.clear(); s.network.clear()
+        f("state", DevState.ON)
+        val html = DomNode(1, 1, "html", "", null); val body = DomNode(2, 1, "body", "", html)
+        val div = DomNode(3, 1, "div", "", body).apply { attrs = listOf("class" to "card wide", "id" to "main", "style" to "color:red") }
+        val p = DomNode(4, 1, "p", "", div); val t = DomNode(5, 3, "#text", "Hello there", p)
+        runCatching { p.children = listOf(t); div.children = listOf(p); body.children = listOf(div); html.children = listOf(body) }
+        listOf(html, body, div, p).forEach { it.open = true }
+        f("document", html)
+        f("picked", div)
+        f("rules", Styles.parse(JSONObject("""{"inlineStyle":{"styleSheetId":"i","range":{},"cssProperties":[{"name":"color","value":"#ff0000","range":{}}]},"matchedCSSRules":[{"rule":{"origin":"regular","selectorList":{"text":".card, .wide"},"style":{"styleSheetId":"s","range":{},"cssProperties":[{"name":"color","value":"blue","range":{}},{"name":"width","value":"10px","disabled":true,"range":{}},{"name":"background","value":"rgb(20, 90, 200)","range":{}}]}}}]}"""), listOf("body")))
+        f("computed", listOf("color" to "rgb(255, 0, 0)", "display" to "flex", "gap" to "8px"))
+        f("box", BoxSizes(listOf(8, 0, 8, 0), listOf(1, 1, 1, 1), listOf(12, 16, 12, 16), 320, 48))
+        fun v(t: String, ty: String = "string", id: String? = null) = JsValue(t, ty, "", id)
+        s.console.add(LogLine(1, LogLevel.INFO, listOf(v("Page ready in"), v("132", "number")), "app.js:12", emptyList(), 0L))
+        s.console.add(LogLine(2, LogLevel.WARNING, listOf(v("This is old and will go away")), "lib.js:4", emptyList(), 0L))
+        s.console.add(LogLine(3, LogLevel.ERROR, listOf(v("TypeError: x is not a function")), "app.js:90", listOf("at run (app.js:90)"), 0L))
+        s.console.add(LogLine(4, LogLevel.INPUT, listOf(v("document.title")), null, emptyList(), 0L))
+        s.console.add(LogLine(5, LogLevel.RESULT, listOf(v("{a: 1, b: \"two\"}", "object", "o1")), null, emptyList(), 0L))
+        for (i in 0..7) s.network.add(NetEntry(i.toLong(), "$i", "https://a.test/f$i.js?v=$i", if (i == 3) "POST" else "GET", NetKind.entries[i], 1.0 + i * .1, 0.0).apply { status = if (i == 4) 404 else 200; mime = "text/js"; size = 2000L * i; bodySize = 5000L * i; responded = start + .1; end = start + .3; requestHeaders = listOf("accept" to "*/*"); responseHeaders = listOf("content-type" to "text/js") })
+        f("files", listOf(PageFile("f", "https://a.test/", "Document", "text/html"), PageFile("f", "https://cdn.test/lib.js", "Script", "text/javascript")))
+        f("stored", Stored(listOf("theme" to "dark"), listOf("step" to "2"), listOf(Cookie("sid", "abc123", ".a.test", "/", "Secure, HttpOnly")), listOf("db"), emptyList(), emptyList()))
+        f("report", PageReport(listOf("Loaded in" to "1.2 s", "Requests" to "42"), listOf(Finding(true, "It has a title", ""), Finding(false, "3 pictures have no description", "Screen readers can't tell what they show")), listOf("Language" to "en")))
+    }
+    fun tour(name: String, all: Boolean) {
+        start(true)
+        val m = app.model
+        val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle()
+        val s = app.dev.show(t)!!; idle(1500)
+        shot("$name-failed")
+        fill(s)
+        for (tool in DevTool.entries) { fill(s); s.tool = tool; shot("$name-$tool") }
+        if (all) { app.settings.update { devDock = "bottom" }; fill(s); s.tool = DevTool.ELEMENTS; shot("$name-under"); app.dev.full = true; shot("$name-full") }
+        app.showPageMenu(null, null, t, m.focusedPane, androidx.compose.ui.geometry.Offset(200f, 200f), mouse = true); shot("$name-menu"); app.ui.closeAll(); idle()
+        app.dev.close(t.id); idle(); check(app.dev.open.isEmpty())
+    }
+
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestTools : ScreensBase() {
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tabletTools() = tour("tab", true)
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun phoneTools() = tour("phone", false)
+
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestTabs : ScreensBase() {
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun board() {
+        start(false); tabs()
+        app.openTabs(app.model.focusedPane); idle(2500); shot("board")
+        app.settings.update { switcherList = true }; shot("board-list")
+        app.settings.update { switcherList = false; tabletSwitcher = false }; shot("board-classic")
+        app.settings.update { tabletSwitcher = true }; idle()
+        key(KeyEvent.KEYCODE_ESCAPE); check(app.ui.overlays.isEmpty()) { "Escape should close it" }
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi-keysexposed-qwerty")
+    fun search() {
+        start(true); tabs(); app.model.closeTab(app.model.tabs[1].id); idle()
+        key(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON); idle(2500)
+        for (c in listOf(KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_S)) key(c)
+        shot("search"); key(KeyEvent.KEYCODE_DPAD_DOWN); shot("search-down"); key(KeyEvent.KEYCODE_ENTER); idle(1000)
+        check(app.ui.overlays.isEmpty()) { "Enter should open the tab" }
+        app.settings.update { themeMode = 2 }; app.openTabs(app.model.focusedPane); idle(2500); shot("board-dark")
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun typing() {
+        start(true); app.settings.update { themeMode = 2 }
+        val t = app.model.focusedTab; app.model.goHome(t); idle()
+        app.openSettings(); idle(); shot("settings"); app.ui.closeAll(); idle()
+        // Typing on the home page opens the address bar with every letter, however fast.
+        val now = android.os.SystemClock.uptimeMillis()
+        for (c in listOf(KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S)) for (a in listOf(0, 1)) act.dispatchKeyEvent(KeyEvent(now, now, a, c, 0, 0))
+        idle(1500); shot("typing")
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w800dp-h1280dp-port-mdpi")
+    fun boardTall() { start(false); tabs(); app.openTabs(app.model.focusedPane); shot("board-tall") }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi-keysexposed-qwerty")
+    fun keys() {
+        start(true)
+        val m = app.model; val ctrl = KeyEvent.META_CTRL_ON; val shift = KeyEvent.META_SHIFT_ON
+        val n = m.tabs.size
+        key(KeyEvent.KEYCODE_T, ctrl); check(m.tabs.size == n + 1)
+        m.navigate(m.focusedTab, "https://a.test/"); m.focusedTab.title = "A"; idle()
+        key(KeyEvent.KEYCODE_W, ctrl); check(m.tabs.size == n) { "close" }
+        key(KeyEvent.KEYCODE_T, ctrl or shift); check(m.tabs.size == n + 1 && m.focusedTab.url == "https://a.test/") { "reopen ${m.focusedTab.url}" }
+        key(KeyEvent.KEYCODE_1, ctrl); check(m.focusedTab == m.tabs[0]) { "first" }
+        key(KeyEvent.KEYCODE_TAB, ctrl); check(m.focusedTab == m.tabs[1]) { "next" }
+        key(KeyEvent.KEYCODE_SLASH, ctrl); shot("keys-help"); app.ui.closeAll(); idle(1500)
+        key(KeyEvent.KEYCODE_L, ctrl); shot("keys-address"); check(app.ui.overlays.size == 1) { "address" }
+        key(KeyEvent.KEYCODE_ESCAPE); idle(); check(app.ui.overlays.isEmpty()) { "escape" }
+        key(KeyEvent.KEYCODE_F11); check(m.wholeScreen); key(KeyEvent.KEYCODE_ESCAPE); check(!m.wholeScreen)
+        key(KeyEvent.KEYCODE_F12); check(app.dev.of(m.focusedTab) != null) { "f12" }
+        key(KeyEvent.KEYCODE_F12); check(app.dev.of(m.focusedTab) == null)
+        // Moving a tab between panes keeps both panes with something to show.
+        m.splitPane(m.focusedPane, Axis.values()[0]); idle()
+        val (a, b) = m.panes
+        val moved = m.tabInPane(a); m.assignTab(moved.id, b); idle()
+        check(m.ownerOf(moved) == b && m.tabInPane(a) != moved && m.ownerOf(m.tabInPane(a)) == a) { "assign" }
+        // Secure tabs are never remembered.
+        val before = m.closedTabs.size
+        val sec = m.newTab(secure = true, url = "https://x.test/"); m.closeTab(sec.id); check(m.closedTabs.size == before)
+    }
+}

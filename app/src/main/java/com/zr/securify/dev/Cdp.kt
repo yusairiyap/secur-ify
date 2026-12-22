@@ -138,7 +138,7 @@ class CdpConnection(
         waiting[id] = w
         if (!isOpen) {
             waiting.remove(id)
-            throw CdpException("Not connected")
+            throw CdpException("The tools aren't connected to this page")
         }
         val text = JSONObject().put("id", id).put("method", method).put("params", params).toString()
         write(0x1, text.toByteArray(Charsets.UTF_8))
@@ -235,7 +235,7 @@ class CdpConnection(
         if (!closed.compareAndSet(false, true)) return
         runCatching { pipe.close() }
         writer.shutdown()
-        waiting.values.forEach { it.answer.completeExceptionally(CdpException("Not connected")) }
+        waiting.values.forEach { it.answer.completeExceptionally(CdpException("The tools aren't connected to this page")) }
         waiting.clear()
         post(onClosed)
     }

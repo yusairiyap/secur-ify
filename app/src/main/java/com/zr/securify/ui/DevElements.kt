@@ -91,7 +91,7 @@ fun DevElements(s: DevSession, wide: Boolean, tall: Boolean) {
             Details(s, Modifier.weight(1f))
         }
         else -> Column(Modifier.fillMaxSize()) {
-            Row(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SmallChip("Page", !details) { details = false }
                 SmallChip("Styles", details) { details = true }
             }

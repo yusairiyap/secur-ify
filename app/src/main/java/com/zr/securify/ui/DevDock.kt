@@ -6,6 +6,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -157,6 +160,9 @@ private fun DevPanel(tab: BrowserTab, s: DevSession, right: Boolean, wide: Boole
             if (!right) Box(Modifier.fillMaxWidth().height(14.dp).then(grip), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(40.dp, 4.dp).background(cs.outlineVariant, CircleShape))
             }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Where there isn't room for every name, only the open page keeps its own.
+            val roomy = maxWidth >= 600.dp
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ if (s.picking) app.dev.stopPicking(tab.id) else app.dev.startPicking(tab) }) {
                     Icon(Icons.Rounded.AdsClick, "Pick an element on the page", tint = if (s.picking) cs.primary else cs.onSurfaceVariant)
@@ -165,11 +171,12 @@ private fun DevPanel(tab: BrowserTab, s: DevSession, right: Boolean, wide: Boole
                     Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    for (t in DevTool.entries) ToolTab(t, s.tool == t, s) { s.tool = t }
+                    for (t in DevTool.entries) ToolTab(t, s.tool == t, s, names = roomy) { s.tool = t }
                 }
                 var at by remember { mutableStateOf(Rect.Zero) }
                 IconButton({ app.dockMenu(tab, s, at) }, Modifier.onGloballyPositioned { at = it.boundsInRoot() }) { Icon(Icons.Rounded.MoreVert, "More") }
                 IconButton({ app.dev.close(tab.id) }) { Icon(Icons.Rounded.Close, "Close the developer tools") }
+            }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (s.state) {
@@ -195,19 +202,23 @@ private fun DevPanel(tab: BrowserTab, s: DevSession, right: Boolean, wide: Boole
 }
 
 @Composable
-private fun ToolTab(t: DevTool, on: Boolean, s: DevSession, onTap: () -> Unit) {
+private fun ToolTab(t: DevTool, on: Boolean, s: DevSession, names: Boolean, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     // Errors show as a number on the console's name, so they're seen from any page.
     val bad = if (t == DevTool.CONSOLE) s.console.count { it.level == LogLevel.ERROR } else 0
     val ink = if (on) cs.onSecondaryContainer else cs.onSurfaceVariant
+    val view = remember { BringIntoViewRequester() }
+    LaunchedEffect(on) { if (on) { kotlinx.coroutines.delay(60); view.bringIntoView() } }
     Row(
-        Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) cs.secondaryContainer else Color.Transparent)
+        Modifier.bringIntoViewRequester(view).height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) cs.secondaryContainer else Color.Transparent)
             .clickable(onClick = onTap).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(t.icon, null, Modifier.size(17.dp), tint = ink)
-        Spacer(Modifier.width(6.dp))
-        Text(t.label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+        Icon(t.icon, if (names || on) null else t.label, Modifier.size(17.dp), tint = ink)
+        if (names || on) {
+            Spacer(Modifier.width(6.dp))
+            Text(t.label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+        }
         if (bad > 0) Text(
             if (bad > 99) "99+" else "$bad",
             Modifier.padding(start = 6.dp).clip(CircleShape).background(cs.error).padding(horizontal = 6.dp),
