@@ -162,7 +162,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
         // Widgets get room as long as a tab or two still fit beside them, so they stay in narrow panes too.
         val ownButtons = if (tabsButton) 48.dp * 2 else 48.dp
         val widgetRoom = barWidgetRoom(maxWidth - ownButtons - 48.dp - 112.dp * list.size.coerceIn(1, 2))
-        val widgetsWidth = 116.dp * app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetRoom)
+        val widgetsWidth = 116.dp * app.barPlaces(widgetRoom)
         val buttons = ownButtons + widgetsWidth
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
         // The tabs take only the room they need, so the + sits right after the last one.

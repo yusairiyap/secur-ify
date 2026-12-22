@@ -101,6 +101,8 @@ class Overlay internal constructor(
     val fromLeft: Boolean = false,
     /** Whether a tap beside a dialog closes it. */
     val tapOutside: Boolean = false,
+    /** A floating menu that glides in and out, for something to read rather than a menu to tap. */
+    val gentle: Boolean = false,
 ) {
     internal val result = CompletableDeferred<Any?>()
     internal var value: Any? = null
@@ -159,9 +161,12 @@ class Ui(val scope: CoroutineScope) {
     suspend fun <T> dialog(tapOutside: Boolean = false, content: @Composable OverlayScope.() -> Unit): T? =
         open(OverlayKind.DIALOG, tapOutside = tapOutside, content = content)
 
-    /** A small floating menu that opens at [at] (window pixels) and closes when you tap outside it. */
-    suspend fun <T> popup(at: androidx.compose.ui.geometry.Offset, content: @Composable OverlayScope.() -> Unit): T? {
-        val o = Overlay(OverlayKind.POPUP, Enter.FADE, true, true, content, at)
+    /**
+     * A small floating menu that opens at [at] (window pixels) and closes when you tap outside it. A
+     * [gentle] one glides in and out more slowly and keeps to its side of [at] as it grows.
+     */
+    suspend fun <T> popup(at: androidx.compose.ui.geometry.Offset, gentle: Boolean = false, content: @Composable OverlayScope.() -> Unit): T? {
+        val o = Overlay(OverlayKind.POPUP, Enter.FADE, true, true, content, at, gentle = gentle)
         overlays.add(o)
         @Suppress("UNCHECKED_CAST")
         return o.result.await() as T?

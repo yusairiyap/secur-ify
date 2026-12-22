@@ -252,9 +252,17 @@ class TabHolder(
         if (Prefs.devTools) add(TextButton(PageView.INSPECT, 200, "Inspect") { inspectHeld(); (webView as? PageView)?.closeTextMenu() })
     }
 
-    /** Text was just picked. A secure tab never sends text anywhere by itself, and a mouse drag has only just begun choosing. */
+    /** A secure tab never sends text anywhere by itself, and a mouse drag has only just begun choosing. */
+    private fun translatesByItself() = Prefs.translate == "auto" && !secure && !mouseDown
+
+    /** Text was just picked. */
     private fun textHeld() {
-        if (Prefs.translate != "auto" || secure || mouseDown) return
+        if (!translatesByItself()) return
+        // The menu waits out of sight meanwhile. In a box you type in it's still needed, for pasting.
+        webView?.evaluateJavascript(HeldScript.SELECTED) { raw ->
+            val o = runCatching { org.json.JSONObject(raw) }.getOrNull()
+            if (o == null || o.optBoolean("editable")) (webView as? PageView)?.showTextMenu()
+        }
         if (touching) translateOnLift = true else liftToTranslate()
     }
 
@@ -269,7 +277,10 @@ class TabHolder(
         val wv = webView ?: return
         wv.evaluateJavascript(HeldScript.SELECTED) { raw ->
             val o = runCatching { org.json.JSONObject(raw) }.getOrNull()
-            if (byItself && (o == null || o.optBoolean("editable"))) return@evaluateJavascript
+            if (byItself && (o == null || o.optBoolean("editable"))) {
+                (wv as? PageView)?.showTextMenu()
+                return@evaluateJavascript
+            }
             // Its menu floats above everything in the app, so it would cover the translation.
             (wv as? PageView)?.closeTextMenu()
             sendHeld(o)
@@ -320,7 +331,7 @@ class TabHolder(
 
     private fun create() {
         val activity = host.activity
-        val wv = PageView(activity, { textButtons() }) { textHeld() }
+        val wv = PageView(activity, { textButtons() }, { translatesByItself() }, { MediaCenter.holds(id) }) { textHeld() }
         if (secure && Features.multiProfile) {
             profileName = "$SECURE_PREFIX${id}_$generation"
             ProfileStore.getInstance().getOrCreateProfile(profileName)
@@ -653,9 +664,61 @@ class TabHolder(
 
     fun detached() {
         // Media playing here carries on when you switch tabs or go to the home page.
-        if (MediaCenter.keepsRunning(id)) return
+        if (MediaCenter.holds(id)) host.park(frame) else webView?.onPause()
+    }
+
+    /** Its media is over: a page that isn't showing goes to sleep like any other. */
+    fun rest() {
+        if (owner != null) return
+        host.unpark(frame)
         webView?.onPause()
     }
+
+    /**
+     * A picture for the video playing here: the frame the page sent, or when it may not read that,
+     * the site's own picture, or what the screen shows at the video's place.
+     */
+    fun videoPicture(o: org.json.JSONObject, done: (Bitmap?) -> Unit) {
+        val data = o.optString("data")
+        val art = o.optString("art")
+        val route = proxyKey
+        val ua = webView?.settings?.userAgentString
+        val page = webView?.url
+        Thread {
+            val bytes = runCatching {
+                if (data.startsWith("data:image/") && data.length < 2_000_000) android.util.Base64.decode(data.substringAfter(','), android.util.Base64.DEFAULT)
+                else if (art.startsWith("https://") || art.startsWith("http://")) {
+                    val c = host.downloads.open(art, ua, null, page, route)
+                    try { c.inputStream.use { readUpTo(it, 6_000_000) } } finally { c.disconnect() }
+                } else null
+            }.getOrNull()
+            val bmp = bytes?.let(::smallPicture)
+            main.post {
+                if (bmp != null || !o.optBoolean("screen") || owner == null) done(bmp)
+                else copyScreen(o, 0) { shot -> done(shot?.let { b -> val k = 640f / maxOf(b.width, b.height); if (k < 1f) Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true) else b }) }
+            }
+        }.start()
+    }
+
+    private fun readUpTo(s: java.io.InputStream, most: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val part = ByteArray(16_384)
+        while (true) {
+            val n = s.read(part)
+            if (n < 0) return out.toByteArray()
+            out.write(part, 0, n)
+            if (out.size() > most) return null
+        }
+    }
+
+    /** Decodes a picture at about 640 pixels, so a huge one from a site can't fill the memory. */
+    private fun smallPicture(bytes: ByteArray): Bitmap? = runCatching {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        var by = 1
+        while (maxOf(o.outWidth, o.outHeight) / by > 1280) by *= 2
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = by })
+    }.getOrNull()
 
     /** Captures a small JPEG of what the tab shows, for the tab switcher. */
     /** The page as it looks right now, full size, to cover the pane for a moment after the tab closes. */
@@ -777,6 +840,7 @@ class TabHolder(
 
     fun close() {
         MediaCenter.tabGone(id)
+        host.unpark(frame)
         val old = profileName
         destroyWebView()
         if (secure) wipeProfile(old)
@@ -969,7 +1033,26 @@ class TabHolder(
      */
     private fun snapScreen(o: org.json.JSONObject, reply: androidx.webkit.JavaScriptReplyProxy) {
         fun done(ok: Boolean) = runCatching { reply.postMessage("{\"snapDone\":$ok}") }
-        val wv = webView ?: return
+        copyScreen(o, 120) { bmp ->
+            done(bmp != null)
+            if (bmp == null) {
+                host.emit(id, "videoNote", mapOf("text" to "Couldn't take a picture of this video"))
+                return@copyScreen
+            }
+            Thread {
+                val out = java.io.ByteArrayOutputStream()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+                bmp.recycle()
+                val bytes = out.toByteArray()
+                // Saving reads the tab's address, which only works on the main thread.
+                main.post { saveSnapBytes(o, bytes) }
+            }.start()
+        }
+    }
+
+    /** Copies what the screen shows at a place on the page, after [wait] ms. Null when it can't. */
+    private fun copyScreen(o: org.json.JSONObject, wait: Long, then: (Bitmap?) -> Unit) {
+        val wv = webView ?: return then(null)
         val dpr = o.optDouble("dpr", 1.0).toFloat().coerceAtLeast(0.1f)
         val view = host.fullscreenShown ?: wv
         val at = IntArray(2)
@@ -978,37 +1061,22 @@ class TabHolder(
         val top = (at[1] + o.optDouble("y") * dpr).toInt()
         val w = (o.optDouble("w") * dpr).toInt()
         val h = (o.optDouble("h") * dpr).toInt()
-        if (w < 8 || h < 8) { done(false); return }
+        if (w < 8 || h < 8) return then(null)
         val window = host.activity.window
         val rect = android.graphics.Rect(left, top, left + w, top + h)
-        rect.intersect(0, 0, window.decorView.width, window.decorView.height)
-        if (rect.width() < 8 || rect.height() < 8) { done(false); return }
+        if (!rect.intersect(0, 0, window.decorView.width, window.decorView.height) || rect.width() < 8 || rect.height() < 8) return then(null)
         // A frame for the page to draw itself without our controls.
         main.postDelayed({
             val bmp = android.graphics.Bitmap.createBitmap(rect.width(), rect.height(), android.graphics.Bitmap.Config.ARGB_8888)
             try {
                 android.view.PixelCopy.request(window, rect, bmp, { result ->
-                    done(true)
-                    if (result != android.view.PixelCopy.SUCCESS) {
-                        bmp.recycle()
-                        host.emit(id, "videoNote", mapOf("text" to "Couldn't take a picture of this video"))
-                        return@request
-                    }
-                    Thread {
-                        val out = java.io.ByteArrayOutputStream()
-                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
-                        bmp.recycle()
-                        val bytes = out.toByteArray()
-                        // Saving reads the tab's address, which only works on the main thread.
-                        main.post { saveSnapBytes(o, bytes) }
-                    }.start()
+                    if (result == android.view.PixelCopy.SUCCESS) then(bmp) else { bmp.recycle(); then(null) }
                 }, main)
             } catch (e: Exception) {
                 bmp.recycle()
-                done(false)
-                host.emit(id, "videoNote", mapOf("text" to "Couldn't take a picture of this video"))
+                then(null)
             }
-        }, 120)
+        }, wait)
     }
 
     private fun saveSnapBytes(o: org.json.JSONObject, bytes: ByteArray) {

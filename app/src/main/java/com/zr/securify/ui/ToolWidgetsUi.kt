@@ -1,5 +1,16 @@
 package com.zr.securify.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.widthIn
 import android.net.TrafficStats
 import androidx.compose.animation.AnimatedVisibility
@@ -267,16 +278,20 @@ private fun WidgetPaint(w: ToolWidget, content: @Composable () -> Unit) {
 /** A widget's face: what it shows, in a rounded pill. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ToolWidgetFace(w: ToolWidget, floating: Boolean, modifier: Modifier = Modifier, bare: Boolean = false, onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null) {
+fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modifier, bare: Boolean = false, wide: Boolean = false, onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
-    val scale = when (w.text("size", "normal")) { "small" -> 0.85f; "large" -> 1.2f; else -> 1f }
+    val scale = when (own.text("size", "normal")) { "small" -> 0.85f; "large" -> 1.2f; else -> 1f }
     val shape = RoundedCornerShape((if (floating) 16 else 12).dp)
+    // Over a picture, text and icons are light on a dimmed version of it, whatever the widget's colours.
+    val cover = playingCover(own)
+    val w = if (cover == null) own else own.withColors(mapOf(ToolWidget.INK to 0xFFFFFFFF.toInt(), ToolWidget.ACCENT to 0xFFFFFFFF.toInt()))
     val back = w.color(ToolWidget.BACK)?.let { Color(it) }
     val touch = if (onTap != null || onHold != null) Modifier.combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
     if (bare) {
         // Part of a shared tab-shaped bar: no card of its own, unless it has its own colour.
         Box(modifier.clip(shape).then(if (back != null) Modifier.background(back) else Modifier).then(touch)) {
-            WidgetPaint(w) { FaceOf(w, false, scale) }
+            cover?.invoke(Modifier.matchParentSize())
+            WidgetPaint(w) { FaceOf(w, false, scale, wide) }
         }
         return
     }
@@ -288,20 +303,21 @@ fun ToolWidgetFace(w: ToolWidget, floating: Boolean, modifier: Modifier = Modifi
         border = if (floating) BorderStroke(0.5.dp, cs.outlineVariant.copy(alpha = 0.7f)) else null,
     ) {
         Box(Modifier.animateContentSize(spring(stiffness = 600f))) {
-            WidgetPaint(w) { FaceOf(w, floating, scale) }
+            cover?.invoke(Modifier.matchParentSize())
+            WidgetPaint(w) { FaceOf(w, floating, scale, wide) }
         }
     }
 }
 
 @Composable
-private fun FaceOf(w: ToolWidget, floating: Boolean, scale: Float) = when (w.type) {
+private fun FaceOf(w: ToolWidget, floating: Boolean, scale: Float, wide: Boolean) = when (w.type) {
     "speed" -> SpeedFace(w, floating, scale)
     "ip" -> IpFace(w, floating, scale)
     "media" -> MediaFace(w, floating, scale)
     "read" -> ReadFace(w, floating, scale)
     "scroll" -> ScrollFace(w, floating, scale)
     "blocked" -> BlockedFace(w, floating, scale)
-    "playing" -> PlayingFace(w, floating, scale)
+    "playing" -> PlayingFace(w, floating, scale, wide)
     "timer" -> TimerFace(w, floating, scale)
     "clock" -> ClockFace(w, floating, scale)
     "weather" -> WeatherFace(w, floating, scale)
@@ -461,7 +477,7 @@ private fun MediaFace(w: ToolWidget, floating: Boolean, scale: Float) {
 }
 
 /** What a tap on a widget does: most do the thing they're for; the rest open their options. */
-private fun AppState.tapWidget(w: ToolWidget) {
+private fun AppState.tapWidget(w: ToolWidget, wide: Boolean = false) {
     when (w.type) {
         "ip" -> {
             val (route, key) = IpInfo.routeOf(this)
@@ -474,8 +490,8 @@ private fun AppState.tapWidget(w: ToolWidget) {
             val tab = MediaCenter.tab
             when {
                 tab == null -> showWidgetOptions(w.id)
-                // The floating one has its own play button, so its title goes to the tab.
-                w.place == "float" -> model.selectTab(tab, model.paneOfTab(tab) ?: model.focusedPane)
+                // With a play button of its own, the rest of it goes to the tab.
+                (w.place == "float" || wide) && w.flag("play", true) -> model.selectTab(tab, model.paneOfTab(tab) ?: model.focusedPane)
                 else -> MediaCenter.command("toggle")
             }
         }
@@ -494,7 +510,7 @@ private fun AppState.tapWidget(w: ToolWidget) {
 @Composable
 fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false) {
     val app = LocalApp.current
-    val list = app.toolWidgets.filter { it.place == "bar" }.take(max)
+    val list = ToolWidgetKinds.fitBar(app.toolWidgets, max)
     if (list.isEmpty()) return
     val mine = !app.model.multiPane || app.model.focusedPane == paneId
     val haptics = LocalHapticFeedback.current
@@ -509,12 +525,12 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false) {
                     .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                list.forEachIndexed { i, w ->
+                list.forEachIndexed { i, (w, wide) ->
                     androidx.compose.runtime.key(w.id) {
                         if (i > 0) Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(cs.outlineVariant.copy(alpha = 0.7f)))
                         ToolWidgetFace(
-                            w, floating = false, bare = true,
-                            onTap = { app.tapWidget(w) },
+                            w, floating = false, bare = true, wide = wide,
+                            onTap = { app.tapWidget(w, wide) },
                             onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
                         )
                     }
@@ -522,10 +538,10 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false) {
             }
         } else {
             Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (w in list) androidx.compose.runtime.key(w.id) {
+                for ((w, wide) in list) androidx.compose.runtime.key(w.id) {
                     ToolWidgetFace(
-                        w, floating = false,
-                        onTap = { app.tapWidget(w) },
+                        w, floating = false, wide = wide,
+                        onTap = { app.tapWidget(w, wide) },
                         onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
                     )
                 }
@@ -533,6 +549,9 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false) {
         }
     }
 }
+
+/** How many places the toolbar's widgets take, out of [room]. */
+fun AppState.barPlaces(room: Int): Int = ToolWidgetKinds.fitBar(toolWidgets, room).sumOf { (_, wide) -> (if (wide) 2 else 1).toInt() }
 
 /** How many toolbar widgets a toolbar this wide has room for, after its own buttons. */
 fun barWidgetRoom(width: androidx.compose.ui.unit.Dp): Int = (width / 112.dp).toInt().coerceIn(0, 4)
@@ -626,13 +645,18 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
         }
         val kind = ToolWidgetKinds.byType(w.type) ?: return@sheet
         val cs = MaterialTheme.colorScheme
-        Panel(toolIcon(w.type), kind.label) {
-            // The widget itself, live, so each change shows at once.
+        // The widget itself, live, so each change shows at once. It stays put while the options scroll.
+        Panel(toolIcon(w.type), kind.label, pinned = {
             Box(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).clip(RoundedCornerShape(20.dp))
-                    .background(cs.surfaceContainerLow).heightIn(min = 96.dp),
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp).clip(RoundedCornerShape(20.dp))
+                    .background(cs.surfaceContainerLow).heightIn(min = 96.dp).padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { ToolWidgetFace(w, floating = w.place == "float") }
+            ) {
+                CompositionLocalProvider(LocalWidgetSample provides true) {
+                    ToolWidgetFace(w, floating = w.place == "float", wide = w.flag("barButtons", false))
+                }
+            }
+        }) {
             SettingsGroup("Where") {
                 SettingsTile {
                     Segments(
@@ -659,6 +683,9 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
                 "note" -> SettingsGroup("Note") {
                     SettingRow(Icons.AutoMirrored.Rounded.StickyNote2, "Write", onTap = { app.editWidgetNote(id) }, help = "Kept with your settings, and in your backup if you make one")
                 }
+                "playing" -> if (w.text("cover", "color") == "frame" && MediaCenter.isVideo && MediaCenter.tab != null) SettingsGroup("Picture") {
+                    SettingRow(Icons.Rounded.Replay, "Take a new picture", onTap = { MediaCenter.command("frame") }, help = "Uses the moment the video is at now. Secure tabs never show a picture")
+                }
                 "timer" -> SettingsGroup("Timer") {
                     SettingRow(Icons.Rounded.Replay, "Start over", onTap = { WidgetTimers.reset(id) }, help = "Stops it and goes back to the beginning")
                 }
@@ -666,6 +693,7 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
             SettingsGroup("Show") {
                 for (o in kind.options + ToolWidgetKinds.common) {
                     if (o.key == "opacity" && w.place != "float") continue
+                    if (o.key == "barButtons" && w.place != "bar") continue
                     if (w.type == "timer" && w.text("mode", "down") == "up" && (o.key == "minutes" || o.key == "sound")) continue
                     when (o) {
                         is WidgetOption.Toggle -> SwitchRow(null, o.label, o.about, w.flag(o.key, o.default)) { v ->
@@ -800,18 +828,123 @@ fun WidgetGroups() {
         if (list.isEmpty()) {
             SettingsTile { Text("None yet", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant) }
         }
-        for (w in list) androidx.compose.runtime.key(w.id) {
-            val kind = ToolWidgetKinds.byType(w.type)
-            if (kind != null) SettingRow(
-                toolIcon(w.type),
-                kind.label, if (w.place == "bar") "Toolbar" else "Floating", onTap = { app.showWidgetOptions(w.id) },
-            ) { ToolWidgetFace(w, floating = false) }
-        }
+        WidgetOrder(list)
         SettingRow(Icons.Rounded.Add, "Add a widget", onTap = { app.addToolWidget() })
     }
     SettingsGroup("Toolbar look") {
         SettingsTile {
             Segments(listOf("tab" to "Like a tab", "pill" to "Rounded cards"), app.settings.barWidgetLook) { v -> app.settings.update { barWidgetLook = v } }
+        }
+    }
+}
+
+/** The widgets as cards. Drag one by its handle, or hold it anywhere, to change the order they show in. */
+@Composable
+private fun WidgetOrder(list: List<ToolWidget>) {
+    val app = LocalApp.current
+    val cs = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val reorder = remember { Reorder() }
+    val bounds = remember { mutableStateMapOf<String, Rect>() }
+    val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // Letting go of a held card shouldn't also open it.
+    var held by remember { mutableStateOf(false) }
+    val many = list.size > 1
+
+    fun root(p: Offset) = at[0]?.takeIf { it.isAttached }?.localToRoot(p)
+    fun lift(p: Offset) {
+        val r = root(p) ?: return
+        val order = app.toolWidgets.map { it.id }
+        val id = order.firstOrNull { bounds[it]?.contains(r) == true } ?: return
+        if (reorder.start(order, bounds, id, r)) { held = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    }
+    fun move(change: PointerInputChange) {
+        if (!reorder.busy) return
+        change.consume()
+        if (root(change.position)?.let { reorder.move(it) } == true) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    fun over(keep: Boolean) {
+        if (!keep) reorder.cancel()
+        scope.launch { delay(80); held = false }
+        if (keep) scope.launch {
+            reorder.drop { f, t ->
+                val now = app.toolWidgets.toMutableList()
+                if (f in now.indices && t in now.indices) { now.add(t, now.removeAt(f)); app.saveToolWidgets(now) }
+            }
+        }
+    }
+    val grip = remember { mutableStateMapOf<String, Rect>() }
+
+    if (many) SettingsTile {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.DragIndicator, null, Modifier.size(20.dp), tint = cs.primary)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "Drag to change the order. In the toolbar, the top one comes first.",
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+            )
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth()
+            .onGloballyPositioned { at[0] = it }
+            // The handle moves its card at once; anywhere else it's held first, so the page can still scroll.
+            .pointerInput(many) {
+                if (many) awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (root(down.position)?.let { r -> grip.values.any { it.contains(r) } } != true) return@awaitEachGesture
+                    val go = awaitVerticalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture
+                    lift(down.position)
+                    move(go)
+                    val done = drag(go.id) { move(it) }
+                    if (reorder.busy) over(done)
+                }
+            }
+            .pointerInput(many) {
+                if (many) detectDragGesturesAfterLongPress(
+                    onDragStart = { if (!reorder.busy) lift(it) },
+                    onDrag = { change, _ -> move(change) },
+                    onDragEnd = { if (reorder.busy) over(true) },
+                    onDragCancel = { if (reorder.busy) over(false) },
+                )
+            },
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        for (w in list) androidx.compose.runtime.key(w.id) {
+            val kind = ToolWidgetKinds.byType(w.type)
+            val lifted = reorder.isLifted(w.id)
+            val shift by rememberShift(reorder, w.id)
+            DisposableEffect(w.id) { onDispose { bounds.remove(w.id); grip.remove(w.id) } }
+            if (kind != null) Box(
+                Modifier.zIndex(if (lifted) 5f else 0f)
+                    .onGloballyPositioned { if (!reorder.busy) bounds[w.id] = it.wholeBoundsInRoot() }
+                    .graphicsLayer {
+                        translationY = if (lifted) reorder.liftedOffset().y else if (reorder.busy) shift.y else 0f
+                        val k = if (lifted && !reorder.landing) 1.03f else 1f
+                        scaleX = k; scaleY = k
+                        shape = RoundedCornerShape(if (lifted) 16.dp else 7.dp)
+                        clip = true
+                        shadowElevation = if (lifted) 16f else 0f
+                    }
+                    .background(if (lifted) cs.surfaceContainerHighest else Color.Transparent),
+            ) {
+                SettingRow(
+                    toolIcon(w.type), kind.label, if (w.place == "bar") "Toolbar" else "Floating",
+                    onTap = { if (!held) app.showWidgetOptions(w.id) },
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ToolWidgetFace(w, floating = false)
+                        if (many) {
+                            Spacer(Modifier.width(4.dp))
+                            Box(
+                                Modifier.size(40.dp).onGloballyPositioned { if (!reorder.busy) grip[w.id] = it.wholeBoundsInRoot() },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Rounded.DragIndicator, "Drag to move", Modifier.size(22.dp), tint = cs.onSurfaceVariant) }
+                        }
+                    }
+                }
+            }
         }
     }
 }

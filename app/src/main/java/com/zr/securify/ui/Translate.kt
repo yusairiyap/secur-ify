@@ -258,7 +258,7 @@ fun AppState.showTranslation(tab: BrowserTab, held: HeldText, at: Offset?) {
 fun AppState.openTranslator(tab: BrowserTab, text: String = "") = translationPanel(Translation(this, tab, HeldText(text)))
 
 internal fun AppState.translationCard(t: Translation, at: Offset) = ui.launch {
-    ui.popup<Unit>(at) {
+    ui.popup<Unit>(at, gentle = true) {
         val app = LocalApp.current
         FloatingCard(width = 360.dp) {
             Column(Modifier.animateContentSize(Motion.move()).padding(horizontal = 14.dp, vertical = 6.dp)) {

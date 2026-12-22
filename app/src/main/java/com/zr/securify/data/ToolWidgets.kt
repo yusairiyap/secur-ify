@@ -143,10 +143,18 @@ object ToolWidgetKinds {
             listOf(WidgetOption.Toggle("total", "Total", "Everything stopped since secur-ify started", true)),
         ),
         ToolWidgetKind(
-            "playing", "Now playing", "Play and pause the sound or video in any tab",
+            "playing", "Now playing", "Control the sound or video playing in any tab",
             listOf(
+                WidgetOption.Choice("cover", "Behind it", listOf("color" to "Colour", "frame" to "Picture from the video"), "color"),
                 WidgetOption.Toggle("title", "Title", "What's playing", true),
-                WidgetOption.Toggle("skip", "Skip buttons", "10 seconds back and forward, only when floating", true),
+                WidgetOption.Toggle("play", "Play and pause", null, true),
+                WidgetOption.Toggle("prev", "Previous", "Goes back to the start when the site has no previous one", true),
+                WidgetOption.Toggle("next", "Next", "Greyed out when the site has no next one", true),
+                WidgetOption.Toggle("skip", "Skip 10 seconds", "Back and forward", true),
+                WidgetOption.Toggle("quieter", "Volume down", null, false),
+                WidgetOption.Toggle("louder", "Volume up", null, false),
+                WidgetOption.Toggle("download", "Download", "Saves the video, picking a quality first", false),
+                WidgetOption.Toggle("barButtons", "Buttons in the toolbar", "The first few, where there's room for two widgets. Otherwise a tap plays and pauses", false),
             ),
         ),
         ToolWidgetKind(
@@ -201,6 +209,38 @@ object ToolWidgetKinds {
     )
 
     fun zoneName(zone: String): String = zones.firstOrNull { it.first == zone }?.second ?: zone.substringAfterLast('/').replace('_', ' ')
+
+    /** The buttons a now playing widget shows, in order. */
+    fun playingButtons(w: ToolWidget): List<String> = buildList {
+        if (w.flag("prev", true)) add("prev")
+        if (w.flag("skip", true)) add("back")
+        if (w.flag("play", true)) add("toggle")
+        if (w.flag("skip", true)) add("fwd")
+        if (w.flag("next", true)) add("next")
+        if (w.flag("quieter", false)) add("quieter")
+        if (w.flag("louder", false)) add("louder")
+        if (w.flag("download", false)) add("download")
+    }
+
+    /** The ones that matter most, when only [most] fit, still in their usual order. */
+    fun fewButtons(all: List<String>, most: Int): List<String> {
+        val first = listOf("toggle", "next", "prev", "fwd", "back", "louder", "quieter", "download").filter { it in all }.take(most)
+        return all.filter { it in first }
+    }
+
+    /**
+     * Which of the toolbar's widgets fit in [room] places, and whether each gets two of them,
+     * which a now playing widget with buttons wants.
+     */
+    fun fitBar(list: List<ToolWidget>, room: Int): List<Pair<ToolWidget, Boolean>> {
+        val bar = list.filter { it.place == "bar" }
+        var spare = room - bar.size
+        return bar.take(room.coerceAtLeast(0)).map { w ->
+            val wide = spare > 0 && w.type == "playing" && w.flag("barButtons", false)
+            if (wide) spare--
+            w to wide
+        }
+    }
 
     fun byType(type: String) = list.firstOrNull { it.type == type }
 

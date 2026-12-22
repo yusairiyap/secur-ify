@@ -64,9 +64,19 @@ object MediaCenter {
     private var position = 0L
     private var duration = -1L
     private var rate = 1f
-    private var canNext = false
+    var canNext by mutableStateOf(false)
+        private set
     private var canPrev = false
     private var icon: Bitmap? = null
+
+    /** One frame of the video, or the picture the site gives for it. A secure tab never has one. */
+    var picture by mutableStateOf<Bitmap?>(null)
+        private set
+    val isVideo: Boolean get() = video
+
+    /** Told when a tab no longer holds the media, so its page can rest. */
+    var onLetGo: ((String) -> Unit)? = null
+    private var onInfo: ((String) -> Unit)? = null
     private var pausedAt = 0L
     private val giveUp = Runnable { if (!playing) stop() }
 
@@ -90,7 +100,10 @@ object MediaCenter {
                 val isPlaying = o.optString("state") == "playing"
                 // Another tab only takes over by starting to play.
                 if (tab != null && tab != holder.id && !isPlaying) return
+                val before = tab
+                if (before != holder.id) picture = null
                 tab = holder.id
+                if (before != null && before != holder.id) onLetGo?.invoke(before)
                 reply = from
                 playing = isPlaying
                 title = o.optString("title").trim()
@@ -112,11 +125,28 @@ object MediaCenter {
                 show()
             }
             "ended", "stopped" -> if (tab == holder.id) stop()
+            "frame" -> if (tab == holder.id && !holder.secure) holder.videoPicture(o) { b ->
+                if (tab == holder.id) { picture = b; show() }
+            }
+            "info" -> if (tab == holder.id) {
+                val f = onInfo
+                onInfo = null
+                o.optJSONObject("info")?.let { f?.invoke(it.toString()) }
+            }
         }
     }
 
-    /** True while the tab's media plays, so leaving the app doesn't pause it. */
-    fun keepsRunning(tabId: String) = playing && tab == tabId
+    /** Asks the page about the video that's playing, for downloading it. */
+    fun info(then: (String) -> Unit) {
+        onInfo = then
+        send("info")
+    }
+
+    /**
+     * True while the tab's media plays or waits paused, so its page stays awake when it's out of
+     * sight. Paused counts too: a page that was put to sleep refuses to play again until it's touched.
+     */
+    fun holds(tabId: String) = tab == tabId
 
     /** The tab closed or its page went away. */
     fun tabGone(tabId: String) {
@@ -142,10 +172,14 @@ object MediaCenter {
 
     fun stop() {
         main.removeCallbacks(giveUp)
+        val before = tab
         tab = null
         reply = null
         playing = false
         icon = null
+        picture = null
+        onInfo = null
+        if (before != null) onLetGo?.invoke(before)
         session?.isActive = false
         val c = app ?: return
         c.stopService(Intent(c, MediaPlaybackService::class.java))
@@ -179,7 +213,13 @@ object MediaCenter {
                 .putString(MediaMetadata.METADATA_KEY_TITLE, name)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, by)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, if (duration > 0) duration else -1)
-                .apply { if (!secure) icon?.let { putBitmap(MediaMetadata.METADATA_KEY_ART, it) } }
+                .apply {
+                    // Android draws the whole media card over this picture; which key it reads differs by phone.
+                    if (!secure) (picture ?: icon)?.let {
+                        putBitmap(MediaMetadata.METADATA_KEY_ART, it)
+                        putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it)
+                    }
+                }
                 .build(),
         )
         var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
@@ -242,7 +282,7 @@ object MediaCenter {
                     .setContentTitle("Playing in a secure tab")
                     .build(),
             )
-        } else icon?.let { b.setLargeIcon(it) }
+        } else (picture ?: icon)?.let { b.setLargeIcon(it) }
         val compact = ArrayList<Int>()
         var i = 0
         if (canPrev) { b.addAction(act(android.R.drawable.ic_media_previous, "Previous", "prev", 7311)); i++ }
@@ -302,8 +342,51 @@ object MediaCenter {
             last = s;
             try { bridge.postMessage(s); } catch (e) {}
           }
+          // One picture of the video, for the notification and the widget: taken once a video starts,
+          // a moment in, and again a little later while it's still black.
+          var shotOf = '';
+          function shotKey(m) { return (m.currentSrc || '') + '|' + Math.floor(m.duration || 0); }
+          function shoot(m, again) {
+            if (!m || m.tagName !== 'VIDEO') return;
+            var k = shotKey(m);
+            if (!again && k === shotOf) return;
+            shotOf = k;
+            setTimeout(function () { grab(m, k, 0); }, again ? 0 : 1200);
+          }
+          function grab(m, k, n) {
+            if (cur !== m || shotKey(m) !== k) return;
+            function retry() { setTimeout(function () { grab(m, k, n + 1); }, 2500); }
+            var vw = m.videoWidth, vh = m.videoHeight;
+            if ((!vw || !vh || m.readyState < 2) && n < 4) return retry();
+            try {
+              if (!vw || !vh || m.mediaKeys) throw 0;
+              var s = document.createElement('canvas'), g = s.getContext('2d');
+              s.width = 16; s.height = 9; g.drawImage(m, 0, 0, 16, 9);
+              var d = g.getImageData(0, 0, 16, 9).data, sum = 0;
+              for (var i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+              if (sum / (d.length / 4 * 3) < 14 && n < 4) return retry();
+              var f = Math.min(1, 640 / Math.max(vw, vh)), c = document.createElement('canvas');
+              c.width = Math.max(1, Math.round(vw * f)); c.height = Math.max(1, Math.round(vh * f));
+              c.getContext('2d').drawImage(m, 0, 0, c.width, c.height);
+              bridge.postMessage(JSON.stringify({ state: 'frame', data: c.toDataURL('image/jpeg', 0.8) }));
+            } catch (e) {
+              // A video from another site, whose picture pages may not read. The app looks for another one.
+              var art = m.poster || '', r = m.getBoundingClientRect();
+              try { var a = navigator.mediaSession.metadata.artwork; if (a && a.length) art = a[a.length - 1].src || art; } catch (x) {}
+              try { bridge.postMessage(JSON.stringify({ state: 'frame', art: art, screen: window.top === window && !m.mediaKeys,
+                x: r.left, y: r.top, w: r.width, h: r.height, dpr: window.devicePixelRatio || 1 })); } catch (x) {}
+            }
+          }
+          function about(m) {
+            var s = [];
+            function add(u) { if (u && s.indexOf(u) < 0) s.push(u); }
+            add(m.currentSrc); add(m.src);
+            m.querySelectorAll('source').forEach(function (e) { add(e.src); });
+            return { sources: s, poster: m.poster || '', w: m.videoWidth || 0, h: m.videoHeight || 0,
+              title: (document.title || '').slice(0, 120), page: location.href, prot: !!m.mediaKeys, dur: isFinite(m.duration) ? m.duration : 0 };
+          }
           function on(type, f) { document.addEventListener(type, function (e) { var m = e.target; if (m instanceof HTMLMediaElement) f(m); }, true); }
-          on('playing', function (m) { if (real(m)) { cur = m; send(m, 'playing'); } });
+          on('playing', function (m) { if (real(m)) { cur = m; send(m, 'playing'); shoot(m); } });
           on('play', function (m) { if (real(m)) { cur = m; send(m, 'playing'); } });
           on('pause', function (m) { if (m === cur) send(m, 'paused'); });
           on('seeked', function (m) { if (m === cur) send(m, m.paused ? 'paused' : 'playing'); });
@@ -311,22 +394,29 @@ object MediaCenter {
           on('durationchange', function (m) { if (m === cur || (!m.paused && real(m))) { cur = m; send(m, m.paused ? 'paused' : 'playing'); } });
           on('volumechange', function (m) {
             if (m === cur && !real(m)) { cur = null; send(m, 'stopped'); }
-            else if (!m.paused && real(m)) { cur = m; send(m, 'playing'); }
+            else if (!m.paused && real(m)) { cur = m; send(m, 'playing'); shoot(m); }
           });
           on('ended', function (m) { if (m === cur && !handlers.nexttrack) { cur = null; send(m, 'ended'); } });
-          on('emptied', function (m) { if (m === cur) { cur = null; send(m, 'ended'); } });
+          // Players empty the same video between one clip and the next, so only a longer gap is the end.
+          on('emptied', function (m) {
+            if (m === cur) setTimeout(function () { if (cur === m && m.paused && m.readyState < 1) { cur = null; send(m, 'ended'); } }, 6000);
+          });
           window.addEventListener('pagehide', function () { if (cur) { cur = null; send(null, 'ended'); } });
           bridge.onmessage = function (ev) {
             var c = String(ev.data || ''), m = cur;
             if (c === 'next' || c === 'prev') {
               var h = handlers[c === 'next' ? 'nexttrack' : 'previoustrack'];
               if (h) try { h({ action: c === 'next' ? 'nexttrack' : 'previoustrack' }); } catch (e) {}
+              // Without a previous one, back to the start, like other players.
+              else if (c === 'prev' && m) try { m.currentTime = 0; } catch (e) {}
               return;
             }
             if (!m) return;
             try {
               if (c === 'play') { var p = m.play(); if (p && p.catch) p.catch(function () {}); }
               else if (c === 'pause') m.pause();
+              else if (c === 'frame') shoot(m, true);
+              else if (c === 'info') bridge.postMessage(JSON.stringify({ state: 'info', info: about(m) }));
               else if (c === 'back') m.currentTime = Math.max(0, m.currentTime - 10);
               else if (c === 'fwd') m.currentTime = Math.min(isFinite(m.duration) ? m.duration : 1e12, m.currentTime + 10);
               else if (c.indexOf('seek:') === 0) m.currentTime = parseInt(c.substr(5), 10) / 1000;

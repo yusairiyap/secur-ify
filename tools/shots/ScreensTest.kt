@@ -10,6 +10,7 @@ import com.zr.securify.ui.*
 import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.semantics.getOrNull
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -298,6 +299,109 @@ class ScreensTestWidgets : ScreensBase() {
     }
 }
 
+/** The now playing widget with a video's picture, its options, and dragging widgets into another order. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestPlaying : ScreensBase() {
+    private fun media(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (com.zr.securify.web.MediaCenter::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(com.zr.securify.web.MediaCenter) as androidx.compose.runtime.MutableState<Any?>).value = v }
+    /** A made-up video frame: hills under an evening sky. */
+    private fun frame() = android.graphics.Bitmap.createBitmap(640, 360, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+        val c = android.graphics.Canvas(b); val p = android.graphics.Paint(1)
+        p.shader = android.graphics.LinearGradient(0f, 0f, 0f, 260f, 0xFF27408B.toInt(), 0xFFFF9E6B.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 640f, 360f, p); p.shader = null
+        p.color = 0xFFFFE3A8.toInt(); c.drawCircle(450f, 170f, 42f, p)
+        p.color = 0xFF3C5A4A.toInt(); c.drawOval(-120f, 200f, 420f, 520f, p)
+        p.color = 0xFF27402F.toInt(); c.drawOval(240f, 230f, 800f, 560f, p)
+    }
+    private fun play() {
+        val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"
+        media("tab", t.id); media("playing", true); media("title", "Evening in the hills"); media("artist", "Demo channel"); media("video", true); media("canNext", true); media("picture", frame()); idle()
+    }
+    private fun make(place: String) = com.zr.securify.data.ToolWidgetKinds.make("playing", place)
+    private fun full(id: String, y: Float) = make("float").copy(id = id, y = y).with("quieter", true).with("louder", true).with("download", true)
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun floating() {
+        start(false); play()
+        app.saveToolWidgets(listOf(make("float").copy(id = "a", y = 0.1f), full("b", 0.4f).with("cover", "frame"), full("c", 0.75f).with("skip", false).withColor("cBack", 0xFF11162A.toInt()), make("float").copy(id = "d", x = 0f, y = 0.95f).with("title", false).with("skip", false).with("cover", "frame")))
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; shot("playing-float$mode", 1800) }
+        media("tab", null)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun toolbar() {
+        start(false); play()
+        for (look in listOf("tab", "pill")) {
+            app.settings.update { barWidgetLook = look }
+            app.saveToolWidgets(listOf(com.zr.securify.data.ToolWidgetKinds.make("clock", "bar"), make("bar").with("barButtons", true).with("cover", "frame"))); shot("playing-bar-$look", 1200)
+        }
+        media("tab", null)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h900dp-port-mdpi")
+    fun options() {
+        start(false)
+        app.saveToolWidgets(listOf(full("a", 0.2f).with("cover", "frame"))); idle()
+        app.showWidgetOptions("a"); shot("playing-options", 1500)
+        touch(android.view.MotionEvent.ACTION_DOWN, 700f, 850f); for (i in 1..10) touch(android.view.MotionEvent.ACTION_MOVE, 700f, 850f - i * 45f); touch(android.view.MotionEvent.ACTION_UP, 700f, 400f)
+        // The options moved; the pictures show the preview stayed.
+        check(rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().any { (it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f) > 300f })
+        shot("playing-options-scrolled", 1500)
+    }
+
+    private var downAt = 0L
+    private fun touch(what: Int, x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (what == android.view.MotionEvent.ACTION_DOWN) downAt = now
+        app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(downAt, now, what, x, y, 0)); idle(16)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun order() {
+        start(false)
+        app.saveToolWidgets(listOf("clock", "battery", "playing", "timer").map { com.zr.securify.data.ToolWidgetKinds.make(it, "bar").copy(id = it) })
+        app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.WIDGETS) { close() } } }; shot("order-before", 1500)
+        fun ids() = app.toolWidgets.map { it.id }
+        // By the handle, from the first card to about the third.
+        val x = 411f - 16 - 16 - 20; val top = ORDER_TOP
+        touch(android.view.MotionEvent.ACTION_DOWN, x, top); for (i in 1..14) touch(android.view.MotionEvent.ACTION_MOVE, x, top + i * 10f)
+        shot("order-dragging", 300); touch(android.view.MotionEvent.ACTION_UP, x, top + 140f); idle(1500)
+        println("ORDER handle " + ids()); check(ids().first() != "clock")
+        // Held anywhere else, without opening it.
+        val was = ids()
+        touch(android.view.MotionEvent.ACTION_DOWN, 120f, top); idle(700); for (i in 1..14) touch(android.view.MotionEvent.ACTION_MOVE, 120f, top + i * 10f)
+        touch(android.view.MotionEvent.ACTION_UP, 120f, top + 140f); idle(1500)
+        println("ORDER held " + ids()); check(ids() != was); check(app.ui.overlays.size == 1)
+        shot("order-after", 500)
+        touch(android.view.MotionEvent.ACTION_DOWN, 120f, top); touch(android.view.MotionEvent.ACTION_UP, 120f, top); idle(500); check(app.ui.overlays.size == 2)
+    }
+    /** The menu over selected text: only our Translate, and out of sight while translating right away. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun textMenu() {
+        start(false)
+        var quiet = false; var gone = 0
+        val page = com.zr.securify.web.PageView(act, { listOf(com.zr.securify.web.TextButton(com.zr.securify.web.PageView.TRANSLATE, 0, "Translate") {}) }, { quiet }, { true }) {}
+        act.findViewById<android.view.ViewGroup>(android.R.id.content).addView(page, 300, 300); idle()
+        val own = object : android.view.ActionMode.Callback {
+            override fun onCreateActionMode(m: android.view.ActionMode, menu: android.view.Menu): Boolean { menu.add(0, 1, 1, "Copy"); menu.add(0, 0, 2, "Translate"); return true }
+            override fun onPrepareActionMode(m: android.view.ActionMode, menu: android.view.Menu) = false
+            override fun onActionItemClicked(m: android.view.ActionMode, i: android.view.MenuItem) = false
+            override fun onDestroyActionMode(m: android.view.ActionMode) { gone++ }
+        }
+        fun seen(m: android.view.ActionMode) = (0 until m.menu.size()).map { m.menu.getItem(it) }.filter { it.isVisible }.map { it.title.toString() }
+        val plain = page.startActionMode(own, android.view.ActionMode.TYPE_FLOATING)!!; idle()
+        check(seen(plain) == listOf("Translate", "Copy")) { seen(plain) }
+        plain.finish(); idle(); check(gone == 1)
+        quiet = true
+        val hidden = page.startActionMode(own, android.view.ActionMode.TYPE_FLOATING)!!; idle()
+        check(seen(hidden).isEmpty()); page.closeTextMenu(); check(gone == 2)
+        val later = page.startActionMode(own, android.view.ActionMode.TYPE_FLOATING)!!; page.showTextMenu(); idle()
+        check(seen(later) == listOf("Translate", "Copy")); later.finish(); idle(); check(gone == 3) { gone }
+    }
+
+    private companion object { const val ORDER_TOP = 230f }
+}
+
 /** Translating held text: the card, the panel, picking a language and the settings page. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -317,6 +421,8 @@ class ScreensTestTranslate : ScreensBase() {
     fun card() {
         ready()
         for (mode in 1..2) { app.settings.update { themeMode = mode }; idle(1500); app.translationCard(make(), at); shot("translate-card$mode", 1500); app.ui.closeAll(); idle() }
+        // Part way in and part way out, to see that it glides.
+        app.translationCard(make(), at); shot("translate-opening", 300); idle(1500); app.ui.closeAll(); shot("translate-closing", 100); idle()
         app.translationCard(make(done = false), at); shot("translate-busy"); app.ui.closeAll(); idle()
     }
 

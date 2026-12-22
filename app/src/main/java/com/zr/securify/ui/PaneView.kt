@@ -403,7 +403,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
             // Without a tab strip, toolbar widgets sit here, before the buttons.
             val widgetMax = if (strip) 0 else barWidgetRoom(barWidth - 250.dp)
-            val widgetCount = app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetMax)
+            val widgetCount = app.barPlaces(widgetMax)
             val room = ((barWidth - 48.dp - 150.dp - 48.dp * fixed - 92.dp * widgetCount) / 48.dp).toInt().coerceAtLeast(0)
             val resetShown = tab.secure && tab.created && !tab.showHome
             val buttons = app.settings.barButtons.filter { BarButtons.byId(it) != null && (it != "resetIdentity" || resetShown) }.take(room)

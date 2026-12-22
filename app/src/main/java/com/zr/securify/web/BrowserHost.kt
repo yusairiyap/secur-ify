@@ -61,10 +61,50 @@ class BrowserHost(val activity: Activity) {
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var pendingUrl: String? = null
 
+    /** The app is off screen. */
+    private var away = false
+
+    /** A tab's media ended. Its page rests, unless the next song or video starts within a few seconds. */
+    private val letGo: (String) -> Unit = { id ->
+        main.postDelayed({
+            if (!MediaCenter.holds(id)) {
+                tabs[id]?.rest()
+                if (away) pauseAll()
+            }
+        }, 5000)
+    }
+
+    /**
+     * Where the page of a tab that plays waits while another tab shows: still in the window, but
+     * far off to the side. Taken out of the window, its video would stop.
+     */
+    private var parking: android.widget.FrameLayout? = null
+
+    fun park(v: View) {
+        val w = v.width
+        val h = v.height
+        if (w <= 0 || h <= 0) return
+        val lot = parking ?: android.widget.FrameLayout(activity).apply {
+            translationX = 100_000f
+            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            activity.findViewById<android.view.ViewGroup>(android.R.id.content).addView(this)
+            parking = this
+        }
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        // Its own size, so the page doesn't lay itself out again.
+        lot.addView(v, android.widget.FrameLayout.LayoutParams(w, h))
+    }
+
+    fun unpark(v: View) {
+        if (parking != null && v.parent === parking) parking?.removeView(v)
+    }
+
     private val torListener: () -> Unit = { main.post { emitGlobal("tor", torState()) } }
 
     init {
         MediaCenter.init(activity)
+        MediaCenter.onLetGo = letGo
         TorManager.listeners.add(torListener)
         Router.onProblem = { text -> main.post { emitGlobal("toast", mapOf("text" to text)) } }
     }
@@ -769,19 +809,23 @@ class BrowserHost(val activity: Activity) {
      * tabs don't use the battery in the background. Downloads and Tor carry on.
      */
     fun pauseAll() {
+        away = true
         // Media that's playing carries on (its tab keeps running), with its notification.
-        tabs.values.filter { !MediaCenter.keepsRunning(it.id) }.forEach { it.webView?.onPause() }
-        if (MediaCenter.tab == null || !MediaCenter.playing) tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
+        tabs.values.filter { !MediaCenter.holds(it.id) }.forEach { it.webView?.onPause() }
+        if (MediaCenter.tab == null) tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
     }
 
     /** Back on screen: the pages showing in a pane run again. */
     fun resumeAll() {
+        away = false
         tabs.values.firstNotNullOfOrNull { it.webView }?.resumeTimers()
         tabs.values.filter { it.owner != null }.forEach { it.webView?.onResume() }
     }
 
     fun dispose() {
         MediaCenter.stop()
+        // A new window may already have put its own here.
+        if (MediaCenter.onLetGo === letGo) MediaCenter.onLetGo = null
         TorManager.listeners.remove(torListener)
         Router.onProblem = null
         listener = null

@@ -43,6 +43,31 @@ class ToolWidgetsTest {
         for ((zone, _) in zones) if (zone.isNotEmpty()) java.time.ZoneId.of(zone)
     }
 
+    @Test fun nowPlayingButtonsFollowTheirSwitches() {
+        val w = ToolWidgetKinds.make("playing", "bar")
+        assertEquals("color", w.text("cover", ""))
+        assertEquals(listOf("prev", "back", "toggle", "fwd", "next"), ToolWidgetKinds.playingButtons(w))
+        val some = ToolWidgetKinds.playingButtons(w.with("skip", false).with("louder", true).with("quieter", true).with("download", true))
+        assertEquals(listOf("prev", "toggle", "next", "quieter", "louder", "download"), some)
+        assertEquals(listOf("prev", "toggle", "next"), ToolWidgetKinds.fewButtons(some, 3))
+    }
+
+    @Test fun toolbarButtonsOnlyTakeSpareRoom() {
+        val clock = ToolWidgetKinds.make("clock", "bar")
+        val playing = ToolWidgetKinds.make("playing", "bar").with("barButtons", true)
+        val list = listOf(clock, playing, ToolWidgetKinds.make("note", "float"))
+        fun fit(room: Int) = ToolWidgetKinds.fitBar(list, room).map { (w, wide) -> w.type to wide }
+        assertEquals(listOf("clock" to false, "playing" to true), fit(4))
+        assertEquals(listOf("clock" to false, "playing" to false), fit(2))
+        assertEquals(listOf("clock" to false), fit(1))
+        assertTrue(fit(0).isEmpty())
+    }
+
+    @Test fun otherTranslateButtonsAreSpotted() {
+        for (t in listOf("Translate", "Terjemahkan", "Google Translate", "翻译", "Übersetzen", "Перевести")) assertTrue(t, com.zr.securify.web.OtherTranslate.named(t))
+        for (t in listOf("Copy", "Share", "Select all", "Web search", "Inspect", null)) assertTrue(t ?: "none", !com.zr.securify.web.OtherTranslate.named(t))
+    }
+
     @Test fun readingProgress() {
         assertNull(WidgetMath.shareRead(0, 800f, 800))
         assertEquals(0.5f, WidgetMath.shareRead(600, 2000f, 800)!!, 0.001f)

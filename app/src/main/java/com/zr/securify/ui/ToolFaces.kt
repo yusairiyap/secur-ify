@@ -1,5 +1,22 @@
 package com.zr.securify.ui
 
+import android.media.AudioManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import com.zr.securify.data.ToolWidgetKinds
 import android.animation.ObjectAnimator
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -261,29 +278,108 @@ internal fun BlockedFace(w: ToolWidget, floating: Boolean, scale: Float) {
     }
 }
 
+/** On while a widget is only a preview, so one with nothing to show yet uses an example. */
+internal val LocalWidgetSample = staticCompositionLocalOf { false }
+
+/** What a now playing widget has behind it: the video's picture, dimmed. Null when it's just its colour. */
 @Composable
-internal fun PlayingFace(w: ToolWidget, floating: Boolean, scale: Float) {
+internal fun playingCover(w: ToolWidget): (@Composable (Modifier) -> Unit)? {
+    if (w.type != "playing" || w.text("cover", "color") != "frame") return null
+    val picture = MediaCenter.picture
+    val sample = MediaCenter.tab == null && LocalWidgetSample.current
+    if (picture == null && !sample) return null
+    return { modifier ->
+        if (picture != null) Image(remember(picture) { picture.asImageBitmap() }, null, modifier, contentScale = ContentScale.Crop)
+        else Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF3B6EA8), Color(0xFFB3589A), Color(0xFFE79A5B)))))
+        Box(modifier.background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.62f)))))
+    }
+}
+
+@Composable
+internal fun PlayingFace(w: ToolWidget, floating: Boolean, scale: Float, wide: Boolean) {
     val cs = MaterialTheme.colorScheme
-    if (MediaCenter.tab == null) {
+    val sample = MediaCenter.tab == null && LocalWidgetSample.current
+    if (MediaCenter.tab == null && !sample) {
         LineFace(floating, scale, "Not playing") { FaceIcon(Icons.Rounded.MusicNote, scale, cs.onSurfaceVariant) }
         return
     }
     val playing = MediaCenter.playing
-    val title = if (w.flag("title", true)) MediaCenter.shownTitle else if (playing) "Playing" else "Paused"
+    val titled = w.flag("title", true)
+    val title = if (sample) "Song or video" else MediaCenter.shownTitle
+    val artist = if (sample) "Who it's by" else MediaCenter.shownArtist
     val state = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow
+    val buttons = ToolWidgetKinds.playingButtons(w)
     if (!floating) {
-        LineFace(false, scale, title, MediaCenter.shownArtist.takeIf { w.flag("title", true) }) { FaceIcon(state, scale) }
+        val some = if (wide) ToolWidgetKinds.fewButtons(buttons, if (titled) 3 else 6) else emptyList()
+        if (some.isNotEmpty() && !titled) {
+            Row(Modifier.heightIn(min = 34.dp * scale).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (b in some) PlayingButton(b, 32.dp * scale)
+            }
+            return
+        }
+        LineFace(
+            false, scale, if (titled) title else if (playing) "Playing" else "Paused", artist.takeIf { titled },
+            after = if (some.isEmpty()) null else ({ for (b in some) PlayingButton(b, 32.dp * scale) }),
+        ) { FaceIcon(if (some.isEmpty()) state else Icons.Rounded.MusicNote, scale) }
         return
     }
-    LineFace(true, scale, title, MediaCenter.shownArtist.takeIf { w.flag("title", true) }, after = {
-        @Composable
-        fun Command(icon: ImageVector, label: String, what: String) =
-            IconButton({ MediaCenter.command(what) }, Modifier.size((40 * scale).dp)) { Icon(icon, label, Modifier.size((22 * scale).dp)) }
-        Spacer(Modifier.width(4.dp))
-        if (w.flag("skip", true)) Command(Icons.Rounded.Replay10, "10 seconds back", "back")
-        Command(state, if (playing) "Pause" else "Play", "toggle")
-        if (w.flag("skip", true)) Command(Icons.Rounded.Forward10, "10 seconds forward", "fwd")
-    }) { FaceIcon(Icons.Rounded.MusicNote, scale) }
+    // The title, then the player buttons, then volume and download when they're on.
+    val main = buttons.filter { it !in listOf("quieter", "louder", "download") }
+    val more = buttons - main.toSet()
+    Column(
+        Modifier.width(IntrinsicSize.Max).widthIn(min = if (titled) 176.dp * scale else 0.dp).padding(horizontal = (8 * scale).dp, vertical = (6 * scale).dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (titled || buttons.isEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            FaceIcon(Icons.Rounded.MusicNote, scale)
+            Spacer(Modifier.width((8 * scale).dp))
+            Column(Modifier.widthIn(max = 190.dp * scale)) {
+                Text(title, fontSize = (13 * scale).sp, lineHeight = (16 * scale).sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (artist.isNotEmpty()) Text(artist, fontSize = (11.5f * scale).sp, lineHeight = (14 * scale).sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (main.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            for (b in main) PlayingButton(b, 40.dp * scale, strong = b == "toggle")
+        }
+        if (more.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { for (b in more) PlayingButton(b, 40.dp * scale) }
+    }
+}
+
+@Composable
+private fun PlayingButton(what: String, size: Dp, strong: Boolean = false) {
+    val app = LocalApp.current
+    val cs = MaterialTheme.colorScheme
+    val playing = MediaCenter.playing
+    val sample = LocalWidgetSample.current
+    val (icon, label) = when (what) {
+        "prev" -> Icons.Rounded.SkipPrevious to "Previous"
+        "back" -> Icons.Rounded.Replay10 to "10 seconds back"
+        "toggle" -> if (playing) Icons.Rounded.Pause to "Pause" else Icons.Rounded.PlayArrow to "Play"
+        "fwd" -> Icons.Rounded.Forward10 to "10 seconds forward"
+        "next" -> Icons.Rounded.SkipNext to "Next"
+        "quieter" -> Icons.AutoMirrored.Rounded.VolumeDown to "Volume down"
+        "louder" -> Icons.AutoMirrored.Rounded.VolumeUp to "Volume up"
+        else -> Icons.Rounded.Download to "Download"
+    }
+    val on = MediaCenter.tab == null || when (what) { "next" -> MediaCenter.canNext; "download" -> MediaCenter.isVideo; else -> true }
+    IconButton(
+        { if (!sample) app.playingCommand(what) },
+        Modifier.size(size).then(if (strong) Modifier.padding(2.dp).background(cs.primary.copy(alpha = 0.18f), CircleShape) else Modifier),
+        enabled = on,
+    ) { Icon(icon, label, Modifier.size(size * 0.56f), tint = (if (strong) cs.primary else cs.onSurface).copy(alpha = if (on) 1f else 0.38f)) }
+}
+
+private fun AppState.playingCommand(what: String) {
+    when (what) {
+        "quieter", "louder" -> activity.getSystemService(AudioManager::class.java).adjustStreamVolume(
+            AudioManager.STREAM_MUSIC, if (what == "louder") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI,
+        )
+        "download" -> {
+            val tab = model.tabs.firstOrNull { it.id == MediaCenter.tab } ?: return
+            MediaCenter.info { downloadVideo(tab, it) }
+        }
+        else -> MediaCenter.command(what)
+    }
 }
 
 // ---- Time ----
