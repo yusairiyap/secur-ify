@@ -24,7 +24,17 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Lock
+import com.zr.securify.net.Online
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -72,7 +82,14 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
     var info by remember { mutableStateOf<Map<*, *>?>(null) }
     var loading by remember { mutableStateOf(true) }
     var asks by remember { mutableIntStateOf(0) }
-    LaunchedEffect(asks) {
+    // Looks again by itself when the internet comes back.
+    val online = Online.state == Online.State.ON
+    LaunchedEffect(asks, online) {
+        if (!online) {
+            info = null
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         info = runCatching {
             model.native.call("connectionInfo", mapOf("id" to tab.id, "url" to if (hasPage) tab.url else ""))
@@ -91,6 +108,8 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
             RouteCard(
                 info = info,
                 loading = loading,
+                offline = !online,
+                reached = online && tab.failed == null,
                 onRefresh = { asks++ },
                 mode = s.networkFor(tab.secure),
                 torReady = model.torReady,
@@ -111,7 +130,7 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
             SettingRow(
                 if (tab.secure) Icons.Rounded.CleaningServices else Icons.Outlined.DeleteSweep,
                 if (tab.secure) "New identity" else "Clear this site's data",
-                help = if (tab.secure) "Wipes this tab and reloads as someone new" else "Cookies, storage and cache for $host",
+                help = if (tab.secure) "Wipes this tab and starts again" else "Cookies, storage and cache",
                 onTap = {
                     close()
                     app.ui.launch { if (tab.secure) app.resetTab(tab) else app.clearSite(tab) }
@@ -126,6 +145,9 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
 private fun RouteCard(
     info: Map<*, *>?,
     loading: Boolean,
+    offline: Boolean,
+    /** The page itself came through. */
+    reached: Boolean,
     onRefresh: () -> Unit,
     mode: String,
     torReady: Boolean,
@@ -140,7 +162,7 @@ private fun RouteCard(
     val cs = MaterialTheme.colorScheme
     val tor = mode == "tor"
     val perTab = info?.get("perTab") == true
-    val routeColor = if (tor) App.colors.secondary else App.colors.primary
+    val routeColor = if (offline) cs.outline else if (tor) App.colors.secondary else App.colors.primary
     val routeLabel = when (mode) {
         "tor" -> if (!torReady) "Tor connecting ($torProgress%)" else if (perTab) "Tor · own circuit for this tab" else "Tor · own circuit for this site"
         "socks" -> "Your SOCKS5 proxy"
@@ -160,29 +182,34 @@ private fun RouteCard(
             Icon(Icons.Rounded.Hub, null, Modifier.size(18.dp), tint = routeColor)
             Spacer(Modifier.width(8.dp))
             Text("Connection", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            IconButton(onRefresh, enabled = !loading) {
+            if (offline) Icon(Icons.Rounded.CloudOff, null, Modifier.padding(14.dp).size(20.dp), tint = cs.onSurfaceVariant)
+            else IconButton(onRefresh, enabled = !loading) {
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Rounded.Refresh, "Look up again", Modifier.size(20.dp))
             }
         }
         Node({ Icon(Icons.Rounded.TabletAndroid, null, tint = cs.onSurface) }, "This device", lines = listOf(if (secureTab) "Secure tab" else "Normal tab"))
-        Hop(routeColor, routeLabel, if (tor) Icons.Rounded.AltRoute else Icons.Rounded.Bolt)
-        Place(you, "Sites see you as", loading, { Icon(Icons.Rounded.Public, null, tint = routeColor) })
+        if (offline) BrokenHop(offWord())
+        else Hop(routeColor, routeLabel, if (tor) Icons.Rounded.AltRoute else Icons.Rounded.Bolt)
+        Place(you, if (offline) "Internet" else "Sites see you as", loading, offline, { Icon(Icons.Rounded.Public, null, tint = routeColor) })
         if (hasPage) {
-            Hop(
+            if (offline) BrokenHop(null, beyond = true)
+            else if (!reached) BrokenHop(null)
+            else Hop(
                 if (https) App.colors.secondary else Color(0xFFFF9800),
                 if (https) "Encrypted (HTTPS)" else "Not encrypted",
                 if (https) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
             )
-            Place(site, host, loading, siteIcon ?: { Icon(Icons.Rounded.Dns, null) }, server = true)
+            Place(site, host, loading, offline, siteIcon ?: { Icon(Icons.Rounded.Dns, null) }, server = true)
         }
     }
 }
 
 @Composable
-private fun Place(data: Map<*, *>?, title: String, loading: Boolean, fallback: @Composable () -> Unit, server: Boolean = false) {
+private fun Place(data: Map<*, *>?, title: String, loading: Boolean, offline: Boolean, fallback: @Composable () -> Unit, server: Boolean = false) {
     if (data == null) {
-        Node(fallback, title, lines = listOf(if (loading) "Looking up…" else "Not available"), faded = true)
+        // Past the break there's nothing to say, so it only fades.
+        Node(fallback, title, lines = if (offline) emptyList() else listOf(if (loading) "Looking up…" else "Not available"), faded = true, away = offline)
         return
     }
     val error = data["error"] as? String
@@ -218,11 +245,11 @@ private fun flag(code: String): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Node(badge: @Composable () -> Unit, title: String, ip: String? = null, lines: List<String> = emptyList(), faded: Boolean = false) {
+private fun Node(badge: @Composable () -> Unit, title: String, ip: String? = null, lines: List<String> = emptyList(), faded: Boolean = false, away: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val app = LocalApp.current
     val clipboard = LocalClipboardManager.current
-    Row {
+    Row(Modifier.alpha(if (away) 0.5f else 1f), verticalAlignment = if (ip.isNullOrEmpty() && lines.isEmpty()) Alignment.CenterVertically else Alignment.Top) {
         Box(
             Modifier.size(44.dp).clip(CircleShape).background(cs.surface).border(1.dp, cs.outlineVariant, CircleShape),
             contentAlignment = Alignment.Center,
@@ -244,6 +271,36 @@ private fun Node(badge: @Composable () -> Unit, title: String, ip: String? = nul
             for (l in lines) {
                 Text(l, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = if (faded) cs.onSurfaceVariant else cs.onSurface)
             }
+        }
+    }
+}
+
+/**
+ * The line between two places where nothing gets through: it stops at a cross. [beyond] the break
+ * it's only dots.
+ */
+@Composable
+private fun BrokenHop(label: String?, beyond: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.height(40.dp).semantics { if (label == null) contentDescription = "Not connected" }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(44.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            val line = cs.outline
+            Canvas(Modifier.fillMaxSize()) {
+                val x = size.width / 2
+                val w = 3.dp.toPx()
+                if (beyond) {
+                    for (i in 0..3) drawCircle(line.copy(alpha = 0.5f), w / 2, Offset(x, size.height * (i + 0.5f) / 4))
+                } else {
+                    val end = 8.dp.toPx()
+                    drawLine(line, Offset(x, w), Offset(x, end), w, StrokeCap.Round)
+                    drawLine(line, Offset(x, size.height - end), Offset(x, size.height - w), w, StrokeCap.Round)
+                }
+            }
+            if (!beyond) Icon(Icons.Rounded.Close, null, Modifier.size(18.dp), tint = cs.error)
+        }
+        if (label != null) {
+            Spacer(Modifier.width(12.dp))
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cs.error)
         }
     }
 }

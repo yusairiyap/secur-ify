@@ -123,7 +123,7 @@ fun DiagnosticsPage(onBack: (() -> Unit)?) {
                 SettingsGroup {
                     SwitchRow(
                         Icons.Rounded.ReceiptLong, "Keep a log",
-                        "Errors, with times. Stays on this phone", Diagnostics.enabled,
+                        "Stays on this phone", Diagnostics.enabled,
                     ) { Diagnostics.turnOn(it) }
                     SwitchRow(
                         Icons.Outlined.ErrorOutline, "Page load errors",

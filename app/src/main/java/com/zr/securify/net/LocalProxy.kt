@@ -26,6 +26,9 @@ object LocalProxy {
 
     val port: Int get() = server?.localPort ?: 0
 
+    /** Bytes carried to and from the internet since the app started, for the data used widget. */
+    val carried = java.util.concurrent.atomic.AtomicLong(0)
+
     /** The tab name a download thread logs in to this proxy with (Tor per tab). */
     val loginName = ThreadLocal<String?>()
 
@@ -96,7 +99,7 @@ object LocalProxy {
                 val host = uri.host ?: return client.close()
                 val port = if (uri.port > 0) uri.port else 80
                 upstream = try { Router.open(host, port, tab) } catch (e: IOException) {
-                    return fail(client, out, e)
+                    return fail(client, out, e, plain = true)
                 }
                 val path = (uri.rawPath?.ifEmpty { "/" } ?: "/") + (uri.rawQuery?.let { "?$it" } ?: "")
                 val rebuilt = StringBuilder("$method $path $version\r\n")
@@ -155,10 +158,13 @@ object LocalProxy {
     fun loginHeader(name: String?): String =
         "Basic " + android.util.Base64.encodeToString("${name ?: "shared"}:x".toByteArray(), android.util.Base64.NO_WRAP)
 
-    private fun fail(client: Socket, out: OutputStream, e: IOException) {
+    /** Said to WebView with a [plain] http page that failed, which it would otherwise show as an empty page. */
+    const val PROBLEM = "X-Securify-Problem"
+
+    private fun fail(client: Socket, out: OutputStream, e: IOException, plain: Boolean = false) {
         val status = if (e is BlockedException) "403 Blocked" else "502 Bad Gateway"
         try {
-            out.write("HTTP/1.1 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+            out.write("HTTP/1.1 $status\r\n${if (plain) "$PROBLEM: 1\r\n" else ""}Content-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
             out.flush()
         } catch (_: IOException) {}
         client.close()
@@ -182,6 +188,7 @@ object LocalProxy {
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
+                carried.addAndGet(n.toLong())
                 output.write(buf, 0, n)
                 output.flush()
             }

@@ -2,6 +2,7 @@ package com.zr.securify.browser
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,6 +47,8 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var favicon by mutableStateOf<ImageBitmap?>(null)
     var thumbnail by mutableStateOf<ImageBitmap?>(null)
     var blocked by mutableIntStateOf(0)
+    /** How far down the page is scrolled, 0 to 1. Starts at 0 for each page. */
+    var readShare by mutableFloatStateOf(0f)
     /** Pictures and videos found on the page, shown as a badge on the Save from page button. */
     var mediaCount by mutableIntStateOf(0)
 
@@ -55,6 +58,13 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var findOpen by mutableStateOf(false)
     var findActive by mutableIntStateOf(0)
     var findCount by mutableIntStateOf(0)
+
+    /** Set while the page couldn't be opened: the app's own error page covers it. */
+    var failed by mutableStateOf<com.zr.securify.net.PageProblem?>(null)
+    /** The failed page is being tried again. */
+    var retrying by mutableStateOf(false)
+    /** Times it has tried again by itself since the connection came back. */
+    var tries by mutableIntStateOf(0)
 
     val loading get() = progress < 100
 

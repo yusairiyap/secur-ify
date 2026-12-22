@@ -680,14 +680,14 @@ class BrowserModel(
         val url = tab.url
         scope.launch {
             kotlinx.coroutines.delay(1500)
-            if (tab.secure || tab.url != url || tab.showHome || paneOfTab(tab.id) == null) return@launch
+            if (tab.secure || tab.url != url || tab.showHome || tab.failed != null || paneOfTab(tab.id) == null) return@launch
             val bytes = withTimeoutOrNull(800) { native.call("capture", mapOf("id" to tab.id)) } as? ByteArray ?: return@launch
             com.zr.securify.data.PageShots.save(url, bytes)
         }
     }
 
     suspend fun captureThumbnails() {
-        val jobs = panes.map { tabInPane(it) }.filter { it.created && !it.showHome }.distinct().map { tab ->
+        val jobs = panes.map { tabInPane(it) }.filter { it.created && !it.showHome && it.failed == null }.distinct().map { tab ->
             scope.async {
                 val bytes = withTimeoutOrNull(600) { native.call("capture", mapOf("id" to tab.id)) } as? ByteArray
                 if (bytes != null) decode(bytes)?.let { tab.thumbnail = it }
@@ -939,6 +939,12 @@ class BrowserModel(
 
     // ---- Events from the native side ------------------------------------------
 
+    private fun BrowserTab.opened() {
+        failed = null
+        retrying = false
+        tries = 0
+    }
+
     private fun onEvent(tabId: String, type: String, e: Map<String, Any?>) {
         val tab = tabById(tabId)
         when (type) {
@@ -948,11 +954,23 @@ class BrowserModel(
                 url = e["url"] as? String ?: url
                 progress = 10
                 blocked = 0
+                readShare = 0f
                 mediaCount = 0
                 favicon = null
+                if (failed != null) retrying = true
+            }
+            "failed" -> tab?.apply {
+                failed = e["problem"] as? com.zr.securify.net.PageProblem
+                retrying = false
+                url = failed?.url ?: url
+                title = ""
+                progress = 100
+                favicon = null
+                revealing = false
+                backTo = null
             }
             "progress" -> tab?.apply { progress = (e["value"] as? Number)?.toInt() ?: 100 }
-            "visible" -> tab?.apply { revealing = false; backTo = null }
+            "visible" -> tab?.apply { revealing = false; backTo = null; opened() }
             "title" -> tab?.apply { title = e["title"] as? String ?: "" }
             "favicon" -> tab?.apply { favicon = (e["bytes"] as? ByteArray)?.let { decode(it) } }
             "nav", "pageFinished" -> tab?.apply {
@@ -974,6 +992,8 @@ class BrowserModel(
                     progress = 100
                     revealing = false
                     backTo = null
+                    if (e["failed"] == true) return@apply
+                    opened()
                     if (!secure && settings.history) {
                         library.addHistory(title, url)
                         snapPage(this)
@@ -982,6 +1002,7 @@ class BrowserModel(
                 }
             }
             "blocked" -> tab?.apply { blocked = (e["count"] as? Number)?.toInt() ?: blocked }
+            "read" -> tab?.apply { readShare = (e["share"] as? Number)?.toFloat() ?: 0f }
             "mediaCount" -> tab?.apply { mediaCount = (e["count"] as? Number)?.toInt() ?: 0 }
             "find" -> tab?.apply {
                 findActive = (e["active"] as? Number)?.toInt() ?: 0

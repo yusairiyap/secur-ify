@@ -80,6 +80,8 @@ fun Panel(
     lead: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     footer: (@Composable () -> Unit)? = null,
+    /** Stays in place above the content while that scrolls, like a preview of what's being changed. */
+    pinned: (@Composable () -> Unit)? = null,
     scroll: Boolean = true, canScroll: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -88,12 +90,17 @@ fun Panel(
     Column(if (side) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max = most)) {
         PanelHeader(icon, title, detail, Modifier.padding(horizontal = 20.dp), lead, actions)
         Spacer(Modifier.height(10.dp))
+        // On a phone held sideways it would leave no room for the rest, so there it scrolls along.
+        val roomy = LocalConfiguration.current.screenHeightDp >= 480
+        if (roomy) pinned?.invoke()
         Column(
             Modifier.fillMaxWidth().weight(1f, fill = side)
                 .then(if (scroll) Modifier.verticalScroll(rememberScrollState(), enabled = canScroll) else Modifier)
                 .padding(bottom = if (footer == null) 20.dp else 4.dp),
-            content = content,
-        )
+        ) {
+            if (!roomy) pinned?.invoke()
+            content()
+        }
         footer?.invoke()
     }
 }

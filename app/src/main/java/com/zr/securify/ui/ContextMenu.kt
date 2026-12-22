@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +74,8 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
     // A right click opens a menu anywhere on the page. A hold only does on something you can use.
     if (target.isEmpty() && video == null && !mouse) return
     val app = this
+    // A right click somewhere else moves the menu there.
+    ui.closePopups()
     ui.launch {
         var closer: (() -> Unit)? = null
         lateinit var clipboardSet: (String) -> Unit
@@ -117,6 +120,7 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                     add(Extra(Icons.Outlined.Image, "Open in viewer", "See it here without a new tab") { run { app.openImageViewer(link, tab, pane) } })
                 }
                 if (model.canSplit) add(Extra(Icons.Rounded.VerticalSplit, "Open beside this page", "Pick a side for a new pane") { run { app.showSplitPicker(pane, link, tab.secure) } })
+                if (image == null && app.canTranslate(tab)) add(Extra(Icons.Rounded.Translate, "Translate link text", "See what it says before you open it") { run { model.native.tab("translateLink", tab.id) } })
                 if (image == null) add(Extra(Icons.Rounded.Download, "Download link", "Save what the link points to") { download(link) })
             }
             if (link != null && image != null) {
@@ -142,6 +146,7 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
             if (editable && text != null) add(Extra(Icons.Rounded.ContentCut, "Cut") { run { app.pressCtrl(tab, KeyEvent.KEYCODE_X) } })
             if (text != null) add(Extra(Icons.Rounded.ContentCopy, "Copy") { copy(text, "Text") })
             if (editable) add(Extra(Icons.Rounded.ContentPaste, "Paste") { run { app.pressCtrl(tab, KeyEvent.KEYCODE_V) } })
+            if (!text.isNullOrBlank() && app.canTranslate(tab)) add(Extra(Icons.Rounded.Translate, "Translate") { run { app.showTranslation(tab, com.zr.securify.data.HeldText(text), at) } })
             if (text != null && !editable) add(Extra(Icons.Rounded.Search, "Search for “${text.trim().take(24)}${if (text.trim().length > 24) "…" else ""}”") { openTab(text.trim().take(500)) })
         }
         val pageRows = if (!plain || text != null || editable) emptyList() else buildList {

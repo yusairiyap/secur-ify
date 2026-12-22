@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
         IconCache.init(this)
         com.zr.securify.data.PageShots.init(this)
 
+        com.zr.securify.net.Online.start(this)
         val h = BrowserHost(this)
         h.setInitialUrl(urlFrom(intent))
         host = h
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
         window.decorView.setOnDragListener(::onDrag)
         h.linkDrag = ::linkDrag
+        h.covered = { x, y, right -> app?.ui?.covers(x, y, right) == true }
 
         setContent {
             SecurifyTheme(settings) {
@@ -109,7 +111,7 @@ class MainActivity : ComponentActivity() {
     /** The daily backup to Google Drive, when it's turned on and the last one is a day old. */
     private fun autoBackup() {
         val g = google
-        if (!g.auto || g.account == null) return
+        if (!g.auto || g.account == null || com.zr.securify.net.Online.now != com.zr.securify.net.Online.State.ON) return
         if (System.currentTimeMillis() - g.lastBackup < 24 * 60 * 60 * 1000L) return
         lifecycleScope.launch {
             kotlinx.coroutines.delay(8000)

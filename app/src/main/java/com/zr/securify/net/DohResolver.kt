@@ -8,6 +8,9 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
+/** No way of looking up names works, so it says nothing about the site: the connection is the problem. */
+class NoLookupException(host: String) : java.io.IOException("No DNS to look up $host")
+
 /**
  * DNS over HTTPS (RFC 8484, wire format), so the network operator only sees
  * an encrypted connection to the DNS provider instead of every site name.
@@ -18,12 +21,15 @@ import kotlin.random.Random
  */
 class DohResolver(private val endpoint: String) {
 
-    private data class Entry(val addresses: List<InetAddress>, val expiresAt: Long)
+    private data class Entry(val addresses: List<InetAddress>, val expiresAt: Long, val byPhone: Boolean)
 
     private val cache = ConcurrentHashMap<String, Entry>()
 
-    /** Called when the DoH server can't be reached and the phone's DNS is used instead. */
-    @Volatile var onUnreachable: ((Exception) -> Unit)? = null
+    /** Called when the DoH server is out of reach while everything else works, so the phone's DNS is used instead. */
+    @Volatile var onUnreachable: (() -> Unit)? = null
+
+    /** How many times in a row the DoH server couldn't be reached. */
+    @Volatile private var missed = 0
 
     fun resolve(host: String): List<InetAddress> {
         literal(host)?.let { return listOf(it) }
@@ -31,22 +37,30 @@ class DohResolver(private val endpoint: String) {
         val now = System.currentTimeMillis()
         cache[key]?.let { if (it.expiresAt > now) return it.addresses }
 
+        var byPhone = false
         val (addresses, ttl) = try {
             query(key, TYPE_A).let { a ->
                 if (a.first.isNotEmpty()) a else query(key, TYPE_AAAA)
-            }
+            }.also { missed = 0 }
         } catch (e: java.io.IOException) {
             // The DoH server can't be reached (some VPNs and ad blockers block
-            // known DoH servers). Use the phone's DNS so pages still load, and
-            // say so once in a while.
-            onUnreachable?.invoke(e)
-            val system = InetAddress.getAllByName(host).toList()
+            // known DoH servers). Use the phone's DNS so pages still load. Being
+            // offline looks the same, so nothing is said until a connection
+            // made this way works ([connected]).
+            missed++
+            byPhone = true
+            val system = try { InetAddress.getAllByName(host).toList() } catch (_: java.net.UnknownHostException) { throw NoLookupException(host) }
             Pair(system, 60)
         }
         if (addresses.isEmpty()) throw java.net.UnknownHostException("DoH: no address for $host")
         val seconds = ttl.coerceIn(30, 600)
-        cache[key] = Entry(addresses, now + seconds * 1000L)
+        cache[key] = Entry(addresses, now + seconds * 1000L, byPhone)
         return addresses
+    }
+
+    /** A connection to [host] was made. If the phone's DNS found it, only the DoH server is out of reach, not the internet. */
+    fun connected(host: String) {
+        if (missed >= 2 && cache[host.lowercase()]?.byPhone == true) onUnreachable?.invoke()
     }
 
     fun clear() = cache.clear()

@@ -54,21 +54,27 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.zr.securify.browser.BrowserTab
 
 /**
  * The menu's own edit mode: hold and drag to move, the minus badge hides an
- * item, the plus badge brings it back, and tapping a name renames it.
+ * item, the plus badge brings it back, and tapping a name renames it. Zoom shows as
+ * the same line of controls it is in the menu.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
+fun MenuEditGrid(tab: BrowserTab, floating: Boolean = false, onDone: () -> Unit) {
     val app = LocalApp.current
     val settings = app.settings
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val items = MenuItems.ordered(settings.menuOrderOf(floating))
-    val shown = items.filter { it.id !in settings.menuHiddenOf(floating) }
-    val hidden = items.filter { it.id in settings.menuHiddenOf(floating) }
+    val zoom = items.first { it.id == "zoom" }
+    val zoomHidden = zoom.id in settings.menuHiddenOf(floating)
+    // Zoom always sits above the tiles. In the floating list it has a place among the rest, so there it's a tile that moves.
+    fun apart(id: String) = !floating && id == zoom.id
+    val shown = items.filter { it.id !in settings.menuHiddenOf(floating) && !apart(it.id) }
+    val hidden = items.filter { it.id in settings.menuHiddenOf(floating) && it.id != zoom.id }
     val grid = remember { SlotGridState() }
     val dragging = grid.held
     // The finger on screen, for the hide strip below the grid.
@@ -84,7 +90,21 @@ fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
     var hideZone by remember { mutableStateOf(Rect.Zero) }
     val overHide = dragging != null && hideZone.contains(rootPointer)
 
-    fun visibleOrder() = MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it !in settings.menuHiddenOf(floating) }
+    fun visibleOrder() = MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it !in settings.menuHiddenOf(floating) && !apart(it) }
+
+    @Composable
+    fun Zoom() {
+        val label = settings.menuLabelsOf(floating)[zoom.id] ?: zoom.label
+        Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
+            ZoomRow(
+                MenuEntry(zoom, zoom.icon, label, false) {}, tab,
+                Modifier.graphicsLayer { alpha = if (zoomHidden) 0.55f else 1f }
+                    .background(cs.surfaceContainerHigh, RoundedCornerShape(28.dp)).padding(vertical = 2.dp),
+                onRename = { app.ui.launch { rename(app, zoom, label, floating) } },
+            )
+            EditBadge(zoomHidden, "${if (zoomHidden) "Show" else "Hide"} zoom", Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-6).dp)) { setHidden(zoom.id, !zoomHidden) }
+        }
+    }
 
     val side = LocalSidePanel.current
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
@@ -94,6 +114,7 @@ fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
         // Reset and Done stay in view below the part that scrolls.
         Column(Modifier.fillMaxWidth().then(if (side) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxHeight))) {
             Column(Modifier.weight(1f, fill = side).fillMaxWidth().verticalScroll(rememberScrollState(), enabled = dragging == null)) {
+                androidx.compose.animation.AnimatedVisibility(!floating && !zoomHidden) { Zoom() }
                 Text(
                     "Drag to move, tap a name to rename",
                     Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
@@ -111,7 +132,7 @@ fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
                         val visible = visibleOrder().toMutableList()
                         if (from in visible.indices && to in visible.indices) {
                             visible.add(to, visible.removeAt(from))
-                            settings.setMenuOrder(floating, visible + MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it in settings.menuHiddenOf(floating) })
+                            settings.setMenuOrder(floating, visible + MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it !in visible })
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     },
@@ -148,11 +169,12 @@ fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
                         Text("Drop here to hide", color = if (overHide) cs.onErrorContainer else cs.onSurfaceVariant)
                     }
                 }
-                if (hidden.isNotEmpty()) {
+                if (hidden.isNotEmpty() || zoomHidden) {
                     Text(
                         "Hidden", Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
                         style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant,
                     )
+                    if (zoomHidden) Zoom()
                     FlowRow(Modifier.fillMaxWidth()) {
                         hidden.forEach { d ->
                             val label = settings.menuLabelsOf(floating)[d.id] ?: d.label
@@ -182,6 +204,18 @@ fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
     }
 }
 
+/** Minus to hide an item, plus to bring it back. */
+@Composable
+private fun EditBadge(hiddenItem: Boolean, name: String, modifier: Modifier, onTap: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(modifier.clip(CircleShape).background(cs.surface).clickable(onClick = onTap)) {
+        Icon(
+            if (hiddenItem) Icons.Rounded.AddCircle else Icons.Rounded.RemoveCircle, name,
+            Modifier.size(22.dp), tint = if (hiddenItem) cs.primary else cs.error,
+        )
+    }
+}
+
 @Composable
 private fun EditTile(d: MenuDef, label: String, hiddenItem: Boolean, lifted: Boolean, onBadge: () -> Unit, onRename: () -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -196,16 +230,7 @@ private fun EditTile(d: MenuDef, label: String, hiddenItem: Boolean, lifted: Boo
                     .then(if (lifted) Modifier.border(2.dp, cs.primary, RoundedCornerShape(16.dp)) else Modifier),
                 contentAlignment = Alignment.Center,
             ) { Icon(d.icon, null, tint = if (hiddenItem) cs.outline else cs.onSurfaceVariant) }
-            Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-4).dp).clip(CircleShape).background(cs.surface).clickable(onClick = onBadge),
-            ) {
-                Icon(
-                    if (hiddenItem) Icons.Rounded.AddCircle else Icons.Rounded.RemoveCircle,
-                    if (hiddenItem) "Show" else "Hide",
-                    Modifier.size(22.dp),
-                    tint = if (hiddenItem) cs.primary else cs.error,
-                )
-            }
+            EditBadge(hiddenItem, if (hiddenItem) "Show" else "Hide", Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-4).dp), onBadge)
         }
         Spacer(Modifier.size(4.dp))
         Text(

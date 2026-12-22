@@ -126,6 +126,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.TabUnselected
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.CloudSync
@@ -161,12 +162,13 @@ import com.zr.securify.core.DnsProviders
 import com.zr.securify.core.SearchEngines
 import com.zr.securify.core.UrlUtil
 import com.zr.securify.core.isTablet
+import com.zr.securify.data.Languages
 import com.zr.securify.data.Places
 import com.zr.securify.data.Settings
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class SettingsPage { LOOK, LAYOUT, WIDGETS, TABS, PAGES, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
+enum class SettingsPage { LOOK, LAYOUT, WIDGETS, TABS, PAGES, TRANSLATE, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
 
 private class Look(val title: String, val icon: ImageVector, val color: Color)
 
@@ -180,6 +182,7 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.LOOK -> Look("Appearance", Icons.Rounded.Palette, c.tone(2))
         SettingsPage.LAYOUT -> Look("Layout", Icons.Rounded.SpaceDashboard, c.tone(3))
         SettingsPage.WIDGETS -> Look("Widgets", Icons.Rounded.Widgets, c.tone(9))
+        SettingsPage.TRANSLATE -> Look("Translate", Icons.Rounded.Translate, c.tone(10))
         SettingsPage.SPEED -> Look("Performance", Icons.Rounded.Speed, c.tone(4))
         SettingsPage.TABS -> Look("Tabs", Icons.Rounded.Tab, c.tone(5))
         SettingsPage.DOWNLOADS -> Look("Downloads", Icons.Rounded.Download, c.tone(6))
@@ -197,10 +200,11 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String = when 
     }
     SettingsPage.SECURITY -> if (s.blockTrackers) "Ads blocked" else "Ads allowed"
     SettingsPage.PAGES -> UrlUtil.engineName(s.searchEngine)
-    SettingsPage.LOOK -> when (s.themeMode) { 1 -> "Light"; 2 -> "Dark"; else -> "Automatic" }
+    SettingsPage.LOOK -> themeName(s) ?: "Your own theme"
     SettingsPage.LAYOUT -> if (s.bottomBar && !app.wideScreen()) "Bottom bar" else "Top bar"
     SettingsPage.WIDGETS -> when (val n = app.toolWidgets.size) { 0 -> "None yet"; 1 -> "1 in use"; else -> "$n in use" }
-    SettingsPage.SPEED -> if (s.highRefresh) "Fastest" else "Balanced"
+    SettingsPage.TRANSLATE -> if (s.translateOn) "To ${Languages.name(s.translateTarget)}" else "Off"
+    SettingsPage.SPEED -> if (s.highRefresh) "Always fastest" else "Automatic"
     SettingsPage.TABS -> if (s.restoreTabs) "Reopen on start" else "Fresh start"
     SettingsPage.DOWNLOADS -> "${s.downloadThreads} at once"
     SettingsPage.BACKUP -> when {
@@ -259,7 +263,7 @@ fun OverlayScope.SettingsScreen() {
         val twoPane = maxWidth >= 720.dp
         if (!twoPane) {
             Column(Modifier.fillMaxSize()) {
-                ScreenTopBar("Settings", { close() }) { HelpButton() }
+                ScreenTopBar("Settings", { close() })
                 SettingsGrid { target ->
                     app.ui.launch { app.ui.screen<Unit>(area = ThemeArea.SETTINGS) { PageFor(target) { close() } } }
                 }
@@ -268,7 +272,7 @@ fun OverlayScope.SettingsScreen() {
             val listWidth = (maxWidth * 0.34f).coerceIn(280.dp, 360.dp)
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.width(listWidth).fillMaxHeight()) {
-                    ScreenTopBar("Settings", { close() }) { HelpButton() }
+                    ScreenTopBar("Settings", { close() })
                     SettingsList(open) { open = it }
                 }
                 AnimatedContent(
@@ -307,22 +311,6 @@ private fun AboutCard(selected: Boolean, small: Boolean, onTap: () -> Unit) {
     }
 }
 
-/** Turns the descriptions under every setting on or off, from the top of Settings. */
-@Composable
-private fun HelpButton() {
-    val app = LocalApp.current
-    val on = app.settings.showHelp
-    IconButton({
-        app.settings.update { showHelp = !on }
-        app.ui.toast(if (on) "Descriptions hidden" else "Descriptions on")
-    }) {
-        Icon(
-            if (on) Icons.Rounded.Info else Icons.Outlined.Info, if (on) "Hide descriptions" else "Show descriptions",
-            tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
 @Composable
 private fun HoldHint() {
     if (LocalApp.current.settings.showHelp) return
@@ -348,7 +336,7 @@ private fun SettingsGrid(onOpen: (Any) -> Unit) {
         for (pair in pages.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // An odd one out takes the whole row.
-                for (page in pair) CategoryCard(lookOf(page), summary(page, app.settings, app), Modifier.weight(1f)) { onOpen(page) }
+                for (page in pair) CategoryCard(lookOf(page), summary(page, app.settings, app), Modifier.weight(1f), { CategoryBadge(page) }) { onOpen(page) }
             }
         }
         HoldHint()
@@ -358,7 +346,7 @@ private fun SettingsGrid(onOpen: (Any) -> Unit) {
 
 /** Presses in a little and squares up under the finger. */
 @Composable
-private fun CategoryCard(look: Look, summary: String, modifier: Modifier, onTap: () -> Unit) {
+private fun CategoryCard(look: Look, summary: String, modifier: Modifier, badge: @Composable () -> Unit, onTap: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val corner by animateDpAsState(if (pressed) 16.dp else 28.dp, Motion.lively(), label = "corner")
@@ -368,7 +356,11 @@ private fun CategoryCard(look: Look, summary: String, modifier: Modifier, onTap:
             .clip(RoundedCornerShape(corner.coerceIn(0.dp, 40.dp))).background(App.colors.pill)
             .clickable(touch, androidx.compose.material3.ripple(), onClick = onTap).padding(16.dp),
     ) {
-        CategoryIcon(look, 48.dp)
+        Row(Modifier.fillMaxWidth()) {
+            CategoryIcon(look, 48.dp)
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) { badge() }
+        }
         Spacer(Modifier.height(18.dp))
         Text(look.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
@@ -398,14 +390,14 @@ private fun SettingsList(selected: Any?, onOpen: (Any) -> Unit) {
     ) {
         AboutCard(selected == ABOUT, small = true) { onOpen(ABOUT) }
         Spacer(Modifier.height(6.dp))
-        for (page in SettingsPage.entries) CategoryRow(lookOf(page), selected == page) { onOpen(page) }
+        for (page in SettingsPage.entries) CategoryRow(lookOf(page), selected == page, { CategoryBadge(page) }) { onOpen(page) }
         HoldHint()
         Spacer(Modifier.navigationBarsPadding())
     }
 }
 
 @Composable
-private fun CategoryRow(look: Look, selected: Boolean, onTap: () -> Unit) {
+private fun CategoryRow(look: Look, selected: Boolean, badge: @Composable () -> Unit, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     // Fades from its own colour, not from Color.Transparent: that's see-through black, which shows as a
     // grey flash. The shape and the letters stay put, so the tap is one calm change.
@@ -422,6 +414,8 @@ private fun CategoryRow(look: Look, selected: Boolean, onTap: () -> Unit) {
             look.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Medium, color = ink,
         )
+        badge()
+        Spacer(Modifier.width(6.dp))
     }
 }
 
@@ -467,7 +461,7 @@ private fun PageGroups(page: SettingsPage) {
                     on = current != "direct",
                     help = when (current) {
                         "tor" -> if (secureKind) "A different address in every tab"
-                        else "Hides your address. Slower on some sites"
+                        else "Hides your address. Can be slower"
                         "socks" -> "Everything goes through your proxy"
                         "http" -> "Everything goes through your proxy"
                         else -> "Sites see your own address"
@@ -513,7 +507,7 @@ private fun PageGroups(page: SettingsPage) {
                     }),
                 )
                 SwitchRow(
-                    Icons.Rounded.CallSplit, "New address for each secure tab",
+                    Icons.Rounded.CallSplit, "New address per tab",
                     "Sites can't link your secure tabs",
                     s.torPerTab,
                 ) { v -> network { torPerTab = v } }
@@ -539,7 +533,7 @@ private fun PageGroups(page: SettingsPage) {
                 BlocklistRow()
             }
             SettingsGroup("Pop-ups") {
-                SwitchRow(Icons.Outlined.WebAssetOff, "Block pop-ups", "Stops windows a page opens on its own", s.blockPopups) { v -> prefs { blockPopups = v } }
+                SwitchRow(Icons.Outlined.WebAssetOff, "Block pop-ups", "Windows a page opens on its own", s.blockPopups) { v -> prefs { blockPopups = v } }
                 if (s.blockPopups) {
                     SwitchRow(
                         Icons.Rounded.TouchApp, "Block pop-ups from page taps",
@@ -548,21 +542,21 @@ private fun PageGroups(page: SettingsPage) {
                 }
             }
             SettingsGroup("Every tab") {
-                SwitchRow(Icons.Outlined.Cookie, "Block tracking cookies", "Stops other sites following you around", s.blockThirdPartyCookies) { v ->
+                SwitchRow(Icons.Outlined.Cookie, "Block tracking cookies", "Other sites can't follow you around", s.blockThirdPartyCookies) { v ->
                     prefs { blockThirdPartyCookies = v }
                 }
                 SwitchRow(Icons.Rounded.LinkOff, "Clean links", "Takes tracking codes off links", s.stripTrackingParams) { v ->
                     prefs { stripTrackingParams = v }
                 }
-                SwitchRow(Icons.Rounded.Fingerprint, "Fingerprint shield", "Harder to recognise. Always on in secure tabs", s.fingerprintAllTabs) { v ->
+                SwitchRow(Icons.Rounded.Fingerprint, "Fingerprint shield", "Always on in secure tabs", s.fingerprintAllTabs) { v ->
                     prefs { fingerprintAllTabs = v }
                 }
             }
             SettingsGroup("Secure tabs") {
-                SwitchRow(Icons.Outlined.Shield, "Start new tabs secure", "New tabs forget everything when closed", s.newTabsSecure) { v -> s.update { newTabsSecure = v } }
+                SwitchRow(Icons.Outlined.Shield, "Start new tabs secure", "New tabs forget all when closed", s.newTabsSecure) { v -> s.update { newTabsSecure = v } }
                 SwitchRow(
                     Icons.Outlined.VideocamOff, "Hide your real IP in calls",
-                    "Video calls stop working in secure tabs", s.blockWebRtcSecure,
+                    "Video calls won't work there", s.blockWebRtcSecure,
                 ) { v -> prefs { blockWebRtcSecure = v } }
                 SwitchRow(Icons.Outlined.Place, "Fake location", "Sites see a place you pick", s.spoofLocationSecure) { v ->
                     prefs { spoofLocationSecure = v }
@@ -578,14 +572,14 @@ private fun PageGroups(page: SettingsPage) {
                 SwitchRow(Icons.Outlined.Https, "HTTPS only", "Upgrades plain http links", s.httpsOnlySecure) { v -> prefs { httpsOnlySecure = v } }
                 SwitchRow(
                     Icons.Rounded.Shield, "Protect normal tabs too",
-                    "History and logins stay. For new tabs",
+                    "New tabs only. History stays",
                     s.protectAllTabs,
                 ) { v -> prefs { protectAllTabs = v } }
             }
         }
         SettingsPage.PAGES -> {
             SettingsGroup("Search") {
-                SettingRow(Icons.Rounded.Search, "Search engine", help = "Used when you type in the address bar", value = UrlUtil.engineName(s.searchEngine), art = if (Brands.has(s.searchEngine)) ({ BrandBadge(s.searchEngine) }) else null, onTap = { ui.launch { app.pickEngine() } })
+                SettingRow(Icons.Rounded.Search, "Search engine", help = "For the address bar", value = UrlUtil.engineName(s.searchEngine), art = if (Brands.has(s.searchEngine)) ({ BrandBadge(s.searchEngine) }) else null, onTap = { ui.launch { app.pickEngine() } })
                 SwitchRow(
                     Icons.Rounded.AutoAwesome, "Suggestions as you type",
                     "Never in secure tabs", s.searchSuggestions,
@@ -595,8 +589,8 @@ private fun PageGroups(page: SettingsPage) {
                 SwitchRow(Icons.Rounded.Refresh, "Pull down to refresh", "Pull a page down to reload it", s.pullToRefresh) { v ->
                     prefs { pullToRefresh = v }
                 }
-                SwitchRow(Icons.Outlined.ZoomIn, "Zoom any page", "Pinch to zoom on pages that block it", s.forceZoom) { v -> prefs { forceZoom = v } }
-                SwitchRow(Icons.Rounded.Javascript, "JavaScript", "Most sites need it. Applies to new tabs", s.javaScript) { v -> prefs { javaScript = v } }
+                SwitchRow(Icons.Outlined.ZoomIn, "Zoom any page", "Pinch, even where a page blocks it", s.forceZoom) { v -> prefs { forceZoom = v } }
+                SwitchRow(Icons.Rounded.Javascript, "JavaScript", "Most sites need it. New tabs only", s.javaScript) { v -> prefs { javaScript = v } }
                 SwitchRow(Icons.Outlined.DarkMode, "Dark pages in dark mode", "Applies to new tabs", s.darkPages) { v -> prefs { darkPages = v } }
                 SliderRow(
                     Icons.Rounded.FormatSize, "Text size", s.textZoom.toFloat(), 50f..200f, 14, help = "How big text is on every page", show = { "${it.toInt()}%" },
@@ -621,7 +615,7 @@ private fun PageGroups(page: SettingsPage) {
                 }
                 if (s.shrinkUploads) {
                     SliderRow(
-                        Icons.Rounded.HighQuality, "Smaller picture quality", s.uploadQuality.toFloat(), 30f..95f, 12, help = "Lower makes smaller files with less detail", show = { "${it.toInt()}%" },
+                        Icons.Rounded.HighQuality, "Smaller picture quality", s.uploadQuality.toFloat(), 30f..95f, 12, help = "Lower: smaller files, less detail", show = { "${it.toInt()}%" },
                     ) { v -> prefs { uploadQuality = v.toInt() } }
                 }
                 SwitchRow(
@@ -630,12 +624,12 @@ private fun PageGroups(page: SettingsPage) {
                 ) { v -> s.update { pickerSizes = v } }
             }
             SettingsGroup("Keyboard and developers") {
-                SettingRow(Icons.Rounded.Keyboard, "Keyboard shortcuts", help = "What the keys do when a keyboard is connected", onTap = { app.openShortcuts() })
+                SettingRow(Icons.Rounded.Keyboard, "Keyboard shortcuts", help = "With a keyboard connected", onTap = { app.openShortcuts() })
                 SwitchRow(
                     Icons.Rounded.Code, "Developer tools",
-                    "Look inside any page, like Inspect on a computer. Find it in the menu, or press F12. While it's open, a computer you've allowed over USB can look at your pages too", s.devTools,
+                    "An allowed computer can look in too", s.devTools,
                 ) { v -> if (!v) app.dev.closeAll(); prefs { devTools = v } }
-                if (s.devTools) SettingRow(Icons.Rounded.VerticalSplit, "Where the tools open", help = "Automatic puts them beside the page when there's room, and under it when there isn't", below = {
+                if (s.devTools) SettingRow(Icons.Rounded.VerticalSplit, "Where the tools open", help = "Automatic: beside when there's room", below = {
                     Spacer(Modifier.height(10.dp))
                     Segments(listOf("auto" to "Automatic", "right" to "Beside", "bottom" to "Under"), s.devDock) { v -> s.update { devDock = v } }
                 })
@@ -652,7 +646,7 @@ private fun PageGroups(page: SettingsPage) {
                         mapOf(0 to Icons.Rounded.BrightnessAuto, 1 to Icons.Rounded.LightMode, 2 to Icons.Rounded.DarkMode),
                     ) { v -> prefs { themeMode = v } }
                 })
-                SettingRow(Icons.Rounded.Colorize, "Accent", help = "For buttons, switches and highlights", below = {
+                SettingRow(Icons.Rounded.Colorize, "Accent", help = "For buttons and switches", below = {
                     Spacer(Modifier.height(12.dp))
                     val side = s.look(App.colors.isDark)
                     AccentPicker(if (side.primary == null) side.accent else -1) { i -> s.pickAccent(i); model.applyPrefs() }
@@ -670,7 +664,7 @@ private fun PageGroups(page: SettingsPage) {
                 ) { v -> s.update { siteIcons = v } }
                 SettingRow(
                     Icons.Outlined.DashboardCustomize, "Widgets",
-                    help = "Hold an empty spot on the home page",
+                    help = "Hold an empty spot to add",
                     trailing = {
                         TextButton(onClick = { s.update { homeLayout = "" } }, enabled = s.homeLayout.isNotEmpty()) { Text("Reset") }
                     },
@@ -689,21 +683,21 @@ private fun PageGroups(page: SettingsPage) {
                     ) { v -> s.update { bottomBar = v } }
                 }
                 SwitchRow(
-                    Icons.Rounded.Swipe, "Swipe the address bar for tabs",
-                    "Sideways for the next tab, down for all", s.swipeTabs,
+                    Icons.Rounded.Swipe, "Swipe address for tabs",
+                    "Sideways: next tab. Down: all tabs", s.swipeTabs,
                 ) { v -> s.update { swipeTabs = v } }
                 SettingRow(
                     Icons.Rounded.Tune, "Top bar buttons", help = "The buttons beside the address", value = s.barButtons.count { BarButtons.byId(it) != null }.let { if (it == 0) "None" else "$it" },
                     onTap = { app.editTopBar() },
                 )
                 SettingRow(
-                    Icons.Rounded.Circle, "Save from page badge", help = "Shows on its toolbar button when the page has pictures or videos to save", below = {
+                    Icons.Rounded.Circle, "Save from page badge", help = "When there's something to save", below = {
                         Spacer(Modifier.height(8.dp))
                         Segments(listOf(true to "Dot", false to "Number"), s.mediaDot) { v -> s.update { mediaDot = v } }
                     },
                 )
                 SettingRow(
-                    Icons.Rounded.EditNote, "Menu order", help = "Tap the pencil in the menu to change it",
+                    Icons.Rounded.EditNote, "Menu order", help = "Change it with the menu's pencil",
                     trailing = {
                         TextButton(
                             onClick = {
@@ -720,7 +714,7 @@ private fun PageGroups(page: SettingsPage) {
                 if (tablet) {
                     SwitchRow(
                         Icons.Rounded.ViewSidebar, "Open panels on the right",
-                        "Drag the edge to resize. Off: from the bottom",
+                        "Off: they open from the bottom",
                         s.sidePanels,
                     ) { v -> s.update { sidePanels = v } }
                 }
@@ -736,7 +730,7 @@ private fun PageGroups(page: SettingsPage) {
             SettingsGroup("Bookmarks") {
                 SwitchRow(
                     Icons.Rounded.Folder, "Remember the last folder",
-                    "New bookmarks go where the last one did", s.bookmarkLastFolder,
+                    "New bookmarks go there", s.bookmarkLastFolder,
                 ) { v -> s.update { bookmarkLastFolder = v } }
                 SettingRow(Icons.Rounded.Bookmarks, "Bookmark bar", on = s.bookmarkBar != "off", help = "A row under the address bar", below = {
                     Spacer(Modifier.height(8.dp))
@@ -765,7 +759,7 @@ private fun PageGroups(page: SettingsPage) {
                 if (tablet) {
                     SwitchRow(
                         Icons.Rounded.SpaceDashboard, "Tablet tab overview",
-                        "All tabs shows every pane side by side, with search. When off, you get the same cards as on a phone",
+                        "Off: the same cards as on a phone",
                         s.tabletSwitcher,
                     ) { v -> s.update { tabletSwitcher = v } }
                     SwitchRow(
@@ -783,8 +777,8 @@ private fun PageGroups(page: SettingsPage) {
         SettingsPage.SPEED -> {
             SettingsGroup("Motion") {
                 SwitchRow(
-                    Icons.Rounded.Bolt, "Fastest refresh rate",
-                    "Smoother, but uses much more battery", s.highRefresh,
+                    Icons.Rounded.Bolt, "Always fastest refresh rate",
+                    "Uses more battery. Off: automatic", s.highRefresh,
                 ) { v -> s.update { highRefresh = v } }
                 SwitchRow(
                     Icons.Outlined.VerticalSplit, "Resize panes live",
@@ -803,7 +797,7 @@ private fun PageGroups(page: SettingsPage) {
             }
         }
         SettingsPage.TABS -> SettingsGroup {
-            SwitchRow(Icons.Rounded.Tab, "Open new tabs in the background", "You stay on the page you were on", s.newTabsInBackground) { v ->
+            SwitchRow(Icons.Rounded.Tab, "Open tabs in background", "You stay on the page you were on", s.newTabsInBackground) { v ->
                 prefs { newTabsInBackground = v }
             }
             SwitchRow(Icons.Rounded.Close, "Last tab closes the app", "Off: a fresh tab opens instead", s.lastTabCloses) { v ->
@@ -826,13 +820,13 @@ private fun PageGroups(page: SettingsPage) {
                 )
                 SettingRow(
                     Icons.Rounded.DownloadDone, "Saved in", value = "Download/secur-ify",
-                    help = "Other apps can see these files",
+                    help = "Other apps see these",
                 )
             }
             SettingsGroup("Videos") {
                 SwitchRow(
                     Icons.Rounded.VideoLibrary, "Save videos",
-                    "Hold a video to save it. Not YouTube",
+                    "Hold a video. Not on YouTube",
                     s.videoDownload,
                 ) { v -> prefs { videoDownload = v } }
                 if (s.videoDownload) {
@@ -873,6 +867,7 @@ private fun PageGroups(page: SettingsPage) {
         }
         SettingsPage.BACKUP -> BackupGroups()
         SettingsPage.WIDGETS -> WidgetGroups()
+        SettingsPage.TRANSLATE -> TranslateGroups()
         SettingsPage.DIAGNOSTICS -> Unit
     }
 }

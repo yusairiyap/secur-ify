@@ -11,7 +11,7 @@ pics = [Image.open(n).convert("RGB") for n in names]
 pics = [p.resize((width, p.height * width // p.width), Image.LANCZOS) for p in pics]
 height = max(p.height for p in pics)
 rows = (len(pics) + cols - 1) // cols
-sheet = Image.new("RGB", (cols * (width + 8), rows * (height + 8)), "red")
+sheet = Image.new("RGB", (cols * (width + 8), rows * (height + 8)), "#8a8f99")
 for i, p in enumerate(pics):
     sheet.paste(p, ((i % cols) * (width + 8), (i // cols) * (height + 8)))
 sheet.save(out)

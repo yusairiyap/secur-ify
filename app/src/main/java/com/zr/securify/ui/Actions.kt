@@ -32,7 +32,7 @@ fun AppState.openOmnibox(tab: BrowserTab, edit: Boolean = false, typing: Boolean
  * down from the top bar, up from the bottom navigation bar.
  */
 fun AppState.openTabs(paneId: String, fromBottom: Boolean = false) = ui.launch {
-    if (ui.overlays.isNotEmpty()) return@launch
+    if (!ui.clear) return@launch
     // Pictures of the open pages are taken side by side; the overview opens as
     // soon as they're in, or after a short wait at most, and late ones fill in.
     val capture = ui.scope.launch { model.captureThumbnails() }

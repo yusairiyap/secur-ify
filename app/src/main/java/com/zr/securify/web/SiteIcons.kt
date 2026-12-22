@@ -63,7 +63,7 @@ object SiteIcons {
             }
             return null
         } catch (e: Exception) {
-            Diag.log("warning", "icons", "Couldn't load the icon for ${hostOf(pageUrl)}", e.toString())
+            if (com.zr.securify.net.Online.now == com.zr.securify.net.Online.State.ON) Diag.log("warning", "icons", "Couldn't load the icon for ${hostOf(pageUrl)}", e.toString())
             return null
         } finally {
             LocalProxy.loginName.remove()

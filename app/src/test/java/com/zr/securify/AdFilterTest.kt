@@ -79,7 +79,9 @@ class AdFilterTest {
         fun used(): Long { repeat(3) { System.gc(); Thread.sleep(40) }; return Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() } }
         val before = used()
         use(buildString { for (i in 0 until 200_000) append("||host$i.example^\$third-party\n") })
-        val grew = (used() - before) / 1_000_000
+        // Java may put a clean-up off, and then this test's own leftovers count too. Memory that's really held never goes away.
+        var grew = (used() - before) / 1_000_000
+        repeat(10) { if (grew >= 15) { Thread.sleep(200); grew = (used() - before) / 1_000_000 } }
         assertTrue(blocked("https://host199999.example/a.js"))
         // An object for each rule took about 50 MB here, which crashed the app.
         assertTrue("grew by $grew MB", grew < 15)

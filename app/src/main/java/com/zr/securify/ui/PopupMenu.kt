@@ -35,9 +35,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -64,10 +66,12 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     val shown = remember(o) { Animatable(0f) }
     LaunchedEffect(o.closing) {
         if (o.closing) {
-            shown.animateTo(0f, tween(130, easing = FastOutSlowInEasing))
+            shown.animateTo(0f, tween(if (o.gentle) 220 else 130, easing = FastOutSlowInEasing))
             ui.remove(o)
         } else {
-            shown.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 900f))
+            // The first frame also builds the card, and starting before it's done would skip the beginning.
+            if (o.gentle) { withFrameNanos { }; withFrameNanos { } }
+            shown.animateTo(1f, if (o.gentle) spring(dampingRatio = 0.86f, stiffness = 320f) else spring(dampingRatio = 0.82f, stiffness = 900f))
         }
     }
     val seen by animateFloatAsState(if (o.ghost) 0f else 1f, tween(140), label = "seen")
@@ -80,8 +84,10 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = (shown.value * seen).coerceIn(0f, 1f) }
-            .background(Color.Black.copy(alpha = 0.10f))
-            .pointerInput(o) { detectTapGestures { scope.close(null) } },
+            .then(
+                if (o.live) Modifier
+                else Modifier.background(Color.Black.copy(alpha = 0.10f)).pointerInput(o) { detectTapGestures { scope.close(null) } },
+            ),
     ) {
         var origin = TransformOrigin(0f, 0f)
         Layout(
@@ -89,9 +95,13 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                 Box(
                     Modifier.graphicsLayer {
                         val v = shown.value
-                        alpha = v.coerceIn(0f, 1f)
-                        scaleX = 0.82f + 0.18f * v
-                        scaleY = 0.82f + 0.18f * v
+                        // Fading here as well would cut a gliding card, and its shadow, off at its edges.
+                        if (!o.gentle) alpha = v.coerceIn(0f, 1f)
+                        val small = if (o.gentle) 0.9f else 0.82f
+                        scaleX = small + (1f - small) * v
+                        scaleY = small + (1f - small) * v
+                        // Slides out of the text, away from it.
+                        if (o.gentle) translationY = (1f - v) * 14.dp.toPx() * if (origin.pivotFractionY > 0.5f) 1f else -1f
                         transformOrigin = origin
                     },
                 ) { o.content(scope) }
@@ -106,18 +116,34 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             val p = measurables.first().measure(
                 Constraints(maxWidth = (right - left).coerceAtLeast(0), maxHeight = (bottom - top).coerceAtLeast(0)),
             )
+            if (o.live) {
+                // Under the selected text, past its handles; above it when there's more room there.
+                val s = o.spot
+                val tall = maxOf(p.height, 320.dp.roundToPx())
+                val under = s.bottom.roundToInt() + 44.dp.roundToPx()
+                val over = s.top.roundToInt() - 14.dp.roundToPx()
+                val below = under + tall <= bottom || bottom - under >= over - top
+                val x = (s.center.x.roundToInt() - p.width / 2).coerceIn(left, (right - p.width).coerceAtLeast(left))
+                val y = (if (below) under else over - p.height).coerceIn(top, (bottom - p.height).coerceAtLeast(top))
+                origin = TransformOrigin(((s.center.x - x) / p.width.coerceAtLeast(1)).coerceIn(0f, 1f), if (below) 0f else 1f)
+                o.card = Rect(x.toFloat(), y.toFloat(), (x + p.width).toFloat(), (y + p.height).toFloat())
+                return@Layout layout(w, h) { p.place(x, y) }
+            }
             val at = if (o.anchor.isSpecified) o.anchor else Offset(w / 2f, h / 2f)
             // Opens to the right of and below the finger, and flips when there's no room.
             var x = at.x.roundToInt()
             if (x + p.width > right) x = at.x.roundToInt() - p.width
             x = x.coerceIn(left, (right - p.width).coerceAtLeast(left))
             var y = at.y.roundToInt()
-            if (y + p.height > bottom) y = at.y.roundToInt() - p.height
+            // A gentle one leaves room to grow, so it doesn't jump to the other side when more arrives.
+            val tall = if (o.gentle) maxOf(p.height, 320.dp.roundToPx()) else p.height
+            if (y + tall > bottom && (!o.gentle || at.y - top > bottom - at.y)) y = at.y.roundToInt() - p.height
             y = y.coerceIn(top, (bottom - p.height).coerceAtLeast(top))
             origin = TransformOrigin(
                 ((at.x - x) / p.width.coerceAtLeast(1)).coerceIn(0f, 1f),
                 ((at.y - y) / p.height.coerceAtLeast(1)).coerceIn(0f, 1f),
             )
+            o.card = Rect(x.toFloat(), y.toFloat(), (x + p.width).toFloat(), (y + p.height).toFloat())
             layout(w, h) { p.place(x, y) }
         }
     }

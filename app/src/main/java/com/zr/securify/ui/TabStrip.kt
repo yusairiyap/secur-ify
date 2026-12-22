@@ -162,7 +162,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
         // Widgets get room as long as a tab or two still fit beside them, so they stay in narrow panes too.
         val ownButtons = if (tabsButton) 48.dp * 2 else 48.dp
         val widgetRoom = barWidgetRoom(maxWidth - ownButtons - 48.dp - 112.dp * list.size.coerceIn(1, 2))
-        val widgetsWidth = 116.dp * app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetRoom)
+        val widgetsWidth = 116.dp * app.barPlaces(widgetRoom)
         val buttons = ownButtons + widgetsWidth
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
         // The tabs take only the room they need, so the + sits right after the last one.
@@ -198,16 +198,23 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     })
                 },
             )
-            Box(own.fillMaxHeight()) { BarWidgets(paneId, widgetRoom, inStrip = true) }
-            if (tabsButton) {
+            @Composable
+            fun AllTabs(tint: Color) {
                 IconButton(
                     onClick = { app.openTabs(paneId) },
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         model.newTab(pane = paneId)
                     },
-                ) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+                ) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = tint) }
             }
+            // Widgets that look like a tab end in the same round corner they start with. The button is
+            // part of that tab, on the last widget's background.
+            val joined = app.settings.barWidgetLook == "tab" && widgetsWidth > 0.dp && (!model.multiPane || model.focusedPane == paneId)
+            Box(own.fillMaxHeight()) {
+                BarWidgets(paneId, widgetRoom, inStrip = true, end = if (tabsButton && joined) ({ ink -> AllTabs(ink ?: fg) }) else null)
+            }
+            if (tabsButton && !joined) AllTabs(fg)
         }
     }
 }

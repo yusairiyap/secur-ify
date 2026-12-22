@@ -15,7 +15,7 @@ import org.json.JSONObject
  * saved before they existed, so it's showing one of those that gets saved, with a + before its name.
  */
 object MenuHiding {
-    val OFF = setOf("shortcuts")
+    val OFF = setOf("shortcuts", "translate")
 
     fun read(saved: Set<String>): Set<String> = saved.filterNot { it.startsWith("+") }.toSet() + OFF.filter { "+$it" !in saved }
 
@@ -57,6 +57,8 @@ class Settings(private val sp: SavedPrefs) {
     var desktopSite by mutableStateOf<Boolean>(false)
     /** Toolbar widgets: "tab" for one tab-shaped piece, "pill" for separate rounded cards. */
     var barWidgetLook by mutableStateOf<String>("tab")
+    /** Thin lines between toolbar widgets that look like a tab. */
+    var barWidgetLines by mutableStateOf<Boolean>(false)
     /** Hides the tab strips while more than one pane is on screen, for more page. */
     var hideStripInSplit by mutableStateOf<Boolean>(false)
     /** The bars slide away while you scroll down a page and come back when you scroll up. */
@@ -168,6 +170,34 @@ class Settings(private val sp: SavedPrefs) {
     var sidePanels by mutableStateOf<Boolean>(true)
     /** Developer tools for pages: Inspect in the menus, and a panel beside the page. Off unless asked for. */
     var devTools by mutableStateOf<Boolean>(false)
+
+    // Translating held text.
+    /** What holding text does: "button" or "auto". */
+    var translateHold by mutableStateOf("button")
+    /** How much of the text to start with: "picked", "sentence" or "paragraph". */
+    var translateStart by mutableStateOf("picked")
+    /** "card" floats by the text, "panel" opens at the side or bottom. */
+    var translateOpen by mutableStateOf("card")
+    var translateFrom by mutableStateOf("auto")
+    /** Empty follows the phone's language. */
+    var translateTo by mutableStateOf("")
+    /** Used when text is already in [translateTo]; empty for none. */
+    var translateSecond by mutableStateOf("en")
+    /** "google", "memory" (MyMemory) or "libre" (your own LibreTranslate). */
+    var translateBy by mutableStateOf("google")
+    var translateServer by mutableStateOf("")
+    var translateKey by mutableStateOf("")
+    var translateSize by mutableStateOf("normal")
+    /** The last languages picked, newest first. */
+    var translateRecent by mutableStateOf("")
+    var translateOn by mutableStateOf(true)
+    var translateBackup by mutableStateOf(true)
+    var translateOriginal by mutableStateOf(true)
+    var translateMeanings by mutableStateOf(true)
+    var translateSound by mutableStateOf(true)
+    var translateSpeak by mutableStateOf(true)
+    var translateRemember by mutableStateOf(true)
+    var translateSecure by mutableStateOf(true)
     /** Where the developer tools sit: "auto", "right" or "bottom". */
     var devDock by mutableStateOf<String>("auto")
     /** How much of the pane they take, in percent. */
@@ -216,6 +246,9 @@ class Settings(private val sp: SavedPrefs) {
     val searchTemplate: String
         get() = SearchEngines.all[searchEngine]?.second ?: SearchEngines.all.getValue("duckduckgo").second
 
+    /** The language text is translated to. */
+    val translateTarget: String get() = translateTo.ifEmpty { Languages.phone() }
+
     /** The encrypted DNS service picked for secure or normal tabs. */
     fun dnsFor(secure: Boolean): String = if (secure) dnsSecure else dns
 
@@ -257,6 +290,8 @@ class Settings(private val sp: SavedPrefs) {
             "protectAllTabs" to protectAllTabs,
             "strictPopups" to strictPopups,
             "devTools" to devTools,
+            "translate" to if (translateOn) translateHold else "off",
+            "translateSecure" to translateSecure,
         )
 
     /** The page menu's order, hidden items and names: the floating menu's or the panel's. */
@@ -317,6 +352,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("homeBgSlidesOn")?.let { homeBgSlidesOn = it }
         sp.getBool("desktopSite")?.let { desktopSite = it }
         sp.getString("barWidgetLook")?.takeIf { it == "tab" || it == "pill" }?.let { barWidgetLook = it }
+        sp.getBool("barWidgetLines")?.let { barWidgetLines = it }
         sp.getBool("hideStripInSplit")?.let { hideStripInSplit = it }
         sp.getBool("hideBarsOnScroll")?.let { hideBarsOnScroll = it }
         sp.getBool("stripTabsButton")?.let { stripTabsButton = it }
@@ -428,6 +464,25 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("savedLooks")?.let { savedLooks = ThemeLook.decodeList(it) }
         sp.getBool("sidePanels")?.let { sidePanels = it }
         sp.getBool("devTools")?.let { devTools = it }
+        sp.getString("translateHold")?.let { translateHold = it }
+        sp.getString("translateStart")?.let { translateStart = it }
+        sp.getString("translateOpen")?.let { translateOpen = it }
+        sp.getString("translateFrom")?.let { translateFrom = it }
+        sp.getString("translateTo")?.let { translateTo = it }
+        sp.getString("translateSecond")?.let { translateSecond = it }
+        sp.getString("translateBy")?.let { translateBy = it }
+        sp.getString("translateServer")?.let { translateServer = it }
+        sp.getString("translateKey")?.let { translateKey = it }
+        sp.getString("translateSize")?.let { translateSize = it }
+        sp.getString("translateRecent")?.let { translateRecent = it }
+        sp.getBool("translateOn")?.let { translateOn = it }
+        sp.getBool("translateBackup")?.let { translateBackup = it }
+        sp.getBool("translateOriginal")?.let { translateOriginal = it }
+        sp.getBool("translateMeanings")?.let { translateMeanings = it }
+        sp.getBool("translateSound")?.let { translateSound = it }
+        sp.getBool("translateSpeak")?.let { translateSpeak = it }
+        sp.getBool("translateRemember")?.let { translateRemember = it }
+        sp.getBool("translateSecure")?.let { translateSecure = it }
         sp.getString("devDock")?.takeIf { it in listOf("auto", "right", "bottom") }?.let { devDock = it }
         sp.getInt("devShare")?.let { devShare = it.coerceIn(20, 85) }
         sp.getBool("devKeep")?.let { devKeep = it }
@@ -468,6 +523,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("homeBgSlidesOn", homeBgSlidesOn)
             putBool("desktopSite", desktopSite)
             putString("barWidgetLook", barWidgetLook)
+            putBool("barWidgetLines", barWidgetLines)
             putBool("hideStripInSplit", hideStripInSplit)
             putBool("hideBarsOnScroll", hideBarsOnScroll)
             putBool("stripTabsButton", stripTabsButton)
@@ -553,6 +609,25 @@ class Settings(private val sp: SavedPrefs) {
             putString("savedLooks", ThemeLook.encodeList(savedLooks))
             putBool("sidePanels", sidePanels)
             putBool("devTools", devTools)
+            putString("translateHold", translateHold)
+            putString("translateStart", translateStart)
+            putString("translateOpen", translateOpen)
+            putString("translateFrom", translateFrom)
+            putString("translateTo", translateTo)
+            putString("translateSecond", translateSecond)
+            putString("translateBy", translateBy)
+            putString("translateServer", translateServer)
+            putString("translateKey", translateKey)
+            putString("translateSize", translateSize)
+            putString("translateRecent", translateRecent)
+            putBool("translateOn", translateOn)
+            putBool("translateBackup", translateBackup)
+            putBool("translateOriginal", translateOriginal)
+            putBool("translateMeanings", translateMeanings)
+            putBool("translateSound", translateSound)
+            putBool("translateSpeak", translateSpeak)
+            putBool("translateRemember", translateRemember)
+            putBool("translateSecure", translateSecure)
             putString("devDock", devDock)
             putInt("devShare", devShare)
             putBool("devKeep", devKeep)

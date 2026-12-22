@@ -61,10 +61,50 @@ class BrowserHost(val activity: Activity) {
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var pendingUrl: String? = null
 
+    /** The app is off screen. */
+    private var away = false
+
+    /** A tab's media ended. Its page rests, unless the next song or video starts within a few seconds. */
+    private val letGo: (String) -> Unit = { id ->
+        main.postDelayed({
+            if (!MediaCenter.holds(id)) {
+                tabs[id]?.rest()
+                if (away) pauseAll()
+            }
+        }, 5000)
+    }
+
+    /**
+     * Where the page of a tab that plays waits while another tab shows: still in the window, but
+     * far off to the side. Taken out of the window, its video would stop.
+     */
+    private var parking: android.widget.FrameLayout? = null
+
+    fun park(v: View) {
+        val w = v.width
+        val h = v.height
+        if (w <= 0 || h <= 0) return
+        val lot = parking ?: android.widget.FrameLayout(activity).apply {
+            translationX = 100_000f
+            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            activity.findViewById<android.view.ViewGroup>(android.R.id.content).addView(this)
+            parking = this
+        }
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        // Its own size, so the page doesn't lay itself out again.
+        lot.addView(v, android.widget.FrameLayout.LayoutParams(w, h))
+    }
+
+    fun unpark(v: View) {
+        if (parking != null && v.parent === parking) parking?.removeView(v)
+    }
+
     private val torListener: () -> Unit = { main.post { emitGlobal("tor", torState()) } }
 
     init {
         MediaCenter.init(activity)
+        MediaCenter.onLetGo = letGo
         TorManager.listeners.add(torListener)
         Router.onProblem = { text -> main.post { emitGlobal("toast", mapOf("text" to text)) } }
     }
@@ -126,7 +166,7 @@ class BrowserHost(val activity: Activity) {
                     runCatching { Blocklist.load(activity) }
                     // Ad filter lists: read the saved ones, and fetch fresh ones when they're old.
                     val had = runCatching { com.zr.securify.net.AdFilter.load(activity) }.getOrDefault(false)
-                    if (Blocklist.enabled && (!had || com.zr.securify.net.AdFilter.stale(activity))) {
+                    if (Blocklist.enabled && com.zr.securify.net.Online.now != com.zr.securify.net.Online.State.OFF && (!had || com.zr.securify.net.AdFilter.stale(activity))) {
                         runCatching { com.zr.securify.net.AdFilter.update(activity) }
                     }
                 }
@@ -189,14 +229,15 @@ class BrowserHost(val activity: Activity) {
                 result.success(null)
             }
             "load" -> { tab(call)?.load(call.argument<String>("url")!!); result.success(null) }
-            "back" -> { tab(call)?.webView?.goBack(); result.success(null) }
-            "forward" -> { tab(call)?.webView?.goForward(); result.success(null) }
+            "back" -> { tab(call)?.let { it.fresh(); it.webView?.goBack() }; result.success(null) }
+            "forward" -> { tab(call)?.let { it.fresh(); it.webView?.goForward() }; result.success(null) }
             "hardReload" -> { tab(call)?.hardReload(); result.success(null) }
             "focus" -> { tab(call)?.webView?.let { if (it.isAttachedToWindow) it.requestFocus() }; result.success(null) }
+            "translateLink" -> { tab(call)?.translateLink(); result.success(null) }
             "inspectHeld" -> { tab(call)?.inspectHeld(); result.success(null) }
             "pageSize" -> { tab(call)?.setPageSize(call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0); result.success(null) }
             "showBars" -> { tab(call)?.showBars(); result.success(null) }
-            "reload" -> { tab(call)?.webView?.reload(); result.success(null) }
+            "reload" -> { tab(call)?.reload(); result.success(null) }
             "stop" -> { tab(call)?.webView?.stopLoading(); result.success(null) }
             "navState" -> result.success(tab(call)?.navState())
             "backItem" -> result.success(
@@ -764,23 +805,33 @@ class BrowserHost(val activity: Activity) {
     var linkDrag: ((event: android.view.DragEvent, x: Float, y: Float, inPage: Boolean) -> Boolean)? = null
 
     /**
+     * Whether something of the app's lies over the page at window pixels (x, y) for a mouse button,
+     * the right one or another. Android hands mouse buttons to the page even then. Set by the activity.
+     */
+    var covered: ((x: Float, y: Float, right: Boolean) -> Boolean)? = null
+
+    /**
      * The app left the screen: every page stops its timers and scripts, so open
      * tabs don't use the battery in the background. Downloads and Tor carry on.
      */
     fun pauseAll() {
+        away = true
         // Media that's playing carries on (its tab keeps running), with its notification.
-        tabs.values.filter { !MediaCenter.keepsRunning(it.id) }.forEach { it.webView?.onPause() }
-        if (MediaCenter.tab == null || !MediaCenter.playing) tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
+        tabs.values.filter { !MediaCenter.holds(it.id) }.forEach { it.webView?.onPause() }
+        if (MediaCenter.tab == null) tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
     }
 
     /** Back on screen: the pages showing in a pane run again. */
     fun resumeAll() {
+        away = false
         tabs.values.firstNotNullOfOrNull { it.webView }?.resumeTimers()
         tabs.values.filter { it.owner != null }.forEach { it.webView?.onResume() }
     }
 
     fun dispose() {
         MediaCenter.stop()
+        // A new window may already have put its own here.
+        if (MediaCenter.onLetGo === letGo) MediaCenter.onLetGo = null
         TorManager.listeners.remove(torListener)
         Router.onProblem = null
         listener = null

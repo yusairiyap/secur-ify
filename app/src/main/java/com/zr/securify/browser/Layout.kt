@@ -134,6 +134,18 @@ object Layouts {
         node.weights[i + 1] = (a + b - na) * total
     }
 
+    /**
+     * How near a divider is to closing a side: 0 while both have room, down to -1 for the one before
+     * it and up to 1 for the one after it. [first] is the share the finger asks for out of the [both]
+     * they have together. It starts once a side is down to [min], and is complete at [close].
+     */
+    fun closing(first: Double, both: Double, close: Double, min: Double = 0.12): Double {
+        val small = minOf(min, both / 2)
+        val end = minOf(close, small / 2)
+        fun near(share: Double) = ((small - share) / (small - end)).coerceIn(0.0, 1.0)
+        return if (first < both - first) -near(first) else near(both - first)
+    }
+
     /** Gives every child of every split the same size. */
     fun even(node: LayoutNode) {
         if (node is SplitNode) {

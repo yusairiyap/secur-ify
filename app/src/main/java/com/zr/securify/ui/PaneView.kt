@@ -43,9 +43,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
@@ -256,6 +259,7 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
             if (!tab.created) LaunchedEffect(tab.id) { app.model.ensureCreated(tab) }
             else WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))
         }
+        if (needWeb) FailedPage(tab)
         androidx.compose.animation.AnimatedVisibility(
             homeState,
             enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(tween(280, easing = FastOutSlowInEasing), 0.94f),
@@ -401,13 +405,14 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             Box(Modifier.weight(1f)) { AddressPill(paneId, tab, fg, siteButton = lead != "site") }
             // The user's own buttons, as many as fit, sliding in and out as they change.
             val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
+            // Only buttons with something to show take a place, or one without would leave a gap.
+            val usable = BarButtons.usable(app, paneId, tab)
             // Without a tab strip, toolbar widgets sit here, before the buttons.
-            val widgetMax = if (strip) 0 else barWidgetRoom(barWidth - 250.dp)
-            val widgetCount = app.toolWidgets.count { it.place == "bar" }.coerceAtMost(widgetMax)
-            val room = ((barWidth - 48.dp - 150.dp - 48.dp * fixed - 92.dp * widgetCount) / 48.dp).toInt().coerceAtLeast(0)
-            val resetShown = tab.secure && tab.created && !tab.showHome
-            val buttons = app.settings.barButtons.filter { BarButtons.byId(it) != null && (it != "resetIdentity" || resetShown) }.take(room)
-            if (widgetCount > 0) BarWidgets(paneId, widgetCount)
+            val plan = com.zr.securify.data.BarPlan.of(
+                (barWidth - 48.dp * (1 + fixed)).value, usable.size, if (strip) 0 else app.toolWidgets.count { it.place == "bar" }, smallestWidget(),
+            )
+            val buttons = usable.take(plan.buttons)
+            if (plan.widgets > 0) BarWidgets(paneId, app.barPlacesIn(plan), room = plan.room.dp)
             Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
                 for (id in buttons) androidx.compose.runtime.key(id) {
                     PopIn { BarButton(id, paneId, tab, fg) { ResetButton(tab) } }
@@ -437,8 +442,8 @@ private fun AddressPill(paneId: String, tab: BrowserTab, fg: Color, siteButton: 
     Row(
         Modifier
             .fillMaxWidth()
-            .height(42.dp)
-            .clip(RoundedCornerShape(21.dp))
+            .height(ADDRESS_HEIGHT)
+            .clip(RoundedCornerShape(ADDRESS_HEIGHT / 2))
             // A clear step up from the bar, so it reads as the place to type.
             .background(cs.surfaceContainerHighest)
             .clickable { app.openOmnibox(tab) }
@@ -449,6 +454,12 @@ private fun AddressPill(paneId: String, tab: BrowserTab, fg: Color, siteButton: 
         Icon(
             when {
                 home -> Icons.Rounded.Search
+                // A page that never opened has no safe connection to show.
+                tab.failed != null -> when (tab.failed?.kind) {
+                    com.zr.securify.net.PageProblem.Kind.UNSAFE -> Icons.Rounded.GppBad
+                    com.zr.securify.net.PageProblem.Kind.OFFLINE -> Icons.Rounded.CloudOff
+                    else -> Icons.Rounded.LinkOff
+                }
                 https -> Icons.Rounded.Lock
                 else -> Icons.Rounded.LockOpen
             },

@@ -10,8 +10,10 @@ import com.zr.securify.ui.*
 import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.semantics.getOrNull
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import androidx.compose.ui.test.performSemanticsAction
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -113,6 +115,24 @@ class ScreensTestTools : ScreensBase() {
             for (tool in DevTool.entries) { fill(s); s.tool = tool; shot("page$mode-$tool") }
         }
     }
+
+    /** Bars hidden by scrolling slide back when a tab opens in the background, and the page you're on stays. */
+    private fun backgroundTab(name: String) {
+        start(false)
+        val m = app.model
+        for (bottom in listOf(false, true)) {
+            app.settings.update { bottomBar = bottom }
+            val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle()
+            app.barsAway[m.focusedPane] = true; shot("$name-$bottom-away")
+            check(app.barsScrolledAway(m.focusedPane))
+            m.newTab(secure = false, url = "https://b.test/", show = false, opener = t.id)
+            shot("$name-$bottom-flying", 300); shot("$name-$bottom-landed", 1500)
+            check(!app.barsScrolledAway(m.focusedPane)) { "A background tab should bring the bars back" }
+            check(m.focusedTab.id == t.id) { "The page you're on should stay" }
+        }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun backgroundTabPhone() = backgroundTab("bg-phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun backgroundTabTablet() = backgroundTab("bg-tablet")
 
     /** Bars hidden by scrolling slide back when a download starts, and stay hidden for news of a running one. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
@@ -234,5 +254,443 @@ class ScreensTestTabs : ScreensBase() {
         // Secure tabs are never remembered.
         val before = m.closedTabs.size
         val sec = m.newTab(secure = true, url = "https://x.test/"); m.closeTab(sec.id); check(m.closedTabs.size == before)
+    }
+}
+
+/** Dragging the line between panes to an edge closes the pane there. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestPanes : ScreensBase() {
+    private var downAt = 0L
+    private fun touch(what: Int, x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (what == android.view.MotionEvent.ACTION_DOWN) downAt = now
+        app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(downAt, now, what, x, y, 0)); idle(16)
+    }
+    private fun drag(x0: Float, y0: Float, x1: Float, y1: Float) {
+        touch(android.view.MotionEvent.ACTION_DOWN, x0, y0)
+        for (i in 1..20) touch(android.view.MotionEvent.ACTION_MOVE, x0 + (x1 - x0) * i / 20, y0 + (y1 - y0) * i / 20)
+        idle(400)
+    }
+    private fun up(x: Float, y: Float) { touch(android.view.MotionEvent.ACTION_UP, x, y); idle(1000) }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun close() {
+        start(false); val m = app.model
+        for (live in listOf(true, false)) for (mode in 1..2) {
+            app.settings.update { liveResize = live; themeMode = mode }
+            m.splitPane(m.focusedPane, Axis.HORIZONTAL); idle(1500)
+            // Part of the way shows the sign; back again and letting go changes nothing.
+            drag(640f, 400f, 1190f, 400f); shot("pane-near-$live$mode", 200)
+            touch(android.view.MotionEvent.ACTION_MOVE, 1270f, 400f); shot("pane-ready-$live$mode", 500)
+            touch(android.view.MotionEvent.ACTION_MOVE, 640f, 400f); up(640f, 400f)
+            check(m.panes.size == 2) { "cancelled" }
+            check(kotlin.math.abs((m.root as com.zr.securify.browser.SplitNode).weights.let { it[0] / it.sum() } - 0.5) < 0.03) { "followed the finger back" }
+            val left = m.panes.first(); drag(PaneMotion.last[left]!!.right + 5f, 400f, 1272f, 400f); up(1272f, 400f)
+            check(m.panes == listOf(left)) { "right ${m.panes} ${(m.root as? com.zr.securify.browser.SplitNode)?.weights}" }
+            m.splitPane(m.focusedPane, Axis.HORIZONTAL); idle(1500); val right = m.panes.last()
+            drag(PaneMotion.last[m.panes.first()]!!.right + 5f, 400f, 6f, 400f); up(6f, 400f); check(m.panes == listOf(right)) { "left" }
+            // Up and down, with two panes on the side that goes.
+            for (y in listOf(795f, 5f)) {
+                m.splitPane(m.focusedPane, Axis.VERTICAL); idle(1500)
+                m.splitPane(if (y > 400f) m.panes.last() else m.panes.first(), Axis.HORIZONTAL); idle(1500)
+                val keep = if (y > 400f) m.panes.first() else m.panes.last(); check(m.panes.size == 3)
+                val at = PaneMotion.last[if (y > 400f) keep else m.panes.first()]!!.bottom + 5f
+                drag(300f, at, 300f, y); if (y > 400f) shot("pane-two-$live$mode", 300); up(300f, y)
+                check(m.panes == listOf(keep)) { "$y ${m.panes}" }
+            }
+        }
+    }
+}
+
+/** Every toolbar and floating widget, with made-up answers from the web. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestWidgets : ScreensBase() {
+    private fun widgets(place: String): List<com.zr.securify.data.ToolWidget> {
+        val all = com.zr.securify.data.ToolWidgetKinds.list.filter { it.type !in listOf("speed", "ip", "media") }.mapIndexed { i, k ->
+            var w = com.zr.securify.data.ToolWidgetKinds.make(k.type, place).copy(id = "w$i", x = (i % 2).toFloat(), y = (i / 2) / 6f)
+            if (k.type == "weather") w = w.with("place", "Kuala Lumpur").with("lat", 3.14).with("lon", 101.69)
+            if (k.type == "clock") w = w.with("zone", "Asia/Tokyo")
+            if (k.type == "note") w = w.with("note", "Milk, eggs\nCall the bank about the card")
+            w
+        }
+        fun fact(j: String) = WebFacts.Fact(JSONObject(j), System.currentTimeMillis())
+        for (w in all) when (w.type) {
+            "weather" -> WebFacts.got[weatherUrl(w)] = fact("""{"current":{"temperature_2m":31.4,"weather_code":80,"is_day":1},"daily":{"temperature_2m_max":[33.2],"temperature_2m_min":[24.6],"precipitation_probability_max":[70]}}""")
+            "rates" -> WebFacts.got["https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR"] = fact("""{"rates":{"EUR":0.9132}}""")
+        }
+        return all
+    }
+    private fun page() { val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; t.blocked = 23; t.readShare = 0.42f; idle() }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun floating() {
+        start(false); page()
+        val all = widgets("float")
+        app.saveToolWidgets(all)
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; shot("widgets-float$mode", 2000) }
+        val timer = all.first { it.type == "timer" }
+        WidgetTimers.tap(app, timer); idle(); check(WidgetTimers.runs[timer.id]?.since != null)
+        shot("widgets-timer"); WidgetTimers.tap(app, timer); idle(); check(WidgetTimers.runs[timer.id]?.since == null)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun toolbar() {
+        start(false); page()
+        for ((i, some) in widgets("bar").chunked(4).withIndex()) for (look in listOf("tab", "pill")) {
+            app.settings.update { barWidgetLook = look }
+            app.saveToolWidgets(some); shot("widgets-bar$i-$look", 1200)
+        }
+    }
+
+    /** Every widget and button order beside a phone's address bar, at the smallest common width too. */
+    private fun phoneBar(name: String) {
+        start(false); page()
+        IpInfo.seen[IpInfo.routeOf(app).first] = IpInfo.Seen("203.0.113.7", "MY", System.currentTimeMillis())
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        val all = listOf(kinds.make("speed", "bar"), kinds.make("ip", "bar"), kinds.make("media", "bar")) + widgets("bar")
+        app.settings.update { barLead = "home"; bottomBar = true; barButtons = listOf("pageMedia", "bookmark", "downloads", "secureToggle") }
+        for (look in listOf("tab", "pill")) for (w in all) {
+            app.settings.update { barWidgetLook = look }
+            app.saveToolWidgets(listOf(w)); shot("$name-$look-${w.type}", 900)
+        }
+        app.saveToolWidgets(listOf(all[1])); IpInfo.busy[IpInfo.routeOf(app).first] = true; shot("$name-ipbusy", 900); IpInfo.busy.clear()
+        app.saveToolWidgets(listOf(all[0], all[1])); shot("$name-two", 900)
+        for ((i, order) in listOf(listOf("reload", "zoom", "bookmark", "secureToggle"), listOf("resetIdentity", "downloads", "back", "forward")).withIndex()) {
+            app.settings.update { barButtons = order; themeMode = 2 }; shot("$name-order$i", 900)
+        }
+        // The home page has nothing to save, so that button leaves its place to the next ones.
+        app.settings.update { barButtons = listOf("pageMedia", "bookmark", "downloads", "secureToggle"); themeMode = 1 }
+        app.model.newTab(secure = false); shot("$name-home", 1200)
+        app.saveToolWidgets(emptyList()); shot("$name-none", 900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp-port-xhdpi") fun phoneSmall() = phoneBar("bar360")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h640dp-port-xhdpi") fun phoneBig() = phoneBar("bar411")
+
+    /** The settings tiles with something behind each badge. */
+    private fun tiles(name: String) {
+        start(false); page(); app.model.newTab(secure = false, url = "https://b.test/")
+        IpInfo.seen[IpInfo.routeOf(app).first] = IpInfo.Seen("203.0.113.7", "MY", System.currentTimeMillis())
+        com.zr.securify.net.AdFilter.blocked.set(1284)
+        app.saveToolWidgets(widgets("bar").take(3))
+        for (mode in 1..2) {
+            app.settings.update { themeMode = mode }
+            app.ui.launch { app.ui.screen<Unit> { SettingsScreen() } }; shot("$name-$mode", 1500); app.ui.closeAll(); idle(800)
+        }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h1200dp-port-xhdpi") fun tilesPhone() = tiles("tiles-phone")
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h850dp-land-mdpi") fun tilesTablet() = tiles("tiles-tablet")
+
+    /** Panels open in a window of their own on phones, which pictures miss, so these use a tablet. */
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h1900dp-port-mdpi")
+    fun options() {
+        start(false); page()
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        val speed = kinds.make("speed", "float").copy(id = "s", y = 0.3f).withColor("cBack", 0xFF11162A.toInt()).withColor("cAccent", 0xFFF2A33A.toInt()).withColor("cSecond", 0xFFE5537A.toInt()).with("style", "bars")
+        val ip = kinds.make("ip", "float").copy(id = "f", y = 0.4f).withColor("cBack", 0xFFFFEDF3.toInt())
+        IpInfo.seen[IpInfo.routeOf(app).first] = IpInfo.Seen("203.0.113.7", "MY", System.currentTimeMillis())
+        val all = widgets("float") + speed + ip
+        // Both dark and light backgrounds, to see that text and icons stay readable.
+        app.saveToolWidgets(all.mapIndexed { i, w -> if (w.id in listOf("s", "f") || i % 3 == 0) w else w.withColor("cBack", if (i % 3 == 1) 0xFF2C1534.toInt() else 0xFFFFFBE0.toInt()) })
+        idle(1500)
+        for (i in 0 until 30) { NetMeter.downs.add(20000f + 15000f * kotlin.math.sin(i / 3f)); NetMeter.ups.add(4000f + 3000f * kotlin.math.cos(i / 2f)) }
+        shot("widgets-colours")
+        for (id in listOf("s", "f") + all.filter { it.type in listOf("weather", "clock", "timer") }.map { it.id }) { app.showWidgetOptions(id); shot("widgets-options-$id", 1500); app.ui.closeAll(); idle() }
+        app.editWidgetNote(all.first { it.type == "note" }.id); shot("widgets-note", 1500); app.ui.closeAll(); idle()
+        app.addToolWidget(); shot("widgets-add", 1500)
+    }
+}
+
+/** The now playing widget with a video's picture, its options, and dragging widgets into another order. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestPlaying : ScreensBase() {
+    private fun media(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (com.zr.securify.web.MediaCenter::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(com.zr.securify.web.MediaCenter) as androidx.compose.runtime.MutableState<Any?>).value = v }
+    /** A made-up video frame: hills under an evening sky. */
+    private fun frame() = android.graphics.Bitmap.createBitmap(640, 360, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+        val c = android.graphics.Canvas(b); val p = android.graphics.Paint(1)
+        p.shader = android.graphics.LinearGradient(0f, 0f, 0f, 260f, 0xFF27408B.toInt(), 0xFFFF9E6B.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 640f, 360f, p); p.shader = null
+        p.color = 0xFFFFE3A8.toInt(); c.drawCircle(450f, 170f, 42f, p)
+        p.color = 0xFF3C5A4A.toInt(); c.drawOval(-120f, 200f, 420f, 520f, p)
+        p.color = 0xFF27402F.toInt(); c.drawOval(240f, 230f, 800f, 560f, p)
+    }
+    private fun play() {
+        val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"
+        media("tab", t.id); media("playing", true); media("title", "Evening in the hills"); media("artist", "Demo channel"); media("video", true); media("canNext", true); media("picture", frame()); idle()
+    }
+    private fun make(place: String) = com.zr.securify.data.ToolWidgetKinds.make("playing", place)
+    private fun full(id: String, y: Float) = make("float").copy(id = id, y = y).with("quieter", true).with("louder", true).with("download", true)
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun floating() {
+        start(false); play()
+        app.saveToolWidgets(listOf(make("float").copy(id = "a", y = 0.1f), full("b", 0.4f).with("cover", "frame"), full("c", 0.75f).with("skip", false).withColor("cBack", 0xFF11162A.toInt()), make("float").copy(id = "d", x = 0f, y = 0.95f).with("title", false).with("skip", false).with("cover", "frame")))
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; shot("playing-float$mode", 1800) }
+        media("tab", null)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun toolbar() {
+        start(false); play()
+        for (look in listOf("tab", "pill")) {
+            app.settings.update { barWidgetLook = look }
+            app.saveToolWidgets(listOf(com.zr.securify.data.ToolWidgetKinds.make("clock", "bar"), make("bar").with("barButtons", true).with("cover", "frame"))); shot("playing-bar-$look", 1200)
+        }
+        media("tab", null)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h900dp-port-mdpi")
+    fun options() {
+        start(false)
+        app.saveToolWidgets(listOf(full("a", 0.2f).with("cover", "frame"))); idle()
+        app.showWidgetOptions("a"); shot("playing-options", 1500)
+        touch(android.view.MotionEvent.ACTION_DOWN, 700f, 850f); for (i in 1..10) touch(android.view.MotionEvent.ACTION_MOVE, 700f, 850f - i * 45f); touch(android.view.MotionEvent.ACTION_UP, 700f, 400f)
+        // The options moved; the pictures show the preview stayed.
+        check(rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().any { (it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f) > 300f })
+        shot("playing-options-scrolled", 1500)
+    }
+
+    private var downAt = 0L
+    private fun touch(what: Int, x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (what == android.view.MotionEvent.ACTION_DOWN) downAt = now
+        app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(downAt, now, what, x, y, 0)); idle(16)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun order() {
+        start(false)
+        app.saveToolWidgets(listOf("clock", "battery", "playing", "timer").map { com.zr.securify.data.ToolWidgetKinds.make(it, "bar").copy(id = it) })
+        app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.WIDGETS) { close() } } }; shot("order-before", 1500)
+        fun ids() = app.toolWidgets.map { it.id }
+        // By the handle, from the first card to about the third.
+        val x = 411f - 16 - 16 - 20; val top = ORDER_TOP
+        touch(android.view.MotionEvent.ACTION_DOWN, x, top); for (i in 1..14) touch(android.view.MotionEvent.ACTION_MOVE, x, top + i * 10f)
+        shot("order-dragging", 300); touch(android.view.MotionEvent.ACTION_UP, x, top + 140f); idle(1500)
+        println("ORDER handle " + ids()); check(ids().first() != "clock")
+        // Held anywhere else, without opening it.
+        val was = ids()
+        touch(android.view.MotionEvent.ACTION_DOWN, 120f, top); idle(700); for (i in 1..14) touch(android.view.MotionEvent.ACTION_MOVE, 120f, top + i * 10f)
+        touch(android.view.MotionEvent.ACTION_UP, 120f, top + 140f); idle(1500)
+        println("ORDER held " + ids()); check(ids() != was); check(app.ui.overlays.size == 1)
+        shot("order-after", 500)
+        touch(android.view.MotionEvent.ACTION_DOWN, 120f, top); touch(android.view.MotionEvent.ACTION_UP, 120f, top); idle(500); check(app.ui.overlays.size == 2)
+    }
+    /** The menu over selected text: only our Translate, and out of sight while translating right away. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun textMenu() {
+        start(false)
+        var quiet = false; var gone = 0
+        val page = com.zr.securify.web.PageView(act, { listOf(com.zr.securify.web.TextButton(com.zr.securify.web.PageView.TRANSLATE, 0, "Translate") {}) }, { quiet }, { true }) {}
+        act.findViewById<android.view.ViewGroup>(android.R.id.content).addView(page, 300, 300); idle()
+        val own = object : android.view.ActionMode.Callback {
+            override fun onCreateActionMode(m: android.view.ActionMode, menu: android.view.Menu): Boolean { menu.add(0, 1, 1, "Copy"); menu.add(0, 0, 2, "Translate"); return true }
+            override fun onPrepareActionMode(m: android.view.ActionMode, menu: android.view.Menu) = false
+            override fun onActionItemClicked(m: android.view.ActionMode, i: android.view.MenuItem) = false
+            override fun onDestroyActionMode(m: android.view.ActionMode) { gone++ }
+        }
+        fun seen(m: android.view.ActionMode) = (0 until m.menu.size()).map { m.menu.getItem(it) }.filter { it.isVisible }.map { it.title.toString() }
+        val plain = page.startActionMode(own, android.view.ActionMode.TYPE_FLOATING)!!; idle()
+        check(seen(plain) == listOf("Translate", "Copy")) { seen(plain) }
+        plain.finish(); idle(); check(gone == 1)
+        quiet = true
+        val hidden = page.startActionMode(own, android.view.ActionMode.TYPE_FLOATING)!!; idle()
+        check(seen(hidden).isEmpty()); page.closeTextMenu(); check(gone == 2)
+        val later = page.startActionMode(own, android.view.ActionMode.TYPE_FLOATING)!!; page.showTextMenu(); idle()
+        check(seen(later) == listOf("Translate", "Copy")); later.finish(); idle(); check(gone == 3) { gone }
+    }
+
+    /** One press and release of a mouse button. */
+    private fun click(button: Int, x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val p = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }
+        val c = android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f }
+        for ((what, held) in listOf(android.view.MotionEvent.ACTION_DOWN to button, android.view.MotionEvent.ACTION_UP to 0)) {
+            app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(now, now + 40, what, 1, arrayOf(p), arrayOf(c), 0, held, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)); idle(100)
+        }
+        idle(600)
+    }
+
+    /** A right click on a bookmark only opens its menu, and one beside a page's menu goes to the page. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun rightClicks() {
+        start(false); play(); media("tab", null)
+        app.library.toggleBookmark("Bee", "https://b.test/"); idle(1500)
+        val tab = app.model.focusedTab; val before = tab.url
+        shot("bookmark-bar")
+        click(android.view.MotionEvent.BUTTON_SECONDARY, 40f, 120f)
+        check(tab.url == before) { "opened ${tab.url}" }; check(app.ui.overlays.size == 1) { app.ui.overlays.size }
+        val card = app.ui.overlays.single().card
+        check(!card.isEmpty && app.ui.covers(card.center.x, card.center.y, true) && app.ui.covers(1000f, 600f, false) && !app.ui.covers(1000f, 600f, true))
+        app.ui.closeAll(); idle()
+        app.showPageMenu("https://c.test/", null, tab, app.model.focusedPane, at = androidx.compose.ui.geometry.Offset(300f, 300f), mouse = true); idle()
+        app.showPageMenu("https://d.test/", null, tab, app.model.focusedPane, at = androidx.compose.ui.geometry.Offset(700f, 400f), mouse = true); idle()
+        check(app.ui.overlays.size == 1 && app.ui.overlays.single().card.left == 700f) { app.ui.overlays.map { it.card } }
+        app.ui.closeAll(); idle(); check(!app.ui.covers(1000f, 600f, false))
+        click(android.view.MotionEvent.BUTTON_PRIMARY, 40f, 120f); check(tab.url == "https://b.test/") { tab.url }
+    }
+
+    /** Widgets like a tab, with colours and pictures that run from line to line and to the screen's edge. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun blended() {
+        start(false); play()
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        val clock = kinds.make("clock", "bar"); val battery = kinds.make("battery", "bar")
+        val media = make("bar").with("barButtons", true).with("cover", "frame")
+        val sets = listOf(
+            listOf(clock, media), listOf(clock.withColor("cBack", 0xFF2C1534.toInt()), battery, kinds.make("timer", "bar").withColor("cBack", 0xFFFFE9B8.toInt())),
+            listOf(media, clock.withColor("cBack", 0xFF10352F.toInt())),
+            listOf(clock.withColor("cBack", 0xFF2B4C9B.toInt()), battery.withColor("cBack", 0xFFB3476B.toInt()), kinds.make("timer", "bar").withColor("cBack", 0xFFFFC46B.toInt())),
+        )
+        for (mode in 1..2) for ((i, some) in sets.withIndex()) { app.settings.update { themeMode = mode; barWidgetLook = "tab" }; app.saveToolWidgets(some.mapIndexed { n, w -> w.copy(id = "$i$n") }); shot("blend-$mode$i", 1500); if (i < 2) { app.settings.update { barWidgetLines = true }; shot("blend-lines$mode$i", 800); app.settings.update { barWidgetLines = false } } }
+        // A slideshow blends too, and keeps its size and its hold menu.
+        val pic = java.io.File(app.activity.filesDir, "demo.png").also { f -> f.outputStream().use { frame().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        val slides = kinds.make("media", "bar").with("slides", SlideConfig(src = listOf(pic.path)).toJson())
+        app.saveToolWidgets(listOf(clock.withColor("cBack", 0xFF2B4C9B.toInt()), slides, battery.withColor("cBack", 0xFFB3476B.toInt())).mapIndexed { n, w -> w.copy(id = "m$n") }); shot("blend-loading", 300); repeat(5) { Thread.sleep(300); idle(600) }; shot("blend-slides", 1000)
+        media("tab", null)
+    }
+
+    /** The menu's edit mode: zoom is its whole line of controls, shown or hidden. */
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h800dp-land-mdpi")
+    fun menuEdit() {
+        start(false); app.model.newTab(secure = false, url = "https://a.test/"); idle()
+        val pane = app.model.focusedPane
+        for (mode in 1..2) {
+            app.settings.update { themeMode = mode }
+            app.ui.launch { app.ui.sheet<Unit> { MenuSheet(pane) } }; shot("menu-$mode-plain", 1500); app.ui.closeAll(); idle(800)
+            app.ui.launch { app.ui.sheet<Unit> { MenuSheet(pane, startEditing = true) } }; shot("menu-$mode-edit", 1500)
+            fun tap(name: String) { rule.onNode(androidx.compose.ui.test.hasContentDescription(name)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle(900) }
+            tap("Hide zoom"); check("zoom" in app.settings.menuHiddenOf(false)); shot("menu-$mode-hidden")
+            tap("Show zoom"); check("zoom" !in app.settings.menuHiddenOf(false)); app.ui.closeAll(); idle(800)
+        }
+        app.settings.setMenuHidden(true, app.settings.menuHiddenOf(true) + "zoom")
+        app.ui.launch { app.ui.sheet<Unit> { MenuSheet(pane, startEditing = true, floating = true) } }; shot("menu-floating-hidden", 1500)
+    }
+
+    private fun offlineTour(name: String) {
+        val O = com.zr.securify.net.Online.State.OFF; val on = com.zr.securify.net.Online.State.ON
+        fun net(s: com.zr.securify.net.Online.State) = com.zr.securify.net.Online.set(s)
+        start(false); net(on)
+        app.saveToolWidgets(listOf(com.zr.securify.data.ToolWidgetKinds.make("ip", "bar"), com.zr.securify.data.ToolWidgetKinds.make("clock", "bar")))
+        app.settings.update { themeMode = 1 }; idle()
+        net(O); idle(2600); shot("$name-home")
+        net(on); idle(900); shot("$name-home-back"); idle(6000); shot("$name-home-after")
+        val t = app.model.newTab(secure = false, url = "https://news.test/today"); idle()
+        fun fail(kind: com.zr.securify.net.PageProblem.Kind, code: String = "") {
+            app.host.emit(t.id, "failed", mapOf("problem" to com.zr.securify.net.PageProblem(kind, "https://news.test/today", code)))
+        }
+        net(O); idle(2600); shot("$name-notice"); idle(6000)
+        for (mode in 1..2) {
+            app.settings.update { themeMode = mode }; idle(1500)
+            net(O); fail(com.zr.securify.net.PageProblem.Kind.OFFLINE); shot("$name-$mode-offline", 1200)
+            check(t.failed != null && !t.retrying)
+            if (name == "off-tab") { app.openSiteSheet(t, app.model.focusedPane); shot("$name-$mode-connection", 1500); app.ui.closeAll(); idle(800) }
+        }
+        // Back online: it tries again by itself, and stays covered until the page can be seen.
+        net(on); idle(500); shot("$name-reconnecting", 100); idle(700); check(t.tries == 1) { "tries ${t.tries}" }; check(t.retrying); shot("$name-trying", 100)
+        fail(com.zr.securify.net.PageProblem.Kind.SLOW, "ERR_TIMED_OUT"); idle(3500); check(t.tries == 2) { "tries ${t.tries}" }
+        app.host.emit(t.id, "visible"); idle(900); check(t.failed == null && t.tries == 0)
+        for ((k, c) in listOf("SLOW" to "ERR_TIMED_OUT", "NOT_FOUND" to "ERR_NAME_NOT_RESOLVED", "UNSAFE" to "ERR_CERT_DATE_INVALID", "BLOCKED" to "", "OTHER" to "ERR_CONNECTION_REFUSED", "TOR" to "")) {
+            t.failed = null; idle(400); app.settings.update { themeMode = if (k == "UNSAFE" || k == "OTHER") 1 else 2 }
+            fail(com.zr.securify.net.PageProblem.Kind.valueOf(k), c); shot("$name-$k", 1200); check(!t.retrying) { "$k retried" }
+            if (name == "off-tab" && k == "SLOW") { app.openSiteSheet(t, app.model.focusedPane); shot("$name-connection-failed", 1500); app.ui.closeAll(); idle(800) }
+        }
+        // A problem met while online turns into the offline page when the connection goes.
+        t.failed = null; fail(com.zr.securify.net.PageProblem.Kind.SLOW); idle(300); net(O); idle(500); check(t.failed?.kind == com.zr.securify.net.PageProblem.Kind.OFFLINE)
+        net(on)
+    }
+
+    /** No internet: the home page's sign, the notice, the error pages, and trying again once it's back. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun offlineTablet() = offlineTour("off-tab")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun offlinePhone() = offlineTour("off-phone")
+
+    /** Tabs in a window's title bar: the widgets stop before the system's buttons, and light up whole under a mouse. */
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h760dp-land-mdpi")
+    fun window() {
+        start(false); app.model.newTab(secure = false, url = "https://a.test/"); idle()
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        fun widget(n: Int, kind: String, back: Int?) = kinds.make(kind, "bar").copy(id = "h$n").let { if (back == null) it else it.withColor("cBack", back) }
+        app.saveToolWidgets(listOf(widget(0, "clock", 0xFFFFE3CC.toInt()), widget(1, "battery", 0xFFFFF8D6.toInt()), widget(2, "playing", null)))
+        app.settings.update { captionTabs = true; themeMode = 2 }
+        val type = android.view.WindowInsets.Type.captionBar()
+        val bar = android.view.WindowInsets.Builder().setInsets(type, android.graphics.Insets.of(0, 42, 0, 0)).setVisible(type, true)
+            .setBoundingRects(type, listOf(android.graphics.Rect(0, 0, 90, 42), android.graphics.Rect(900, 0, 1100, 42))).build()
+        val decor = app.activity.window.decorView
+        fun title() { decor.dispatchApplyWindowInsets(bar); idle(400) }
+        title(); title(); shot("window", 800)
+        fun hover(x: Float) {
+            val now = android.os.SystemClock.uptimeMillis()
+            val p = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }
+            val c = android.view.MotionEvent.PointerCoords().apply { this.x = x; y = 22f }
+            for (what in listOf(android.view.MotionEvent.ACTION_HOVER_ENTER, android.view.MotionEvent.ACTION_HOVER_MOVE)) decor.dispatchGenericMotionEvent(android.view.MotionEvent.obtain(now, now, what, 1, arrayOf(p), arrayOf(c), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0))
+            idle(600)
+        }
+        for ((n, x) in listOf("first" to 680f, "middle" to 805f, "last" to 880f)) { hover(x); shot("window-hover-$n", 300) }
+        app.settings.update { barWidgetLines = true }; hover(805f); shot("window-hover-lines", 300)
+    }
+
+    private companion object { const val ORDER_TOP = 230f }
+}
+
+/** Translating held text: the card, the panel, picking a language and the settings page. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestTranslate : ScreensBase() {
+    private val around = "It rained all day. The cat ran across the wet street. Nobody saw where it went."
+    private fun make(done: Boolean = true): Translation {
+        val t = Translation(app, app.model.focusedTab, com.zr.securify.data.HeldText("ran", around, around.indexOf("ran")))
+        fun f(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (Translation::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(t) as androidx.compose.runtime.MutableState<Any?>).value = v }
+        if (done) f("answer", com.zr.securify.data.Translated("berlari", "en", "ber-la-ri", listOf("verb" to listOf("berlari", "lari", "menjalankan", "mengalir"), "noun" to listOf("larian", "perjalanan"))))
+        else f("busy", true)
+        return t
+    }
+    private fun ready() { start(false); app.settings.update { translateTo = "ms"; translateRecent = "ms,ja" }; val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle() }
+    private val at = androidx.compose.ui.geometry.Offset(180f, 300f)
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun card() {
+        ready()
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; idle(1500); app.translationCard(make(), at); shot("translate-card$mode", 1500); app.ui.closeAll(); idle() }
+        // Part way in and part way out, to see that it glides.
+        app.translationCard(make(), at); shot("translate-opening", 300); idle(1500); app.ui.closeAll(); shot("translate-closing", 100); idle()
+        app.translationCard(make(done = false), at); shot("translate-busy"); app.ui.closeAll(); idle()
+    }
+
+    /** Translating right away: the card keeps clear of the selected text and goes along with it. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun follows() {
+        ready(); val tab = app.model.focusedTab
+        fun answer(text: String) {
+            val t = HeldCard::class.java.getDeclaredField("t").apply { isAccessible = true }.get(HeldCard)
+            fun f(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (Translation::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(t) as androidx.compose.runtime.MutableState<Any?>).value = v }
+            f("problem", null); f("busy", false); f("answer", com.zr.securify.data.Translated(text, "en", null)); idle(1200)
+        }
+        fun hold(text: String, top: Float, bottom: Float) = app.followSelection(tab, com.zr.securify.data.HeldText(text, around, around.indexOf(text)), androidx.compose.ui.geometry.Rect(60f, top, 330f, bottom))
+        hold("ran", 200f, 222f); idle(1500); answer("berlari"); shot("translate-follow1")
+        val o = app.ui.overlays.single(); check(o.live && app.ui.clear && o.card.top > 222f) { o.card }
+        check(!app.ui.covers(200f, 100f, false) && app.ui.covers(o.card.center.x, o.card.center.y, false))
+        HeldCard.moving(tab.id); idle(); check(o.ghost); shot("translate-follow-hidden")
+        hold("The cat ran across the wet street", 560f, 640f); idle(1500)
+        check(app.ui.overlays.single() === o && !o.ghost && o.card.bottom < 560f) { o.card }; answer("Kucing itu berlari melintasi jalan yang basah"); shot("translate-follow2")
+        HeldCard.end(tab.id); idle(1000); check(app.ui.overlays.isEmpty())
+        hold("ran", 200f, 222f); idle(); check(app.ui.overlays.size == 1); app.model.newTab(secure = false); idle(1000); check(app.ui.overlays.isEmpty())
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h1700dp-port-mdpi")
+    fun panels() {
+        ready()
+        app.translationPanel(make()); shot("translate-panel", 1500); app.ui.closeAll(); idle()
+        app.ui.launch { app.pickLanguage("Translate to", "ms") }; shot("translate-languages", 1500); app.ui.closeAll(); idle()
+        app.settings.update { showHelp = true; translateBy = "libre" }
+        app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.TRANSLATE) { close() } } }; shot("translate-settings", 1500)
+    }
+
+    /** Descriptions are one short line each, on a phone too. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h1900dp-port-mdpi")
+    fun settingsOnPhone() {
+        ready(); app.settings.update { showHelp = true }
+        for (p in SettingsPage.entries - SettingsPage.DIAGNOSTICS) { app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(p) { close() } } }; shot("settings-phone-${p.name.lowercase()}", 1500); app.ui.closeAll(); idle(800) }
     }
 }
