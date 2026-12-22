@@ -112,11 +112,6 @@ private fun OverlayScope.VideoDownloadSheet(tab: BrowserTab, info: String) {
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Saved like any download: in Downloads here and in Download/secur-ify on your phone.",
-                    Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                )
             }
         }
     }

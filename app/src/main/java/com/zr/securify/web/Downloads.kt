@@ -88,7 +88,7 @@ class Downloads(private val host: BrowserHost) {
     private val items = ConcurrentHashMap<String, Item>()
     private val pool = Executors.newFixedThreadPool(3)
     private val parts = Executors.newCachedThreadPool()
-    private val thumbs = Executors.newSingleThreadExecutor()
+    private val thumbs = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
     private val dir = File(host.activity.filesDir, "downloads").apply { mkdirs() }
     private val notifier = DownloadNotifier(host.activity) { what, id ->
@@ -677,12 +677,12 @@ class Downloads(private val host: BrowserHost) {
         for (intent in tries) {
             try {
                 activity.startActivity(intent)
-                if (items[id]?.phoneCopy == false) host.emitGlobal("toast", mapOf("text" to "This file has no copy in your phone's Downloads folder"))
+                if (items[id]?.phoneCopy == false) host.emitGlobal("toast", mapOf("text" to "No copy in your phone's Downloads folder"))
                 return
             } catch (_: Exception) {
             }
         }
-        host.emitGlobal("toast", mapOf("text" to "No Files app could open the Downloads folder"))
+        host.emitGlobal("toast", mapOf("text" to "No Files app found"))
     }
 
     /** Apps that can open this file, with their icons, for the "Open with" sheet. */
@@ -809,7 +809,7 @@ class Downloads(private val host: BrowserHost) {
             else -> return null
         }
         return ByteArrayOutputStream().use { out ->
-            bmp.compress(if (bmp.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, out)
+            bmp.compress(if (bmp.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, out)
             bmp.recycle()
             out.toByteArray()
         }

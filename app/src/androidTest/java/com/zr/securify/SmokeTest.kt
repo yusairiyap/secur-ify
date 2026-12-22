@@ -19,7 +19,9 @@ import com.zr.securify.ui.openLibrary
 import com.zr.securify.ui.openMenu
 import com.zr.securify.ui.openSettings
 import com.zr.securify.ui.openSiteSheet
+import com.zr.securify.ui.openSetupGuide
 import com.zr.securify.ui.openTabs
+import com.zr.securify.ui.openThemeStudio
 import com.zr.securify.ui.prompt
 import com.zr.securify.ui.showBackgroundSheet
 import com.zr.securify.ui.showLayoutSheet
@@ -44,6 +46,13 @@ class SmokeTest {
         settle()
     }
 
+    /** A fresh install opens the setup guide, which would cover everything else. */
+    @org.junit.Before fun skipSetupGuide() {
+        rule.waitForIdle()
+        rule.runOnUiThread { app.settings.update { onboarded = true } }
+        closeOverlays()
+    }
+
     private fun settle(ms: Long = 600) {
         rule.waitForIdle()
         Thread.sleep(ms)
@@ -66,8 +75,8 @@ class SmokeTest {
     @Test fun everySettingsSwitchFlips() {
         settle(1500)
         val pages = listOf(
-            "Security", "Network", "Pages", "Look and search", "Toolbar, menu and panes",
-            "Speed and display", "Tabs and history", "Downloads", "Diagnostics",
+            "Appearance", "Layout", "Widgets", "Tabs", "Browsing", "Downloads",
+            "Security", "Network", "Performance", "Diagnostics",
         )
         for (page in pages) {
             onMain { openSettings() }
@@ -82,7 +91,7 @@ class SmokeTest {
         }
         closeOverlays()
         onMain { openSettings() }
-        tryTap { rule.onNodeWithText("What each protection does", substring = true).performScrollTo().performClick() }
+        tryTap { rule.onNodeWithText("secur-ify").performScrollTo().performClick() }
         closeOverlays()
     }
 
@@ -99,6 +108,19 @@ class SmokeTest {
         assertTrue(app.model.tabs.size == 1)
     }
 
+    @Test fun themeStudioAndSetupGuideOpen() {
+        settle(1500)
+        onMain { openThemeStudio() }
+        for (part in listOf("Address bar", "Bottom bar", "All tabs", "Menus", "Downloads", "Settings", "Whole app")) {
+            tryTap { rule.onAllNodesWithText(part)[0].performScrollTo().performClick() }
+        }
+        closeOverlays()
+        onMain { openSetupGuide() }
+        tryTap { rule.onNodeWithText("Get started").performClick() }
+        repeat(5) { tryTap { rule.onNodeWithText("Next").performClick() } }
+        closeOverlays()
+    }
+
     @Test fun menusAndSheetsOpen() {
         settle(1500)
         val sheets: List<AppState.() -> Unit> = listOf(
@@ -106,7 +128,7 @@ class SmokeTest {
             { openLibrary(model.focusedTab, 0) },
             { openLibrary(model.focusedTab, 1) },
             { openDownloads() },
-            { openSiteSheet(model.focusedTab) },
+            { openSiteSheet(model.focusedTab, model.focusedPane) },
             { showLayoutSheet() },
             { showBackgroundSheet() },
             { ui.launch { showViewer(listOf(ViewerItem("x", "missing.jpg", path = "/nothing/here.jpg")), 0, {}, {}, null) } },

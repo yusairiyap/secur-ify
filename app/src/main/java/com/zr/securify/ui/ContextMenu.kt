@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ImageSearch
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.VerticalSplit
@@ -35,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -114,7 +112,7 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
             }
             // Google Lens looks the picture up by its address, in a new tab.
             if (image != null && (image.startsWith("http://") || image.startsWith("https://"))) {
-                add(Extra(Icons.Rounded.ImageSearch, "Search Google for this picture", "Find where it's from with Google Lens") {
+                add(Extra(Icons.Rounded.ImageSearch, "Search Google for this picture", null) {
                     openTab("https://lens.google.com/uploadbyurl?url=" + java.net.URLEncoder.encode(image, "UTF-8"))
                 })
             }

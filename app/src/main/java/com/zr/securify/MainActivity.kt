@@ -88,11 +88,14 @@ class MainActivity : ComponentActivity() {
         h.linkDrag = ::linkDrag
 
         setContent {
-            SecurifyTheme(settings.themeMode, settings.accent) {
+            SecurifyTheme(settings) {
                 CompositionLocalProvider(LocalApp provides state, LocalUi provides ui) {
                     BrowserScreen()
                 }
             }
+            // The video player on pages takes the accent of the version showing.
+            val night = androidx.compose.foundation.isSystemInDarkTheme()
+            LaunchedEffect(night) { state.model.applyPrefs() }
             LaunchedEffect(Unit) {
                 snapshotFlow { settings.highRefresh }.collect { setHighRefresh(it) }
             }

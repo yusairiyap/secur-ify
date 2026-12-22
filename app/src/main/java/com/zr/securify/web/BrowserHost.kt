@@ -418,20 +418,14 @@ class BrowserHost(val activity: Activity) {
     private fun setNetwork(map: Map<*, *>) {
         val mode = modeOf(map["mode"])
         val secureMode = if (map.containsKey("secureMode")) modeOf(map["secureMode"]) else mode
-        val doh = (map["doh"] as? String)?.trim().orEmpty()
-        Router.resolver = if (doh.startsWith("https://")) {
-            DohResolver(doh).apply {
-                val name = runCatching { java.net.URI(doh).host }.getOrNull() ?: doh
-                onUnreachable = {
-                    Router.report(
-                        "Encrypted DNS ($name) can't be reached on this network, so pages use your " +
-                            "phone's DNS for now. A VPN or ad blocker may be blocking it.",
-                    )
-                }
-            }
-        } else {
-            null
+        fun resolverAt(url: String): DohResolver? = if (!url.startsWith("https://")) null else DohResolver(url).apply {
+            onUnreachable = { Router.report("Encrypted DNS is blocked here, so your phone's DNS is used for now") }
         }
+        val doh = (map["doh"] as? String)?.trim().orEmpty()
+        val dohSecure = (map["dohSecure"] as? String)?.trim() ?: doh
+        val normal = resolverAt(doh)
+        Router.resolver = normal
+        Router.secureResolver = if (dohSecure == doh) normal else resolverAt(dohSecure)
         Router.upstreamHost = (map["host"] as? String)?.trim().orEmpty()
         Router.upstreamPort = (map["port"] as? Number)?.toInt() ?: 0
         Router.upstreamUser = (map["user"] as? String).orEmpty()
@@ -442,7 +436,7 @@ class BrowserHost(val activity: Activity) {
         Router.secureMode = secureMode
         Router.mode = mode
         if (Router.usesTor) TorManager.start(activity) else TorManager.stop(activity)
-        applyProxy(mode != Router.Mode.DIRECT || secureMode != Router.Mode.DIRECT || Router.resolver != null)
+        applyProxy(mode != Router.Mode.DIRECT || secureMode != Router.Mode.DIRECT || Router.resolver != null || Router.secureResolver != null)
     }
 
     private fun applyProxy(on: Boolean) {
@@ -561,7 +555,7 @@ class BrowserHost(val activity: Activity) {
     private fun serverIp(pageHost: String, key: String?): String? {
         if (pageHost.all { it.isDigit() || it == '.' } || pageHost.contains(':')) return pageHost
         if (Router.modeFor(key) == Router.Mode.DIRECT) {
-            val r = Router.resolver
+            val r = Router.resolverFor(key)
             val list = if (r != null) r.resolve(pageHost) else java.net.InetAddress.getAllByName(pageHost).toList()
             return list.firstOrNull { it is java.net.Inet4Address }?.hostAddress ?: list.firstOrNull()?.hostAddress
         }

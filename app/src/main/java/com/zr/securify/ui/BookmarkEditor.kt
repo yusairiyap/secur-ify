@@ -93,19 +93,50 @@ internal fun DialogCard(width: Dp = 440.dp, content: @Composable ColumnScope.() 
 
 /** The top of a dialog card: a round badge, a title and a line under it. */
 @Composable
-internal fun DialogHeader(title: String, subtitle: String?, icon: ImageVector? = null, lead: (@Composable () -> Unit)? = null) {
+internal fun DialogHeader(title: String, subtitle: String?, icon: ImageVector? = null, danger: Boolean = false, lead: (@Composable () -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.14f)),
+        if (lead == null && icon != null && !danger) SettingIcon(icon, on = true, size = 44.dp)
+        else if (lead != null || icon != null) Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (danger) cs.errorContainer else cs.secondaryContainer),
             contentAlignment = Alignment.Center,
-        ) {
-            if (lead != null) lead() else if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = cs.primary)
-        }
-        Spacer(Modifier.width(14.dp))
+        ) { if (lead != null) lead() else if (icon != null) Icon(icon, null, Modifier.size(23.dp), tint = cs.onErrorContainer) }
+        if (lead != null || icon != null) Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * A dialog that asks one thing: its picture, the question, what to fill in and two buttons.
+ * Every question in the app uses this, so they all look alike and always have a picture.
+ */
+@Composable
+internal fun AskCard(
+    icon: ImageVector, title: String, detail: String? = null,
+    yes: String, onYes: () -> Unit, no: String = "Cancel", onNo: () -> Unit,
+    enabled: Boolean = true, danger: Boolean = false,
+    lead: (@Composable () -> Unit)? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val cs = MaterialTheme.colorScheme
+    DialogCard {
+        DialogHeader(title, detail, icon, danger, lead)
+        if (content != null) Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp),
+            content = content,
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onNo) { Text(no) }
+            Button(
+                onYes, enabled = enabled,
+                colors = if (danger) androidx.compose.material3.ButtonDefaults.buttonColors(cs.error, cs.onError) else androidx.compose.material3.ButtonDefaults.buttonColors(),
+            ) { Text(yes) }
         }
     }
 }
@@ -222,18 +253,12 @@ internal fun FolderTree(selected: String, onSelect: (String) -> Unit, exclude: S
 
 /** Lets the person pick a folder. Returns the folder id, "" for the top, or null when cancelled. */
 internal suspend fun pickFolder(app: AppState, exclude: String?, current: String = "", title: String = "Move to"): String? =
-    app.ui.dialog<String> {
+    app.ui.sheet<String>(area = com.zr.securify.data.ThemeArea.LIBRARY) {
         var picked by remember { mutableStateOf(current) }
-        DialogCard(400.dp) {
-            DialogHeader(title, "Pick a folder or make a new one", Icons.AutoMirrored.Rounded.DriveFileMove)
-            Spacer(Modifier.size(12.dp))
-            FolderTree(picked, { picked = it }, exclude, maxHeight = 360.dp)
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp), horizontalArrangement = Arrangement.End) {
-                TextButton({ close(null) }) { Text("Cancel") }
-                Spacer(Modifier.width(8.dp))
-                Button({ close(picked) }) { Text("Move here") }
-            }
-        }
+        Panel(
+            Icons.AutoMirrored.Rounded.DriveFileMove, title, scroll = false,
+            footer = { Button({ close(picked) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) { Text("Move here") } },
+        ) { FolderTree(picked, { picked = it }, exclude, maxHeight = Dp.Infinity) }
     }
 
 /**
@@ -255,54 +280,57 @@ suspend fun AppState.editBookmark(link: SiteLink) {
         val clash = fixed != link.url && lib.isBookmarked(fixed)
         DialogCard {
             DialogHeader("Edit bookmark", UrlUtil.host(link.url).ifEmpty { link.url }, lead = { SiteIcon(link.url, 26.dp, title = link.title) })
-            Spacer(Modifier.size(16.dp))
-            Column(Modifier.padding(horizontal = 20.dp)) {
-                OutlinedTextField(
-                    name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
-                    shape = RoundedCornerShape(16.dp),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-                )
-                Spacer(Modifier.size(10.dp))
-                OutlinedTextField(
-                    address, { address = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Address") },
-                    shape = RoundedCornerShape(16.dp), isError = clash || fixed.isEmpty(),
-                    supportingText = if (clash) ({ Text("You already have a bookmark for this address") }) else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                )
-                Spacer(Modifier.size(12.dp))
-                Text("Folder", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-            }
-            Spacer(Modifier.size(6.dp))
-            // The folder it's in, as one line that opens into the whole tree.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(RoundedCornerShape(16.dp))
-                    .background(cs.surfaceContainerHigh).clickable { choosing = !choosing }
-                    .heightIn(min = 52.dp).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(if (folder.isEmpty()) Icons.Rounded.Bookmarks else Icons.Rounded.Folder, null, Modifier.size(22.dp), tint = cs.primary)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    (listOf("Bookmarks") + lib.pathTo(folder).map { it.name }).joinToString("  ›  "),
-                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                val turn by animateFloatAsState(if (choosing) 90f else 0f, spring(stiffness = 600f), label = "open")
-                Icon(Icons.Rounded.ChevronRight, if (choosing) "Hide folders" else "Change folder", Modifier.rotate(turn), tint = cs.onSurfaceVariant)
-            }
-            AnimatedVisibility(choosing, enter = expandVertically(spring(stiffness = 700f)) + fadeIn(), exit = shrinkVertically(spring(stiffness = 700f)) + fadeOut()) {
-                Column(Modifier.padding(top = 6.dp)) { FolderTree(folder, { folder = it }, maxHeight = 260.dp) }
-            }
-            // On the bookmark bar: its icon alone saves room for more bookmarks.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                    .clickable { iconOnly = !iconOnly }.heightIn(min = 52.dp).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Icon only on the bookmark bar", style = MaterialTheme.typography.bodyLarge)
-                    Text("Hides its name there to fit more bookmarks", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Spacer(Modifier.size(10.dp))
+            // Only this part scrolls when the keyboard leaves little room, so the buttons always show whole.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Spacer(Modifier.size(6.dp))
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    OutlinedTextField(
+                        name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
+                        shape = RoundedCornerShape(16.dp),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                    )
+                    Spacer(Modifier.size(10.dp))
+                    OutlinedTextField(
+                        address, { address = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Address") },
+                        shape = RoundedCornerShape(16.dp), isError = clash || fixed.isEmpty(),
+                        supportingText = if (clash) ({ Text("Already bookmarked") }) else null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    )
+                    Spacer(Modifier.size(12.dp))
+                    Text("Folder", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                 }
-                androidx.compose.material3.Switch(iconOnly, { iconOnly = it })
+                Spacer(Modifier.size(6.dp))
+                // The folder it's in, as one line that opens into the whole tree.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(RoundedCornerShape(16.dp))
+                        .background(cs.surfaceContainerHigh).clickable { choosing = !choosing }
+                        .heightIn(min = 52.dp).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (folder.isEmpty()) Icons.Rounded.Bookmarks else Icons.Rounded.Folder, null, Modifier.size(22.dp), tint = cs.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        (listOf("Bookmarks") + lib.pathTo(folder).map { it.name }).joinToString("  ›  "),
+                        Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    val turn by animateFloatAsState(if (choosing) 90f else 0f, spring(stiffness = 600f), label = "open")
+                    Icon(Icons.Rounded.ChevronRight, if (choosing) "Hide folders" else "Change folder", Modifier.rotate(turn), tint = cs.onSurfaceVariant)
+                }
+                AnimatedVisibility(choosing, enter = expandVertically(spring(stiffness = 700f)) + fadeIn(), exit = shrinkVertically(spring(stiffness = 700f)) + fadeOut()) {
+                    Column(Modifier.padding(top = 6.dp)) { FolderTree(folder, { folder = it }, maxHeight = 260.dp) }
+                }
+                // On the bookmark bar: its icon alone saves room for more bookmarks.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
+                        .clickable { iconOnly = !iconOnly }.heightIn(min = 52.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Icon only on the bookmark bar", style = MaterialTheme.typography.bodyLarge)
+                    }
+                    AppSwitch(iconOnly) { iconOnly = it }
+                }
             }
             Spacer(Modifier.size(10.dp))
             // On a narrow screen Delete and Home become plain icons, so Save keeps its room.

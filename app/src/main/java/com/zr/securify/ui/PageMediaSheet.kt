@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -114,12 +113,14 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
 
     val shown = found.filter { kind == "all" || (kind == "video") == it.video }
     val canVideo = app.settings.videoDownload
+    // Previews are cut down as they load, to about what a card needs.
+    val sharp = thumbPixels(480, app.settings.thumbQuality)
     val pickable = shown.filter { !it.video || (canVideo && it.info != null) }
 
     fun toggle(f: Found) {
         when {
             f.url in picked -> picked.remove(f.url)
-            f.video && !canVideo -> app.ui.toast("Turn on Video downloads in Settings, Downloads to save videos")
+            f.video && !canVideo -> app.ui.toast("Video downloads are off in Settings")
             f.video && f.info == null -> app.ui.toast("This video can't be saved")
             else -> picked.add(f.url)
         }
@@ -149,7 +150,7 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
         close()
     }
 
-    Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f)) {
+    Column(Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f))) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Save from page", style = MaterialTheme.typography.titleLarge)
@@ -176,11 +177,7 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 !loaded -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                shown.isEmpty() -> Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.ImageNotSupported, null, Modifier.size(40.dp), tint = cs.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    Text("No pictures or videos of a useful size on this page", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                }
+                shown.isEmpty() -> EmptyState(Icons.Outlined.ImageNotSupported, "Nothing to save here", modifier = Modifier.align(Alignment.Center))
                 else -> LazyVerticalGrid(
                     GridCells.Adaptive(150.dp),
                     Modifier.fillMaxSize(),
@@ -188,13 +185,6 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            if (shown.any { it.video } && !canVideo) "Tap to pick, hold to preview. Turn on Video downloads in Settings, Downloads to save videos."
-                            else "Tap to pick, hold to preview.",
-                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                        )
-                    }
                     items(shown, key = { it.url }) { f ->
                         val key = if (f.video) f.poster else f.url
                         // Runs each time the card comes on screen; a finished preview is kept in [thumbs].
@@ -209,7 +199,7 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
                                         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                         BitmapFactory.decodeByteArray(b, 0, b.size, o)
                                         var sample = 1
-                                        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 360) sample *= 2
+                                        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= sharp) sample *= 2
                                         BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
                                     }.getOrNull()
                                 }
@@ -223,7 +213,7 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
                                 when {
                                     !f.video -> close(suspend { app.openImageViewer(f.url, tab, app.model.paneOfTab(tab.id) ?: app.model.focusedPane).join() })
                                     info != null && canVideo -> close(suspend { app.downloadVideo(tab, info).join() })
-                                    else -> app.ui.toast("Turn on Video downloads in Settings, Downloads first")
+                                    else -> app.ui.toast("Video downloads are off in Settings")
                                 }
                             },
                         )

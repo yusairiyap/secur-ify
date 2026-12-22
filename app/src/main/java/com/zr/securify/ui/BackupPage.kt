@@ -47,7 +47,7 @@ fun BackupGroups() {
     val g = app.google
     val cs = MaterialTheme.colorScheme
     SettingsGroup {
-        Column(Modifier.padding(20.dp)) {
+        SettingsTile {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(44.dp).clip(CircleShape).background(App.colors.brandGradient),
@@ -55,25 +55,18 @@ fun BackupGroups() {
                 ) { Icon(Icons.Rounded.CloudSync, null, Modifier.size(24.dp), tint = Color.White) }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Back up to Google Drive", style = MaterialTheme.typography.titleMedium)
+                    Text("Google Drive", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        g.account?.let { "Signed in as $it" } ?: "Not signed in",
+                        g.account ?: "Not signed in",
                         style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "Your settings, bookmarks, history and home screen (shortcuts, widgets and background) go to a private secur-ify folder in your own Google Drive. " +
-                    "Only secur-ify can open it. Secure tabs never keep history, so nothing from them is in it. " +
-                    "Backups go straight to Google, not through Tor.",
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            )
             AnimatedVisibility(g.busy != null) {
                 Column(Modifier.padding(top = 14.dp)) {
                     Text(g.busy ?: "", style = MaterialTheme.typography.labelLarge, color = cs.primary)
                     Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    WavyProgress(null)
                 }
             }
             if (g.account == null) {
@@ -93,36 +86,33 @@ fun BackupGroups() {
     if (g.account != null) {
         SettingsGroup("Backup") {
             SettingRow(
-                Icons.Rounded.CloudUpload, "Back up now",
-                if (g.lastBackup > 0) "Last backup ${backupTime(g.lastBackup)}" else "No backup from this phone yet",
+                Icons.Rounded.CloudUpload, "Back up now", value = if (g.lastBackup > 0) backupTime(g.lastBackup) else null,
+                help = "To your own Drive, not over Tor. No secure tabs",
                 onTap = { if (g.busy == null) app.googleBackUp() },
             )
             SettingRow(
-                Icons.Rounded.CloudDownload, "Restore from Google Drive",
-                "Replaces this phone's settings, bookmarks, history and home screen with the backup",
+                Icons.Rounded.CloudDownload, "Restore", help = "Replaces what's on this phone",
                 onTap = { if (g.busy == null) app.googleRestore() },
             )
             SwitchRow(
-                Icons.Rounded.Schedule, "Back up every day",
-                "When secur-ify opens and the last backup is a day old",
+                Icons.Rounded.Schedule, "Every day",
+                "Runs when you open secur-ify",
                 g.auto,
             ) { g.changeAuto(it) }
         }
         SettingsGroup("Account") {
-            SettingRow(Icons.Rounded.AccountCircle, g.account ?: "", "Your backup stays in Drive after you sign out") {
+            SettingRow(Icons.Rounded.AccountCircle, g.account ?: "", help = "Backups stay after you sign out") {
                 TextButton({ app.googleSignOut() }, enabled = g.busy == null) { Text("Sign out") }
             }
         }
     }
     SettingsGroup("Backup file") {
         SettingRow(
-            Icons.Rounded.SaveAlt, "Save a backup file",
-            "Everything above in one file you keep yourself, with no Google account",
+            Icons.Rounded.SaveAlt, "Save a file", help = "No Google account needed",
             onTap = { app.saveBackupFile() },
         )
         SettingRow(
-            Icons.Rounded.FileOpen, "Restore from a file",
-            "Pick a secur-ify backup file to bring everything back",
+            Icons.Rounded.FileOpen, "Restore a file", help = "Replaces what's on this phone",
             onTap = { app.restoreBackupFile() },
         )
     }
@@ -175,7 +165,7 @@ fun AppState.googleSignOut() = ui.launch {
     g.busy = "Signing out"
     try {
         g.signOut()
-        ui.toast("Signed out. Your backup is still in Google Drive.")
+        ui.toast("Signed out")
     } finally {
         g.busy = null
     }
@@ -219,7 +209,7 @@ private suspend fun AppState.askRestore(json: String, info: BackupData.Info, fou
         append("Made ${backupTime(info.time)}")
         if (info.device.isNotBlank()) append(" on ${info.device}")
         append(", with ${info.summary()}. ")
-        append("This phone's settings, bookmarks, history and home screen are replaced and secur-ify restarts. Open tabs stay.")
+        append("It replaces what's here, then secur-ify restarts. Open tabs stay.")
     }
     val ok = ui.confirm(
         if (found) "Restore your backup?" else "Restore this backup?",

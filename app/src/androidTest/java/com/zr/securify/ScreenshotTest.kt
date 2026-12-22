@@ -141,7 +141,7 @@ class ScreenshotTest {
             onMain { model.navigate(model.focusedTab, "example.com") }
             settle(4000)
             shot("page")
-            onMain { openSiteSheet(model.focusedTab) }
+            onMain { openSiteSheet(model.focusedTab, model.focusedPane) }
             settle(2000)
             shot("site-sheet")
             close()

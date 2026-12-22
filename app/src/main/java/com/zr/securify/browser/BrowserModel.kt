@@ -173,8 +173,7 @@ class BrowserModel(
         if (firstWindow && settings.restoreTabs && library.openTabs.isNotEmpty()) {
             if (library.lastStartUnfinished) {
                 toast(
-                    "secur-ify didn't finish starting last time, so your tabs weren't reopened. " +
-                        "They're in History, and Settings > Diagnostics shows what happened.",
+                    "Your tabs weren't reopened after a bad start. They're in History",
                 )
             } else if (!restoreLayout(library.openLayout)) {
                 restore(library.openTabs)

@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import com.zr.securify.core.App
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -104,7 +105,7 @@ fun DiagnosticsPage(onBack: (() -> Unit)?) {
             }
             IconButton({
                 app.ui.launch {
-                    if (app.ui.confirm("Clear the log?", "Every entry is removed from this phone.", yes = "Clear", no = "Keep")) {
+                    if (app.ui.confirm("Clear the log?", yes = "Clear", no = "Keep")) {
                         Diagnostics.clear()
                     }
                 }
@@ -121,19 +122,19 @@ fun DiagnosticsPage(onBack: (() -> Unit)?) {
             item {
                 SettingsGroup {
                     SwitchRow(
-                        Icons.Rounded.ReceiptLong, "Keep a diagnostic log",
-                        "Errors from the app, Tor and downloads, with times. Stays on this phone", Diagnostics.enabled,
+                        Icons.Rounded.ReceiptLong, "Keep a log",
+                        "Errors, with times. Stays on this phone", Diagnostics.enabled,
                     ) { Diagnostics.turnOn(it) }
                     SwitchRow(
-                        Icons.Outlined.ErrorOutline, "Show page load errors",
-                        "A message when a page can't be reached, for checking a proxy or Tor. Page errors aren't logged", app.settings.showNetErrors,
+                        Icons.Outlined.ErrorOutline, "Page load errors",
+                        "Pages that can't be reached", app.settings.showNetErrors,
                     ) { v ->
                         app.settings.update { showNetErrors = v }
                         app.model.applyPrefs()
                     }
                     SwitchRow(
-                        Icons.Outlined.Timer, "Log each startup step",
-                        "Adds how long starting takes, to find slow or stuck starts", Diagnostics.detailed,
+                        Icons.Outlined.Timer, "Startup steps",
+                        "Helps find slow starts", Diagnostics.detailed,
                     ) { if (Diagnostics.enabled) Diagnostics.showDetail(it) }
                 }
             }
@@ -164,13 +165,6 @@ fun DiagnosticsPage(onBack: (() -> Unit)?) {
                         Icon(Icons.Outlined.CheckCircleOutline, null, Modifier.size(48.dp), tint = cs.outline)
                         Spacer(Modifier.height(12.dp))
                         Text("Nothing logged", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "If something goes wrong, it shows up here with the time it happened.",
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = cs.onSurfaceVariant,
-                        )
                     }
                 }
             } else {
@@ -210,7 +204,7 @@ private fun EntryTile(entry: DiagEntry, open: Boolean, onTap: () -> Unit, onCopy
     Surface(
         Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp).fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = cs.surfaceContainerLow,
+        color = App.colors.pill,
     ) {
         Row(
             Modifier
@@ -244,7 +238,7 @@ private fun EntryTile(entry: DiagEntry, open: Boolean, onTap: () -> Unit, onCopy
                     }
                 } else if (entry.detail != null) {
                     Text(
-                        "Tap for details · hold to copy", Modifier.padding(top = 4.dp),
+                        "Details", Modifier.padding(top = 4.dp),
                         style = MaterialTheme.typography.labelSmall, color = cs.outline,
                     )
                 }

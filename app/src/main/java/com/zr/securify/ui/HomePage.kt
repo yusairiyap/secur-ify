@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,17 +55,12 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -82,7 +77,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -158,7 +152,7 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
         if (on) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         if (on && !editing && s.homeBackground != null && !s.homeBgSlidesOn && !HomeHints.pinchShown) {
             HomeHints.pinchShown = true
-            app.ui.toast("Pinch with two fingers to zoom and move the background")
+            app.ui.toast("Pinch to frame the background")
         }
         editing = on
     }
@@ -281,15 +275,12 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
             }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = s.homeDim.toFloat())))
         } else {
-            val dark = App.colors.isDark
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.linearGradient(
-                        if (dark) listOf(Color(0xFF151A2B), Color(0xFF101418), Color(0xFF0F2522))
-                        else listOf(Color(0xFFE8EEFF), Color(0xFFF6F7FB), Color(0xFFE3F7F2)),
-                    ),
-                ),
-            )
+            // A breath of the theme's own colours over its background.
+            val cs = MaterialTheme.colorScheme
+            val k = if (App.colors.isDark) 0.13f else 0.12f
+            val top = androidx.compose.ui.graphics.lerp(cs.surface, App.colors.primary, k)
+            val low = androidx.compose.ui.graphics.lerp(cs.surface, App.colors.secondary, k)
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(top, cs.surface, low))))
         }
 
         Box(
@@ -415,7 +406,7 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
                         app.ui.launch {
                             if (app.ui.confirm(
                                     "Reset the home screen?",
-                                    "Your widgets go back to the greeting, search and shortcuts. Your shortcuts stay.",
+                                    "Your shortcuts stay.",
                                     yes = "Reset",
                                 )
                             ) resetLayout()
@@ -608,27 +599,22 @@ private fun AppState.editNote(item: HomeItem, change: (String, (HomeItem) -> Uni
     val result = ui.dialog<Pair<String, Int>> {
         var text by remember { mutableStateOf(item.text("text") ?: "") }
         var tint by remember { mutableStateOf((item.number("tint") ?: 0.0).toInt()) }
-        AlertDialog(
-            onDismissRequest = { close() },
-            title = { Text("Note") },
-            text = {
-                Column {
-                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Write something") }, minLines = 3, maxLines = 8)
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        noteTints.forEachIndexed { t, c ->
-                            Box(
-                                Modifier.padding(horizontal = 4.dp).size(30.dp).clip(CircleShape).background(c)
-                                    .border(if (t == tint) 3.dp else 1.dp, if (t == tint) MaterialTheme.colorScheme.primary else Color(0x1F000000), CircleShape)
-                                    .clickable { tint = t },
-                            )
-                        }
-                    }
+        AskCard(Icons.Outlined.StickyNote2, "Note", yes = "Save", onYes = { close(text to tint) }, onNo = { close() }) {
+            OutlinedTextField(
+                text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Write something") }, minLines = 3, maxLines = 8,
+                shape = RoundedCornerShape(18.dp),
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                noteTints.forEachIndexed { t, c ->
+                    Box(
+                        Modifier.padding(horizontal = 4.dp).size(30.dp).clip(CircleShape).background(c)
+                            .border(if (t == tint) 3.dp else 1.dp, if (t == tint) MaterialTheme.colorScheme.primary else Color(0x1F000000), CircleShape)
+                            .clickable { tint = t },
+                    )
                 }
-            },
-            confirmButton = { Button({ close(text to tint) }) { Text("Save") } },
-            dismissButton = { TextButton({ close() }) { Text("Cancel") } },
-        )
+            }
+        }
     } ?: return@launch
     change(item.id) { it.config["text"] = result.first; it.config["tint"] = result.second }
 }
@@ -639,34 +625,24 @@ private fun AppState.configureWidget(item: HomeItem, change: (String, (HomeItem)
             ui.sheet<Unit> {
                 var style by remember { mutableStateOf(item.text("style") ?: "digital") }
                 var seconds by remember { mutableStateOf(item.flag("seconds")) }
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                    Text("Clock", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(12.dp))
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        val options = listOf(Triple("digital", "Digital", Icons.Outlined.LooksOne), Triple("analog", "With hands", Icons.Rounded.Schedule))
-                        options.forEachIndexed { i, (key, label, icon) ->
-                            SegmentedButton(
-                                selected = style == key,
-                                onClick = { style = key; change(item.id) { it.config["style"] = key } },
-                                shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                                icon = { Icon(icon, null, Modifier.size(18.dp)) },
-                            ) { Text(label) }
-                        }
-                    }
+                Panel(Icons.Rounded.Schedule, "Clock") { Column(Modifier.padding(horizontal = 16.dp)) {
+                    Segments(
+                        listOf("digital" to "Digital", "analog" to "With hands"), style,
+                        mapOf("digital" to Icons.Outlined.LooksOne, "analog" to Icons.Rounded.Schedule),
+                    ) { key -> style = key; change(item.id) { it.config["style"] = key } }
                     if (style == "digital") {
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Show seconds", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            Switch(seconds, { v -> seconds = v; change(item.id) { it.config["seconds"] = v } })
+                            AppSwitch(seconds) { v -> seconds = v; change(item.id) { it.config["seconds"] = v } }
                         }
                     }
-                }
+                } }
             }
         }
         "photo" -> if (item.text("path") == null) pickWidgetPhoto(item.id, null, change) else ui.launch {
             val pick = ui.sheet<String> {
-                Column(Modifier.padding(bottom = 16.dp)) {
-                    Text("Photo", Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
-                    SheetRow(Icons.Rounded.RotateRight, "Turn a quarter", "For a photo that shows sideways") { close("turn") }
+                Panel(Icons.Outlined.PhotoLibrary, "Photo") {
+                    SheetRow(Icons.Rounded.RotateRight, "Turn a quarter") { close("turn") }
                     SheetRow(Icons.Outlined.PhotoLibrary, "Choose another photo") { close("pick") }
                 }
             }
@@ -677,7 +653,7 @@ private fun AppState.configureWidget(item: HomeItem, change: (String, (HomeItem)
         }
         "slideshow", "video" -> configureSlides(item, change)
         "note" -> editNote(item, change)
-        else -> ui.toast("Hold and drag to move it. Drag the corner to resize.")
+        else -> ui.toast("Drag to move, pull the corner to resize")
     }
 }
 
@@ -685,9 +661,8 @@ private fun AppState.configureWidget(item: HomeItem, change: (String, (HomeItem)
 private fun AppState.showAddWidget(onPick: (HomeKind) -> Unit) = ui.launch {
     val kind = ui.sheet<HomeKind> {
         val density = LocalDensity.current
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 16.dp)) {
-            Text("Add a widget", Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
-            BoxWithConstraints {
+        Panel(Icons.Outlined.DashboardCustomize, "Add a widget") {
+            BoxWithConstraints(Modifier.padding(horizontal = 16.dp)) {
                 val cols = if (maxWidth > 520.dp) 3 else 2
                 val w = with(density) { ((constraints.maxWidth - (10.dp * (cols - 1)).roundToPx()) / cols).toDp() }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -696,14 +671,12 @@ private fun AppState.showAddWidget(onPick: (HomeKind) -> Unit) = ui.launch {
                             onClick = { close(k) },
                             modifier = Modifier.width(w),
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(22.dp),
                         ) {
-                            Column(Modifier.padding(14.dp)) {
-                                Icon(widgetIcon(k.type), null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.padding(16.dp)) {
+                                SettingIcon(widgetIcon(k.type))
                                 Spacer(Modifier.height(10.dp))
                                 Text(k.label, style = MaterialTheme.typography.titleSmall)
-                                Spacer(Modifier.height(2.dp))
-                                Text(k.about, maxLines = 2, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -731,8 +704,8 @@ private fun widgetIcon(type: String): ImageVector = when (type) {
 fun AppState.showBackgroundSheet() = ui.launch {
     val s = settings
     ui.sheet<Unit> {
-        Column(Modifier.padding(bottom = 8.dp)) {
-            SheetRow(Icons.Outlined.PhotoLibrary, "Slideshow", hint = if (s.homeBgSlidesOn) "On: photos change with a fade" else "Several photos or folders, changing on their own or with each new tab") {
+        Panel(Icons.Outlined.PhotoLibrary, "Background") {
+            SheetRow(Icons.Rounded.Slideshow, "Slideshow", hint = if (s.homeBgSlidesOn) "On" else null) {
                 close()
                 showBackgroundSlides()
             }
@@ -753,7 +726,7 @@ fun AppState.showBackgroundSheet() = ui.launch {
                     close()
                 }
                 if (s.homeBgScale != 1.0 || s.homeBgX != 0.0 || s.homeBgY != 0.0) {
-                    SheetRow(Icons.Outlined.PhotoLibrary, "Reset zoom and position", hint = "Pinch with two fingers while editing the home page to change it") {
+                    SheetRow(Icons.Outlined.PhotoLibrary, "Reset zoom and position") {
                         s.update { homeBgScale = 1.0; homeBgX = 0.0; homeBgY = 0.0 }
                         close()
                     }
@@ -795,9 +768,7 @@ private fun SlideWidget(item: HomeItem, onPick: () -> Unit) {
 private fun AppState.configureSlides(item: HomeItem, change: (String, (HomeItem) -> Unit) -> Unit) = ui.launch {
     ui.sheet<Unit> {
         var config by remember { mutableStateOf(SlideConfig.parse(item.text("slides")).let { if (item.text("slides") == null && item.type == "video") it.copy(every = 0) else it }) }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            DialogHeader(if (item.type == "video") "Video" else "Slideshow", "Pick what plays, then frame it", if (item.type == "video") Icons.Rounded.Movie else Icons.Outlined.PhotoLibrary)
-            Spacer(Modifier.height(14.dp))
+        Panel(if (item.type == "video") Icons.Rounded.Movie else Icons.Outlined.PhotoLibrary, if (item.type == "video") "Video" else "Slideshow") {
             SlideSettings(config, aspect = (item.w * 1.5f / item.h.coerceAtLeast(1)), background = false) { c ->
                 config = c
                 change(item.id) { it.config["slides"] = c.toJson() }
@@ -813,10 +784,8 @@ fun AppState.showBackgroundSlides() = ui.launch {
     ui.sheet<Unit> {
         val screen = androidx.compose.ui.platform.LocalConfiguration.current
         var config by remember { mutableStateOf(SlideConfig.parse(s.homeBgSlides)) }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            DialogHeader("Background slideshow", "Photos and videos behind your home page", Icons.Outlined.PhotoLibrary)
-            Spacer(Modifier.height(8.dp))
-            SwitchRow(null, "Use a slideshow", "Instead of one photo", s.homeBgSlidesOn) { v -> s.update { homeBgSlidesOn = v } }
+        Panel(Icons.Rounded.Slideshow, "Background slideshow") {
+            SwitchRow(Icons.Rounded.Slideshow, "Use a slideshow", null, s.homeBgSlidesOn) { v -> s.update { homeBgSlidesOn = v } }
             SlideSettings(config, aspect = screen.screenWidthDp.toFloat() / screen.screenHeightDp.coerceAtLeast(1), background = true) { c ->
                 config = c
                 s.update { homeBgSlides = c.toJson(); if (c.src.isNotEmpty()) homeBgSlidesOn = true }

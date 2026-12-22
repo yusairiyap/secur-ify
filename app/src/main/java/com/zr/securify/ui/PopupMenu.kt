@@ -2,6 +2,7 @@ package com.zr.securify.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -32,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +70,7 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             shown.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 900f))
         }
     }
+    val seen by animateFloatAsState(if (o.ghost) 0f else 1f, tween(140), label = "seen")
     BackHandler(enabled = !o.closing && ui.overlays.lastOrNull() === o) { scope.close(null) }
     val density = LocalDensity.current
     val dir = LocalLayoutDirection.current
@@ -76,7 +79,7 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) }
+            .graphicsLayer { alpha = (shown.value * seen).coerceIn(0f, 1f) }
             .background(Color.Black.copy(alpha = 0.10f))
             .pointerInput(o) { detectTapGestures { scope.close(null) } },
     ) {
@@ -146,6 +149,8 @@ fun FloatingRow(
     enabled: Boolean = true,
     active: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    /** Touch handling of its own, like a drag. It gets each touch before the tap does. */
+    touch: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -162,6 +167,7 @@ fun FloatingRow(
             .clip(RoundedCornerShape(14.dp))
             .background(if (active) cs.primary.copy(alpha = 0.12f) else Color.Transparent)
             .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
+            .then(touch)
             .heightIn(min = 44.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,

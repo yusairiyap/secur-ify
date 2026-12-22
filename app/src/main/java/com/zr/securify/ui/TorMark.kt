@@ -152,7 +152,7 @@ fun TorWatcher() {
     var last by remember { mutableStateOf(look) }
     LaunchedEffect(look) {
         if (last == TorLook.CONNECTING && look == TorLook.READY) app.ui.notify("Connected to Tor", tone = NoticeTone.GOOD)
-        if (last == TorLook.CONNECTING && look == TorLook.FAILED) app.ui.notify("Tor could not connect. Open Settings to try again.", tone = NoticeTone.BAD)
+        if (last == TorLook.CONNECTING && look == TorLook.FAILED) app.ui.notify("Tor couldn't connect", tone = NoticeTone.BAD)
         last = look
     }
 }

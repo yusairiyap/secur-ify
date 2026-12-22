@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.rounded.StarOutline
@@ -18,14 +19,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -67,7 +65,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -178,6 +175,19 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
         "downloads" -> DownloadsBarButton(fg) { app.openDownloads() }
+        "zoom" -> {
+            // The menu's zoom line on its own, right under the button.
+            val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
+            val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+            IconButton(
+                onClick = {
+                    val c = at[0]?.takeIf { it.isAttached }
+                    val under = c?.localToRoot(Offset(0f, c.size.height.toFloat())) ?: Offset.Unspecified
+                    app.ui.launch { app.ui.popup<Unit>(under) { FloatingCard(width = 280.dp) { ZoomRow(entry, tab) } } }
+                },
+                modifier = Modifier.onGloballyPositioned { at[0] = it },
+            ) { Icon(entry.icon, entry.label, tint = fg) }
+        }
         else -> {
             val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
             val count = if (id == "pageMedia") tab.mediaCount else 0
@@ -210,8 +220,7 @@ private fun TopBarEditor() {
 
     fun root(p: Offset) = listAt[0]?.takeIf { it.isAttached }?.localToRoot(p)
 
-    Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState(), enabled = !reorder.busy).padding(bottom = 12.dp)) {
-        Text("Top bar", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+    Panel(Icons.Rounded.Tune, "Top bar", canScroll = !reorder.busy) {
 
         // What the bar will look like.
         Row(
@@ -244,12 +253,7 @@ private fun TopBarEditor() {
             }
             if (!s.bottomBar) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.MoreVert, null, tint = cs.onSurfaceVariant) }
         }
-        Text(
-            "On a narrow screen, buttons that don't fit are left out, starting from the end.",
-            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
-
+        Spacer(Modifier.height(8.dp))
         SettingsGroup("Button before the address") {
             Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Segments(BarButtons.leads, s.barLead) { v -> s.update { barLead = v } }
@@ -363,8 +367,8 @@ private fun EditRow(def: BarDef, added: Boolean, modifier: Modifier, onToggle: (
 
 
 /**
- * The downloads button. While files download, a ring around it fills with
- * their progress (or turns when the size isn't known) and a count shows how
+ * The downloads button. While files download, the same wavy ring as on the
+ * download message fills with their progress (or turns when the size isn't known) and a count shows how
  * many are going when there's more than one. When one finishes, a green tick
  * pops in for a moment, then a green count of finished files you haven't
  * looked at yet stays until you open Downloads.
@@ -396,15 +400,6 @@ fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
     val ring by androidx.compose.animation.core.animateFloatAsState(
         if (busy || ticking) 1f else 0f, androidx.compose.animation.core.tween(220), label = "ring",
     )
-    val shown by androidx.compose.animation.core.animateFloatAsState(
-        if (ticking && !busy) 1f else progress ?: 0f, androidx.compose.animation.core.tween(400), label = "progress",
-    )
-    val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
-    val turn by spin.animateFloat(
-        0f, 360f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "turn",
-    )
     val ringColor by androidx.compose.animation.animateColorAsState(if (ticking && !busy) good else cs.primary, androidx.compose.animation.core.tween(220), label = "ringColor")
     Box {
         IconButton(
@@ -416,16 +411,11 @@ fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
             },
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (ring > 0.01f) {
-                    val track = ringColor.copy(alpha = 0.18f * ring)
-                    val tint = ringColor.copy(alpha = ring)
-                    androidx.compose.foundation.Canvas(Modifier.size(34.dp)) {
-                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                        drawCircle(track, style = stroke)
-                        if (progress != null || (ticking && !busy)) drawArc(tint, -90f, 360f * shown, false, style = stroke)
-                        else drawArc(tint, turn - 90f, 90f, false, style = stroke)
-                    }
-                }
+                // Only there while it's needed, so nothing keeps moving once downloads are done.
+                if (ring > 0.01f) WavyRing(
+                    if (busy) progress else 1f, Modifier.size(38.dp).graphicsLayer { alpha = ring }, moving = busy,
+                    color = ringColor, track = ringColor.copy(alpha = 0.22f), width = 2.5.dp,
+                )
                 androidx.compose.animation.AnimatedContent(
                     when {
                         busy -> 1

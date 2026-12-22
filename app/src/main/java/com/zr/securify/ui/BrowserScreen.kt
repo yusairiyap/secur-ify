@@ -1,5 +1,15 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.ui.graphics.luminance
+import com.zr.securify.core.inkOf
+import com.zr.securify.core.backOf
+import com.zr.securify.core.LocalBaseTheme
+import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.rounded.Check
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
@@ -21,22 +31,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WebAssetOff
 import androidx.compose.material.icons.outlined.PrivacyTip
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,18 +45,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
-import com.zr.securify.core.App
 import com.zr.securify.core.UrlUtil
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
-import kotlin.math.roundToInt
 
 /** The browser window: panes in their layout, plus the dialogs pages ask for. */
 @Composable
@@ -72,6 +65,10 @@ fun BrowserScreen() {
         if (!model.multiPane && model.paneFull) model.setPaneFull(false)
     }
     TorWatcher()
+    // New here: the setup guide comes first, unless a link opened the app. Then it waits for the next start.
+    LaunchedEffect(Unit) {
+        if (!app.settings.onboarded && app.activity.intent?.action != android.content.Intent.ACTION_VIEW) app.openSetupGuide()
+    }
     // Closing the only tab closes the app, with a fresh tab ready for next time.
     LaunchedEffect(Unit) { model.onBackgroundTab = { app.flights.launch(it) } }
     LaunchedEffect(Unit) { model.onLastTabClosed = { if (app.settings.lastTabCloses) app.activity.finish() } }
@@ -114,27 +111,33 @@ fun BrowserScreen() {
     val strip = anyTabStrip()
     val captionTabs = captionTabsShown()
     // In a desktop window the tabs sit in the title bar, next to the window's own buttons.
-    val dark = App.colors.isDark
+    // The phone's own icons follow whatever is behind them: a full screen on top, or the bars.
+    val base = LocalBaseTheme.current
+    val screen = ui.overlays.lastOrNull { it.kind == OverlayKind.SCREEN && !it.closing }
+    fun darkBehind(area: ThemeArea?) =
+        if (area == null) base.colors.isDark else base.inkOf(area).luminance() > base.backOf(area).luminance()
+    val darkTop = if (screen != null) darkBehind(screen.area) else darkBehind(if (strip) ThemeArea.TABS else ThemeArea.ADDRESS)
+    val darkBottom = if (screen != null) darkBehind(screen.area) else darkBehind(ThemeArea.BOTTOM)
     LaunchedEffect(app.settings.captionTabs) {
         if (android.os.Build.VERSION.SDK_INT >= 35) {
             val t = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
             app.activity.window.insetsController?.setSystemBarsAppearance(if (app.settings.captionTabs) t else 0, t)
         }
     }
-    LaunchedEffect(dark) {
+    LaunchedEffect(darkTop, darkBottom) {
         // Status and navigation bar icons follow the app's own theme, not the phone's,
         // so they stay readable when the app is light and the phone is dark.
         androidx.core.view.WindowCompat.getInsetsController(app.activity.window, app.activity.window.decorView).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
+            isAppearanceLightStatusBars = !darkTop
+            isAppearanceLightNavigationBars = !darkBottom
         }
         if (android.os.Build.VERSION.SDK_INT >= 35) {
             val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS
-            app.activity.window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+            app.activity.window.insetsController?.setSystemBarsAppearance(if (darkTop) 0 else light, light)
         }
     }
-    Box(Modifier.fillMaxSize().background(if (strip) tabStripBackground() else App.colors.bar)) {
-    if (captionTabs) TabStrip(model.focusedPane, captionArea())
+    Box(Modifier.fillMaxSize().background(base.backOf(if (strip) ThemeArea.TABS else ThemeArea.ADDRESS))) {
+    if (captionTabs) ThemedArea(ThemeArea.TABS) { TabStrip(model.focusedPane, captionArea()) }
     Box(
         Modifier
             .fillMaxSize()
@@ -164,7 +167,7 @@ fun BrowserScreen() {
                         androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                         label = "barScroll",
                     )
-                    Box(Modifier.slideAway({ gone }, fromTop = false).graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { BottomToolbar() }
+                    Box(Modifier.slideAway({ gone }, fromTop = false).graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { ThemedArea(ThemeArea.BOTTOM) { BottomToolbar() } }
                 }
                 if (!model.immersive) NavigationBarSpace()
             }
@@ -179,7 +182,7 @@ fun BrowserScreen() {
 /** Keeps the page clear of the gesture or button bar at the bottom. */
 @Composable
 private fun NavigationBarSpace() {
-    Box(Modifier.fillMaxWidth().background(App.colors.bar).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))
+    Box(Modifier.fillMaxWidth().areaBackground(ThemeArea.BOTTOM, picture = false).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))
 }
 
 /**
@@ -253,26 +256,24 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
             val id = e["id"] as? String ?: ""
             when (e["status"]) {
                 "running" -> if (((e["received"] as? Number)?.toLong() ?: 0L) == 0L && e["resumed"] != true) ui.notify(
-                    "Downloading $name", download = id,
+                    name, download = id,
                     actions = listOf("Downloads" to { openDownloads(); Unit }),
                 )
                 "done" -> ui.notify(
-                    run {
-                        val size = ((e["total"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (e["received"] as? Number)?.toLong() ?: 0L)
-                        if (size > 0) "Downloaded $name (${fileSize(size)})" else "Downloaded $name"
-                    },
+                    name,
+                    detail = fileSize((e["total"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (e["received"] as? Number)?.toLong() ?: 0L).let { if (it == "0 B") "Downloaded" else "Downloaded · $it" },
                     icon = Icons.Rounded.Check, download = id,
                     tone = NoticeTone.GOOD, long = true,
                     actions = listOf("Open" to { openDownloadHere(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
                 )
                 "failed" -> ui.notify(
-                    "Download failed: $name", tone = NoticeTone.BAD,
+                    "Download failed", detail = name, tone = NoticeTone.BAD,
                     actions = listOf("Downloads" to { openDownloads(); Unit }),
                 )
             }
         }
-        "downloadFailed" -> ui.toast("This file is made by the page itself and can't be saved yet")
-        "crashed" -> ui.toast("The page stopped working, so it was reloaded")
+        "downloadFailed" -> ui.notify("This file can't be saved", tone = NoticeTone.BAD)
+        "crashed" -> ui.notify("The page crashed and was reloaded", Icons.Rounded.Refresh)
         "toast" -> ui.toast(e["text"] as? String ?: "")
         "drop" -> drop(e)
         // Moving on from a held link drags it, so its menu steps aside.
@@ -288,31 +289,22 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
 private fun AppState.permission(e: Map<String, Any?>) = ui.launch {
     val kinds = (e["kinds"] as? List<*>)?.map { it.toString() } ?: emptyList()
     val host = UrlUtil.host(e["origin"] as? String ?: "")
-    val allow = ui.dialog<Boolean> {
-        AlertDialog(
-            onDismissRequest = { close(false) },
-            icon = { Icon(Icons.Outlined.PrivacyTip, null) },
-            title = { Text("$host wants your ${kinds.joinToString(" and ")}") },
-            text = { Text("Only this time, for this page. Secure tabs always say no.") },
-            dismissButton = { TextButton({ close(false) }) { Text("Block") } },
-            confirmButton = { Button({ close(true) }) { Text("Allow") } },
-        )
-    } == true
+    val allow = ui.confirm(
+        "$host wants your ${kinds.joinToString(" and ")}", "Just this once, for this page", yes = "Allow", no = "Block",
+        icon = when {
+            e["location"] == true -> Icons.Outlined.Place
+            kinds.any { it.contains("camera", true) } -> Icons.Outlined.Videocam
+            kinds.any { it.contains("mic", true) } -> Icons.Outlined.Mic
+            else -> Icons.Outlined.PrivacyTip
+        },
+    )
     val method = if (e["location"] == true) "respondLocation" else "respondPermission"
     model.native.call(method, mapOf("request" to e["request"], "allow" to allow))
 }
 
 private fun AppState.external(url: String) = ui.launch {
     val scheme = runCatching { Uri.parse(url).scheme }.getOrNull() ?: "app"
-    val ok = ui.dialog<Boolean> {
-        AlertDialog(
-            onDismissRequest = { close(false) },
-            title = { Text("Open in another app?") },
-            text = { Text("This page wants to open a $scheme link outside secur-ify.") },
-            dismissButton = { TextButton({ close(false) }) { Text("Stay here") } },
-            confirmButton = { Button({ close(true) }) { Text("Open") } },
-        )
-    } == true
+    val ok = ui.confirm("Open in another app?", yes = "Open", no = "Stay here", icon = Icons.AutoMirrored.Rounded.OpenInNew)
     if (!ok) return@launch
     val opened = model.native.call("openExternal", mapOf("url" to url))
     if (opened != true) ui.toast("No app can open this link")

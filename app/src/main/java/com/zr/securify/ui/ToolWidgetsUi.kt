@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.foundation.layout.widthIn
 import android.net.TrafficStats
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -15,7 +16,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -33,17 +33,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.Speed
@@ -51,7 +47,6 @@ import androidx.compose.material.icons.rounded.ViewDay
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,7 +63,6 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -283,7 +277,8 @@ private fun SpeedFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val downColor = cs.primary
     val upColor = App.colors.secondary
     // A fixed width, so the widget doesn't grow and shrink as the numbers change.
-    Box(Modifier.height((if (floating) 44 else 34).dp * scale).width((if (floating) 112 else 96).dp * scale)) {
+    // Large text sizes need more, and the digits are padded, so the numbers still keep one width.
+    Box(Modifier.height((if (floating) 44 else 34).dp * scale).widthIn(min = (if (floating) 112 else 96).dp * scale)) {
         if (graph) {
             val downs = NetMeter.downs
             val ups = NetMeter.ups
@@ -427,7 +422,7 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false) {
             val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp) else RoundedCornerShape(12.dp)
             Row(
                 Modifier.padding(horizontal = 4.dp).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(40.dp))
-                    .clip(shape).background(if (inStrip) App.colors.bar else cs.surfaceContainerHigh).padding(horizontal = 4.dp),
+                    .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 list.forEachIndexed { i, w ->
@@ -545,8 +540,7 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
         }
         val kind = ToolWidgetKinds.byType(w.type) ?: return@sheet
         val cs = MaterialTheme.colorScheme
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            DialogHeader(kind.label, kind.about, when (w.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language })
+        Panel(toolIcon(w.type), kind.label) {
             // The widget itself, live, so each change shows at once.
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).clip(RoundedCornerShape(20.dp))
@@ -554,17 +548,11 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
                 contentAlignment = Alignment.Center,
             ) { ToolWidgetFace(w, floating = w.place == "float") }
             SettingsGroup("Where") {
-                Column(Modifier.padding(16.dp)) {
+                SettingsTile {
                     Segments(
                         listOf("bar" to "Toolbar", "float" to "Floating"), w.place,
                         icons = mapOf("bar" to Icons.Rounded.ViewDay, "float" to Icons.Rounded.PictureInPicture),
                     ) { v -> app.changeToolWidget(id) { it.copy(place = v) } }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (w.place == "bar") "In the tab strip on tablets, or by the address bar. Hold it for these options."
-                        else "Over the page. Drag it anywhere; it settles against the nearer side. Hold it for these options.",
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                    )
                 }
             }
             if (w.type == "media") {
@@ -606,33 +594,16 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
     }
 }
 
+private fun toolIcon(type: String): ImageVector = when (type) {
+    "speed" -> Icons.Rounded.Speed
+    "media" -> Icons.Outlined.PhotoLibrary
+    else -> Icons.Rounded.Language
+}
+
 /** Picks a kind of widget to add, then opens its options. */
 fun AppState.addToolWidget(place: String? = null) = ui.launch {
-    val type = ui.dialog<String> {
-        val cs = MaterialTheme.colorScheme
-        DialogCard(420.dp) {
-            DialogHeader("Add a widget", "Live info over the browser", Icons.Rounded.Widgets)
-            Spacer(Modifier.height(12.dp))
-            for (k in ToolWidgetKinds.list) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).clip(RoundedCornerShape(18.dp))
-                        .background(cs.surfaceContainerHigh).clickable { close(k.type) }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(when (k.type) { "speed" -> Icons.Rounded.Speed; "media" -> Icons.Outlined.PhotoLibrary; else -> Icons.Rounded.Language }, null, tint = cs.primary)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(k.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(k.about, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp), horizontalArrangement = Arrangement.End) {
-                TextButton({ close(null) }) { Text("Cancel") }
-            }
-        }
-    } ?: return@launch
+    val kinds = ToolWidgetKinds.list.map { k -> Choice(k.type, k.label) { SettingIcon(toolIcon(k.type)) } }
+    val type = ui.pick("Add a widget", Icons.Rounded.Widgets, kinds) ?: return@launch
     val w = ToolWidgetKinds.make(type, place ?: if (isTabletNow()) "bar" else "float")
     saveToolWidgets(toolWidgets + w)
     showWidgetOptions(w.id)
@@ -648,39 +619,20 @@ fun WidgetGroups() {
     val cs = MaterialTheme.colorScheme
     SettingsGroup("Your widgets") {
         if (list.isEmpty()) {
-            Text(
-                "None yet. Add a network speed meter, or your country and IP address, to the toolbar or floating over pages.",
-                Modifier.padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
-            )
+            SettingsTile { Text("None yet", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant) }
         }
         for (w in list) androidx.compose.runtime.key(w.id) {
             val kind = ToolWidgetKinds.byType(w.type)
-            if (kind != null) Row(
-                Modifier.fillMaxWidth().clickable { app.showWidgetOptions(w.id) }.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(kind.label, style = MaterialTheme.typography.bodyLarge)
-                    Text(if (w.place == "bar") "In the toolbar" else "Floating over pages", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                }
-                ToolWidgetFace(w, floating = false)
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
-            }
+            if (kind != null) SettingRow(
+                toolIcon(w.type),
+                kind.label, if (w.place == "bar") "Toolbar" else "Floating", onTap = { app.showWidgetOptions(w.id) },
+            ) { ToolWidgetFace(w, floating = false) }
         }
-        SettingRow(Icons.Rounded.Add, "Add a widget", "Network speed, country and IP, or a slideshow", onTap = { app.addToolWidget() })
+        SettingRow(Icons.Rounded.Add, "Add a widget", onTap = { app.addToolWidget() })
     }
     SettingsGroup("Toolbar look") {
-        SettingRow(null, "How toolbar widgets look", "In the tab strip or title bar, and by the address bar", below = {
-            Spacer(Modifier.height(8.dp))
+        SettingsTile {
             Segments(listOf("tab" to "Like a tab", "pill" to "Rounded cards"), app.settings.barWidgetLook) { v -> app.settings.update { barWidgetLook = v } }
-        })
-    }
-    SettingsGroup {
-        Text(
-            "The IP widget asks ipwho.is (the same place list as the site sheet), over the same route as the tab you're on (Tor, a proxy or direct). " +
-                "With Tor each site gets its own exit, so other sites may see a different address. The speed meter reads only secur-ify's own traffic.",
-            Modifier.padding(20.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
+        }
     }
 }

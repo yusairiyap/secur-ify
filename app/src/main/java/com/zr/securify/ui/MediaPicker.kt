@@ -31,11 +31,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -46,17 +44,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PhotoAlbum
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -65,7 +64,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,8 +73,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -84,12 +80,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.zr.securify.browser.NativeBrowser
 import com.zr.securify.core.App
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** What the page's file box will take. */
 private class PickRequest(val images: Boolean, val videos: Boolean, val multiple: Boolean)
@@ -112,7 +105,11 @@ fun AppState.runFilePicker(e: Map<String, Any?>) {
         multiple = e["multiple"] as? Boolean ?: false,
     )
     ui.launch {
-        val picked = ui.screen<Picked>(Enter.BOTTOM) { MediaPicker(request) }
+        // Beside the page like the other panels on a tablet; elsewhere a sheet you can pull up to the full screen.
+        val c = activity.resources.configuration
+        val pane = settings.sidePanels && minOf(c.screenWidthDp, c.screenHeightDp) >= 600
+        val picked = if (pane) ui.sheet<Picked> { MediaPicker(request, pane = true) }
+        else ui.screen<Picked>(Enter.BOTTOM) { MediaPicker(request, pane = false) }
         when {
             picked == null -> model.native.call("filePick", mapOf("uris" to emptyList<String>()))
             picked.system -> model.native.call("filePick", mapOf("system" to true))
@@ -122,35 +119,7 @@ fun AppState.runFilePicker(e: Map<String, Any?>) {
 }
 
 /** Phone picture thumbnails, kept while the app runs. */
-private object MediaThumbs {
-    val cache = mutableStateMapOf<String, ImageBitmap>()
-    private val order = ArrayDeque<String>()
-    private val loading = HashSet<String>()
-    private val tries = HashMap<String, Int>()
-
-    /**
-     * Loads [uri] at about [size] pixels. A tile scrolled away mid-load, or a
-     * load that failed, tries again next time it shows, so none stay blank.
-     */
-    suspend fun fetch(native: NativeBrowser, uri: String, size: Int) {
-        if (cache.containsKey(uri) || !loading.add(uri)) return
-        try {
-            val n = tries.getOrDefault(uri, 0)
-            if (n >= 3) return
-            val bytes = runCatching { native.call("mediaThumb", mapOf("uri" to uri, "size" to size)) as? ByteArray }.getOrNull()
-            val img = bytes?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }
-            if (img == null) {
-                tries[uri] = n + 1
-                return
-            }
-            cache[uri] = img
-            order.addLast(uri)
-            while (order.size > 500) cache.remove(order.removeFirst())
-        } finally {
-            loading.remove(uri)
-        }
-    }
-}
+private val mediaThumbs = ThumbStore { native, uri, size -> native.call("mediaThumb", mapOf("uri" to uri, "size" to size)) as? ByteArray }
 
 /**
  * Albums across the top, the album's pictures in a grid below. Tap to pick
@@ -158,7 +127,7 @@ private object MediaThumbs {
  * preview you can zoom and pan.
  */
 @Composable
-private fun OverlayScope.MediaPicker(req: PickRequest) {
+private fun OverlayScope.MediaPicker(req: PickRequest, pane: Boolean) {
     val app = LocalApp.current
     val native = app.model.native
     val cs = MaterialTheme.colorScheme
@@ -343,6 +312,132 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
     val top = (if (expanded) 0f else restTop) + pull
     val statusPx = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density).toFloat()
     val pinch = rememberPinchGrid("picker", false, 110.dp, min = 2, max = 8)
+    val albumName = when (album) {
+        ALL -> "All"
+        DOWNLOADS -> "Downloads"
+        else -> albums.firstOrNull { it["id"] == album }?.get("name") as? String
+    }
+
+    @Composable
+    fun Header(modifier: Modifier) = PanelHeader(
+        if (req.images) Icons.Rounded.PhotoLibrary else Icons.Rounded.VideoLibrary, title,
+        if (req.multiple && selected.isNotEmpty()) "${selected.size} selected" else albumName,
+        modifier.padding(horizontal = 20.dp),
+    ) {
+        FilledTonalIconButton({ close(Picked(system = true)) }) { Icon(Icons.Rounded.FolderOpen, "Other files") }
+    }
+
+    /** The albums and the pictures in the one that's open. */
+    @Composable
+    fun androidx.compose.foundation.layout.ColumnScope.Albums() {
+        LazyRow(
+            Modifier.height(132.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (access != null && access != "none") item {
+                AlbumCard("All", albums.sumOf { (it["count"] as? Number)?.toInt() ?: 0 }, album == ALL, albums.firstOrNull()?.get("cover") as? String, Icons.Rounded.PhotoLibrary, native) { openAlbum(ALL) }
+            }
+            if (downloadItems.isNotEmpty()) item {
+                AlbumCard("Downloads", downloadItems.size, album == DOWNLOADS, null, Icons.Rounded.Download, native) { openAlbum(DOWNLOADS) }
+            }
+            items(albums, key = { it["id"].toString() }) { a ->
+                AlbumCard(a["name"] as? String ?: "", (a["count"] as? Number)?.toInt() ?: 0, album == a["id"], a["cover"] as? String, null, native) {
+                    openAlbum(a["id"] as? String ?: ALL)
+                }
+            }
+        }
+        if (access == "partial" && album != DOWNLOADS) {
+            Row(
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .background(cs.secondaryContainer).padding(start = 16.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("secur-ify only sees the photos you chose", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer)
+                TextButton({ allow() }) { Text("Change") }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            when {
+                access == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                access == "none" && album != DOWNLOADS -> NoAccess(
+                    onAllow = { allow() },
+                    onSystem = { close(Picked(system = true)) },
+                    onDownloads = if (downloadItems.isEmpty()) null else ({ openAlbum(DOWNLOADS) }),
+                )
+                shown.isEmpty() && (end || album == DOWNLOADS) ->
+                    Text("Nothing here yet", Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyLarge)
+                else -> LazyVerticalGrid(
+                    pinch.cells(110.dp),
+                    Modifier.fillMaxSize().pinchGrid(pinch),
+                    state = grid,
+                    userScrollEnabled = !pinch.pinching,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 4.dp, bottom = 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    itemsIndexed(shown, key = { _, d -> keyOf(d) }) { i, d ->
+                        val order = selected.indexOfFirst { it.first == keyOf(d) }
+                        Box(Modifier.animateItem()) {
+                            Tile(d, native, if (order < 0) null else order + 1, req.multiple || twoWays, app.settings.pickerSizes, if (twoWays) quality else null, { tap(d) }, { preview(i) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** What to do with the ones picked. */
+    @Composable
+    fun Buttons(modifier: Modifier) {
+        if ((req.multiple || twoWays) && selected.isNotEmpty()) {
+            val n = selected.size
+            val chosen = selected.map { it.second }
+            Row(
+                modifier.navigationBarsPadding().padding(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (twoWays) {
+                    val saved = chosen.sumOf { (it["size"] as? Number)?.toLong() ?: 0L } - chosen.sumOf { smallerSize(it, quality) ?: ((it["size"] as? Number)?.toLong() ?: 0L) }
+                    ExtendedFloatingActionButton(
+                        onClick = { finish(chosen, false) },
+                        containerColor = cs.surfaceContainerHighest,
+                        icon = { Icon(Icons.Rounded.Check, null) },
+                        text = { Text(if (req.multiple) "Add $n" else "Add") },
+                    )
+                    ExtendedFloatingActionButton(
+                        onClick = { finish(chosen, true) },
+                        icon = { Icon(Icons.Rounded.Compress, null) },
+                        text = {
+                            Column {
+                                Text(if (req.multiple) "Add $n smaller" else "Add smaller")
+                                if (saved > 0) Text("about ${fileSize(saved)} less", style = MaterialTheme.typography.labelSmall)
+                            }
+                        },
+                    )
+                } else {
+                    ExtendedFloatingActionButton(
+                        onClick = { finish(chosen, false) },
+                        icon = { Icon(Icons.Rounded.Check, null) },
+                        text = { Text("Add $n") },
+                    )
+                }
+            }
+        }
+    }
+
+    if (pane) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Header(Modifier)
+                Spacer(Modifier.height(10.dp))
+                Albums()
+            }
+            Buttons(Modifier.align(Alignment.BottomCenter))
+        }
+        return
+    }
+
     Box(
         Modifier.fillMaxSize()
             .background(Color.Black.copy(alpha = (0.45f * (1f - (top / screenH))).coerceIn(0f, 0.45f)))
@@ -361,116 +456,18 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(cs.onSurfaceVariant.copy(alpha = 0.4f)))
             }
-            Row(
-                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp)
-                    .draggable(
-                        androidx.compose.foundation.gestures.rememberDraggableState { d ->
-                            pull = (pull + d).coerceAtLeast(if (expanded) 0f else -restTop)
-                        },
-                        androidx.compose.foundation.gestures.Orientation.Vertical,
-                        onDragStopped = { v -> release(v) },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton({ close() }) { Icon(Icons.Rounded.Close, "Cancel") }
-                Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton({ close(Picked(system = true)) }) {
-                    Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Other files")
-                }
-            }
-            LazyRow(
-                Modifier.height(132.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (access != null && access != "none") item {
-                    AlbumCard("All", albums.sumOf { (it["count"] as? Number)?.toInt() ?: 0 }, album == ALL, albums.firstOrNull()?.get("cover") as? String, Icons.Rounded.PhotoLibrary, native) { openAlbum(ALL) }
-                }
-                if (downloadItems.isNotEmpty()) item {
-                    AlbumCard("Downloads", downloadItems.size, album == DOWNLOADS, null, Icons.Rounded.Download, native) { openAlbum(DOWNLOADS) }
-                }
-                items(albums, key = { it["id"].toString() }) { a ->
-                    AlbumCard(a["name"] as? String ?: "", (a["count"] as? Number)?.toInt() ?: 0, album == a["id"], a["cover"] as? String, null, native) {
-                        openAlbum(a["id"] as? String ?: ALL)
-                    }
-                }
-            }
-            if (access == "partial" && album != DOWNLOADS) {
-                Row(
-                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(cs.secondaryContainer).padding(start = 16.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("secur-ify only sees the photos you chose", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer)
-                    TextButton({ allow() }) { Text("Change") }
-                }
-            }
-            Box(Modifier.weight(1f)) {
-                when {
-                    access == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    access == "none" && album != DOWNLOADS -> NoAccess(
-                        onAllow = { allow() },
-                        onSystem = { close(Picked(system = true)) },
-                        onDownloads = if (downloadItems.isEmpty()) null else ({ openAlbum(DOWNLOADS) }),
-                    )
-                    shown.isEmpty() && (end || album == DOWNLOADS) ->
-                        Text("Nothing here yet", Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyLarge)
-                    else -> LazyVerticalGrid(
-                        pinch.cells(110.dp),
-                        Modifier.fillMaxSize().pinchGrid(pinch),
-                        state = grid,
-                        userScrollEnabled = !pinch.pinching,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 4.dp, bottom = 96.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        itemsIndexed(shown, key = { _, d -> keyOf(d) }) { i, d ->
-                            val order = selected.indexOfFirst { it.first == keyOf(d) }
-                            Box(Modifier.animateItem()) {
-                                Tile(d, native, if (order < 0) null else order + 1, req.multiple || twoWays, app.settings.pickerSizes, if (twoWays) quality else null, { tap(d) }, { preview(i) })
-                            }
-                        }
-                    }
-                }
-            }
+            Header(
+                Modifier.padding(top = 4.dp, bottom = 6.dp).draggable(
+                    androidx.compose.foundation.gestures.rememberDraggableState { d ->
+                        pull = (pull + d).coerceAtLeast(if (expanded) 0f else -restTop)
+                    },
+                    androidx.compose.foundation.gestures.Orientation.Vertical,
+                    onDragStopped = { v -> release(v) },
+                ),
+            )
+            Albums()
         }
-        if ((req.multiple || twoWays) && selected.isNotEmpty()) {
-            val n = selected.size
-            val chosen = selected.map { it.second }
-            Row(
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(bottom = 16.dp + with(density) { top.coerceAtLeast(0f).toDp() }),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (twoWays) {
-                    val saved = chosen.sumOf { (it["size"] as? Number)?.toLong() ?: 0L } - chosen.sumOf { smallerSize(it, quality) ?: ((it["size"] as? Number)?.toLong() ?: 0L) }
-                    ExtendedFloatingActionButton(
-                        onClick = { finish(chosen, false) },
-                        containerColor = cs.surfaceContainerHighest,
-                        icon = { Icon(Icons.Rounded.Check, null) },
-                        text = { Text(if (req.multiple) "Add $n" else "Add") },
-                    )
-                    ExtendedFloatingActionButton(
-                        onClick = { finish(chosen, true) },
-                        icon = { Icon(Icons.Rounded.Compress, null) },
-                        text = {
-                            Column {
-                                Text(if (req.multiple) "Add $n smaller" else "Add smaller")
-                                if (saved > 0) Text("about ${fileSize(saved)} less", fontSize = 11.sp)
-                            }
-                        },
-                    )
-                } else {
-                    ExtendedFloatingActionButton(
-                        onClick = { finish(chosen, false) },
-                        icon = { Icon(Icons.Rounded.Check, null) },
-                        text = { Text("Add $n") },
-                    )
-                }
-            }
-        }
+        Buttons(Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { top.coerceAtLeast(0f).toDp() }))
     }
     }
 }
@@ -519,7 +516,7 @@ private fun pickerChips(d: Map<String, Any?>, quality: Int?): List<ViewerChip> {
         val k = if (long > 4096) 4096f / long else 1f
         val est = smallerSize(d, quality!!)
         out += ViewerChip(
-            "Add smaller: ${(w * k).toInt()} × ${(h * k).toInt()} · $quality%" + (est?.let { " · about ${fileSize(it)}" } ?: ""),
+            "Smaller: ${(w * k).toInt()} × ${(h * k).toInt()}" + (est?.let { " · about ${fileSize(it)}" } ?: ""),
             Icons.Rounded.Upload, accent = true,
         )
     }
@@ -595,10 +592,10 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
     val mime = d["mime"] as? String ?: ""
     val video = d["video"] == true || mime.startsWith("video/")
     val ms = (d["duration"] as? Number)?.toLong() ?: 0L
-    val pad by animateDpAsState(if (isSelected) 10.dp else 0.dp, tween(160), label = "tilePad")
-    val corner by animateDpAsState(if (isSelected) 20.dp else 6.dp, tween(160), label = "tileCorner")
+    val pad by animateDpAsState(if (isSelected) 10.dp else 0.dp, Motion.lively(), label = "tilePad")
+    val corner by animateDpAsState(if (isSelected) 24.dp else 8.dp, Motion.lively(), label = "tileCorner")
     Box(Modifier.aspectRatio(1f).combinedClickable(onClick = onTap, onLongClick = onPreview)) {
-        Box(Modifier.fillMaxSize().padding(pad).clip(RoundedCornerShape(corner))) {
+        Box(Modifier.fillMaxSize().padding(pad.coerceAtLeast(0.dp)).clip(RoundedCornerShape(corner.coerceAtLeast(0.dp)))) {
             if (uri != null) MediaThumb(native, uri) else FileThumb(native, d)
         }
         if (video) {
@@ -608,7 +605,7 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(14.dp), tint = Color.White)
-                if (ms > 0) Text("${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                if (ms > 0) Text("${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}", color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
         }
         val bytes = (d["size"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (d["total"] as? Number)?.toLong()?.takeIf { it > 0 }
@@ -619,7 +616,7 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
                 if (small != null) "≈" + fileSize(small) else fileSize(bytes),
                 Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
-                color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1,
             )
         }
         if (multiple) {
@@ -628,7 +625,7 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
                     .background(if (isSelected) cs.primary else Color(0x55000000)).border(2.dp, Color.White, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                if (number != null) Text("$number", color = cs.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (number != null) Text("$number", color = cs.onPrimary, style = MaterialTheme.typography.labelMedium)
             }
         }
         Box(
@@ -645,11 +642,14 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
 /** A phone picture's thumbnail, sharp enough for the tile it fills. */
 @Composable
 private fun MediaThumb(native: NativeBrowser, uri: String) {
+    val quality = LocalApp.current.settings.thumbQuality
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        val px = constraints.maxWidth.coerceIn(256, 640)
-        LaunchedEffect(uri) { MediaThumbs.fetch(native, uri, px) }
-        val img = MediaThumbs.cache[uri]
-        if (img == null) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))
-        else Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+        val img = rememberThumb(mediaThumbs, native, uri, thumbPixels(constraints.maxWidth, quality))
+        val shown by androidx.compose.animation.core.animateFloatAsState(if (img != null) 1f else 0f, tween(180), label = "thumb")
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))
+        if (img != null) Image(
+            img, null, Modifier.fillMaxSize().graphicsLayer { alpha = shown }, contentScale = ContentScale.Crop,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+        )
     }
 }

@@ -22,16 +22,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Folder
@@ -42,29 +38,23 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -76,8 +66,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -110,28 +98,8 @@ fun BookmarkActions(folder: String) {
 }
 
 internal suspend fun askName(app: AppState, title: String, current: String, action: String): String? =
-    app.ui.dialog<String> {
-        var text by remember { mutableStateOf(current) }
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.focusWhenReady() }
-        AlertDialog(
-            onDismissRequest = { close(null) },
-            icon = { Icon(Icons.Rounded.Folder, null) },
-            title = { Text(title) },
-            text = {
-                OutlinedTextField(
-                    text, { if (it.length <= 40) text = it },
-                    Modifier.fillMaxWidth().focusRequester(focus),
-                    singleLine = true,
-                    placeholder = { Text("Folder name") },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) close(text) }),
-                )
-            },
-            dismissButton = { TextButton({ close(null) }) { Text("Cancel") } },
-            confirmButton = { Button({ close(text) }, enabled = text.isNotBlank()) { Text(action) } },
-        )
-    }?.trim()?.takeIf { it.isNotEmpty() }
+    app.ui.prompt(title, current, ok = action, hint = "Folder name", icon = Icons.Rounded.Folder, most = 40, blankOk = false)
+        ?.trim()?.takeIf { it.isNotEmpty() }
 
 private suspend fun newFolder(app: AppState, parent: String) {
     val name = askName(app, "New folder", "", "Create") ?: return
@@ -149,9 +117,9 @@ private suspend fun importBookmarks(app: AppState) {
     val added = app.library.importBookmarks(tree)
     app.ui.toast(
         when {
-            added == 0 -> "You already have all $found of those bookmarks"
+            added == 0 -> "You already have them all"
             added == found -> "Added $added ${if (added == 1) "bookmark" else "bookmarks"}"
-            else -> "Added $added of $found bookmarks. The rest were already saved"
+            else -> "Added $added of $found bookmarks"
         },
     )
 }
@@ -188,11 +156,14 @@ fun OverlayScope.BookmarksPane(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val searching = query.isNotBlank()
-    val entries: List<Entry> = if (searching) {
+    val listed: List<Entry> = if (searching) {
         lib.bookmarks.filter { it.title.contains(query, true) || it.url.contains(query, true) }.map { Entry.Mark(it) }
     } else {
         lib.foldersIn(folder).map { Entry.Dir(it) } + lib.bookmarksIn(folder).map { Entry.Mark(it) }
     }
+    // The drag handler starts once per folder, so it reads the list through this. With the list
+    // it started with, a second reorder would put back the order from before the first.
+    val entries by rememberUpdatedState(listed)
 
     // Each item's resting place, in the list's own coordinates, so a sheet that
     // grows or slides can't put the finger and the tiles out of step.
@@ -467,28 +438,11 @@ private fun Crumb(text: String, current: Boolean = false, onClick: () -> Unit) {
 @Composable
 private fun EmptyFolder(searching: Boolean, inFolder: Boolean) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().padding(top = 64.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(if (inFolder) Icons.Outlined.Folder else Icons.Rounded.Bookmarks, null, Modifier.size(56.dp), tint = cs.outline)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            when {
-                searching -> "Nothing matches"
-                inFolder -> "This folder is empty"
-                else -> "No bookmarks yet"
-            },
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            when {
-                searching -> "Try another word"
-                inFolder -> "Hold a bookmark and drop it on this folder to move it here"
-                else -> "Tap the star in the menu to save a page, or import bookmarks from another browser"
-            },
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-    }
+    EmptyState(
+        if (inFolder) Icons.Outlined.Folder else Icons.Rounded.Bookmarks,
+        if (searching) "Nothing found" else if (inFolder) "Empty folder" else "No bookmarks yet",
+        if (searching || inFolder) null else "Save a page with the star in the menu",
+    )
 }
 
 @Composable

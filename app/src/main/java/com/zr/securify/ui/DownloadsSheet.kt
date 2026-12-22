@@ -1,5 +1,14 @@
 package com.zr.securify.ui
 
+import com.zr.securify.data.ThemeArea
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,11 +73,8 @@ import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.ViewList
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -86,23 +92,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.zr.securify.browser.NativeBrowser
-import com.zr.securify.core.App
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.Calendar
 
-private enum class Kind(val label: String) { ALL("All"), IMAGES("Pictures"), VIDEOS("Videos"), DOCS("Documents"), OTHER("Other") }
+private enum class Kind(val label: String, val icon: ImageVector) {
+    ALL("All", Icons.Rounded.GridView), IMAGES("Pictures", Icons.Rounded.Image), VIDEOS("Videos", Icons.Rounded.Movie),
+    DOCS("Documents", Icons.Rounded.Description), OTHER("Other", Icons.Rounded.InsertDriveFile),
+}
 
 private typealias Dl = Map<String, Any?>
 
@@ -159,7 +162,7 @@ private fun Modifier.dragOut(enabled: Boolean, start: () -> Unit): Modifier = if
 private fun startFileDrag(view: android.view.View, app: AppState, d: Dl): Boolean {
     val uri = app.model.native.host.downloads.contentUri(d.id) ?: return false
     val clip = android.content.ClipData(d.name, arrayOf(d.mime.ifEmpty { "application/octet-stream" }), android.content.ClipData.Item(uri))
-    val thumb = FileThumbs.cache.entries.firstOrNull { it.key.startsWith("${d.id}|") && it.value != null }?.value
+    val thumb = FileThumbs.store.find("${d.id}|")
     val pic = thumb?.let { runCatching { it.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false) }.getOrNull() }
     val density = view.resources.displayMetrics.density
     val accent = look(d.mime).second.toArgb()
@@ -299,28 +302,16 @@ private fun groupOf(ms: Long): String {
 private fun OverlayScope.DeleteDialog(count: Int, phoneBefore: Boolean) {
     var phone by remember { mutableStateOf(phoneBefore) }
     val what = if (count == 1) "this download" else "$count downloads"
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = { close() },
-        title = { Text("Delete $what?") },
-        text = {
-            Column {
-                Text("${if (count == 1) "It" else "They"} will be taken off this list.")
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { phone = !phone }).padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    androidx.compose.material3.Checkbox(phone, { phone = it })
-                    Spacer(Modifier.width(4.dp))
-                    Text("Also delete the ${if (count == 1) "file" else "files"} from the phone's Downloads folder")
-                }
-            }
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton({ close(phone) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-        },
-        dismissButton = { androidx.compose.material3.TextButton({ close() }) { Text("Cancel") } },
-    )
+    AskCard(Icons.Outlined.DeleteOutline, "Delete $what?", yes = "Delete", onYes = { close(phone) }, onNo = { close() }, danger = true) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { phone = !phone }).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Checkbox(phone, { phone = it })
+            Spacer(Modifier.width(4.dp))
+            Text("Also from the phone's Downloads folder")
+        }
+    }
 }
 
 private fun ext(name: String): String {
@@ -340,21 +331,11 @@ internal fun look(mime: String): Pair<ImageVector, Color> = when {
     else -> Icons.Rounded.InsertDriveFile to Color(0xFF7A8499)
 }
 
-/** Previews from Android, kept while the app runs. */
+/** Previews of downloaded files, kept while the app runs. Their keys are the file's id and size. */
 object FileThumbs {
-    val cache = mutableStateMapOf<String, ImageBitmap?>()
-    private val asked = HashSet<String>()
+    val store = ThumbStore { native, key, size -> native.call("downloadThumb", mapOf("id" to key.substringBefore('|'), "size" to size)) as? ByteArray }
 
-    fun forget(id: String) {
-        cache.keys.filter { it.startsWith("$id|") }.forEach { cache.remove(it) }
-        asked.removeAll { it.startsWith("$id|") }
-    }
-
-    suspend fun fetch(native: NativeBrowser, key: String, id: String) {
-        if (!asked.add(key)) return
-        val bytes = runCatching { native.call("downloadThumb", mapOf("id" to id, "size" to 360)) as? ByteArray }.getOrNull()
-        cache[key] = bytes?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }
-    }
+    fun forget(id: String) = store.forget("$id|")
 }
 
 /**
@@ -415,7 +396,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         }
         kotlinx.coroutines.delay(250)
         deleting = null
-        app.ui.toast(if (ids.size == 1) "Deleted 1 download" else "Deleted ${ids.size} downloads")
+        app.ui.notify(if (ids.size == 1) "Deleted" else "Deleted ${ids.size} files", Icons.Outlined.DeleteOutline)
     }
 
     fun toggle(id: String) { if (id in picked) picked.remove(id) else picked.add(id) }
@@ -448,18 +429,6 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         model.newTab(url = url)
     }
 
-    fun pickSort(current: String) = app.ui.launch {
-        val picked = app.ui.sheet<String> {
-            Column(Modifier.padding(bottom = 16.dp)) {
-                Text("Sort by", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
-                for ((key, v) in sorts) {
-                    SheetRow(v.second, v.first, hint = if (key == current) "Chosen" else null) { close(key) }
-                }
-            }
-        }
-        if (picked != null) s.update { downloadSort = picked }
-    }
-
     val running = items.filter { it.status == "running" || it.status == "paused" }
     val finished = items.filter { it.status != "running" && it.status != "paused" }
     val sort = if (sorts.containsKey(s.downloadSort)) s.downloadSort else "newest"
@@ -480,7 +449,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     LaunchedEffect(kind) { DownloadsSpot.kind = kind }
 
     archive?.let { (id, name, path) ->
-        ArchivePanel(id, name, path, onClose = { archive = null }, Modifier.fillMaxWidth().fillMaxHeight(0.9f))
+        ArchivePanel(id, name, path, onClose = { archive = null }, Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)))
         return
     }
 
@@ -489,7 +458,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LazyVerticalGrid(
         pinch.cells(150.dp),
-        Modifier.fillMaxWidth().fillMaxHeight(0.9f).pinchGrid(pinch),
+        Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)).pinchGrid(pinch),
         state = gridState,
         userScrollEnabled = !pinch.pinching,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -497,20 +466,14 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 4.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(Modifier.padding(start = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(App.colors.brandGradient), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Download, null, tint = Color.White)
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(if (selecting) "${picked.size} picked" else "Downloads", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        if (selecting) "Tap files to pick more"
-                        else if (finished.isEmpty()) "Saved files and anything you drop here"
-                        else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                    )
-                }
+            PanelHeader(
+                if (selecting) Icons.Rounded.Check else Icons.Rounded.Download,
+                if (selecting) "${picked.size} picked" else "Downloads",
+                if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total })
+                else if (finished.isEmpty()) null
+                else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
+                Modifier.padding(start = 4.dp),
+            ) {
                 if (selecting) {
                     IconButton({
                         val all = shown.map { it.id }
@@ -519,8 +482,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                     IconButton({ askDelete(picked.toList()) }, enabled = deleting == null) { Icon(Icons.Outlined.DeleteOutline, "Delete picked", tint = cs.error) }
                     IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
                 } else if (finished.isNotEmpty()) {
-                    IconButton({ askDelete(finished.map { it.id }) }, enabled = deleting == null) { Icon(Icons.Rounded.DeleteSweep, "Clear all downloads") }
-                    IconButton({ pickSort(sort) }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
+                    IconButton({ askDelete(finished.map { it.id }) }, enabled = deleting == null) { Icon(Icons.Rounded.DeleteSweep, "Delete all") }
+                    SortButton(sort) { s.update { downloadSort = it } }
                     IconButton({ s.update { downloadGrid = !downloadGrid } }) {
                         Icon(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Show as list" else "Show as grid")
                     }
@@ -530,63 +493,36 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         deleting?.let { (done, all) ->
             item(key = "deleting", span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.animateItem().fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-                    Text(
-                        if (done < all) "Deleting $done of $all" else "Deleted $all",
-                        style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    val p by animateFloatAsState(if (all > 0) done / all.toFloat() else 1f, tween(200), label = "del")
-                    androidx.compose.material3.LinearProgressIndicator(
-                        { p }, Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                        color = cs.error, trackColor = cs.error.copy(alpha = 0.15f), gapSize = 0.dp, drawStopIndicator = {},
-                    )
+                    Text("Deleting $done of $all", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Spacer(Modifier.height(4.dp))
+                    WavyProgress(if (all > 0) done / all.toFloat() else 1f, moving = done < all, color = cs.error, track = cs.error.copy(alpha = 0.18f))
                 }
-            }
-        }
-        if (finished.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
-                    item {
-                        AssistChip(
-                            { pickSort(sort) },
-                            { Text(sorts[sort]!!.first) },
-                            leadingIcon = { Icon(sorts[sort]!!.second, null, Modifier.size(18.dp)) },
-                        )
-                    }
-                    for (k in Kind.entries) {
-                        if (k == Kind.ALL || counts[k]!! > 0) item {
-                            FilterChip(kind == k, { kind = k }, { Text("${k.label} ${counts[k]}") })
-                        }
-                    }
-                }
-            }
-        }
-        if (running.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    "In progress", Modifier.padding(start = 4.dp, top = 4.dp),
-                    style = MaterialTheme.typography.labelLarge, color = cs.primary,
-                )
             }
         }
         items(running, key = { "r" + it.id }, span = { GridItemSpan(maxLineSpan) }) { d ->
-            Box(Modifier.animateItem()) { RunningCard(
-                d,
-                onPause = { actLater("downloadPause", d.id) },
-                onResume = { actLater("downloadResume", d.id) },
-                onCancel = { actLater("downloadCancel", d.id) },
-                onSource = if ((d["source"] as? String).isNullOrBlank()) null else ({ source(d) }),
-            ) }
+            Box(Modifier.animateItem(fadeInSpec = tween(300), placementSpec = Motion.move())) {
+                RunningCard(
+                    d,
+                    onPause = { actLater("downloadPause", d.id) },
+                    onResume = { actLater("downloadResume", d.id) },
+                    onCancel = { actLater("downloadCancel", d.id) },
+                    onSource = if ((d["source"] as? String).isNullOrBlank()) null else ({ source(d) }),
+                )
+            }
+        }
+        // One kind of file needs no filter.
+        if (counts.count { it.key != Kind.ALL && it.value > 0 } > 1) {
+            item(key = "kinds", span = { GridItemSpan(maxLineSpan) }) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+                    for (k in Kind.entries) {
+                        if (k == Kind.ALL || counts[k]!! > 0) item(key = k.name) { FilterPill(k.icon, k.label, counts[k], kind == k) { kind = k } }
+                    }
+                }
+            }
         }
         if (items.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.DownloadForOffline, null, Modifier.size(56.dp), tint = cs.outline)
-                    Spacer(Modifier.height(12.dp))
-                    Text("Nothing downloaded yet", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text("Files you download, or drop on secur-ify, land here", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                }
+                if (ready) EmptyState(Icons.Outlined.DownloadForOffline, "No downloads yet")
             }
         } else {
             val groups = shown.groupBy { groupOf(it.time) }
@@ -602,9 +538,9 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                             .padding(start = 4.dp, top = 8.dp, bottom = 4.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(g, style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                        Text(g, style = MaterialTheme.typography.titleSmall, color = cs.primary)
                         Spacer(Modifier.width(8.dp))
-                        Text("${list.size}", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        Text("${list.size}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
                         Icon(Icons.Rounded.ExpandMore, if (shut) "Show $g" else "Hide $g", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
                     }
@@ -614,12 +550,19 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                         when (m) {
                             "openWith" -> app.openDownload(id, d.name, d.mime, choose = true)
                             "source" -> source(d)
+                            "pick" -> toggle(id)
                             "downloadDelete" -> askDelete(listOf(id))
                             else -> actLater(m, id)
                         }
                     }
                     val isPicked = d.id in picked
-                    val tap: () -> Unit = { if (selecting) toggle(d.id) else if (d.status == "done") open(d, shown) }
+                    val tap: () -> Unit = { 
+                        when {
+                            selecting -> toggle(d.id)
+                            d.status == "done" -> open(d, shown)
+                            d.status == "failed" -> actLater(retryOf(d), d.id)
+                        }
+                    }
                     // Hold to pick. Holding a picked file drags it into another app.
                     val hold: () -> Unit = { toggle(d.id) }
                     // A finished download fades in and the others slide aside for it.
@@ -632,7 +575,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                     app.ui.launch { kotlinx.coroutines.delay(150); close() }
                                 } else {
-                                    app.ui.toast("Couldn't pick up ${d.name}")
+                                    app.ui.notify("Couldn't pick up this file", tone = NoticeTone.BAD)
                                 }
                             },
                     ) {
@@ -642,12 +585,25 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                 }
             }
         }
-        if (finished.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    "Hold a file to pick it. Hold and drag a file to drop it on a page or into an app beside this one",
-                    Modifier.fillMaxWidth().padding(top = 12.dp),
-                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+    }
+}
+
+/** What brings a failed download back: carrying on where it stopped, or starting over. */
+private fun retryOf(d: Dl) = if (d["resumable"] == true) "downloadResume" else "downloadRetry"
+
+@Composable
+private fun SortButton(current: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    Box {
+        IconButton({ open = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) {
+            for ((key, v) in sorts) {
+                val on = key == current
+                DropdownMenuItem(
+                    { Text(v.first, color = if (on) cs.primary else cs.onSurface) }, { open = false; onPick(key) },
+                    leadingIcon = { Icon(v.second, null, tint = if (on) cs.primary else cs.onSurfaceVariant) },
+                    trailingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, tint = cs.primary) }) else null,
                 )
             }
         }
@@ -658,47 +614,56 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
 private fun FileMenu(d: Dl, onAction: (String, String) -> Unit, icon: @Composable () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val done = d.status == "done"
+    @Composable
+    fun row(label: String, image: ImageVector, action: String) = DropdownMenuItem(
+        { Text(label) }, { open = false; onAction(action, d.id) }, leadingIcon = { Icon(image, null) },
+    )
     Box {
         IconButton({ open = true }) { icon() }
-        DropdownMenu(open, { open = false }) {
-            if (done) DropdownMenuItem({ Text("Open with") }, { open = false; onAction("openWith", d.id) })
-            if (done) DropdownMenuItem({ Text("Share") }, { open = false; onAction("downloadShare", d.id) })
-            if (d.status == "failed") DropdownMenuItem({ Text(if (d["resumable"] == true) "Carry on" else "Try again") }, {
-                open = false; onAction(if (d["resumable"] == true) "downloadResume" else "downloadRetry", d.id)
-            })
-            if (!(d["source"] as? String).isNullOrBlank()) DropdownMenuItem({ Text("Go to the page it came from") }, { open = false; onAction("source", d.id) })
-            DropdownMenuItem({ Text("Delete") }, { open = false; onAction("downloadDelete", d.id) })
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) {
+            if (done) row("Open with", Icons.AutoMirrored.Rounded.OpenInNew, "openWith")
+            if (done) row("Share", Icons.Rounded.Share, "downloadShare")
+            if (d.status == "failed") row(if (d["resumable"] == true) "Carry on" else "Try again", Icons.Rounded.Refresh, retryOf(d))
+            if (!(d["source"] as? String).isNullOrBlank()) row("Go to its page", Icons.Rounded.Language, "source")
+            row("Pick", Icons.Rounded.CheckCircleOutline, "pick")
+            row("Delete", Icons.Outlined.DeleteOutline, "downloadDelete")
         }
     }
+}
+
+/** What a file's second line says. The same words in the grid and in the list. */
+private fun infoOf(d: Dl) = when (d.status) {
+    "done" -> "${fileSize(d.total)} · ${ago(d.time)}"
+    "failed" -> "Failed · tap to retry"
+    else -> "Cancelled"
 }
 
 @Composable
 private fun FileCard(d: Dl, native: NativeBrowser, picked: Boolean, onTap: () -> Unit, onHold: () -> Unit, onAction: (String, String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val done = d.status == "done"
-    val info = if (done) "${fileSize(d.total)} · ${ago(d.time)}" else if (d.status == "failed") "Failed" else "Cancelled"
-    Surface(
-        color = if (picked) cs.primaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp),
-        border = if (picked) androidx.compose.foundation.BorderStroke(2.dp, cs.primary) else null,
-    ) {
-        Column(
-            Modifier.combinedClickable(onClick = onTap, onLongClick = onHold),
-        ) {
-            Box(Modifier.fillMaxWidth().aspectRatio(1.05f)) {
+    val back by animateColorAsState(if (picked) cs.primaryContainer else cs.surfaceContainerHigh, Motion.fade(), label = "card")
+    val inset by animateDpAsState(if (picked) 8.dp else 0.dp, Motion.lively(), label = "inset")
+    val corner by animateDpAsState(if (picked) 28.dp else 20.dp, Motion.lively(), label = "corner")
+    Surface(color = back, contentColor = if (picked) cs.onPrimaryContainer else cs.onSurface, shape = RoundedCornerShape(corner.coerceAtLeast(0.dp))) {
+        Column(Modifier.combinedClickable(onClick = onTap, onLongClick = onHold)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.05f).padding(inset.coerceAtLeast(0.dp)).clip(RoundedCornerShape(20.dp))) {
                 FileThumb(native, d)
                 if (d.mime.startsWith("video/") && done) {
-                    Box(Modifier.align(Alignment.Center).size(36.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.align(Alignment.Center).size(40.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.PlayArrow, null, tint = Color.White)
                     }
                 }
                 Text(
                     ext(d.name),
                     Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xB3000000)).padding(horizontal = 7.dp, vertical = 3.dp),
-                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp,
+                        .background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 3.dp),
+                    color = Color.White, style = MaterialTheme.typography.labelSmall,
                 )
-                if (picked) Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(26.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = cs.onPrimary)
+                PopVisible(picked, Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = cs.onPrimary)
+                    }
                 }
                 Box(Modifier.align(Alignment.TopEnd)) {
                     FileMenu(d, onAction) {
@@ -708,10 +673,12 @@ private fun FileCard(d: Dl, native: NativeBrowser, picked: Boolean, onTap: () ->
                     }
                 }
             }
-            Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
-                Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(2.dp))
-                Text(info, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (done) cs.onSurfaceVariant else cs.error)
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)) {
+                Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    infoOf(d), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                    color = if (done) cs.onSurfaceVariant else cs.error,
+                )
             }
         }
     }
@@ -721,29 +688,35 @@ private fun FileCard(d: Dl, native: NativeBrowser, picked: Boolean, onTap: () ->
 private fun FileRow(d: Dl, native: NativeBrowser, picked: Boolean, onTap: () -> Unit, onHold: () -> Unit, onAction: (String, String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val done = d.status == "done"
-    val info = if (done) "${ext(d.name)} · ${fileSize(d.total)} · ${ago(d.time)}" else if (d.status == "failed") "Failed" else "Cancelled"
+    val back by animateColorAsState(if (picked) cs.primaryContainer else cs.primaryContainer.copy(alpha = 0f), Motion.fade(), label = "row")
+    val corner by animateDpAsState(if (picked) 28.dp else 16.dp, Motion.lively(), label = "corner")
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(if (picked) cs.primaryContainer else Color.Transparent)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(back)
             .combinedClickable(onClick = onTap, onLongClick = onHold)
-            .padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))) {
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(corner.coerceIn(0.dp, 28.dp)))) {
             FileThumb(native, d)
-            if (picked) Box(Modifier.fillMaxSize().background(cs.primary.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Check, null, tint = cs.onPrimary)
+            PopVisible(picked) {
+                Box(Modifier.fillMaxSize().background(cs.primary.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Check, null, tint = cs.onPrimary)
+                }
             }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text(info, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = if (done) cs.onSurfaceVariant else cs.error)
+            Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            Text(
+                infoOf(d), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                color = if (done) cs.onSurfaceVariant else cs.error,
+            )
         }
         FileMenu(d, onAction) { Icon(Icons.Rounded.MoreVert, "More") }
     }
 }
 
+/** A file on its way in: its name and size, how far along it is in big numbers, and a wave that lies down while paused. */
 @Composable
 private fun RunningCard(d: Dl, onPause: () -> Unit, onResume: () -> Unit, onCancel: () -> Unit, onSource: (() -> Unit)?) {
     val cs = MaterialTheme.colorScheme
@@ -751,47 +724,43 @@ private fun RunningCard(d: Dl, onPause: () -> Unit, onResume: () -> Unit, onCanc
     val total = d.total
     val speed = (d["speed"] as? Number)?.toLong() ?: 0L
     val paused = d.status == "paused"
-    val canPause = d["resumable"] == true
-    val parts = (d["parts"] as? Number)?.toInt() ?: 1
     val value = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else null
-    val shown by animateFloatAsState(value ?: 0f, tween(350), label = "progress")
     val (icon, color) = look(d.mime)
-    Surface(color = if (paused) cs.surfaceContainerHigh else cs.primaryContainer.copy(alpha = 0.5f), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 6.dp, bottom = 8.dp)) {
+    val back by animateColorAsState(if (paused) cs.surfaceContainerHigh else cs.primaryContainer, Motion.fade(), label = "card")
+    val ink by animateColorAsState(if (paused) cs.onSurface else cs.onPrimaryContainer, Motion.fade(), label = "ink")
+    val line by animateColorAsState(if (paused) cs.outline else cs.primary, Motion.fade(), label = "line")
+    val corner by animateDpAsState(if (paused) 28.dp else 16.dp, Motion.lively(), label = "tile")
+    val quiet = ink.copy(alpha = 0.75f)
+    Surface(color = back, contentColor = ink, shape = RoundedCornerShape(28.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+        Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    // The ring is the one progress bar: it spins while the size isn't known yet.
-                    if (value == null && !paused) androidx.compose.material3.CircularProgressIndicator(
-                        Modifier.size(44.dp), color = color, strokeWidth = 3.dp, trackColor = color.copy(alpha = 0.2f),
-                    ) else androidx.compose.material3.CircularProgressIndicator(
-                        { shown }, Modifier.size(44.dp),
-                        color = color, strokeWidth = 3.dp, trackColor = color.copy(alpha = 0.2f), gapSize = 0.dp,
-                    )
-                    Box(Modifier.size(32.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-                        Icon(icon, null, Modifier.size(18.dp), tint = Color.White)
-                    }
+                Box(Modifier.size(56.dp).clip(RoundedCornerShape(corner.coerceIn(0.dp, 28.dp))).background(color), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(28.dp), tint = Color.White)
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        downloadInfo(d.status, received, total, speed),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
-                    )
+                    Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                    Text(downloadSize(received, total), maxLines = 1, style = MaterialTheme.typography.bodySmall, color = quiet)
+                }
+                if (value != null) {
+                    Spacer(Modifier.width(12.dp))
+                    // Every digit as wide as the next, so the number doesn't shiver as it counts.
+                    Text("${(value * 100).toInt()}%", style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"), maxLines = 1)
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            WavyProgress(value, moving = !paused, color = line, track = line.copy(alpha = 0.24f))
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (parts > 1) "$parts connections" else "",
-                    Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+                    if (paused) "Paused" else downloadPace(received, total, speed), Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (onSource != null) IconButton(onSource) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Go to the page it came from") }
-                if (paused) IconButton(onResume) { Icon(Icons.Rounded.PlayArrow, "Carry on") }
-                else if (canPause) IconButton(onPause) { Icon(Icons.Rounded.Pause, "Pause") }
-                IconButton(onCancel) { Icon(Icons.Rounded.Stop, "Stop and remove") }
+                if (onSource != null) IconButton(onSource) { Icon(Icons.Rounded.Language, "Go to its page") }
+                val filled = IconButtonDefaults.filledIconButtonColors()
+                if (paused) IconButton(onResume, colors = filled) { Icon(Icons.Rounded.PlayArrow, "Carry on") }
+                else if (d["resumable"] == true) IconButton(onPause, colors = filled) { Icon(Icons.Rounded.Pause, "Pause") }
+                IconButton(onCancel) { Icon(Icons.Rounded.Close, "Stop and remove") }
             }
         }
     }
@@ -803,21 +772,22 @@ private fun RunningCard(d: Dl, onPause: () -> Unit, onResume: () -> Unit, onCanc
  */
 @Composable
 internal fun FileThumb(native: NativeBrowser, d: Map<String, Any?>) {
-    val key = "${d.id}|${d.total}"
     val m = d.mime
-    val done = d.status == "done"
-    val canPreview = done && (m.startsWith("image/") || m.startsWith("video/") || m.startsWith("audio/") ||
+    val canPreview = d.status == "done" && (m.startsWith("image/") || m.startsWith("video/") || m.startsWith("audio/") ||
         m.contains("pdf") || d.name.lowercase().endsWith(".pdf"))
-    if (canPreview) LaunchedEffect(key) { FileThumbs.fetch(native, key, d.id) }
-    val img = FileThumbs.cache[key]
-    val shown by animateFloatAsState(if (img != null) 1f else 0f, tween(200), label = "thumb")
+    val quality = LocalApp.current.settings.thumbQuality
     val (icon, color) = look(m)
-    Box(
-        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(color.copy(alpha = 0.85f), color.copy(alpha = 0.55f)))),
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(color.copy(alpha = 0.9f), color.copy(alpha = 0.6f)))),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, Modifier.size(44.dp), tint = Color.White)
-        if (img != null) Image(img, null, Modifier.fillMaxSize().graphicsLayer { alpha = shown }, contentScale = ContentScale.Crop)
+        val img = rememberThumb(FileThumbs.store, native, if (canPreview) "${d.id}|${d.total}" else null, thumbPixels(constraints.maxWidth, quality))
+        val shown by animateFloatAsState(if (img != null) 1f else 0f, tween(200), label = "thumb")
+        Icon(icon, null, Modifier.size((maxWidth * 0.46f).coerceAtMost(48.dp)), tint = Color.White)
+        if (img != null) Image(
+            img, null, Modifier.fillMaxSize().graphicsLayer { alpha = shown }, contentScale = ContentScale.Crop,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+        )
     }
 }
 
@@ -874,17 +844,17 @@ private suspend fun AppState.openWithApps(
         ?.mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } }
         ?: emptyList()
     if (list.isEmpty()) {
-        ui.notify("No app on this phone can open $name", tone = NoticeTone.BAD)
+        ui.notify("No app can open this file", detail = name, tone = NoticeTone.BAD)
         return
     }
-    val picked = ui.sheet<Pair<Map<String, Any?>, Boolean>> { OpenWithSheet(name, key, list) } ?: return
+    val picked = ui.sheet<Pair<Map<String, Any?>, Boolean>>(area = ThemeArea.DOWNLOADS) { OpenWithSheet(name, key, list) } ?: return
     val (target, always) = picked
     val pkg = target["pkg"] as String
     val cls = target["cls"] as String
     if (always) settings.update { openWith = openWith + (key to "$pkg/$cls") }
     val ok = runCatching { open(pkg, cls) }.getOrNull() == true
-    if (!ok) ui.notify("That app could not open $name", tone = NoticeTone.BAD)
-    else if (always) ui.notify("${fileKindLabel(key)} will open in ${target["label"]}. Change it in Settings, Downloads", tone = NoticeTone.GOOD)
+    if (!ok) ui.notify("${target["label"]} couldn't open this file", detail = name, tone = NoticeTone.BAD)
+    else if (always) ui.notify("${fileKindLabel(key)} open in ${target["label"]}", detail = "Change it in Settings", tone = NoticeTone.GOOD)
 }
 
 @Composable
@@ -909,7 +879,7 @@ private fun OverlayScope.OpenWithSheet(name: String, key: String, apps: List<Map
                     Text("Always use this app", style = MaterialTheme.typography.bodyLarge)
                     Text("For ${fileKindLabel(key).replaceFirstChar { it.lowercase() }}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
-                androidx.compose.material3.Switch(always, { always = it })
+                AppSwitch(always) { always = it }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -976,7 +946,7 @@ fun AppState.openDownloadHere(id: String, name: String, mime: String) = ui.launc
             ?: emptyList()
         val d = all.firstOrNull { it.id == id && it["path"] != null }
         if (d != null) {
-            if (isArchiveName(name, mime)) ui.sheet<Unit> { DownloadsSheet(startArchive = Triple(id, name, d["path"] as String)) }
+            if (isArchiveName(name, mime)) ui.sheet<Unit>(area = ThemeArea.DOWNLOADS) { DownloadsSheet(startArchive = Triple(id, name, d["path"] as String)) }
             else showDownloadViewer(listOf(d), 0)
             return@launch
         }

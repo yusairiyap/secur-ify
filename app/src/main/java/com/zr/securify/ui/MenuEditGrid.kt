@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -23,22 +23,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.RemoveCircle
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.animation.core.VectorConverter
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,13 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
@@ -62,10 +53,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 
 /**
  * The menu's own edit mode: hold and drag to move, the minus badge hides an
@@ -98,76 +86,80 @@ fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
 
     fun visibleOrder() = MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it !in settings.menuHiddenOf(floating) }
 
+    val side = LocalSidePanel.current
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cols = (maxWidth.value / 88).toInt().coerceIn(4, 6)
         val w = with(androidx.compose.ui.platform.LocalDensity.current) { (constraints.maxWidth / cols).toDp() }
-        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState(), enabled = dragging == null)) {
-            Text(
-                "Hold and drag to move. Tap a name to rename it.",
-                Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            )
-            SlotGrid(
-                state = grid,
-                ids = shown.map { it.id },
-                cols = cols,
-                modifier = Modifier.fillMaxWidth().testTag("menuEditGrid").onGloballyPositioned { gridAt[0] = it },
-                onLift = { _, _ -> haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
-                onFinger = { p -> rootPointer = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: rootPointer },
-                onMove = { from, to ->
-                    // Saved as it moves, so what you see is the order you get.
-                    val visible = visibleOrder().toMutableList()
-                    if (from in visible.indices && to in visible.indices) {
-                        visible.add(to, visible.removeAt(from))
-                        settings.setMenuOrder(floating, visible + MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it in settings.menuHiddenOf(floating) })
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                },
-                onDrop = { id ->
-                    if (hideZone.contains(rootPointer)) { setHidden(id, true); false } else true
-                },
-            ) { id ->
-                val d = shown.firstOrNull { it.id == id } ?: return@SlotGrid
-                val label = settings.menuLabelsOf(floating)[d.id] ?: d.label
-                val lifted = dragging == d.id
-                val scale by animateFloatAsState(if (lifted) 1.12f else 1f, tween(160), label = "s")
-                Box(Modifier.width(w).graphicsLayer { scaleX = scale; scaleY = scale }, contentAlignment = Alignment.Center) {
-                    EditTile(d, label, hiddenItem = false, lifted = lifted, onBadge = { setHidden(d.id, true) }) {
-                        app.ui.launch { rename(app, d, label, floating) }
-                    }
-                }
-            }
-            // While a tile is held, a strip to drop it on to hide it.
-            androidx.compose.animation.AnimatedVisibility(dragging != null) {
-                val bg by androidx.compose.animation.animateColorAsState(
-                    if (overHide) cs.errorContainer else cs.surfaceContainerHighest, label = "hideBg",
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
-                        .onGloballyPositioned { hideZone = it.boundsInRoot() }
-                        .background(bg, RoundedCornerShape(20.dp))
-                        .border(1.5.dp, if (overHide) cs.error else cs.outlineVariant, RoundedCornerShape(20.dp))
-                        .padding(vertical = 14.dp),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.RemoveCircle, null, tint = if (overHide) cs.error else cs.onSurfaceVariant)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Drop here to hide", color = if (overHide) cs.onErrorContainer else cs.onSurfaceVariant)
-                }
-            }
-            if (hidden.isNotEmpty()) {
+        // Reset and Done stay in view below the part that scrolls.
+        Column(Modifier.fillMaxWidth().then(if (side) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxHeight))) {
+            Column(Modifier.weight(1f, fill = side).fillMaxWidth().verticalScroll(rememberScrollState(), enabled = dragging == null)) {
                 Text(
-                    "Hidden", Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
-                    style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant,
+                    "Drag to move, tap a name to rename",
+                    Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
-                FlowRow(Modifier.fillMaxWidth()) {
-                    hidden.forEach { d ->
-                        val label = settings.menuLabelsOf(floating)[d.id] ?: d.label
-                        Box(Modifier.width(w), contentAlignment = Alignment.Center) {
-                            EditTile(d, label, hiddenItem = true, lifted = false, onBadge = { setHidden(d.id, false) }) {
-                                app.ui.launch { rename(app, d, label, floating) }
+                SlotGrid(
+                    state = grid,
+                    ids = shown.map { it.id },
+                    cols = cols,
+                    modifier = Modifier.fillMaxWidth().testTag("menuEditGrid").onGloballyPositioned { gridAt[0] = it },
+                    onLift = { _, _ -> haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    onFinger = { p -> rootPointer = gridAt[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: rootPointer },
+                    onMove = { from, to ->
+                        // Saved as it moves, so what you see is the order you get.
+                        val visible = visibleOrder().toMutableList()
+                        if (from in visible.indices && to in visible.indices) {
+                            visible.add(to, visible.removeAt(from))
+                            settings.setMenuOrder(floating, visible + MenuItems.ordered(settings.menuOrderOf(floating)).map { it.id }.filter { it in settings.menuHiddenOf(floating) })
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    },
+                    onDrop = { id ->
+                        if (hideZone.contains(rootPointer)) { setHidden(id, true); false } else true
+                    },
+                ) { id ->
+                    val d = shown.firstOrNull { it.id == id } ?: return@SlotGrid
+                    val label = settings.menuLabelsOf(floating)[d.id] ?: d.label
+                    val lifted = dragging == d.id
+                    val scale by animateFloatAsState(if (lifted) 1.12f else 1f, tween(160), label = "s")
+                    Box(Modifier.width(w).graphicsLayer { scaleX = scale; scaleY = scale }, contentAlignment = Alignment.Center) {
+                        EditTile(d, label, hiddenItem = false, lifted = lifted, onBadge = { setHidden(d.id, true) }) {
+                            app.ui.launch { rename(app, d, label, floating) }
+                        }
+                    }
+                }
+                // While a tile is held, a strip to drop it on to hide it.
+                androidx.compose.animation.AnimatedVisibility(dragging != null) {
+                    val bg by androidx.compose.animation.animateColorAsState(
+                        if (overHide) cs.errorContainer else cs.surfaceContainerHighest, label = "hideBg",
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
+                            .onGloballyPositioned { hideZone = it.boundsInRoot() }
+                            .background(bg, RoundedCornerShape(20.dp))
+                            .border(1.5.dp, if (overHide) cs.error else cs.outlineVariant, RoundedCornerShape(20.dp))
+                            .padding(vertical = 14.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.RemoveCircle, null, tint = if (overHide) cs.error else cs.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Drop here to hide", color = if (overHide) cs.onErrorContainer else cs.onSurfaceVariant)
+                    }
+                }
+                if (hidden.isNotEmpty()) {
+                    Text(
+                        "Hidden", Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant,
+                    )
+                    FlowRow(Modifier.fillMaxWidth()) {
+                        hidden.forEach { d ->
+                            val label = settings.menuLabelsOf(floating)[d.id] ?: d.label
+                            Box(Modifier.width(w), contentAlignment = Alignment.Center) {
+                                EditTile(d, label, hiddenItem = true, lifted = false, onBadge = { setHidden(d.id, false) }) {
+                                    app.ui.launch { rename(app, d, label, floating) }
+                                }
                             }
                         }
                     }
@@ -228,28 +220,9 @@ private fun EditTile(d: MenuDef, label: String, hiddenItem: Boolean, lifted: Boo
 }
 
 private suspend fun rename(app: AppState, d: MenuDef, current: String, floating: Boolean) {
-    val result = app.ui.dialog<String> {
-        var text by remember { mutableStateOf(current) }
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.focusWhenReady() }
-        AlertDialog(
-            onDismissRequest = { close(null) },
-            icon = { Icon(d.icon, null) },
-            title = { Text("Rename") },
-            text = {
-                OutlinedTextField(
-                    text, { if (it.length <= 18) text = it },
-                    Modifier.fillMaxWidth().focusRequester(focus),
-                    singleLine = true,
-                    supportingText = { Text("Default: ${d.label}") },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { close(text) }),
-                )
-            },
-            dismissButton = { TextButton({ close("") }) { Text("Use default") } },
-            confirmButton = { Button({ close(text) }) { Text("Save") } },
-        )
-    } ?: return
+    val result = app.ui.prompt(
+        "Rename", current, icon = d.icon, most = 18, detail = "Default: ${d.label}", no = "Use default", onNo = "",
+    ) ?: return
     val name = result.trim()
     val labels = app.settings.menuLabelsOf(floating)
     app.settings.setMenuLabels(floating, if (name.isEmpty() || name == d.label) labels - d.id else labels + (d.id to name))

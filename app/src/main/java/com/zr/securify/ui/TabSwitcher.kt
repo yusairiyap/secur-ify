@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -55,17 +57,14 @@ import androidx.compose.material.icons.rounded.Circle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.HorizontalSplit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Output
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -105,8 +104,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.zr.securify.browser.Axis
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.browser.FRect
 import com.zr.securify.browser.Layouts
@@ -182,7 +179,7 @@ fun OverlayScope.TabSwitcher(paneId: String) {
     var menuOpen by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
 
-    Box(Modifier.fillMaxSize().background(App.colors.surface)) {
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.windowInsetsPadding(WindowInsets.statusBars).fillMaxWidth().height(56.dp),
@@ -330,7 +327,7 @@ private fun DropBar(tabId: String, drag: CardDrag) {
                 "leave" -> "Let go to take it out of its group"
                 "close" -> "Let go to close it"
                 "map" -> "Let go to put it in that pane"
-                else -> if (split) "Drop on a spot below, or on a pane to open it there" else "Drop on a spot below"
+                else -> "Drop on a spot below"
             },
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -634,7 +631,7 @@ private fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Stri
     Surface(
         Modifier.fillMaxSize(),
         shape = shape,
-        color = App.colors.bar,
+        color = App.colors.card,
         shadowElevation = if (lifted) 12.dp else if (here) 6.dp else 1.dp,
         border = androidx.compose.foundation.BorderStroke(if (here) 2.5.dp else 1.5.dp, outline),
     ) {
@@ -654,7 +651,7 @@ private fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Stri
                 Spacer(Modifier.width(8.dp))
                 Text(
                     tab.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface,
+                    style = MaterialTheme.typography.labelLarge, color = cs.onSurface,
                 )
                 MiniButton(Icons.Rounded.MoreVert, "More", enabled = !lifted) {
                     app.showTabOptions(tab, paneId, onClose, this@TabCard)
@@ -687,7 +684,7 @@ private fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Stri
                         Modifier.align(Alignment.BottomStart).padding(8.dp)
                             .clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.54f))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
-                        color = Color.White, fontSize = 11.sp,
+                        color = Color.White, style = MaterialTheme.typography.labelSmall,
                     )
                 }
             }
@@ -726,10 +723,10 @@ fun ListRow(
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = 24.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onTap).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) { icon() }
+        Box(Modifier.size(40.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) { icon() }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
@@ -749,16 +746,11 @@ private fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: ()
         val cs = MaterialTheme.colorScheme
         val group = model.groupById(tab.groupId)
         val others = model.groups.filter { it.id != tab.groupId }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-            Row(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SiteIcon(tab.url, 20.dp, tab.favicon, tab.title)
-                Spacer(Modifier.width(10.dp))
-                Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            }
+        Panel(Icons.Rounded.Public, tab.label, lead = { SiteIcon(tab.url, 44.dp, tab.favicon, tab.title) }) {
             ListRow(
                 { Icon(Icons.Outlined.ViewQuilt, null, tint = cs.onSurfaceVariant) },
                 "Move to another pane",
-                if (model.multiPane) "Pick a pane, or a side for a new one" else "Split the screen and show it there",
+                null,
                 Icons.Rounded.ChevronRight,
             ) { close("pane") }
             ListRow({ Icon(Icons.Rounded.ContentCopy, null, tint = cs.onSurfaceVariant) }, "Duplicate tab") {
@@ -822,13 +814,13 @@ private fun OverlayScope.GroupHeader(group: TabGroup, paneId: String, drag: Card
             Spacer(Modifier.width(10.dp))
             Text(
                 group.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = FontWeight.Bold, fontSize = 15.sp, color = cs.onSurface,
+                style = MaterialTheme.typography.titleSmall, color = cs.onSurface,
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 "${members.size}",
                 Modifier.clip(RoundedCornerShape(10.dp)).background(group.value.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp),
-                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface,
+                style = MaterialTheme.typography.labelMedium, color = cs.onSurface,
             )
             if (group.collapsed) {
                 Spacer(Modifier.width(8.dp))
@@ -870,8 +862,8 @@ suspend fun AppState.renameGroup(group: TabGroup) {
 
 fun AppState.pickGroupColour(group: TabGroup) = ui.launch {
     ui.sheet<Unit> {
-        FlowRow(
-            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        Panel(Icons.Rounded.Palette, "Group colour") { FlowRow(
+            Modifier.padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -884,7 +876,7 @@ fun AppState.pickGroupColour(group: TabGroup) = ui.launch {
                     if (group.color == i) Icon(Icons.Rounded.Check, TabGroup.colorNames[i], tint = Color.White)
                 }
             }
-        }
+        } }
     }
 }
 

@@ -4,7 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
-import com.zr.securify.core.Accents
+import com.zr.securify.core.colors
 import com.zr.securify.core.DnsProviders
 import com.zr.securify.core.SavedPrefs
 import com.zr.securify.core.SearchEngines
@@ -18,7 +18,6 @@ import org.json.JSONObject
  */
 class Settings(private val sp: SavedPrefs) {
     var themeMode by mutableStateOf<Int>(0)
-    var accent by mutableStateOf<Int>(0)
     var pullToRefresh by mutableStateOf<Boolean>(true)
     var searchEngine by mutableStateOf<String>("duckduckgo")
     var homeBackground by mutableStateOf<String?>(null)
@@ -76,6 +75,9 @@ class Settings(private val sp: SavedPrefs) {
     var networkSecure by mutableStateOf<String>("tor")
     var dns by mutableStateOf<String>("cloudflare")
     var dnsCustom by mutableStateOf<String>("")
+    /** The same two for secure tabs, used while those connect directly. */
+    var dnsSecure by mutableStateOf<String>("cloudflare")
+    var dnsSecureCustom by mutableStateOf<String>("")
     var proxyHost by mutableStateOf<String>("")
     var proxyPort by mutableStateOf<Int>(0)
     var proxyUser by mutableStateOf<String>("")
@@ -142,18 +144,66 @@ class Settings(private val sp: SavedPrefs) {
     /** The bookmark bar under the address bar: "always", "tablet" or "off". */
     var bookmarkBar by mutableStateOf<String>("tablet")
     var locationName by mutableStateOf<String>("London")
+    /** The theme in use, in its light and its dark version. */
+    var lightLook by mutableStateOf<LookSide>(LookSide())
+    var darkLook by mutableStateOf<LookSide>(LookSide())
+    /** Themes the person saved. */
+    var savedLooks by mutableStateOf<List<ThemeLook>>(emptyList())
+    /** On tablets, panels open as a pane on the right instead of a sheet from the bottom. */
+    var sidePanels by mutableStateOf<Boolean>(true)
+    /** Every setting says what it does, instead of only while it's held. */
+    var showHelp by mutableStateOf<Boolean>(false)
+    /** The right pane's width in dp, as last dragged. */
+    var sidePanelWidth by mutableStateOf<Int>(SIDE_PANEL_WIDTH)
+    /** How sharp picture and video previews are: "light", "balanced" or "sharp". */
+    var thumbQuality by mutableStateOf<String>("balanced")
+    /** The setup guide has been seen (or skipped). */
+    var onboarded by mutableStateOf<Boolean>(false)
+
+    fun look(dark: Boolean) = if (dark) darkLook else lightLook
+
+    /** Whether the app is dark right now, for code outside the screens. */
+    private val darkNow: Boolean
+        get() = when (themeMode) {
+            1 -> false
+            2 -> true
+            else -> android.content.res.Resources.getSystem().configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+
+    /** Everything about how the app looks right now, as a theme. */
+    fun currentLook(id: String = "", name: String = "") = ThemeLook(id, name, lightLook, darkLook)
+
+    /** Puts a theme on. Light or dark stays as it was, since every theme has both. */
+    fun applyLook(l: ThemeLook) = update {
+        lightLook = l.light
+        darkLook = l.dark
+    }
+
+    /** One of the app's own accents, for light and dark. */
+    fun pickAccent(index: Int) = update {
+        lightLook = lightLook.copy(accent = index, primary = null, secondary = null)
+        darkLook = darkLook.copy(accent = index, primary = null, secondary = null)
+    }
 
     val searchTemplate: String
         get() = SearchEngines.all[searchEngine]?.second ?: SearchEngines.all.getValue("duckduckgo").second
 
-    val dohUrl: String
-        get() = if (dns == "custom") dnsCustom.trim() else DnsProviders.all[dns]?.second.orEmpty()
+    /** The encrypted DNS service picked for secure or normal tabs. */
+    fun dnsFor(secure: Boolean): String = if (secure) dnsSecure else dns
+
+    fun dnsCustomFor(secure: Boolean): String = if (secure) dnsSecureCustom else dnsCustom
+
+    /** That service's address, or empty for the phone's own DNS. */
+    fun dohUrl(secure: Boolean): String = dnsFor(secure).let { key ->
+        if (key == "custom") dnsCustomFor(secure).trim() else DnsProviders.all[key]?.second.orEmpty()
+    }
 
     val prefsMap: Map<String, Any?>
         get() = mapOf(
             "javaScript" to javaScript,
             "pullToRefresh" to pullToRefresh,
-            "accentColor" to Accents.of(accent).primary.toArgb(),
+            "accentColor" to look(darkNow).colors.primary.toArgb(),
             "fingerprintAllTabs" to fingerprintAllTabs,
             "blockWebRtcSecure" to blockWebRtcSecure,
             "spoofLocationSecure" to spoofLocationSecure,
@@ -203,7 +253,8 @@ class Settings(private val sp: SavedPrefs) {
         get() = mapOf(
             "mode" to networkMode,
             "secureMode" to networkSecure,
-            "doh" to dohUrl,
+            "doh" to dohUrl(false),
+            "dohSecure" to dohUrl(true),
             "host" to proxyHost,
             "port" to proxyPort,
             "user" to proxyUser,
@@ -216,7 +267,6 @@ class Settings(private val sp: SavedPrefs) {
         // Every read is type-safe: a value an older version saved with another
         // type is skipped and the default kept.
         sp.getInt("themeMode")?.let { themeMode = it }
-        sp.getInt("accent")?.let { accent = it }
         sp.getBool("pullToRefresh")?.let { pullToRefresh = it }
         sp.getString("searchEngine")?.let { searchEngine = it }
         homeBackground = sp.getString("homeBackground")
@@ -279,6 +329,9 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("networkSecure")?.let { networkSecure = it }
         sp.getString("dns")?.let { dns = it }
         sp.getString("dnsCustom")?.let { dnsCustom = it }
+        // Both kinds of tab shared one choice before, so secure tabs start with that one.
+        dnsSecure = sp.getString("dnsSecure") ?: dns
+        dnsSecureCustom = sp.getString("dnsSecureCustom") ?: dnsCustom
         sp.getString("proxyHost")?.let { proxyHost = it }
         sp.getInt("proxyPort")?.let { proxyPort = it }
         sp.getString("proxyUser")?.let { proxyUser = it }
@@ -330,6 +383,26 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("floatingHoldMenu")?.let { floatingHoldMenu = it }
         sp.getString("bookmarkBar")?.takeIf { it in setOf("always", "tablet", "off") }?.let { bookmarkBar = it }
         themeMode = themeMode.coerceIn(0, 2)
+        fun side(key: String) = sp.getString(key)?.let { raw -> runCatching { LookSide.fromJson(JSONObject(raw)) }.getOrNull() }
+        if (sp.contains("areaStyles") || sp.contains("accent")) {
+            // Saved, or backed up, before themes had a light and a dark version.
+            val own = sp.getStringList("accentOwn")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }
+            val areas = sp.getString("areaStyles")?.let { raw -> runCatching { LookSide.decodeAreas(JSONObject(raw)) }.getOrNull() }.orEmpty()
+            val one = LookSide(if (own == null) sp.getInt("accent") ?: 0 else 0, own?.get(0), own?.get(1), areas)
+            val both = ThemeLook.ofOne(one, themeMode)
+            lightLook = both.light
+            darkLook = both.dark
+        } else {
+            side("lookLight")?.let { lightLook = it }
+            side("lookDark")?.let { darkLook = it }
+        }
+        sp.getString("savedLooks")?.let { savedLooks = ThemeLook.decodeList(it) }
+        sp.getBool("sidePanels")?.let { sidePanels = it }
+        sp.getBool("showHelp")?.let { showHelp = it }
+        sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
+        sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
+        // The guide is for new people: anyone with saved settings already knows their way around.
+        onboarded = sp.getBool("onboarded") ?: sp.contains("themeMode")
     }
 
     /** Changes settings and saves them: `settings.update { javaScript = false }`. */
@@ -341,7 +414,6 @@ class Settings(private val sp: SavedPrefs) {
     fun save() {
         sp.edit {
             putInt("themeMode", themeMode)
-            putInt("accent", accent)
             putBool("pullToRefresh", pullToRefresh)
             putString("searchEngine", searchEngine)
             homeBackground.let { if (it == null) remove("homeBackground") else putString("homeBackground", it) }
@@ -387,6 +459,8 @@ class Settings(private val sp: SavedPrefs) {
             putString("networkSecure", networkSecure)
             putString("dns", dns)
             putString("dnsCustom", dnsCustom)
+            putString("dnsSecure", dnsSecure)
+            putString("dnsSecureCustom", dnsSecureCustom)
             putString("proxyHost", proxyHost)
             putInt("proxyPort", proxyPort)
             putString("proxyUser", proxyUser)
@@ -437,9 +511,23 @@ class Settings(private val sp: SavedPrefs) {
             putDouble("homeBgY", homeBgY)
             putBool("floatingHoldMenu", floatingHoldMenu)
             putString("bookmarkBar", bookmarkBar)
+            putString("lookLight", lightLook.toJson().toString())
+            putString("lookDark", darkLook.toJson().toString())
+            for (old in listOf("accent", "accentOwn", "areaStyles")) remove(old)
+            putString("savedLooks", ThemeLook.encodeList(savedLooks))
+            putBool("sidePanels", sidePanels)
+            putBool("showHelp", showHelp)
+            putInt("sidePanelWidth", sidePanelWidth)
+            putString("thumbQuality", thumbQuality)
+            putBool("onboarded", onboarded)
         }
     }
 }
+
+/** The right pane's width before anyone drags it, in dp. */
+const val SIDE_PANEL_WIDTH = 440
+
+val THUMB_QUALITIES = listOf("light", "balanced", "sharp")
 
 /** Cities you can pretend to be in when a secure tab's site asks for your location. */
 object Places {
@@ -454,4 +542,12 @@ object Places {
         Triple("Sao Paulo", -23.5558, -46.6396),
         Triple("Toronto", 43.6532, -79.3832),
     )
+
+    /** Each place's country, for its flag. */
+    private val countries = mapOf(
+        "London" to "GB", "New York" to "US", "Frankfurt" to "DE", "Amsterdam" to "NL", "Tokyo" to "JP",
+        "Singapore" to "SG", "Sydney" to "AU", "Sao Paulo" to "BR", "Toronto" to "CA",
+    )
+
+    fun country(place: String): String? = countries[place]
 }

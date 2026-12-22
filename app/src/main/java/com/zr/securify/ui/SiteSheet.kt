@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Shield
@@ -84,26 +82,11 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
     val https = UrlUtil.isHttps(tab.url)
     val host = UrlUtil.host(tab.url)
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (tab.showHome) BrandMark(36.dp, tab.secure) else SiteIcon(tab.url, 36.dp, tab.favicon, tab.title)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (tab.showHome) tab.label else host, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (tab.secure) {
-                        Icon(Icons.Rounded.Shield, null, Modifier.size(14.dp), tint = App.colors.secondary)
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    val line = (if (tab.secure) "Secure tab" else "Normal tab") +
-                        (if (hasPage) "  ·  ${tab.blocked} trackers blocked" else "")
-                    Text(line, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                }
-            }
-        }
+    Panel(
+        Icons.Rounded.Public, if (tab.showHome) tab.label else host,
+        (if (tab.secure) "Secure tab" else "Normal tab") + (if (hasPage) "  ·  ${tab.blocked} trackers blocked" else ""),
+        lead = { if (tab.showHome) BrandMark(44.dp, tab.secure) else SiteIcon(tab.url, 44.dp, tab.favicon, tab.title) },
+    ) {
         Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
             RouteCard(
                 info = info,
@@ -112,7 +95,7 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
                 mode = s.networkFor(tab.secure),
                 torReady = model.torReady,
                 torProgress = model.torProgress,
-                dnsName = if (s.dohUrl.isEmpty()) null else (DnsProviders.all[s.dns]?.first?.substringBefore('(')?.trim() ?: "encrypted DNS"),
+                dnsName = if (s.dohUrl(tab.secure).isEmpty()) null else DnsProviders.name(s.dnsFor(tab.secure)),
                 secureTab = tab.secure,
                 hasPage = hasPage,
                 https = https,
@@ -120,7 +103,7 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
                 siteIcon = if (hasPage) ({ SiteIcon(tab.url, 22.dp, tab.favicon, tab.title) }) else null,
             )
         }
-        SwitchRow(Icons.Outlined.Shield, "Secure mode", "Own storage, fingerprint noise, no WebRTC, fake location", tab.secure) {
+        SwitchRow(Icons.Outlined.Shield, "Secure mode", "Own storage, harder to track", tab.secure) {
             close()
             app.toggleSecure(tab)
         }
@@ -128,19 +111,13 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
             SettingRow(
                 if (tab.secure) Icons.Rounded.CleaningServices else Icons.Outlined.DeleteSweep,
                 if (tab.secure) "New identity" else "Clear this site's data",
-                if (tab.secure) "Wipes everything in this tab and reloads as someone new" else "Cookies, storage and cache for $host",
+                help = if (tab.secure) "Wipes this tab and reloads as someone new" else "Cookies, storage and cache for $host",
                 onTap = {
                     close()
                     app.ui.launch { if (tab.secure) app.resetTab(tab) else app.clearSite(tab) }
                 },
             )
         }
-        Text(
-            "Places come from ipwho.is, asked the same way this page loads, only when you open this sheet.",
-            Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurfaceVariant,
-        )
     }
 }
 
