@@ -85,11 +85,14 @@ class ExtHost(val browser: BrowserHost) {
     fun prepare(tab: TabHolder) {
         val view = tab.webView ?: return
         if (!works) return
-        val has = inTabs[tab.id]
-        if (ExtShelf.empty && has.isNullOrEmpty()) return
-        val now = has ?: HashMap<String, Put>().also { inTabs[tab.id] = it }
-        val want = (ExtShelf.exts + ExtShelf.scripts).filter { runs(it, tab.secure) }
-        for (id in now.keys - want.map { it.id }.toSet()) now.remove(id)?.let(::takeOut)
+        val now = inTabs.getOrPut(tab.id) { HashMap() }
+        // Greasy Fork asks the browser whether scripts can be added, and which ones are here already.
+        if (!tab.secure && now[SHOP]?.stamp != ExtShelf.stamp) {
+            now.remove(SHOP)?.let(::takeOut)
+            runCatching { now[SHOP] = Put(ExtShelf.stamp, listOf(WebViewCompat.addDocumentStartJavaScript(view, ExtBuild.shop(ExtShelf.scripts.filter { "greasyfork.org/" in it.source }), setOf("https://greasyfork.org", "https://*.greasyfork.org")))) {} }
+        }
+        val want = if (tab.id in resting) emptyList() else (ExtShelf.exts + ExtShelf.scripts).filter { runs(it, tab.secure) }
+        for (id in now.keys - SHOP - want.map { it.id }.toSet()) now.remove(id)?.let(::takeOut)
         for (a in want) {
             if (now[a.id]?.stamp == a.stamp) continue
             now.remove(a.id)?.let(::takeOut)
@@ -98,6 +101,15 @@ class ExtHost(val browser: BrowserHost) {
                 .onFailure { Diag.error("extensions", "Couldn't start ${a.name}", it); a.note("Couldn't start: ${it.message}") }
         }
     }
+
+    /** Tabs whose page kept stopping, which go on without extensions until the app starts again. */
+    private val resting = HashSet<String>()
+
+    /** Leaves extensions out of a tab. False when there were none in it. */
+    fun rest(tab: String): Boolean = inTabs[tab].orEmpty().keys.any { it != SHOP } && resting.add(tab)
+
+    /** What runs in a tab, for the log. */
+    fun names(tab: String): String = inTabs[tab].orEmpty().keys.mapNotNull { ExtShelf.ext(it)?.name ?: ExtShelf.script(it)?.name }.joinToString(", ")
 
     fun runs(a: Addon, secure: Boolean) = a.on && (!secure || a.secure)
 
@@ -211,7 +223,17 @@ class ExtHost(val browser: BrowserHost) {
     private fun number(tab: String): Int = numbers.getOrPut(tab) { ++lastNumber }
     private fun tabOf(n: Any?): BrowserTab? { val i = (n as? Number)?.toInt() ?: return null; return world?.tabs()?.firstOrNull { numbers[it.id] == i } }
 
+    /**
+     * WebView is still in the middle of its own work when a message arrives. An answer that closes the
+     * tab or page it came from would pull it away from under WebView, which ends the app without a word,
+     * so every message is handled a moment later.
+     */
     private fun hear(a: Addon, kind: String, data: String?, from: Uri, top: Boolean, reply: JavaScriptReplyProxy, tab: TabHolder?, page: ExtPage?) {
+        val view = tab?.webView
+        main.post { if (page?.closed != true && (tab == null || tab.webView === view && view != null)) heard(a, kind, data, from, top, reply, tab, page) }
+    }
+
+    private fun heard(a: Addon, kind: String, data: String?, from: Uri, top: Boolean, reply: JavaScriptReplyProxy, tab: TabHolder?, page: ExtPage?) {
         val o = runCatching { JSONObject(data ?: return) }.getOrNull() ?: return
         // Without the word it isn't the extension speaking, whatever reached the bridge.
         if (o.optString("k") != bridge(a).key) return
@@ -1097,6 +1119,8 @@ class ExtHost(val browser: BrowserHost) {
     }
 
     private companion object {
+        /** In place of an addon's ID, for the line Greasy Fork looks for. */
+        private const val SHOP = "shop"
         const val NOBODY = "Could not establish connection. Receiving end does not exist."
         const val SLEEPY = 90_000L
     }

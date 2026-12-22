@@ -65,7 +65,8 @@ class ExtPage(private val host: ExtHost, val ext: Ext, val path: String, val bac
         host.gone(this)
         (view.parent as? ViewGroup)?.removeView(view)
         view.stopLoading()
-        view.destroy()
+        // It may be this very page that asked for it, and WebView has to finish with it first.
+        android.os.Handler(android.os.Looper.getMainLooper()).post { view.destroy() }
     }
 
     private inner class Client : WebViewClient() {
@@ -105,6 +106,10 @@ class ExtPage(private val host: ExtHost, val ext: Ext, val path: String, val bac
             // The address is only known once a view tries to open it.
             val taker = WebView(host.browser.activity)
             taker.webViewClient = object : WebViewClient() {
+                // Without this the whole app is closed when page processes stop.
+                override fun onRenderProcessGone(x: WebView, detail: RenderProcessGoneDetail): Boolean { x.destroy(); return true }
+
+
                 override fun shouldOverrideUrlLoading(x: WebView, r: WebResourceRequest): Boolean {
                     host.openFor(ext, r.url.toString(), true)
                     x.post { x.destroy() }

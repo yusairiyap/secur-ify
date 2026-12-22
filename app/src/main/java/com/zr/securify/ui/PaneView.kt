@@ -430,7 +430,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                 var menuAt by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
                 IconButton(
                     onClick = { app.openMenu(paneId, Offset(menuAt.right - 8f, menuAt.bottom - 6f)) },
-                    modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot() },
+                    modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot(); app.menuSpots[paneId] = menuAt },
                 ) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
             }
         }

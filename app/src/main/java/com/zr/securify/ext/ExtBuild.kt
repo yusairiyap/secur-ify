@@ -44,6 +44,14 @@ object ExtBuild {
             "if(!t&&!m.f||!z(m.m)||z(m.x)||m.g.length&&!z(m.g)||z(m.y)||off.some(function(s){return h===s||h.endsWith('.'+s)}))return;" +
             "function go(){\n;$js\n}\nif(m.at==='document_start'||document.readyState!=='loading')go.call(window);else document.addEventListener('DOMContentLoaded',function(){go.call(window)},{once:true})})();"
 
+    /** What Greasy Fork looks for before it lets a script be added. Answers only for scripts that came from there. */
+    fun shop(have: List<UserScript>): String {
+        val list = JSONObject()
+        for (s in have) list.put("${s.meta.space}\n${s.meta.plainName}", s.version)
+        return "(function(){try{if(!window.external||external.Violentmonkey)return;var have=$list;" +
+            "Object.defineProperty(external,'Violentmonkey',{value:{version:'2.0.0',isInstalled:function(name,space){var k=space+'\\n'+name;return Promise.resolve(Object.prototype.hasOwnProperty.call(have,k)?have[k]:null)}}})}catch(e){}})();"
+    }
+
     /**
      * A userscript with everything it needs in one piece, so it can start before the page does.
      * [parts] are the files its header names, by address.

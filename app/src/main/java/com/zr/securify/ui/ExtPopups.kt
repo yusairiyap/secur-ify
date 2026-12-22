@@ -69,26 +69,36 @@ import com.zr.securify.core.App
 import com.zr.securify.ext.Ext
 import com.zr.securify.ext.ExtPage
 
-/** Whether an extension's popup fits beside its button, or gets the panel that slides down. In dp. */
+/** How an extension's popup is shown: beside its button on a tablet, sliding down on a phone. In dp. */
 object PopupRoom {
-    /** Chrome's own limits. */
-    private const val WIDE = 800
-    private const val TALL = 600
+    /** Phones slide: there's no room beside anything. */
+    fun slides(screenW: Int, screenH: Int): Boolean = minOf(screenW, screenH) < 600
 
-    fun most(screenW: Int, screenH: Int): Pair<Int, Int> = minOf(WIDE, screenW * 85 / 100) to minOf(TALL, screenH * 80 / 100)
+    /** The biggest a popup gets, so the page stays in sight around it. What's longer scrolls inside. */
+    fun most(screenW: Int, screenH: Int): Pair<Int, Int> = minOf(560, screenW * 60 / 100) to minOf(600, screenH * 70 / 100)
 
-    /** Phones always slide: there's no room beside anything. */
-    fun beside(screenW: Int, screenH: Int, w: Int, h: Int): Boolean {
-        if (minOf(screenW, screenH) < 600) return false
-        val (mw, mh) = most(screenW, screenH)
-        return w <= mw && h <= mh
-    }
-
-    /** How much a page wider than the panel is made smaller, so nothing is cut off. */
+    /** How much a page wider than its place is made smaller, so nothing is cut off. */
     fun shrink(pageW: Int, room: Int): Float = if (pageW <= room || pageW == 0) 1f else (room.toFloat() / pageW).coerceAtLeast(0.5f)
 }
 
-/** An extension's popup: beside its button on a tablet, sliding down from the top on a phone or when it's too big. */
+/**
+ * Where something opened from the toolbar hangs: under the bars, in line with the button at [at], or
+ * with the menu button when it was opened from the menu.
+ */
+internal fun AppState.under(at: Rect?): Offset {
+    val m = activity.resources.displayMetrics
+    val menu = menuSpots[model.focusedPane]
+    val r = at ?: menu ?: Rect(m.widthPixels - 60 * m.density, 60 * m.density, m.widthPixels - 12 * m.density, 100 * m.density)
+    val y = when {
+        menu != null && r.center.y <= menu.bottom && r.bottom > menu.top - 100 * m.density -> maxOf(r.bottom, menu.bottom)
+        // Low on the screen it opens upwards, and shouldn't cover its own button.
+        r.center.y > m.heightPixels * 0.6f -> r.top - 4 * m.density
+        else -> r.bottom
+    }
+    return Offset(if (r.center.x > m.widthPixels / 2f) r.right else r.left, y + 2 * m.density)
+}
+
+/** Opens an extension's popup. */
 fun AppState.openExtPopup(e: Ext, path: String, tab: BrowserTab, at: Rect?) {
     addons.shut?.invoke()
     ui.closePopups()
@@ -99,13 +109,11 @@ fun AppState.openExtPopup(e: Ext, path: String, tab: BrowserTab, at: Rect?) {
         page.load()
         try {
             val c = activity.resources.configuration
-            val slide = !PopupRoom.beside(c.screenWidthDp, c.screenHeightDp, 0, 0) ||
-                ui.popup<String>(at?.bottomLeft ?: Offset(c.screenWidthDp * activity.resources.displayMetrics.density, 120f)) {
-                    addons.shut = { close(null) }
-                    page.onClose = { close(null) }
-                    BesidePopup(page) { close("big") }
-                } == "big"
-            if (slide) ui.screen<Unit>(Enter.FADE, transparent = true) {
+            if (!PopupRoom.slides(c.screenWidthDp, c.screenHeightDp)) ui.popup<Unit>(under(at)) {
+                addons.shut = { close(null) }
+                page.onClose = { close(null) }
+                BesidePopup(page)
+            } else ui.screen<Unit>(Enter.FADE, transparent = true) {
                 addons.shut = { close(null) }
                 page.onClose = { close(null) }
                 SlidePopup(e, page)
@@ -127,14 +135,28 @@ private fun PageBox(page: ExtPage, modifier: Modifier) {
     }, modifier, onRelease = { it.removeAllViews() })
 }
 
+/** Makes a page wider than [room] smaller, once, by the first size it says. */
 @Composable
-private fun BesidePopup(page: ExtPage, tooBig: () -> Unit) {
+private fun rememberShrink(page: ExtPage, room: Int): Float {
+    var small by remember { mutableStateOf(1f) }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(page.width) {
+        if (done || page.width == 0) return@LaunchedEffect
+        done = true
+        small = PopupRoom.shrink(page.width, room)
+        if (small < 1f) page.view.evaluateJavascript("document.documentElement.style.zoom=$small", null)
+    }
+    return small
+}
+
+@Composable
+private fun BesidePopup(page: ExtPage) {
     val c = LocalConfiguration.current
     val (mw, mh) = PopupRoom.most(c.screenWidthDp, c.screenHeightDp)
     val ready = page.width > 0 && page.height > 0
-    LaunchedEffect(page.width, page.height) { if (!PopupRoom.beside(c.screenWidthDp, c.screenHeightDp, page.width, page.height)) tooBig() }
-    val w by animateDpAsState((if (ready) page.width else 360).coerceIn(160, mw).dp, Motion.move(), label = "popupW")
-    val h by animateDpAsState((if (ready) page.height else 180).coerceIn(48, mh).dp, Motion.move(), label = "popupH")
+    val small = rememberShrink(page, mw)
+    val w by animateDpAsState((if (ready) (page.width * small).toInt() else 320).coerceIn(160, mw).dp, Motion.move(), label = "popupW")
+    val h by animateDpAsState((if (ready) (page.height * small).toInt() else 160).coerceIn(48, mh).dp, Motion.move(), label = "popupH")
     Surface(
         Modifier.pointerInput(Unit) { detectTapGestures { } }, shape = RoundedCornerShape(18.dp), color = Color.White, shadowElevation = 14.dp,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
@@ -150,27 +172,16 @@ private fun BesidePopup(page: ExtPage, tooBig: () -> Unit) {
 private fun OverlayScope.SlidePopup(e: Ext, page: ExtPage) {
     val app = LocalApp.current
     val screen = LocalConfiguration.current.screenWidthDp
-    val tablet = minOf(screen, LocalConfiguration.current.screenHeightDp) >= 600
-    // On a tablet the panel is as wide as the page; on a phone the page is made to fit the panel.
-    val wide = if (tablet) page.width.coerceIn(480, screen) else screen
-    // The first size it says, before it was made smaller.
-    var own by remember { mutableStateOf(0) }
-    LaunchedEffect(page.width, wide) {
-        if (own == 0 && page.width > 0) {
-            own = page.width
-            val s = PopupRoom.shrink(own, wide)
-            if (s < 1f) page.view.evaluateJavascript("document.documentElement.style.zoom=$s", null)
-        }
-    }
-    val body = if (page.height > 0) (page.height * PopupRoom.shrink(own, wide)).dp else null
+    val small = rememberShrink(page, screen)
+    val body = if (page.height > 0) (page.height * small).dp else null
     SlideDown(
-        lead = { AddonIcon(e, 28.dp) }, title = e.name, body = body, wide = wide.dp, solid = Color.White,
+        lead = { AddonIcon(e, 28.dp) }, title = e.name, body = body, solid = Color.White,
         actions = {
             IconButton({ close(); app.showAddon(e) }) { Icon(Icons.Rounded.MoreVert, "About this extension") }
         },
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            PageBox(page, if (own in 1 until wide && own < 360) Modifier.width(own.dp).fillMaxSize() else Modifier.fillMaxSize())
+            PageBox(page, if (page.width in 1 until 360) Modifier.width(page.width.dp).fillMaxSize() else Modifier.fillMaxSize())
             if (page.height == 0) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 3.dp)
         }
     }

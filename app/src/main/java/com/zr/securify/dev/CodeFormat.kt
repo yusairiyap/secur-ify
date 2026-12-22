@@ -144,7 +144,7 @@ object CodeFormat {
         return out
     }
 
-    enum class Ink { PLAIN, WORD, TEXT, NUMBER, NOTE }
+    enum class Ink { PLAIN, WORD, TEXT, NUMBER, NOTE, CALL, NAME }
 
     private val WORDS = setOf(
         "async", "await", "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else", "export", "extends", "false",
@@ -156,6 +156,7 @@ object CodeFormat {
     /** Which parts of a line to colour: start, end and how. */
     fun paint(line: String, kind: String): List<Triple<Int, Int, Ink>> {
         if (kind == "text" || line.length > 1000) return emptyList()
+        if (kind == "js") return JsPaint.read(line).let { m -> (0 until m.size).map { Triple(m.from(it), m.to(it), m.ink(it)) } }
         val out = ArrayList<Triple<Int, Int, Ink>>()
         for (m in TOKEN.findAll(line)) {
             val ink = when {

@@ -1288,6 +1288,10 @@ class TabHolder(
         }
     }
 
+    private var offered = ""
+    private var offeredAt = 0L
+    private var stoppedAt = 0L
+
     private inner class Client : WebViewClient() {
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, authHost: String?, realm: String?) {
             if (!answerProxyLogin(handler, authHost, realm)) super.onReceivedHttpAuthRequest(view, handler, authHost, realm)
@@ -1302,8 +1306,11 @@ class TabHolder(
                 return true
             }
             if (!request.isForMainFrame) return false
-            // A tapped userscript is offered to be added, rather than shown as text.
-            if (request.hasGesture() && com.zr.securify.ext.ScriptMeta.isLink(url)) {
+            // A userscript is offered to be added, rather than shown as text. Sites often send you to it
+            // themselves a moment after the tap; one that keeps doing so gets the text and a button instead.
+            if (com.zr.securify.ext.ScriptMeta.isLink(url) && (request.hasGesture() || url != offered || System.currentTimeMillis() - offeredAt > 30_000)) {
+                offered = url
+                offeredAt = System.currentTimeMillis()
                 host.emit(id, "userScript", mapOf("url" to url))
                 return true
             }
@@ -1451,7 +1458,12 @@ class TabHolder(
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             // The page's process died (often memory). Rebuild the tab instead of crashing the app.
             val url = currentUrl
-            com.zr.securify.Diag.log("warning", "page", "A page's process stopped (crashed: ${detail.didCrash()}), so the tab was rebuilt")
+            val with = host.ext.names(id)
+            com.zr.securify.Diag.log("warning", "page", "A page's process stopped (crashed: ${detail.didCrash()}), so the tab was rebuilt", with.ifEmpty { null }?.let { "Running in it: $it" })
+            // Stopping again so soon would go on forever, so this tab tries without extensions.
+            val again = System.currentTimeMillis() - stoppedAt < 60_000 && host.ext.rest(id)
+            stoppedAt = System.currentTimeMillis()
+            if (again) host.emit(id, "addonsRest", mapOf("names" to with))
             destroyWebView()
             create()
             if (url != null) load(url)
@@ -1488,11 +1500,19 @@ class TabHolder(
                 WebViewCompat.setProfile(temp, profileName)
             }
             temp.webViewClient = object : WebViewClient() {
+                // All pages share a process. Without this answer from every view, even one waiting for
+                // its first address, Android closes the whole app when that process stops.
+                override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean { if (!sent) { sent = true; v.destroy() }; return true }
+
                 var sent = false
                 fun send(url: String) {
                     if (sent) return
                     sent = true
                     main.post { temp.destroy() }
+                    if (com.zr.securify.ext.ScriptMeta.isLink(url)) {
+                        host.emit(id, "userScript", mapOf("url" to url))
+                        return
+                    }
                     if (Prefs.blockPopups && popupLooksLikeAd(url)) {
                         host.emit(id, "popupBlocked", mapOf("url" to url))
                         return

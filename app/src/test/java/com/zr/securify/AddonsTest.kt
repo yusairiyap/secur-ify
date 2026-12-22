@@ -83,6 +83,42 @@ class AddonsTest {
         assertNull(CodeEdit.find("one", "two", 0))
     }
 
+    @Test fun editsUndone() {
+        val e = CodeEdit.Edits()
+        var t = StringBuilder("ab")
+        fun type(at: Int, out: String, into: String, now: Long, join: Boolean = false) { t.replace(at, at + out.length, into); e.add(at, out, into, now, join) }
+        type(2, "", "c", 1000); type(2, "c", "cd", 1100) // a keyboard putting the word back with one more letter
+        type(4, "", "\n", 1200); type(5, "", "    ", 1200, join = true)
+        assertEquals("abcd\n    ", t.toString())
+        val back = { e.undo { t.replace(it.at, it.at + it.into.length, it.out) } }
+        val again = { e.redo { t.replace(it.at, it.at + it.out.length, it.into) } }
+        back(); assertEquals("abcd", t.toString()); back(); assertEquals("ab", t.toString()); assertFalse(e.canUndo)
+        again(); assertEquals("abcd", t.toString()); again(); assertEquals("abcd\n    ", t.toString()); assertFalse(e.canRedo)
+        assertArrayEquals(intArrayOf(0, 2, 3), CodeEdit.starts("a\n\nb")); assertEquals(3, CodeEdit.longest("a\nbcd\n"))
+    }
+
+    @Test fun codeColours() {
+        fun of(code: String) = com.zr.securify.dev.JsPaint.read(code).let { m -> (0 until m.size).map { code.substring(m.from(it), m.to(it)) to m.ink(it).name } }
+        assertEquals(listOf("// " to "NOTE", "@match" to "WORD", " x" to "TEXT"), of("// @match x"))
+        assertEquals(listOf("const" to "WORD", "/a[/]\"/g" to "NUMBER", "'x'" to "TEXT"), of("const a = b / c, d = /a[/]\"/g + 'x'"))
+        assertEquals(listOf("/* 'a\nb */" to "NOTE", "go" to "CALL", "null" to "NUMBER"), of("/* 'a\nb */ go(null)"))
+        assertEquals(listOf("`a " to "TEXT", "\${" to "WORD", "x" to "CALL", "}" to "WORD", " b\n`" to "TEXT", "if" to "WORD"), of("`a \${x({})} b\n`; if"))
+        for (odd in listOf("'", "`\${", "/", "\\", "`\\", "'\\", "}}}", "/*", "/[")) of(odd)
+    }
+
+    @Test fun scriptLinks() {
+        assertTrue(ScriptMeta.isLink("https://update.greasyfork.org/scripts/1/A%20b.user.js"))
+        assertTrue(ScriptMeta.isLink("https://raw.githubusercontent.com/a/b/main/c.user.js?x=1"))
+        assertFalse("a page about it", ScriptMeta.isLink("https://github.com/a/b/blob/main/c.user.js"))
+    }
+
+    @Test fun exitReports() {
+        val anr = "\"other\" x\n  at a.b(C)\n\"main\" prio=5\n  | group\n  at com.zr.X.y(X.kt:1)\n  at android.os.Looper.loop(L)\n"
+        assertTrue(com.zr.securify.core.LastExit.gist(anr.toByteArray(), true).startsWith("at com.zr.X.y"))
+        val fault = "\u0001\u0002SIGSEGV\u0000my secret words here\u0000/system/lib64/libwebviewchromium.so\u0003"
+        assertEquals("SIGSEGV\n/system/lib64/libwebviewchromium.so", com.zr.securify.core.LastExit.gist(fault.toByteArray(), false))
+    }
+
     @Test fun storeAnswers() {
         val id = "abcdefghijklmnopabcdefghijklmnop"
         val xml = """<?xml version="1.0"?><gupdate><app appid="$id" status="ok"><updatecheck codebase="https://x/y.crx" status="ok" version="1.2.3"/></app><app appid="${id.reversed()}" status="ok"><updatecheck status="noupdate"/></app></gupdate>"""
@@ -91,10 +127,10 @@ class AddonsTest {
     }
 
     @Test fun popupPlaces() {
-        assertFalse("a phone slides", PopupRoom.beside(411, 880, 200, 200))
-        assertTrue(PopupRoom.beside(1280, 800, 400, 500))
-        assertFalse("too tall", PopupRoom.beside(1280, 800, 400, 700))
-        assertFalse("too wide", PopupRoom.beside(1280, 800, 900, 300))
+        assertTrue("a phone slides", PopupRoom.slides(411, 880))
+        assertFalse(PopupRoom.slides(1280, 800))
+        val (w, h) = PopupRoom.most(1280, 800)
+        assertTrue("the page stays in sight", w <= 1280 / 2 && h < 800 * 3 / 4)
         assertEquals(1f, PopupRoom.shrink(300, 411)); assertEquals(0.5f, PopupRoom.shrink(800, 400)); assertEquals(0.5f, PopupRoom.shrink(2000, 400))
     }
 

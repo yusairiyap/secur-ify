@@ -779,7 +779,7 @@ class ScreensTestAddons : ScreensBase() {
         check(p.closed && app.addons.showing == null && app.ui.overlays.isEmpty()) { "$name should be gone" }
     }
     private fun old() { val f = com.zr.securify.ext.ExtHost::class.java.getDeclaredField("works\$delegate"); f.isAccessible = true; f.set(app.host.ext, lazyOf(false)) }
-    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun popupsTablet() { begin(false); old(); popup("pop-beside", 340, 260, true); popup("pop-big", 700, 720, false) }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun popupsTablet() { begin(false); old(); popup("pop-beside", 340, 260, true); popup("pop-big", 700, 720, true) }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun popupsPhone() {
         begin(false); old(); popup("pop-phone", 340, 260, false)
         // Dragging the bar at the bottom: down for taller, far up to close.
@@ -794,6 +794,42 @@ class ScreensTestAddons : ScreensBase() {
         val was = mid(); swipe(was, was + 250f); check(mid() > was + 180f) { "taller $was ${mid()}" }; shot("pop-taller")
         val now = mid(); swipe(now, 60f); check(p.closed) { "dragged shut" }
     }
+
+    /** Two quick taps on a line in the menu open its screen once. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun doubleTap() {
+        begin(false)
+        for (gap in listOf(0L, 100L)) for (floating in listOf(true, false)) for (line in listOf("Settings", "Extensions", "Downloads")) {
+            app.settings.update { floatingMenu = floating }
+            app.openMenu(app.model.focusedPane, androidx.compose.ui.geometry.Offset(1200f, 80f)); idle(1500)
+            val all = rule.onAllNodes(androidx.compose.ui.test.hasText(line))
+            if (all.fetchSemanticsNodes().isEmpty()) { println("DOUBLE no $line"); app.ui.closeAll(); idle(1200); continue }
+            // By hand: the ready-made way waits for ever on this test's clock.
+            var up = all.fetchSemanticsNodes().first().parent
+            while (up != null && androidx.compose.ui.semantics.SemanticsActions.ScrollBy !in up.config) up = up.parent
+            up?.let { l -> val by = all.fetchSemanticsNodes().first().positionInRoot.y - l.boundsInRoot.center.y; rule.runOnUiThread { l.config[androidx.compose.ui.semantics.SemanticsActions.ScrollBy].action?.invoke(0f, by) } }
+            idle(1500)
+            val n = all.fetchSemanticsNodes().first()
+            val at = n.boundsInWindow.center
+            repeat(2) {
+                val t = android.os.SystemClock.uptimeMillis()
+                for (a in 0..1) act.dispatchTouchEvent(android.view.MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis(), a, at.x, at.y, 0))
+                if (it == 0 && gap > 0) idle(gap)
+            }
+            idle(1500)
+            check(app.ui.overlays.size == 1) { "at $at $line ($gap $floating) opened ${app.ui.overlays.size} times" }
+            println("DOUBLE $line once, $gap $floating"); app.ui.closeAll(); idle(1200)
+        }
+    }
+
+    /** Scripts from the web can be very long, in lines and in one line. */
+    private fun long(name: String, body: String) {
+        val s = shelf.put(script.replace("Tidy recipes", name) + body, "https://scripts.test/$name.user.js", JSONObject())
+        val from = System.nanoTime(); app.editScript(s); shot("editor-$name", 2500)
+        println("EDITOR $name ${(System.nanoTime() - from) / 1_000_000} ms"); app.ui.closeAll(); idle(900)
+        app.showAddon(s); idle(900); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-xhdpi") fun longLines() { begin(true); long("lines", (1..9000).joinToString("\n") { "    const value$it = document.querySelector('.row-$it'); // number $it" }) }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-xhdpi") fun oneLine() { begin(true); long("squeezed", "var a=" + "function(x){return x+1},".repeat(12000)) }
 
     /** The panels that slide up on a phone are windows of their own, which a picture can't catch, so these are taken as side panels. */
     @Test @Config(sdk = [35], qualifiers = "w1000dp-h2100dp-port-mdpi")

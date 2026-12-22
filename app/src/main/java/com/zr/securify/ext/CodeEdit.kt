@@ -34,6 +34,50 @@ object CodeEdit {
         return if (more.isEmpty() && tail.isEmpty()) now else At(now.text.replaceRange(now.from, now.from, more + tail), now.from + more.length)
     }
 
+    /** Where each line starts. */
+    fun starts(text: CharSequence): IntArray {
+        var out = IntArray(64)
+        var n = 1
+        for (i in text.indices) if (text[i] == '\n') { if (n == out.size) out = out.copyOf(n * 2); out[n++] = i + 1 }
+        return out.copyOf(n)
+    }
+
+    fun longest(text: String): Int { var most = 0; var from = 0; while (true) { val e = text.indexOf('\n', from); if (e < 0) return maxOf(most, text.length - from); most = maxOf(most, e - from); from = e + 1 } }
+
+    /** One change: at [at], [out] made way for [into]. */
+    class Step(val at: Int, val out: String, val into: String, val joined: Boolean)
+
+    /** What was typed, to take back and do again. Keeps the changes only, not whole copies of the script. */
+    class Edits {
+        private val done = ArrayList<Step>()
+        private val undone = ArrayList<Step>()
+        private var time = 0L
+        val last: Step? get() = done.lastOrNull()
+        val canUndo get() = done.isNotEmpty()
+        val canRedo get() = undone.isNotEmpty()
+
+        /** [join] makes it one with the change before it. */
+        fun add(at: Int, out: String, into: String, now: Long, join: Boolean = false) {
+            // Keyboards put a whole word back for each letter; only what's different counts.
+            val a = out.commonPrefixWith(into).length
+            val b = out.substring(a).commonSuffixWith(into.substring(a)).length
+            val o = out.substring(a, out.length - b)
+            val i = into.substring(a, into.length - b)
+            if (o.isEmpty() && i.isEmpty()) return
+            undone.clear()
+            val was = done.lastOrNull()
+            val quick = now - time < 700 && was != null && !was.joined
+            time = now
+            // Quick typing is taken back together, not letter by letter.
+            if (quick && o.isEmpty() && '\n' !in i && was!!.into.isNotEmpty() && '\n' !in was.into && at + a == was.at + was.into.length) done[done.lastIndex] = Step(was.at, was.out, was.into + i, false)
+            else if (quick && i.isEmpty() && was!!.into.isEmpty() && at + a + o.length == was.at) done[done.lastIndex] = Step(at + a, o + was.out, "", false)
+            else { done += Step(at + a, o, i, join); if (done.size > 1000) done.removeAt(0) }
+        }
+
+        fun undo(f: (Step) -> Unit) { while (true) { val s = done.removeLastOrNull() ?: return; f(s); undone += s; time = 0; if (!s.joined) return } }
+        fun redo(f: (Step) -> Unit) { do { val s = undone.removeLastOrNull() ?: return; f(s); done += s; time = 0 } while (undone.lastOrNull()?.joined == true) }
+    }
+
     /** Where [query] is next after [from] (or before it), going around at the end. */
     fun find(text: String, query: String, from: Int, back: Boolean = false): Int? {
         if (query.isEmpty()) return null

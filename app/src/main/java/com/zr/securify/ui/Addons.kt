@@ -163,29 +163,45 @@ class Addons(private val app: AppState) : ExtWorld {
         val meta = ScriptMeta.read(code) ?: throw ExtProblem("This isn't a userscript")
         val old = ExtShelf.scripts.firstOrNull { it.meta.id == meta.id }
         if (!app.askToAdd(code, meta, old)) return
-        val s = ExtShelf.put(code, url, parts(meta, old, from), old)
-        app.ui.notify(if (old == null) "${s.name} added" else "${s.name} updated", Icons.Rounded.Javascript, listOf("Reload page" to { reload() }), tone = NoticeTone.GOOD)
+        val got = parts(meta, old, from, url)
+        val s = ExtShelf.put(code, url, got.first, old)
+        if (got.second.isNotEmpty()) {
+            for (u in got.second) s.note("Didn't download: $u")
+            app.ui.notify("${s.name} added", Icons.Rounded.Javascript, listOf("Details" to { app.showAddon(s) }), tone = NoticeTone.BAD, detail = "A file it needs is missing: ${UrlUtil.host(got.second[0])}")
+        } else app.ui.notify(if (old == null) "${s.name} added" else "${s.name} updated", Icons.Rounded.Javascript, listOf("Reload page" to { reload() }), tone = NoticeTone.GOOD)
     }
 
     /** Saves a script written or changed here. */
     suspend fun saveScript(code: String, was: UserScript?): UserScript {
         val meta = ScriptMeta.read(code) ?: throw ExtProblem("The ==UserScript== lines at the top are missing")
-        return ExtShelf.put(code, "", parts(meta, was, null), was, edited = true)
+        val got = parts(meta, was, null, was?.source.orEmpty())
+        return ExtShelf.put(code, "", got.first, was, edited = true).also { s -> for (u in got.second) s.note("Didn't download: $u") }
     }
 
-    /** The files a script's header names. Ones it already had aren't fetched again. */
-    private suspend fun parts(meta: ScriptMeta, old: UserScript?, from: BrowserTab?): JSONObject {
+    /**
+     * The files a script's header names, and the addresses that didn't answer. Ones it already had aren't
+     * fetched again. A missing one doesn't keep the script out: many work without, and updates try again.
+     */
+    private suspend fun parts(meta: ScriptMeta, old: UserScript?, from: BrowserTab?, base: String): Pair<JSONObject, List<String>> {
         val had = old?.let { ExtShelf.parts(it) } ?: JSONObject()
         val out = JSONObject()
+        val lost = ArrayList<String>()
         for (u in (meta.requires + meta.resources.values).distinct()) {
             val was = had.optJSONObject(u)
             if (was != null) { out.put(u, was); continue }
-            val bytes = try { get(u, from) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; throw ExtProblem("A file it needs didn't download: ${UrlUtil.host(u)}") }
-            out.put(u, JSONObject().put("text", bytes.toString(Charsets.UTF_8)).put("type", com.zr.securify.ext.ExtFiles.type(u.substringBefore('?')))
-                // Pictures and the like, which text would spoil. Scripts never ask for theirs this way.
-                .also { if (u in meta.resources.values) it.put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)) })
+            var bytes: ByteArray? = null
+            for (go in 1..2) {
+                try { bytes = get(runCatching { java.net.URI(base).resolve(u).toString() }.getOrDefault(u).substringBefore('#'), from); break }
+                catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; if (go == 1) delay(700) }
+            }
+            if (bytes == null) { lost += u; continue }
+            out.put(u, withContext(Dispatchers.Default) {
+                JSONObject().put("text", bytes.toString(Charsets.UTF_8)).put("type", com.zr.securify.ext.ExtFiles.type(u.substringBefore('?').substringBefore('#')))
+                    // Pictures and the like, which text would spoil. Scripts never ask for theirs this way.
+                    .also { if (u in meta.resources.values) it.put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)) }
+            })
         }
-        return out
+        return out to lost
     }
 
     // ---- Changing ----
@@ -238,6 +254,9 @@ class Addons(private val app: AppState) : ExtWorld {
                 } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; failed = true }
                 for (s in ExtShelf.scripts.toList()) {
                     val at = s.meta.updateUrl ?: s.source
+                    // A file that didn't download when it was added gets another try.
+                    val names = s.meta.requires + s.meta.resources.values
+                    if (names.any { !ExtShelf.parts(s).has(it) }) runCatching { parts(s.meta, s, null, s.source).first }.getOrNull()?.let { if (it.length() > ExtShelf.parts(s).length()) ExtShelf.put(s.code, s.source, it, s, s.edited) }
                     // Their own changes aren't written over.
                     if (s.edited || !at.startsWith("https://")) continue
                     try {
@@ -246,7 +265,7 @@ class Addons(private val app: AppState) : ExtWorld {
                         val code = get((s.meta.downloadUrl ?: s.source).takeIf { it.startsWith("https://") } ?: at).toString(Charsets.UTF_8)
                         val meta = ScriptMeta.read(code)?.takeIf { it.id == s.meta.id } ?: continue
                         if (meta.rules.toSet() != s.meta.rules.toSet() || !s.meta.connects.containsAll(meta.connects)) { if (quiet) { if (s.id !in waiting) waiting += s.id } else offerScript(code, s.source); continue }
-                        ExtShelf.put(code, s.source, parts(meta, s, null), s)
+                        ExtShelf.put(code, s.source, parts(meta, s, null, s.source).first, s)
                         done++
                     } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; failed = true }
                 }

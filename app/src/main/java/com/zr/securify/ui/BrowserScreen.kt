@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Videocam
@@ -234,6 +235,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
     when (e["type"]) {
         "permission" -> permission(e)
         "userScript" -> addons.addScript(e["url"] as? String ?: "", model.tabById(e["tab"] as? String))
+        "addonsRest" -> ui.notify("This page kept stopping", androidx.compose.material.icons.Icons.Rounded.Extension, listOf("Extensions" to { openExtensions() }), tone = NoticeTone.BAD, detail = "Its tab goes on without extensions")
         "external" -> external(e["url"] as? String ?: "")
         "contextMenu" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab

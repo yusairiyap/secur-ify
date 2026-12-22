@@ -117,6 +117,9 @@ class Overlay internal constructor(
     /** Out of sight but still open, while something picked up from it is dragged over the page. */
     var ghost by mutableStateOf(false)
         internal set
+    internal val openedAt = android.os.SystemClock.uptimeMillis()
+    /** When it first was on screen, or 0 before that. */
+    internal var drawnAt = 0L
     internal val visible = MutableTransitionState(false).apply { targetState = true }
 }
 
@@ -189,6 +192,16 @@ class Ui(val scope: CoroutineScope) {
 
     /** Nothing is on top of the browser, apart from a card that leaves it usable. */
     val clear get() = overlays.none { !it.live }
+
+    /**
+     * Whether a finger that came down at [time] was meant for what's now covered. Building a big screen
+     * takes a moment, and a second tap in that moment used to open it twice.
+     * A little longer still, so the second half of a double tap doesn't close what the first one opened.
+     */
+    fun early(time: Long): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        return overlays.any { !it.live && !it.closing && now - it.openedAt < 1500 && (it.drawnAt == 0L || time in it.openedAt until it.drawnAt + 250) }
+    }
 
     /** Closes the floating menus, but not a card that stays beside the page. */
     fun closePopups() = overlays.filter { it.kind == OverlayKind.POPUP && !it.live }.forEach { close(it, null) }
@@ -305,6 +318,7 @@ fun OverlayHost(ui: Ui) {
         if (locked && o !in before) continue
         key(o) {
             val scope = remember(o) { OverlayScope(ui, o) }
+            LaunchedEffect(o) { androidx.compose.runtime.withFrameNanos { }; o.drawnAt = android.os.SystemClock.uptimeMillis() }
             when (o.kind) {
                 OverlayKind.SCREEN -> if (o.area == null) ScreenOverlay(ui, o, scope) else ThemedArea(o.area) { ScreenOverlay(ui, o, scope) }
                 OverlayKind.SHEET -> {
@@ -327,6 +341,16 @@ fun OverlayHost(ui: Ui) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** On its way out it no longer answers, so a double tap on a line in it counts once. */
+internal fun Modifier.deafOnceClosed(o: Overlay) = pointerInput(o) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (o.closing) e.changes.forEach { it.consume() }
         }
     }
 }
@@ -368,6 +392,7 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         Box(
             Modifier
                 .fillMaxSize()
+                .deafOnceClosed(o)
                 .graphicsLayer {
                     // Predictive back: the screen shrinks toward the edge you swipe from.
                     val s = 1f - 0.1f * back
@@ -415,7 +440,7 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         }
         androidx.activity.compose.BackHandler(enabled = !o.closing) { scope.close(null) }
         // The sheet is its own window, so Escape comes here and not to the browser.
-        Box(Modifier.onKeyEvent { e ->
+        Box(Modifier.deafOnceClosed(o).onKeyEvent { e ->
             if (e.key != androidx.compose.ui.input.key.Key.Escape) return@onKeyEvent false
             if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) scope.close(null)
             true
@@ -482,7 +507,7 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             throw c
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().deafOnceClosed(o)) {
         val most = (maxWidth * 0.7f).coerceAtLeast(SideMin)
         var width by remember { mutableStateOf(settings.sidePanelWidth.dp) }
         val wide = width.coerceIn(SideMin, most)

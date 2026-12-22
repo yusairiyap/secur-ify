@@ -351,8 +351,8 @@ fun AppState.showAddonMenu(at: Rect?) {
     ui.closePopups()
     val tablet = minOf(activity.resources.configuration.screenWidthDp, activity.resources.configuration.screenHeightDp) >= 600
     ui.launch {
-        if (tablet && at != null) ui.popup<Unit>(at.bottomLeft) {
-            Surface(Modifier.width(340.dp), shape = RoundedCornerShape(22.dp), color = App.colors.sheet, shadowElevation = 14.dp) {
+        if (tablet) ui.popup<Unit>(under(at)) {
+            Surface(Modifier.width(300.dp), shape = RoundedCornerShape(22.dp), color = App.colors.sheet, shadowElevation = 14.dp) {
                 Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(vertical = 10.dp)) { AddonMenu(at) }
             }
         } else ui.screen<Unit>(Enter.FADE, transparent = true) {

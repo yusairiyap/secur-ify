@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
         val library = Library(prefs).apply { load() }
         Diagnostics.load(this, prefs)
         Diag.enabled = Diagnostics.enabled
+        com.zr.securify.core.LastExit.look(this)
         IconCache.init(this)
         com.zr.securify.data.PageShots.init(this)
 
@@ -165,6 +166,14 @@ class MainActivity : ComponentActivity() {
         if (app?.keys?.onKey(event) == true) return true
         // Left alone, Android can turn an unused Escape into Back, which would leave the page.
         return super.dispatchKeyEvent(event) || event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+    }
+
+    private var dropping = false
+
+    /** A second tap while a screen is still opening isn't for what's under it. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) dropping = app?.ui?.early(ev.eventTime) == true
+        return dropping || super.dispatchTouchEvent(ev)
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =

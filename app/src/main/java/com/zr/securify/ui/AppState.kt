@@ -32,6 +32,8 @@ class AppState(
     val keys = KeyDesk(this)
     val reader = Reader(this)
     val addons = Addons(this)
+    /** Where each pane's menu button is, for what hangs under the toolbar. */
+    internal val menuSpots = HashMap<String, androidx.compose.ui.geometry.Rect>()
     val saved by lazy { com.zr.securify.data.SavedPages(activity) }
 
     /** Panes whose bars have slid away while their page scrolls down. */

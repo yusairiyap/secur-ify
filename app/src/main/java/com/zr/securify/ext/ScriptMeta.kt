@@ -66,7 +66,10 @@ class ScriptMeta(private val all: Map<String, List<String>>, locale: Locale = Lo
         }
 
         /** Links that offer a userscript rather than a page. */
-        fun isLink(url: String): Boolean = url.startsWith("http") && url.substringBefore('#').substringBefore('?').endsWith(".user.js", true)
+        fun isLink(url: String): Boolean = url.startsWith("http") && url.substringBefore('#').substringBefore('?').endsWith(".user.js", true) && !PAGE.containsMatchIn(url)
+
+        /** Code sites show a file on a page with the same name. */
+        private val PAGE = Regex("^https?://(?:www\\.)?(?:github\\.com/[^/]+/[^/]+/(?:blob|blame|edit|commits)/|gitlab\\.com/.*/-/(?:blob|blame)/)")
 
         fun blank(host: String?): String = """
             // ==UserScript==
