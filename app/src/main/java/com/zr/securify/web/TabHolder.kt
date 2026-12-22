@@ -866,6 +866,11 @@ class TabHolder(
         }
     }
 
+    /** Brings the bars back without a scroll. The next scroll down hides them again as usual. */
+    fun showBars() {
+        if (barsHidden) sendBars(false, android.os.SystemClock.uptimeMillis())
+    }
+
     private fun sendBars(hide: Boolean, now: Long) {
         barsHidden = hide
         barsSentAt = now

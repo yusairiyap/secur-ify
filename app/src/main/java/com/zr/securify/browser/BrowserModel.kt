@@ -1007,9 +1007,12 @@ class BrowserModel(
             }
             "tor" -> applyTor(e)
             else -> {
+                // Whether this is a download setting off, not just news of one that's running.
+                var begins = false
                 if (type == "download") (e["id"] as? String)?.let { id ->
                     downloadUpdates[id] = e
                     if (e["status"] == "running") {
+                        begins = id !in activeDownloads
                         activeDownloads[id] = ((e["received"] as? Number)?.toLong() ?: 0L) to ((e["total"] as? Number)?.toLong() ?: 0L)
                     } else {
                         val was = activeDownloads.remove(id) != null
@@ -1019,7 +1022,7 @@ class BrowserModel(
                         }
                     }
                 }
-                ui.trySend(e + mapOf("type" to type, "tab" to tabId))
+                ui.trySend(e + mapOf("type" to type, "tab" to tabId, "begins" to begins))
             }
         }
     }

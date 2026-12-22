@@ -195,6 +195,7 @@ class BrowserHost(val activity: Activity) {
             "focus" -> { tab(call)?.webView?.let { if (it.isAttachedToWindow) it.requestFocus() }; result.success(null) }
             "inspectHeld" -> { tab(call)?.inspectHeld(); result.success(null) }
             "pageSize" -> { tab(call)?.setPageSize(call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0); result.success(null) }
+            "showBars" -> { tab(call)?.showBars(); result.success(null) }
             "reload" -> { tab(call)?.webView?.reload(); result.success(null) }
             "stop" -> { tab(call)?.webView?.stopLoading(); result.success(null) }
             "navState" -> result.success(tab(call)?.navState())

@@ -652,6 +652,12 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
 
 
 
+/** Slides a pane's bars back into view, and lets its page know so scrolling can hide them again. */
+fun AppState.showBars(paneId: String) {
+    barsAway.remove(paneId)
+    model.native.tab("showBars", model.tabInPane(paneId).id)
+}
+
 /** Whether a pane's bars are slid away because its page is scrolling down. */
 fun AppState.barsScrolledAway(paneId: String): Boolean {
     if (!settings.hideBarsOnScroll || barsAway[paneId] != true || model.fullscreen) return false

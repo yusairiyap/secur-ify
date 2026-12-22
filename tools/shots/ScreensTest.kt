@@ -114,6 +114,21 @@ class ScreensTestTools : ScreensBase() {
         }
     }
 
+    /** Bars hidden by scrolling slide back when a download starts, and stay hidden for news of a running one. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun downloadShowsBars() {
+        start(false)
+        val m = app.model
+        app.settings.update { barButtons = barButtons + "downloads" }
+        val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle()
+        fun news(got: Long) = app.host.emitGlobal("download", mapOf("id" to "d1", "name" to "file.zip", "status" to "running", "received" to got, "total" to 100L))
+        app.barsAway[m.focusedPane] = true; shot("bars-away")
+        news(0); shot("bars-back1", 100); shot("bars-back2", 100); shot("bars-back")
+        check(!app.barsScrolledAway(m.focusedPane)) { "A new download should bring the bars back" }
+        app.barsAway[m.focusedPane] = true; news(40); idle()
+        check(app.barsScrolledAway(m.focusedPane)) { "Progress alone should leave the bars alone" }
+    }
+
     /** The panel caught halfway in and out, and the menu's dark mode. */
     fun moving(name: String) {
         start(true)

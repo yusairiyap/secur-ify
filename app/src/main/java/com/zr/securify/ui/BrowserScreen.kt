@@ -262,6 +262,8 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "download" -> {
             val name = e["name"] as? String ?: "file"
             val id = e["id"] as? String ?: ""
+            // The bars slide back if scrolling had hidden them, so the downloads button can be seen filling.
+            if (e["begins"] == true) showBars(model.focusedPane)
             when (e["status"]) {
                 "running" -> if (((e["received"] as? Number)?.toLong() ?: 0L) == 0L && e["resumed"] != true) ui.notify(
                     name, download = id,
