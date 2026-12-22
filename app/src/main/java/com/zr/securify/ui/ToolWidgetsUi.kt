@@ -91,10 +91,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -507,30 +503,15 @@ private fun AppState.tapWidget(w: ToolWidget, wide: Boolean = false) {
 
 /**
  * One widget's stretch of the tab-shaped bar. Its colour or picture fills it from top to bottom and
- * from one thin line to the next, or to the bar's own edge. It fades in softly beside a plain widget
- * ([softStart], [softEnd]); two filled ones meet at the line between them.
+ * from one thin line to the next, or to the bar's own edge.
  */
 @Composable
-private fun BarPart(w: ToolWidget, softStart: Boolean, softEnd: Boolean, content: @Composable RowScope.() -> Unit) {
+private fun BarPart(w: ToolWidget, content: @Composable RowScope.() -> Unit) {
     val cover = playingCover(w)
     val back = w.color(ToolWidget.BACK)?.let { Color(it) }
     Box(Modifier.fillMaxHeight()) {
-        if (cover != null || back != null) Box(
-            Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-                drawContent()
-                val soft = (10.dp.toPx() / size.width.coerceAtLeast(1f)).coerceAtMost(0.4f)
-                drawRect(
-                    Brush.horizontalGradient(
-                        0f to if (softStart) Color.Transparent else Color.Black, soft to Color.Black,
-                        1f - soft to Color.Black, 1f to if (softEnd) Color.Transparent else Color.Black,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
-            },
-        ) {
-            if (back != null) Box(Modifier.matchParentSize().background(back))
-            cover?.invoke(Modifier.matchParentSize())
-        }
+        if (back != null) Box(Modifier.matchParentSize().background(back))
+        cover?.invoke(Modifier.matchParentSize())
         // The slideshow is all picture, so it touches the lines; the others keep a little air.
         val air = if (w.type == "media") 0.dp else 4.dp
         Row(Modifier.fillMaxHeight().padding(start = air, end = air), verticalAlignment = Alignment.CenterVertically, content = content)
@@ -561,12 +542,10 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boole
                     .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                @Composable
-                fun filled(w: ToolWidget) = w.type == "media" || w.color(ToolWidget.BACK) != null || playingCover(w) != null
                 list.forEachIndexed { i, (w, wide) ->
                     androidx.compose.runtime.key(w.id) {
                         if (i > 0) Box(Modifier.width(1.dp).height(20.dp).background(cs.outlineVariant.copy(alpha = 0.7f)))
-                        BarPart(w, softStart = i > 0 && !filled(list[i - 1].first), softEnd = i < list.lastIndex && !filled(list[i + 1].first)) {
+                        BarPart(w) {
                             ToolWidgetFace(
                                 w, floating = false, bare = true, wide = wide,
                                 onTap = { app.tapWidget(w, wide) },
