@@ -755,8 +755,22 @@ class ScreensTestReadme : ScreensBase() {
         com.zr.securify.browser.BrowserModel::class.java.getDeclaredMethod("applyTor", Any::class.java).apply { isAccessible = true }.invoke(app.model, mapOf("status" to "on", "progress" to 100, "ready" to true))
         look("readme-secure", 2000)
         app.settings.update { themeMode = 1 }
-        open("city", "Skylark"); open("food", "Slow coffee"); open("hike", "The ridge at sunset"); look("readme-page", 2000)
-        app.openTabs(app.model.focusedPane); look("readme-tabs", 2500); app.ui.closeAll(); idle()
+        open("hike", "The ridge at sunset"); look("readme-page", 2000)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h860dp-port-xxhdpi")
+    fun adBlocking() {
+        // Made-up rules in place of the lists the app downloads, there before it starts so it doesn't go looking for them.
+        val phone = org.robolectric.RuntimeEnvironment.getApplication()
+        val saved = File(phone.filesDir, "filters").apply { mkdirs() }
+        for ((n, l) in com.zr.securify.net.AdLists.read(phone).lists().withIndex()) saved.resolve("${l.first}.txt").bufferedWriter().use { w -> for (i in 1..7018) w.write("||ads$n-$i.example^\n") }
+        ready(false); com.zr.securify.net.AdFilter.blocked.set(1284); com.zr.securify.net.AdFilter.load(act)
+        app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.SECURITY) { close() } } }; idle(1500)
+        // Downloads that other tests' apps started report here too: stop listening to them.
+        com.zr.securify.net.AdFilter.onWork = null
+        val work = Class.forName("com.zr.securify.ui.AdWork")
+        @Suppress("UNCHECKED_CAST") (work.getDeclaredField("now\$delegate").apply { isAccessible = true }.get(null) as androidx.compose.runtime.MutableState<Any?>).value = null
+        repeat(4) { idle(500); Thread.sleep(300) }; look("readme-ads", 1500)
     }
 
     @Test @Config(sdk = [35], qualifiers = "w411dp-h860dp-port-xxhdpi")

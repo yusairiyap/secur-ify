@@ -16,14 +16,14 @@
 </p>
 <p align="center">
   <img src="docs/readme/translate.webp" width="49%" alt="Held text translated in a card on the page">
-  <img src="docs/readme/tabs.webp" width="49%" alt="All open tabs as pictures, with search">
+  <img src="docs/readme/ads.webp" width="49%" alt="Ad blocking settings, with a count of the ads and trackers stopped">
 </p>
 <p align="center">
   <img src="docs/readme/studio.webp" width="49%" alt="Theme studio on a tablet">
   <img src="docs/readme/tools.webp" width="49%" alt="Developer tools beside a page on a tablet">
 </p>
 
-Also on board: ad blocking with Brave and uBlock Origin's filter lists, encrypted DNS, downloads, keyboard shortcuts and Google Drive backup.
+Also on board: a tab overview with search and groups, encrypted DNS, downloads, keyboard shortcuts and Google Drive backup.
 
 ## Build it
 
