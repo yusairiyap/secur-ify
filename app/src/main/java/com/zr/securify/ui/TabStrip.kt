@@ -208,10 +208,11 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     },
                 ) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = tint) }
             }
-            // Widgets that look like a tab run on to the edge, with the button on the last one's background.
+            // Widgets that look like a tab run on to the screen's edge (in a window the system's buttons
+            // come after them, so there they end in a round corner like they start), with the button on the last one's background.
             val joined = app.settings.barWidgetLook == "tab" && widgetsWidth > 0.dp && (!model.multiPane || model.focusedPane == paneId)
             Box(own.fillMaxHeight()) {
-                BarWidgets(paneId, widgetRoom, inStrip = true, toEdge = true, end = if (tabsButton && joined) ({ ink -> AllTabs(ink ?: fg) }) else null)
+                BarWidgets(paneId, widgetRoom, inStrip = true, toEdge = caption == null, end = if (tabsButton && joined) ({ ink -> AllTabs(ink ?: fg) }) else null)
             }
             if (tabsButton && !joined) AllTabs(fg)
         }

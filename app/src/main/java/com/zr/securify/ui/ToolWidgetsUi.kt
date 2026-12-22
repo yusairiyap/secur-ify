@@ -98,6 +98,10 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -285,7 +289,7 @@ private fun WidgetPaint(w: ToolWidget, content: @Composable () -> Unit) {
 /** A widget's face: what it shows, in a rounded pill. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modifier, bare: Boolean = false, wide: Boolean = false, onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null) {
+fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modifier, bare: Boolean = false, wide: Boolean = false, onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null, touches: MutableInteractionSource? = null) {
     val cs = MaterialTheme.colorScheme
     val scale = when (own.text("size", "normal")) { "small" -> 0.85f; "large" -> 1.2f; else -> 1f }
     val shape = RoundedCornerShape((if (floating) 16 else 12).dp)
@@ -296,7 +300,11 @@ fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modi
     val touch = if (onTap != null || onHold != null) Modifier.combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
     if (bare) {
         // Part of a shared tab-shaped bar, which draws what's behind it (BarBack).
-        Box(modifier.fillMaxHeight().then(touch), contentAlignment = Alignment.Center) { WidgetPaint(w) { FaceOf(w, false, scale, wide, bare = true) } }
+        // The bar lights it up too (BarGlow), told by [touches], so the light has the shape of its background.
+        val press = if (onTap != null || onHold != null) Modifier.combinedClickable(touches, null, onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
+        // The air at the sides can be tapped too. The slideshow is all picture and needs none.
+        val air = if (w.type == "media") 0.dp else 4.dp
+        Box(modifier.fillMaxHeight().then(press).padding(horizontal = air), contentAlignment = Alignment.Center) { WidgetPaint(w) { FaceOf(w, false, scale, wide, bare = true) } }
         return
     }
     Surface(
@@ -520,9 +528,10 @@ private fun barFilled(w: ToolWidget) = w.type == "media" || w.color(ToolWidget.B
  * background they ease into the bar. With lines between the widgets they stop at the line instead.
  */
 @Composable
-private fun BarParts(list: List<ToolWidget>, lines: Boolean, part: @Composable RowScope.(Int, ToolWidget) -> Unit) {
+private fun BarParts(list: List<ToolWidget>, lines: Boolean, part: @Composable RowScope.(Int, ToolWidget, MutableInteractionSource) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val filled = list.map { barFilled(it) }
+    val touches = list.map { w -> androidx.compose.runtime.key(w.id) { remember { MutableInteractionSource() } } }
     androidx.compose.ui.layout.Layout(content = {
         list.forEachIndexed { i, w ->
             androidx.compose.runtime.key(w.id) {
@@ -531,10 +540,11 @@ private fun BarParts(list: List<ToolWidget>, lines: Boolean, part: @Composable R
             }
         }
         list.forEachIndexed { i, w ->
+            androidx.compose.runtime.key(w.id) { BarGlow(w, i, touches[i], softStart = !lines && i > 0, softEnd = !lines && i < list.lastIndex) }
+        }
+        list.forEachIndexed { i, w ->
             androidx.compose.runtime.key(w.id) {
-                // The slideshow is all picture; the others keep a little air.
-                val air = if (w.type == "media") 0.dp else 4.dp
-                Row(Modifier.layoutId("part").fillMaxHeight().padding(horizontal = air), verticalAlignment = Alignment.CenterVertically) { part(i, w) }
+                Row(Modifier.layoutId("part").fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) { part(i, w, touches[i]) }
             }
         }
         if (lines) repeat(list.size - 1) { Box(Modifier.layoutId("line").width(1.dp).height(20.dp).background(cs.outlineVariant.copy(alpha = 0.7f))) }
@@ -565,10 +575,10 @@ private fun BarParts(list: List<ToolWidget>, lines: Boolean, part: @Composable R
 /** How far a widget's background in the bar reaches into the next one while they blend. */
 private val BAR_BLEND = 20.dp
 
-/** One widget's colour or picture in the tab-shaped bar, fading at the sides that are soft. */
-@Composable
-private fun BarBack(w: ToolWidget, at: Int, softStart: Boolean, softEnd: Boolean) {
-    val soft = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+/** Fades out what's drawn at the sides that are soft. */
+private fun Modifier.softSides(softStart: Boolean, softEnd: Boolean): Modifier {
+    if (!softStart && !softEnd) return this
+    return this.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         val wide = (BAR_BLEND.toPx() * 2).coerceAtMost(size.width / 2f)
         // Eased, so neither end of the fade shows as an edge.
@@ -582,7 +592,33 @@ private fun BarBack(w: ToolWidget, at: Int, softStart: Boolean, softEnd: Boolean
         if (softStart) fade(!turned)
         if (softEnd) fade(turned)
     }
-    Box(Modifier.layoutId(at).clipToBounds().then(if (softStart || softEnd) soft else Modifier)) {
+}
+
+/**
+ * Lights up a widget in the tab-shaped bar while a mouse is over it, it's pressed, or the keyboard
+ * is on it. It takes the shape of the widget's background, soft sides and round corners included.
+ */
+@Composable
+private fun BarGlow(w: ToolWidget, at: Int, touches: MutableInteractionSource, softStart: Boolean, softEnd: Boolean) {
+    val over by touches.collectIsHoveredAsState()
+    val pressed by touches.collectIsPressedAsState()
+    val focused by touches.collectIsFocusedAsState()
+    val light by animateFloatAsState(if (pressed) 0.2f else if (over || focused) 0.12f else 0f, tween(150), label = "glow")
+    val back = w.color(ToolWidget.BACK)
+    val ink = when {
+        w.type == "media" || playingCover(w) != null -> Color.White
+        back != null -> Color(Ink.on(back))
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Box(Modifier.layoutId(at)) {
+        if (light > 0f) Box(Modifier.matchParentSize().softSides(softStart, softEnd).background(ink.copy(alpha = light)))
+    }
+}
+
+/** One widget's colour or picture in the tab-shaped bar, fading at the sides that are soft. */
+@Composable
+private fun BarBack(w: ToolWidget, at: Int, softStart: Boolean, softEnd: Boolean) {
+    Box(Modifier.layoutId(at).clipToBounds().softSides(softStart, softEnd)) {
         w.color(ToolWidget.BACK)?.let { Box(Modifier.matchParentSize().background(Color(it))) }
         if (w.type == "media") {
             // Something solid to blend with while a picture is still loading.
@@ -617,10 +653,10 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boole
                     .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BarParts(list.map { it.first }, app.settings.barWidgetLines) { i, w ->
+                BarParts(list.map { it.first }, app.settings.barWidgetLines) { i, w, touches ->
                     val wide = list[i].second
                     ToolWidgetFace(
-                        w, floating = false, bare = true, wide = wide,
+                        w, floating = false, bare = true, wide = wide, touches = touches,
                         onTap = { app.tapWidget(w, wide) },
                         onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
                     )

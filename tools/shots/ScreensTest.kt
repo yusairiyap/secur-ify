@@ -449,6 +449,31 @@ class ScreensTestPlaying : ScreensBase() {
         media("tab", null)
     }
 
+    /** Tabs in a window's title bar: the widgets stop before the system's buttons, and light up whole under a mouse. */
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h760dp-land-mdpi")
+    fun window() {
+        start(false); app.model.newTab(secure = false, url = "https://a.test/"); idle()
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        fun widget(n: Int, kind: String, back: Int?) = kinds.make(kind, "bar").copy(id = "h$n").let { if (back == null) it else it.withColor("cBack", back) }
+        app.saveToolWidgets(listOf(widget(0, "clock", 0xFFFFE3CC.toInt()), widget(1, "battery", 0xFFFFF8D6.toInt()), widget(2, "playing", null)))
+        app.settings.update { captionTabs = true; themeMode = 2 }
+        val type = android.view.WindowInsets.Type.captionBar()
+        val bar = android.view.WindowInsets.Builder().setInsets(type, android.graphics.Insets.of(0, 42, 0, 0)).setVisible(type, true)
+            .setBoundingRects(type, listOf(android.graphics.Rect(0, 0, 90, 42), android.graphics.Rect(900, 0, 1100, 42))).build()
+        val decor = app.activity.window.decorView
+        fun title() { decor.dispatchApplyWindowInsets(bar); idle(400) }
+        title(); title(); shot("window", 800)
+        fun hover(x: Float) {
+            val now = android.os.SystemClock.uptimeMillis()
+            val p = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }
+            val c = android.view.MotionEvent.PointerCoords().apply { this.x = x; y = 22f }
+            for (what in listOf(android.view.MotionEvent.ACTION_HOVER_ENTER, android.view.MotionEvent.ACTION_HOVER_MOVE)) decor.dispatchGenericMotionEvent(android.view.MotionEvent.obtain(now, now, what, 1, arrayOf(p), arrayOf(c), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0))
+            idle(600)
+        }
+        for ((n, x) in listOf("first" to 680f, "middle" to 805f, "last" to 880f)) { hover(x); shot("window-hover-$n", 300) }
+        app.settings.update { barWidgetLines = true }; hover(805f); shot("window-hover-lines", 300)
+    }
+
     private companion object { const val ORDER_TOP = 230f }
 }
 
