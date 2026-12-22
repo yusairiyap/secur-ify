@@ -44,17 +44,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PhotoAlbum
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -104,7 +105,11 @@ fun AppState.runFilePicker(e: Map<String, Any?>) {
         multiple = e["multiple"] as? Boolean ?: false,
     )
     ui.launch {
-        val picked = ui.screen<Picked>(Enter.BOTTOM) { MediaPicker(request) }
+        // Beside the page like the other panels on a tablet; elsewhere a sheet you can pull up to the full screen.
+        val c = activity.resources.configuration
+        val pane = settings.sidePanels && minOf(c.screenWidthDp, c.screenHeightDp) >= 600
+        val picked = if (pane) ui.sheet<Picked> { MediaPicker(request, pane = true) }
+        else ui.screen<Picked>(Enter.BOTTOM) { MediaPicker(request, pane = false) }
         when {
             picked == null -> model.native.call("filePick", mapOf("uris" to emptyList<String>()))
             picked.system -> model.native.call("filePick", mapOf("system" to true))
@@ -122,7 +127,7 @@ private val mediaThumbs = ThumbStore { native, uri, size -> native.call("mediaTh
  * preview you can zoom and pan.
  */
 @Composable
-private fun OverlayScope.MediaPicker(req: PickRequest) {
+private fun OverlayScope.MediaPicker(req: PickRequest, pane: Boolean) {
     val app = LocalApp.current
     val native = app.model.native
     val cs = MaterialTheme.colorScheme
@@ -307,105 +312,89 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
     val top = (if (expanded) 0f else restTop) + pull
     val statusPx = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density).toFloat()
     val pinch = rememberPinchGrid("picker", false, 110.dp, min = 2, max = 8)
-    Box(
-        Modifier.fillMaxSize()
-            .background(Color.Black.copy(alpha = (0.45f * (1f - (top / screenH))).coerceIn(0f, 0.45f)))
-            .pointerInput(Unit) { detectTapGestures { close() } },
+    val albumName = when (album) {
+        ALL -> "All"
+        DOWNLOADS -> "Downloads"
+        else -> albums.firstOrNull { it["id"] == album }?.get("name") as? String
+    }
+
+    @Composable
+    fun Header(modifier: Modifier) = PanelHeader(
+        if (req.images) Icons.Rounded.PhotoLibrary else Icons.Rounded.VideoLibrary, title,
+        if (req.multiple && selected.isNotEmpty()) "${selected.size} selected" else albumName,
+        modifier.padding(horizontal = 20.dp),
     ) {
-    Box(
-        Modifier.fillMaxSize()
-            .graphicsLayer { translationY = top.coerceAtLeast(0f) }
-            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-            .pointerInput(Unit) { detectTapGestures { } }
-            .nestedScroll(pullDown)
-            .background(cs.surface),
-    ) {
-        Column(Modifier.fillMaxSize().padding(bottom = with(density) { top.coerceAtLeast(0f).toDp() })) {
-            Box(Modifier.fillMaxWidth().height(with(density) { (statusPx - top).coerceAtLeast(0f).toDp() }))
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(cs.onSurfaceVariant.copy(alpha = 0.4f)))
+        FilledTonalIconButton({ close(Picked(system = true)) }) { Icon(Icons.Rounded.FolderOpen, "Other files") }
+    }
+
+    /** The albums and the pictures in the one that's open. */
+    @Composable
+    fun androidx.compose.foundation.layout.ColumnScope.Albums() {
+        LazyRow(
+            Modifier.height(132.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (access != null && access != "none") item {
+                AlbumCard("All", albums.sumOf { (it["count"] as? Number)?.toInt() ?: 0 }, album == ALL, albums.firstOrNull()?.get("cover") as? String, Icons.Rounded.PhotoLibrary, native) { openAlbum(ALL) }
             }
+            if (downloadItems.isNotEmpty()) item {
+                AlbumCard("Downloads", downloadItems.size, album == DOWNLOADS, null, Icons.Rounded.Download, native) { openAlbum(DOWNLOADS) }
+            }
+            items(albums, key = { it["id"].toString() }) { a ->
+                AlbumCard(a["name"] as? String ?: "", (a["count"] as? Number)?.toInt() ?: 0, album == a["id"], a["cover"] as? String, null, native) {
+                    openAlbum(a["id"] as? String ?: ALL)
+                }
+            }
+        }
+        if (access == "partial" && album != DOWNLOADS) {
             Row(
-                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp)
-                    .draggable(
-                        androidx.compose.foundation.gestures.rememberDraggableState { d ->
-                            pull = (pull + d).coerceAtLeast(if (expanded) 0f else -restTop)
-                        },
-                        androidx.compose.foundation.gestures.Orientation.Vertical,
-                        onDragStopped = { v -> release(v) },
-                    ),
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .background(cs.secondaryContainer).padding(start = 16.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton({ close() }) { Icon(Icons.Rounded.Close, "Cancel") }
-                Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton({ close(Picked(system = true)) }) {
-                    Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Other files")
-                }
+                Text("secur-ify only sees the photos you chose", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer)
+                TextButton({ allow() }) { Text("Change") }
             }
-            LazyRow(
-                Modifier.height(132.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (access != null && access != "none") item {
-                    AlbumCard("All", albums.sumOf { (it["count"] as? Number)?.toInt() ?: 0 }, album == ALL, albums.firstOrNull()?.get("cover") as? String, Icons.Rounded.PhotoLibrary, native) { openAlbum(ALL) }
-                }
-                if (downloadItems.isNotEmpty()) item {
-                    AlbumCard("Downloads", downloadItems.size, album == DOWNLOADS, null, Icons.Rounded.Download, native) { openAlbum(DOWNLOADS) }
-                }
-                items(albums, key = { it["id"].toString() }) { a ->
-                    AlbumCard(a["name"] as? String ?: "", (a["count"] as? Number)?.toInt() ?: 0, album == a["id"], a["cover"] as? String, null, native) {
-                        openAlbum(a["id"] as? String ?: ALL)
-                    }
-                }
-            }
-            if (access == "partial" && album != DOWNLOADS) {
-                Row(
-                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(cs.secondaryContainer).padding(start = 16.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        }
+        Box(Modifier.weight(1f)) {
+            when {
+                access == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                access == "none" && album != DOWNLOADS -> NoAccess(
+                    onAllow = { allow() },
+                    onSystem = { close(Picked(system = true)) },
+                    onDownloads = if (downloadItems.isEmpty()) null else ({ openAlbum(DOWNLOADS) }),
+                )
+                shown.isEmpty() && (end || album == DOWNLOADS) ->
+                    Text("Nothing here yet", Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyLarge)
+                else -> LazyVerticalGrid(
+                    pinch.cells(110.dp),
+                    Modifier.fillMaxSize().pinchGrid(pinch),
+                    state = grid,
+                    userScrollEnabled = !pinch.pinching,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 4.dp, bottom = 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("secur-ify only sees the photos you chose", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer)
-                    TextButton({ allow() }) { Text("Change") }
-                }
-            }
-            Box(Modifier.weight(1f)) {
-                when {
-                    access == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    access == "none" && album != DOWNLOADS -> NoAccess(
-                        onAllow = { allow() },
-                        onSystem = { close(Picked(system = true)) },
-                        onDownloads = if (downloadItems.isEmpty()) null else ({ openAlbum(DOWNLOADS) }),
-                    )
-                    shown.isEmpty() && (end || album == DOWNLOADS) ->
-                        Text("Nothing here yet", Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyLarge)
-                    else -> LazyVerticalGrid(
-                        pinch.cells(110.dp),
-                        Modifier.fillMaxSize().pinchGrid(pinch),
-                        state = grid,
-                        userScrollEnabled = !pinch.pinching,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 4.dp, bottom = 96.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        itemsIndexed(shown, key = { _, d -> keyOf(d) }) { i, d ->
-                            val order = selected.indexOfFirst { it.first == keyOf(d) }
-                            Box(Modifier.animateItem()) {
-                                Tile(d, native, if (order < 0) null else order + 1, req.multiple || twoWays, app.settings.pickerSizes, if (twoWays) quality else null, { tap(d) }, { preview(i) })
-                            }
+                    itemsIndexed(shown, key = { _, d -> keyOf(d) }) { i, d ->
+                        val order = selected.indexOfFirst { it.first == keyOf(d) }
+                        Box(Modifier.animateItem()) {
+                            Tile(d, native, if (order < 0) null else order + 1, req.multiple || twoWays, app.settings.pickerSizes, if (twoWays) quality else null, { tap(d) }, { preview(i) })
                         }
                     }
                 }
             }
         }
+    }
+
+    /** What to do with the ones picked. */
+    @Composable
+    fun Buttons(modifier: Modifier) {
         if ((req.multiple || twoWays) && selected.isNotEmpty()) {
             val n = selected.size
             val chosen = selected.map { it.second }
             Row(
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(bottom = 16.dp + with(density) { top.coerceAtLeast(0f).toDp() }),
+                modifier.navigationBarsPadding().padding(bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (twoWays) {
@@ -435,6 +424,50 @@ private fun OverlayScope.MediaPicker(req: PickRequest) {
                 }
             }
         }
+    }
+
+    if (pane) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Header(Modifier)
+                Spacer(Modifier.height(10.dp))
+                Albums()
+            }
+            Buttons(Modifier.align(Alignment.BottomCenter))
+        }
+        return
+    }
+
+    Box(
+        Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = (0.45f * (1f - (top / screenH))).coerceIn(0f, 0.45f)))
+            .pointerInput(Unit) { detectTapGestures { close() } },
+    ) {
+    Box(
+        Modifier.fillMaxSize()
+            .graphicsLayer { translationY = top.coerceAtLeast(0f) }
+            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            .pointerInput(Unit) { detectTapGestures { } }
+            .nestedScroll(pullDown)
+            .background(cs.surface),
+    ) {
+        Column(Modifier.fillMaxSize().padding(bottom = with(density) { top.coerceAtLeast(0f).toDp() })) {
+            Box(Modifier.fillMaxWidth().height(with(density) { (statusPx - top).coerceAtLeast(0f).toDp() }))
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(cs.onSurfaceVariant.copy(alpha = 0.4f)))
+            }
+            Header(
+                Modifier.padding(top = 4.dp, bottom = 6.dp).draggable(
+                    androidx.compose.foundation.gestures.rememberDraggableState { d ->
+                        pull = (pull + d).coerceAtLeast(if (expanded) 0f else -restTop)
+                    },
+                    androidx.compose.foundation.gestures.Orientation.Vertical,
+                    onDragStopped = { v -> release(v) },
+                ),
+            )
+            Albums()
+        }
+        Buttons(Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { top.coerceAtLeast(0f).toDp() }))
     }
     }
 }

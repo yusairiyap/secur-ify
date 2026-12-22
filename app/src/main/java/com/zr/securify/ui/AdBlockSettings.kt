@@ -39,6 +39,13 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,10 +77,46 @@ import androidx.compose.ui.unit.sp
 import com.zr.securify.net.AdFilter
 import com.zr.securify.net.AdLists
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** Bumped when the ad blocking choices change, so rows showing them read them again. */
 private val adTick = mutableIntStateOf(0)
+
+/** What the filter lists are doing, whoever asked for it, so every row about them shows the same thing. */
+private object AdWork {
+    var now by mutableStateOf<AdFilter.Work?>(null)
+    /** Changes made here that aren't in use yet. */
+    var waiting by mutableIntStateOf(0)
+    val busy get() = waiting > 0 || now != null
+    val text get() = now?.let { if (it.total > 0) "Downloading ${it.done + 1} of ${it.total}" else "Reading the rules" } ?: "Getting ready"
+    /** How far the downloads are, or null when there's no telling. */
+    val part get() = now?.takeIf { it.total > 1 }?.let { (it.done + 0.5f) / it.total }
+
+    init {
+        AdFilter.onWork = { now = it }
+    }
+}
+
+/** Whether the lists are busy, without the flicker of work that's over at once or pauses between two steps. */
+@Composable
+private fun adBusy(): Boolean {
+    val busy = AdWork.busy
+    var shown by remember { mutableStateOf(busy) }
+    LaunchedEffect(busy) {
+        delay(if (busy) 120 else 350)
+        shown = busy
+    }
+    return shown
+}
+
+/** A moving wave that slides open while the lists are busy. */
+@Composable
+private fun AdWave(busy: Boolean, modifier: Modifier = Modifier) {
+    AnimatedVisibility(busy, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        WavyProgress(AdWork.part, modifier)
+    }
+}
 
 /** Saves new ad blocking choices, then downloads any list that's new and reads the rules again. */
 private fun AppState.changeAdConfig(change: (AdLists.Config) -> AdLists.Config) {
@@ -81,15 +124,19 @@ private fun AppState.changeAdConfig(change: (AdLists.Config) -> AdLists.Config) 
     val next = change(AdLists.read(ctx))
     AdLists.write(ctx, next)
     adTick.intValue++
+    AdWork.waiting++
     ui.launch {
-        val needsDownload = withContext(Dispatchers.IO) { AdFilter.missing(ctx) }
-        if (needsDownload) ui.toast("Getting filter lists")
-        val n = withContext(Dispatchers.IO) {
-            runCatching { if (needsDownload) AdFilter.update(ctx, onlyMissing = true) else { AdFilter.load(ctx); AdFilter.ruleCount } }.getOrNull()
+        try {
+            val needsDownload = withContext(Dispatchers.IO) { AdFilter.missing(ctx) }
+            val n = withContext(Dispatchers.IO) {
+                runCatching { if (needsDownload) AdFilter.update(ctx, onlyMissing = true) else { AdFilter.load(ctx); AdFilter.ruleCount } }.getOrNull()
+            }
+            adTick.intValue++
+            if (n == null) ui.notify("Some lists couldn't be downloaded", tone = NoticeTone.BAD)
+            else if (needsDownload) ui.notify("%,d rules ready".format(n), Icons.Rounded.Shield, tone = NoticeTone.GOOD)
+        } finally {
+            AdWork.waiting--
         }
-        adTick.intValue++
-        if (n == null) ui.toast("Some lists couldn't be downloaded")
-        else if (needsDownload) ui.toast("%,d rules ready".format(n))
     }
 }
 
@@ -177,30 +224,34 @@ fun AdBlockRows() {
 private fun FilterListsRow(config: AdLists.Config) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
-    var busy by remember { mutableStateOf(false) }
+    val busy = adBusy()
     var info by remember { mutableStateOf<Map<*, *>?>(null) }
-    LaunchedEffect(busy, adTick.intValue) { if (!busy) info = runCatching { app.model.native.call("adFilterInfo") as? Map<*, *> }.getOrNull() }
+    LaunchedEffect(AdWork.busy, adTick.intValue) { if (!AdWork.busy) info = runCatching { app.model.native.call("adFilterInfo") as? Map<*, *> }.getOrNull() }
     val rules = (info?.get("rules") as? Number)?.toInt() ?: 0
     val updated = (info?.get("updated") as? Number)?.toLong() ?: 0L
+    // Counts up or down to the new number, so a change of strength can be seen.
+    val counted by animateIntAsState(rules, tween(700), label = "rules")
     fun update() = app.ui.launch {
-        busy = true
+        AdWork.waiting++
         try {
             val n = (app.model.native.call("adFilterUpdate") as? Number)?.toInt() ?: 0
             app.ui.notify("%,d rules ready".format(n), Icons.Rounded.Shield, tone = NoticeTone.GOOD)
         } catch (_: Exception) {
             app.ui.notify("Couldn't update the lists", tone = NoticeTone.BAD)
+        } finally {
+            AdWork.waiting--
         }
-        busy = false
     }
     SettingRow(
         Icons.Outlined.FilterList, "Filter lists", help = "They update on their own",
         subtitle = when {
-            busy -> "Updating"
+            busy -> AdWork.text
             rules == 0 -> "Not downloaded yet"
-            else -> "%,d rules · %s".format(rules, java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(updated)))
+            else -> "%,d rules · %s".format(counted, java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(updated)))
         },
         onTap = { app.ui.launch { app.ui.sheet<Unit> { FilterListSheet() } } },
         below = {
+            AdWave(busy, Modifier.padding(top = 10.dp))
             Spacer(Modifier.height(12.dp))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val names = maxWidth > 520.dp
@@ -254,7 +305,9 @@ private fun OverlayScope.FilterListSheet() {
         val enabled = if (on) c.enabled + id else c.enabled - id
         AdLists.Config(AdLists.levelFor(enabled), enabled, c.customUrls, c.customRules, c.cosmetic, c.scripts)
     }
-    Panel(Icons.Outlined.FilterList, "Filter lists", "${config.lists().size} in use") {
+    val busy = adBusy()
+    Panel(Icons.Outlined.FilterList, "Filter lists", if (busy) AdWork.text else "${config.lists().size} in use") {
+        AdWave(busy, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         for ((group, lists) in AdLists.ALL.groupBy { it.group }) {
             SettingsGroup(group) {
                 for (l in lists) SwitchRow(kindIcon(group), l.name, l.about, l.id in config.enabled) { v -> toggle(l.id, v) }

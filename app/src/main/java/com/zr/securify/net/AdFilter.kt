@@ -168,6 +168,12 @@ object AdFilter {
     /** What [engine] was read from, so asking again when nothing changed costs nothing. */
     private var readFrom: Any? = null
 
+    /** What the lists are busy with: downloading ([done] of [total]), or reading the rules when [total] is 0. */
+    class Work(val done: Int, val total: Int)
+
+    /** Hears what the lists are busy with, and null when they're done. Called on whatever thread does the work. */
+    @Volatile var onWork: ((Work?) -> Unit)? = null
+
     /**
      * Reads the saved lists you have on, and your own rules. Returns false when none are saved yet.
      * One at a time: turning on several lists in a row used to read them all side by side,
@@ -184,7 +190,12 @@ object AdFilter {
         if (files.isEmpty() && config.customRules.isBlank()) return false
         val from = listOf(files.map { Triple(it.path, it.length(), it.lastModified()) }, config.customRules)
         if (from != readFrom) {
-            read(files, config.customRules)
+            onWork?.invoke(Work(0, 0))
+            try {
+                read(files, config.customRules)
+            } finally {
+                onWork?.invoke(null)
+            }
             readFrom = from
             val r = Runtime.getRuntime()
             com.zr.securify.Diag.log("info", "ad blocker", "%,d rules ready, %d of %d MB memory in use".format(ruleCount, (r.totalMemory() - r.freeMemory()) shr 20, r.maxMemory() shr 20))
@@ -252,8 +263,9 @@ object AdFilter {
     fun update(context: Context, onlyMissing: Boolean = false): Int = synchronized(downloading) {
         var got = 0
         var tried = 0
-        for ((id, address) in AdLists.read(context).lists()) {
-            if (onlyMissing && fileOf(context, id).exists()) continue
+        val wanted = AdLists.read(context).lists().filter { !onlyMissing || !fileOf(context, it.first).exists() }
+        for ((id, address) in wanted) {
+            onWork?.invoke(Work(tried, wanted.size))
             tried++
             try {
                 val c = URL(address).openConnection() as HttpURLConnection
@@ -274,6 +286,7 @@ object AdFilter {
             } catch (_: Exception) {
             }
         }
+        onWork?.invoke(null)
         if (tried > 0 && got == 0 && !load(context)) throw java.io.IOException("Couldn't download the filter lists")
         load(context)
         ruleCount

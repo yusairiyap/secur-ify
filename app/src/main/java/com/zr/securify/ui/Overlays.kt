@@ -103,6 +103,9 @@ class Overlay internal constructor(
     internal var value: Any? = null
     var closing by mutableStateOf(false)
         internal set
+    /** Out of sight but still open, while something picked up from it is dragged over the page. */
+    var ghost by mutableStateOf(false)
+        internal set
     internal val visible = MutableTransitionState(false).apply { targetState = true }
 }
 
@@ -111,6 +114,9 @@ class Overlay internal constructor(
 class OverlayScope(private val ui: Ui, private val overlay: Overlay) {
     /** Closes it, answering whoever opened it with [value]. */
     fun close(value: Any? = null) = ui.close(overlay, value)
+
+    /** Fades a floating menu out without closing it, so a finger that started on it can keep dragging. */
+    fun ghost(on: Boolean) { overlay.ghost = on }
 }
 
 /**
