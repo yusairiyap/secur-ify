@@ -54,7 +54,7 @@ class TabHolder(
     private var refresh = newRefresh()
 
     private fun newRefresh() = PullRefresh(host.activity) { picker != null }.apply {
-        setOnRefreshListener { webView?.reload() ?: run { isRefreshing = false } }
+        setOnRefreshListener { if (webView != null) reload() else isRefreshing = false }
         // Only pull when the page itself is at its top; a page that scrolls
         // gets the gesture for its own scrolling.
         setOnChildScrollUpCallback { _, _ ->
@@ -680,9 +680,40 @@ class TabHolder(
         return zoomPercent
     }
 
+    /** The page being opened, and what went wrong with it if it failed. WebView then has its own error page open. */
+    @Volatile private var asked: String? = null
+    private var failure: com.zr.securify.net.PageProblem? = null
+    private var failedAt = 0L
+
+    /** Something else is being opened, so an earlier failure no longer counts. */
+    fun fresh() { failure = null }
+
+    fun reload() {
+        val wv = webView ?: return
+        val missed = failure?.url
+        fresh()
+        // A page refused before it began leaves the one before it in place.
+        if (missed != null && wv.url != missed) load(missed) else wv.reload()
+    }
+
+    private fun failed(url: String, error: Int, detail: String) {
+        // The first thing that went wrong is the reason; stopping the page brings more.
+        if (failure?.url == url) return
+        val problem = com.zr.securify.net.PageProblem.of(
+            url, error, detail, com.zr.securify.net.Online.now, com.zr.securify.net.Router.problemWith(android.net.Uri.parse(url).host),
+        ) ?: return
+        failure = problem
+        failedAt = System.currentTimeMillis()
+        refresh.isRefreshing = false
+        if (problem.kind.passing) com.zr.securify.net.Online.doubt()
+        host.emit(id, "failed", mapOf("problem" to problem))
+    }
+
     fun load(url: String, cached: Boolean = false) {
         val clean = if (Prefs.stripTrackingParams) Prefs.stripTracking(url) else url
         lastUrl = clean
+        asked = clean
+        failure = null
         prepareSite(clean)
         // A tab reopened after the app restarts shows the saved copy of its page at once,
         // without waiting for the network; the next load goes back to normal.
@@ -937,7 +968,8 @@ class TabHolder(
         val wv = webView
         return mapOf(
             "url" to (wv?.url ?: lastUrl),
-            "title" to wv?.title,
+            "title" to if (failure != null) "" else wv?.title,
+            "failed" to (failure != null),
             "canBack" to (wv?.canGoBack() ?: false),
             "canForward" to (wv?.canGoForward() ?: false),
             "index" to (wv?.copyBackForwardList()?.currentIndex ?: -1),
@@ -1228,6 +1260,7 @@ class TabHolder(
                 return true
             }
             if (!request.isForMainFrame) return false
+            asked = url
             prepareSite(url)
             if (shielded && Prefs.httpsOnlySecure && scheme == "http") {
                 view.loadUrl("https" + url.substring(4))
@@ -1243,7 +1276,28 @@ class TabHolder(
             return false
         }
 
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+            if (request.isForMainFrame) failed(request.url.toString(), error.errorCode, error.description?.toString().orEmpty())
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            // Only answers from the app's own proxy; a site's own error page is shown as it is.
+            if (!request.isForMainFrame || request.url.scheme != "http") return
+            if (response.responseHeaders?.keys?.any { it.equals(com.zr.securify.net.LocalProxy.PROBLEM, ignoreCase = true) } == true) failed(request.url.toString(), 0, "")
+        }
+
+        override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+            handler.cancel()
+            // Pictures and scripts end up here too; only the page itself gets the error page.
+            if (error.url == asked) failed(error.url, -11, "")
+        }
+
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            failure?.let {
+                // WebView opening its own error page, not a new try.
+                if (it.url.substringBefore('#') == url.substringBefore('#') && System.currentTimeMillis() - failedAt < 1000) return
+                fresh()
+            }
             lastUrl = url
             prepareSite(url)
             // A new page starts with the bars showing.
@@ -1262,6 +1316,7 @@ class TabHolder(
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
+            if (failure != null) return
             host.emit(id, "visible", mapOf("url" to url))
         }
 
@@ -1272,7 +1327,7 @@ class TabHolder(
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
             host.emit(id, "pageFinished", navState())
-            countMedia(view, url)
+            if (failure == null) countMedia(view, url)
         }
 
         /** Counts pictures and videos a little after the page settles, and again later for late loaders. */
@@ -1288,6 +1343,7 @@ class TabHolder(
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            if (failure != null && failure?.url != url && url.startsWith("http") && System.currentTimeMillis() - failedAt > 1000) fresh()
             lastUrl = url
             host.emit(id, "nav", navState())
         }
@@ -1314,7 +1370,10 @@ class TabHolder(
                 val u = request.url.toString()
                 if (u.startsWith("http")) noteMedia(u)
             }
-            if (request.isForMainFrame) return null
+            if (request.isForMainFrame) {
+                asked = request.url.toString()
+                return null
+            }
             val kind = kindOf(request)
             val verdict = when {
                 !siteExcluded && Blocklist.isBlocked(request.url.host) -> ""
@@ -1352,11 +1411,11 @@ class TabHolder(
     private inner class Chrome : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             if (newProgress >= 100) refresh.isRefreshing = false
-            host.emit(id, "progress", mapOf("value" to newProgress))
+            if (failure == null) host.emit(id, "progress", mapOf("value" to newProgress))
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {
-            host.emit(id, "title", mapOf("title" to title))
+            if (failure == null) host.emit(id, "title", mapOf("title" to title))
         }
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {

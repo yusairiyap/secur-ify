@@ -9,6 +9,9 @@ import kotlin.math.roundToInt
 object WidgetMath {
     private const val WORDS_A_MINUTE = 220
 
+    /** How long to wait after [fails] failures in a row: [first] milliseconds, doubling each time, at most 32 times as long. */
+    fun backOff(first: Long, fails: Int): Long = first shl (fails - 1).coerceIn(0, 5)
+
     /** Minutes of reading left on a page of [words], [share] (0 to 1) of the way down. */
     fun minutesLeft(words: Int, share: Float): Int =
         ceil(words.coerceAtLeast(0) * (1f - share.coerceIn(0f, 1f)) / WORDS_A_MINUTE.toDouble()).toInt()

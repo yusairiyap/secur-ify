@@ -43,9 +43,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
@@ -256,6 +259,7 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
             if (!tab.created) LaunchedEffect(tab.id) { app.model.ensureCreated(tab) }
             else WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))
         }
+        if (needWeb) FailedPage(tab)
         androidx.compose.animation.AnimatedVisibility(
             homeState,
             enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(tween(280, easing = FastOutSlowInEasing), 0.94f),
@@ -450,6 +454,12 @@ private fun AddressPill(paneId: String, tab: BrowserTab, fg: Color, siteButton: 
         Icon(
             when {
                 home -> Icons.Rounded.Search
+                // A page that never opened has no safe connection to show.
+                tab.failed != null -> when (tab.failed?.kind) {
+                    com.zr.securify.net.PageProblem.Kind.UNSAFE -> Icons.Rounded.GppBad
+                    com.zr.securify.net.PageProblem.Kind.OFFLINE -> Icons.Rounded.CloudOff
+                    else -> Icons.Rounded.LinkOff
+                }
                 https -> Icons.Rounded.Lock
                 else -> Icons.Rounded.LockOpen
             },

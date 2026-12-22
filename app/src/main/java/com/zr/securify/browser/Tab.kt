@@ -59,6 +59,13 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var findActive by mutableIntStateOf(0)
     var findCount by mutableIntStateOf(0)
 
+    /** Set while the page couldn't be opened: the app's own error page covers it. */
+    var failed by mutableStateOf<com.zr.securify.net.PageProblem?>(null)
+    /** The failed page is being tried again. */
+    var retrying by mutableStateOf(false)
+    /** Times it has tried again by itself since the connection came back. */
+    var tries by mutableIntStateOf(0)
+
     val loading get() = progress < 100
 
     val label: String

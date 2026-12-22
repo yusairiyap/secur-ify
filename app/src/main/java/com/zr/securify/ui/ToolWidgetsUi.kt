@@ -128,7 +128,13 @@ import com.zr.securify.core.Accents
 import com.zr.securify.data.Ink
 import com.zr.securify.data.ToolWidget
 import com.zr.securify.data.ToolWidgetKinds
+import com.zr.securify.data.WidgetMath
 import com.zr.securify.data.WidgetOption
+import com.zr.securify.net.Online
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.material.icons.rounded.CloudOff
 import com.zr.securify.web.MediaCenter
 import com.zr.securify.web.TabHolder
 import kotlinx.coroutines.CoroutineScope
@@ -213,6 +219,14 @@ object IpInfo {
     val seen = mutableStateMapOf<String, Seen>()
     val busy = mutableStateMapOf<String, Boolean>()
     val failed = mutableStateMapOf<String, Boolean>()
+    /** Failures in a row, so it asks less and less often. */
+    private val fails = HashMap<String, Int>()
+
+    /** How long to wait after a failure: 15 seconds, doubling up to 8 minutes. */
+    fun wait(route: String): Long = WidgetMath.backOff(15_000L, fails[route] ?: 0)
+
+    /** The connection changed, so earlier failures mean nothing. */
+    fun forgive(route: String) { fails.remove(route) }
 
     /** Which route the focused tab takes, and the proxy name its requests log in with. */
     fun routeOf(app: AppState): Pair<String, String> {
@@ -224,7 +238,7 @@ object IpInfo {
     }
 
     suspend fun refresh(app: AppState, route: String, proxyKey: String) {
-        if (busy[route] == true || proxyKey == "pending") return
+        if (busy[route] == true || proxyKey == "pending" || Online.state == Online.State.OFF) return
         busy[route] = true
         try {
             val got = withContext(Dispatchers.IO) {
@@ -244,7 +258,11 @@ object IpInfo {
             if (got != null && got.ip.isNotBlank()) {
                 seen[route] = got
                 failed.remove(route)
-            } else failed[route] = true
+                fails.remove(route)
+            } else {
+                failed[route] = true
+                fails.merge(route, 1, Int::plus)
+            }
         } finally {
             busy.remove(route)
         }
@@ -447,13 +465,20 @@ private fun IpFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val seen = IpInfo.seen[route]
     val minutes = w.text("refresh", "15").toIntOrNull() ?: 15
     // Looks again when the route changes (another tab, Tor on, a new identity), on a timer if
-    // chosen, and a little later after a failure, like while Tor is still connecting.
-    LaunchedEffect(route, minutes) {
-        while (true) {
-            val old = IpInfo.seen[route]
-            val due = old == null || (minutes > 0 && System.currentTimeMillis() - old.at > minutes * 60_000L)
-            if (due) IpInfo.refresh(app, route, key)
-            delay(if (IpInfo.failed[route] == true) 15_000L else if (minutes > 0) 60_000L else Long.MAX_VALUE / 4)
+    // chosen, when the internet comes back, and a little later after a failure, like while Tor is
+    // still connecting. It rests while there's no internet or the app is out of sight.
+    val owner = LocalLifecycleOwner.current
+    val online = Online.state == Online.State.ON
+    LaunchedEffect(route, minutes, online) {
+        if (!online) return@LaunchedEffect
+        IpInfo.forgive(route)
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val old = IpInfo.seen[route]
+                val due = old == null || old.at < Online.backAt || (minutes > 0 && System.currentTimeMillis() - old.at > minutes * 60_000L)
+                if (due) IpInfo.refresh(app, route, key)
+                delay(if (IpInfo.failed[route] == true) IpInfo.wait(route) else if (minutes > 0) 60_000L else Long.MAX_VALUE / 4)
+            }
         }
     }
     val text = ((if (floating) 12.5f else 11.5f) * scale).sp
@@ -467,7 +492,19 @@ private fun IpFace(w: ToolWidget, floating: Boolean, scale: Float) {
         Modifier.heightIn(min = (if (floating) 44 else 34).dp * scale).padding(horizontal = (10 * scale).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val busy = IpInfo.busy[route] == true
+        // An address from before says nothing now.
+        if (!online) {
+            Icon(Icons.Rounded.CloudOff, "No internet", Modifier.size((16 * scale).dp), tint = cs.onSurfaceVariant)
+            if (room.isFinite && room < 100.dp) return@Row
+            Spacer(Modifier.width(6.dp))
+            Text("Offline", fontSize = text, color = cs.onSurfaceVariant, maxLines = 1)
+            return@Row
+        }
+        val asking = IpInfo.busy[route] == true
+        // An answer that takes this long probably isn't coming, and a turning ring uses the battery.
+        var slow by remember { mutableStateOf(false) }
+        LaunchedEffect(asking) { slow = false; if (asking) { delay(8000); slow = true } }
+        val busy = asking && !slow
         // Looking takes the picture's place, so the widget keeps its width.
         val shown by androidx.compose.animation.core.animateFloatAsState(if (busy) 0f else 1f, tween(160), label = "shown")
         @Composable
@@ -482,7 +519,7 @@ private fun IpFace(w: ToolWidget, floating: Boolean, scale: Float) {
             Text(
                 when {
                     key == "pending" -> "Opens with the page"
-                    IpInfo.failed[route] == true -> "Can't check yet"
+                    slow || IpInfo.failed[route] == true -> "Can't check yet"
                     else -> "Checking…"
                 },
                 fontSize = text, color = cs.onSurfaceVariant, maxLines = 1,

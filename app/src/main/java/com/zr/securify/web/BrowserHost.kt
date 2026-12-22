@@ -166,7 +166,7 @@ class BrowserHost(val activity: Activity) {
                     runCatching { Blocklist.load(activity) }
                     // Ad filter lists: read the saved ones, and fetch fresh ones when they're old.
                     val had = runCatching { com.zr.securify.net.AdFilter.load(activity) }.getOrDefault(false)
-                    if (Blocklist.enabled && (!had || com.zr.securify.net.AdFilter.stale(activity))) {
+                    if (Blocklist.enabled && com.zr.securify.net.Online.now != com.zr.securify.net.Online.State.OFF && (!had || com.zr.securify.net.AdFilter.stale(activity))) {
                         runCatching { com.zr.securify.net.AdFilter.update(activity) }
                     }
                 }
@@ -229,15 +229,15 @@ class BrowserHost(val activity: Activity) {
                 result.success(null)
             }
             "load" -> { tab(call)?.load(call.argument<String>("url")!!); result.success(null) }
-            "back" -> { tab(call)?.webView?.goBack(); result.success(null) }
-            "forward" -> { tab(call)?.webView?.goForward(); result.success(null) }
+            "back" -> { tab(call)?.let { it.fresh(); it.webView?.goBack() }; result.success(null) }
+            "forward" -> { tab(call)?.let { it.fresh(); it.webView?.goForward() }; result.success(null) }
             "hardReload" -> { tab(call)?.hardReload(); result.success(null) }
             "focus" -> { tab(call)?.webView?.let { if (it.isAttachedToWindow) it.requestFocus() }; result.success(null) }
             "translateLink" -> { tab(call)?.translateLink(); result.success(null) }
             "inspectHeld" -> { tab(call)?.inspectHeld(); result.success(null) }
             "pageSize" -> { tab(call)?.setPageSize(call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0); result.success(null) }
             "showBars" -> { tab(call)?.showBars(); result.success(null) }
-            "reload" -> { tab(call)?.webView?.reload(); result.success(null) }
+            "reload" -> { tab(call)?.reload(); result.success(null) }
             "stop" -> { tab(call)?.webView?.stopLoading(); result.success(null) }
             "navState" -> result.success(tab(call)?.navState())
             "backItem" -> result.success(

@@ -83,8 +83,10 @@ fun BoxScope.TorMark(secure: Boolean? = null) {
     val purple = torPurple()
     val error = MaterialTheme.colorScheme.error
     val connecting = look == TorLook.CONNECTING
+    // Without a connection there's nothing going on, and a turning ring would only use the battery.
+    val turning = connecting && com.zr.securify.net.Online.state == com.zr.securify.net.Online.State.ON
     val progress = torConnectingProgress(secure) ?: 1f
-    val ringAlpha by animateFloatAsState(if (connecting) 1f else 0f, tween(450), label = "torRing")
+    val ringAlpha by animateFloatAsState(if (turning) 1f else 0f, tween(450), label = "torRing")
     // Pops in when the connection is made.
     val badgeScale by animateFloatAsState(
         if (connecting) 0.7f else 1f,
@@ -92,7 +94,7 @@ fun BoxScope.TorMark(secure: Boolean? = null) {
         label = "torBadge",
     )
     // Keeps turning while the ring fades out.
-    val spinning = connecting || ringAlpha > 0f
+    val spinning = turning || ringAlpha > 0f
 
     val label = when (look) {
         TorLook.READY -> "Connected to Tor"
@@ -118,6 +120,7 @@ fun BoxScope.TorMark(secure: Boolean? = null) {
             }
             if (connecting) TorBadge(purple.copy(alpha = pulse), badgeScale, failed = false)
         }
+        else if (connecting) TorBadge(purple.copy(alpha = 0.6f), badgeScale, failed = false)
         if (!connecting) TorBadge(if (look == TorLook.FAILED) error else purple, badgeScale, failed = look == TorLook.FAILED)
     }
 }

@@ -68,7 +68,7 @@ object TorManager {
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder) {
                 service = (binder as TorService.LocalBinder).service
-                thread(isDaemon = true, name = "tor-watch") { watch() }
+                startWatch()
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
@@ -106,9 +106,26 @@ object TorManager {
         }
     }
 
+    private val watching = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun startWatch() {
+        if (!watching.compareAndSet(false, true)) return
+        thread(isDaemon = true, name = "tor-watch") { try { watch() } finally { watching.set(false) } }
+    }
+
+    /** The internet is back: looks again at a Tor that couldn't connect without it. */
+    fun wake() {
+        if (connection == null || service == null || isReady) return
+        status = "starting"
+        notifyChange()
+        startWatch()
+    }
+
     private fun watch() {
         val deadline = System.currentTimeMillis() + 180_000
         while (connection != null && System.currentTimeMillis() < deadline) {
+            // Nothing to wait for without a connection; [wake] carries on from here.
+            if (Online.now == Online.State.OFF) return
             val s = service ?: return
             try {
                 if (s.torControlConnection != null) {

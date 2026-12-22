@@ -90,6 +90,7 @@ import com.zr.securify.data.WidgetMath
 import com.zr.securify.net.AdFilter
 import com.zr.securify.net.Blocklist
 import com.zr.securify.net.LocalProxy
+import com.zr.securify.net.Online
 import com.zr.securify.web.MediaCenter
 import com.zr.securify.web.TabHolder
 import kotlinx.coroutines.CoroutineScope
@@ -553,6 +554,12 @@ internal object WebFacts {
     val got = mutableStateMapOf<String, Fact>()
     val failed = mutableStateMapOf<String, Boolean>()
     private val busy = HashSet<String>()
+    private val fails = HashMap<String, Int>()
+
+    /** A minute after a failure, doubling up to about half an hour. */
+    fun wait(url: String): Long = WidgetMath.backOff(60_000L, fails[url] ?: 0)
+
+    fun forgive(url: String) { fails.remove(url) }
 
     /** Asks on the route normal tabs use. */
     suspend fun ask(app: AppState, url: String): JSONObject? = withContext(Dispatchers.IO) {
@@ -563,7 +570,7 @@ internal object WebFacts {
         if (!busy.add(url)) return
         try {
             val data = ask(app, url)
-            if (data != null) { got[url] = Fact(data, System.currentTimeMillis()); failed.remove(url) } else failed[url] = true
+            if (data != null) { got[url] = Fact(data, System.currentTimeMillis()); failed.remove(url); fails.remove(url) } else { failed[url] = true; fails.merge(url, 1, Int::plus) }
         } finally {
             busy.remove(url)
         }
@@ -575,14 +582,16 @@ internal object WebFacts {
 private fun rememberFact(url: String?, minutes: Int): JSONObject? {
     val app = LocalApp.current
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(url, minutes) {
-        url ?: return@LaunchedEffect
+    val online = Online.state == Online.State.ON
+    LaunchedEffect(url, minutes, online) {
+        if (url == null || !online) return@LaunchedEffect
+        WebFacts.forgive(url)
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val age = WebFacts.got[url]?.let { System.currentTimeMillis() - it.at } ?: Long.MAX_VALUE
                 val wait = minutes * 60_000L
                 if (age >= wait) WebFacts.refresh(app, url)
-                delay(if (WebFacts.failed[url] == true) 60_000L else if (age >= wait) wait else wait - age)
+                delay(if (WebFacts.failed[url] == true) WebFacts.wait(url) else if (age >= wait) wait else wait - age)
             }
         }
     }
@@ -600,7 +609,7 @@ internal fun WeatherFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val url = if (w.config["lat"] == null) null else weatherUrl(w)
     val now = rememberFact(url, 30)?.optJSONObject("current")
     if (url == null || now == null) {
-        val words = when { url == null -> "Choose a place"; WebFacts.failed[url] == true -> "Can't check yet"; else -> "Checking…" }
+        val words = when { url == null -> "Choose a place"; Online.state != Online.State.ON -> "Offline"; WebFacts.failed[url] == true -> "Can't check yet"; else -> "Checking…" }
         LineFace(floating, scale, words, short = "") { FaceIcon(if (url == null) Icons.Rounded.Place else Icons.Rounded.WbSunny, scale, cs.onSurfaceVariant) }
         return
     }
@@ -640,6 +649,7 @@ internal fun RatesFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val rate = if (url == null) 1.0 else rememberFact(url, 180)?.optJSONObject("rates")?.optDouble(to)?.takeIf { !it.isNaN() }
     val value = when {
         rate != null -> "${WidgetMath.rate(rate)} $to"
+        Online.state != Online.State.ON -> "Offline"
         WebFacts.failed[url] == true -> "Can't check yet"
         else -> "Checking…"
     }

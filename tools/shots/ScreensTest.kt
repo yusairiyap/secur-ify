@@ -569,6 +569,41 @@ class ScreensTestPlaying : ScreensBase() {
         app.ui.launch { app.ui.sheet<Unit> { MenuSheet(pane, startEditing = true, floating = true) } }; shot("menu-floating-hidden", 1500)
     }
 
+    private fun offlineTour(name: String) {
+        val O = com.zr.securify.net.Online.State.OFF; val on = com.zr.securify.net.Online.State.ON
+        fun net(s: com.zr.securify.net.Online.State) = com.zr.securify.net.Online.set(s)
+        start(false); net(on)
+        app.saveToolWidgets(listOf(com.zr.securify.data.ToolWidgetKinds.make("ip", "bar"), com.zr.securify.data.ToolWidgetKinds.make("clock", "bar")))
+        app.settings.update { themeMode = 1 }; idle()
+        net(O); idle(2600); shot("$name-home")
+        net(on); idle(900); shot("$name-home-back"); idle(6000); shot("$name-home-after")
+        val t = app.model.newTab(secure = false, url = "https://news.test/today"); idle()
+        fun fail(kind: com.zr.securify.net.PageProblem.Kind, code: String = "") {
+            app.host.emit(t.id, "failed", mapOf("problem" to com.zr.securify.net.PageProblem(kind, "https://news.test/today", code)))
+        }
+        net(O); idle(2600); shot("$name-notice"); idle(6000)
+        for (mode in 1..2) {
+            app.settings.update { themeMode = mode }; idle(1500)
+            net(O); fail(com.zr.securify.net.PageProblem.Kind.OFFLINE); shot("$name-$mode-offline", 1200)
+            check(t.failed != null && !t.retrying)
+        }
+        // Back online: it tries again by itself, and stays covered until the page can be seen.
+        net(on); idle(500); shot("$name-reconnecting", 100); idle(700); check(t.tries == 1) { "tries ${t.tries}" }; check(t.retrying); shot("$name-trying", 100)
+        fail(com.zr.securify.net.PageProblem.Kind.SLOW, "ERR_TIMED_OUT"); idle(3500); check(t.tries == 2) { "tries ${t.tries}" }
+        app.host.emit(t.id, "visible"); idle(900); check(t.failed == null && t.tries == 0)
+        for ((k, c) in listOf("SLOW" to "ERR_TIMED_OUT", "NOT_FOUND" to "ERR_NAME_NOT_RESOLVED", "UNSAFE" to "ERR_CERT_DATE_INVALID", "BLOCKED" to "", "OTHER" to "ERR_CONNECTION_REFUSED", "TOR" to "")) {
+            t.failed = null; idle(400); app.settings.update { themeMode = if (k == "UNSAFE" || k == "OTHER") 1 else 2 }
+            fail(com.zr.securify.net.PageProblem.Kind.valueOf(k), c); shot("$name-$k", 1200); check(!t.retrying) { "$k retried" }
+        }
+        // A problem met while online turns into the offline page when the connection goes.
+        t.failed = null; fail(com.zr.securify.net.PageProblem.Kind.SLOW); idle(300); net(O); idle(500); check(t.failed?.kind == com.zr.securify.net.PageProblem.Kind.OFFLINE)
+        net(on)
+    }
+
+    /** No internet: the home page's sign, the notice, the error pages, and trying again once it's back. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun offlineTablet() = offlineTour("off-tab")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun offlinePhone() = offlineTour("off-phone")
+
     /** Tabs in a window's title bar: the widgets stop before the system's buttons, and light up whole under a mouse. */
     @Test @Config(sdk = [35], qualifiers = "w1100dp-h760dp-land-mdpi")
     fun window() {

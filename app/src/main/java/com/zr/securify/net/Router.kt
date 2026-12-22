@@ -8,6 +8,11 @@ import java.net.Socket
 /** Thrown when a host is on the block list; the proxy answers 403. */
 class BlockedException(host: String) : IOException("Blocked: $host")
 
+/** Thrown at once when the phone isn't connected to anything, instead of waiting for a VPN that leads nowhere. */
+class OfflineException : IOException("No connection")
+
+class TorWaitException : IOException("Tor is not connected yet")
+
 /**
  * Decides how every connection the browser makes leaves the phone:
  * directly (with DNS over HTTPS), through the built-in Tor client, or
@@ -74,6 +79,8 @@ object Router {
 
     /** Reports [message] at most once every 20 seconds. */
     fun report(message: String) {
+        // With no connection everything fails, and the app says that itself.
+        if (Online.now == Online.State.OFF) return
         val now = System.currentTimeMillis()
         // The same problem with a new local port is still the same problem.
         val key = message.replace(Regex("port \\d+"), "port")
@@ -89,16 +96,47 @@ object Router {
     fun open(host: String, port: Int, tab: String? = null): Socket {
         if (Blocklist.isBlocked(host)) {
             Blocklist.blockedCount.incrementAndGet()
-            throw BlockedException(host)
+            throw BlockedException(host).also { note(host, it) }
         }
         try {
+            if (Online.now == Online.State.OFF && !nearby(host)) throw OfflineException()
             return route(host, port, tab, siteOf(host))
         } catch (e: IOException) {
+            note(host, e)
             // Pages that can't be reached only show a message when you ask for them,
             // and a site that's down isn't the app's problem, so it isn't logged.
             if (com.zr.securify.web.Prefs.showNetErrors) report(explain(host, e, modeFor(tab)))
             throw e
         }
+    }
+
+    /** An address on the phone or right beside it, which a hotspot reaches without internet. */
+    fun nearby(host: String): Boolean {
+        if (host == "localhost" || host.endsWith(".local")) return true
+        val a = DohResolver.literal(host) ?: return false
+        return a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress
+    }
+
+    private val problems = object : LinkedHashMap<String, Pair<PageProblem.Kind, Long>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<PageProblem.Kind, Long>>) = size > 40
+    }
+
+    private fun note(host: String, e: IOException) {
+        val kind = when (e) {
+            is BlockedException -> PageProblem.Kind.BLOCKED
+            is TorWaitException -> PageProblem.Kind.TOR
+            is OfflineException, is NoLookupException -> PageProblem.Kind.OFFLINE
+            is java.net.UnknownHostException -> PageProblem.Kind.NOT_FOUND
+            is java.net.SocketTimeoutException -> PageProblem.Kind.SLOW
+            else -> PageProblem.Kind.OTHER
+        }
+        synchronized(problems) { problems.remove(host); problems[host] = kind to System.currentTimeMillis() }
+    }
+
+    /** What went wrong with [host] a moment ago. WebView only learns that the proxy said no. */
+    fun problemWith(host: String?): PageProblem.Kind? {
+        val (kind, at) = synchronized(problems) { problems[host ?: return null] } ?: return null
+        return kind.takeIf { System.currentTimeMillis() - at < 15_000 }
     }
 
     private fun explain(host: String, e: IOException, mode: Mode): String {
@@ -128,12 +166,19 @@ object Router {
      * name and [site] share a circuit; any other pair gets its own exit IP.
      */
     private fun route(host: String, port: Int, tab: String?, site: String): Socket {
+        val socket = connect(host, port, tab, site)
+        Online.worked()
+        if (modeFor(tab) == Mode.DIRECT) resolverFor(tab)?.connected(host)
+        return socket
+    }
+
+    private fun connect(host: String, port: Int, tab: String?, site: String): Socket {
         return when (modeFor(tab)) {
             Mode.DIRECT -> direct(host, port, resolverFor(tab))
             Mode.TOR -> {
                 val torPort = TorManager.socksPort
                 // Kill switch: never fall back to a direct connection.
-                if (!TorManager.isReady || torPort <= 0) throw IOException("Tor is not connected yet")
+                if (!TorManager.isReady || torPort <= 0) throw TorWaitException()
                 val who = if (perTab) tab ?: "shared" else "shared"
                 socks5("127.0.0.1", torPort, host, port, "securify-$identityEpoch-$who-$site", "x")
             }

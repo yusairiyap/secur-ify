@@ -476,6 +476,8 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
             }
         }
 
+        if (!editing) OnlineChip(Modifier.align(Alignment.BottomCenter))
+
         androidx.compose.animation.AnimatedVisibility(
             !editing,
             Modifier.align(Alignment.BottomEnd),

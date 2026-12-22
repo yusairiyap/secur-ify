@@ -65,6 +65,7 @@ fun BrowserScreen() {
         if (!model.multiPane && model.paneFull) model.setPaneFull(false)
     }
     TorWatcher()
+    OnlineWatcher()
     // The developer tools of a closed tab go with it.
     LaunchedEffect(Unit) { snapshotFlow { model.tabs.map { it.id }.toSet() }.collect { app.dev.prune(it) } }
     // New here: the setup guide comes first, unless a link opened the app. Then it waits for the next start.
