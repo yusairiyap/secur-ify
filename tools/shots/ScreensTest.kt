@@ -115,6 +115,24 @@ class ScreensTestTools : ScreensBase() {
         }
     }
 
+    /** Bars hidden by scrolling slide back when a tab opens in the background, and the page you're on stays. */
+    private fun backgroundTab(name: String) {
+        start(false)
+        val m = app.model
+        for (bottom in listOf(false, true)) {
+            app.settings.update { bottomBar = bottom }
+            val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle()
+            app.barsAway[m.focusedPane] = true; shot("$name-$bottom-away")
+            check(app.barsScrolledAway(m.focusedPane))
+            m.newTab(secure = false, url = "https://b.test/", show = false, opener = t.id)
+            shot("$name-$bottom-flying", 300); shot("$name-$bottom-landed", 1500)
+            check(!app.barsScrolledAway(m.focusedPane)) { "A background tab should bring the bars back" }
+            check(m.focusedTab.id == t.id) { "The page you're on should stay" }
+        }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun backgroundTabPhone() = backgroundTab("bg-phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun backgroundTabTablet() = backgroundTab("bg-tablet")
+
     /** Bars hidden by scrolling slide back when a download starts, and stay hidden for news of a running one. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
     fun downloadShowsBars() {

@@ -72,7 +72,13 @@ fun BrowserScreen() {
         if (!app.settings.onboarded && app.activity.intent?.action != android.content.Intent.ACTION_VIEW) app.openSetupGuide()
     }
     // Closing the only tab closes the app, with a fresh tab ready for next time.
-    LaunchedEffect(Unit) { model.onBackgroundTab = { app.flights.launch(it) } }
+    LaunchedEffect(Unit) {
+        model.onBackgroundTab = {
+            // The bars slide back if scrolling had hidden them, so the tab can be seen landing.
+            app.showBars(model.ownerOf(it))
+            app.flights.launch(it)
+        }
+    }
     LaunchedEffect(Unit) { model.onLastTabClosed = { if (app.settings.lastTabCloses) app.activity.finish() } }
 
     // Only hold Back when the browser has a use for it, so leaving the app
