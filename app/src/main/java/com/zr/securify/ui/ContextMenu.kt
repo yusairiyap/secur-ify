@@ -1,5 +1,17 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.FindInPage
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,9 +68,10 @@ private val MEDIA_FILE = Regex("\\.(jpe?g|png|gif|webp|avif|bmp|heic)([?#]|$)", 
  * With the floating style on, the same actions show as a small menu where you
  * pressed. Nothing here loads the picture again, so a press never leaks past Tor.
  */
-fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: String, at: Offset? = null, video: String? = null) {
+fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: String, at: Offset? = null, video: String? = null, mouse: Boolean = false, text: String? = null, editable: Boolean = false) {
     val target = link ?: image ?: videoAddress(video) ?: ""
-    if (target.isEmpty() && video == null) return
+    // A right click opens a menu anywhere on the page. A hold only does on something you can use.
+    if (target.isEmpty() && video == null && !mouse) return
     val app = this
     ui.launch {
         var closer: (() -> Unit)? = null
@@ -88,6 +101,7 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                 Quick(Icons.Rounded.ContentCopy, "Copy address") { copy(image, "Address") },
                 Quick(Icons.Outlined.Share, "Share") { share(image) },
             )
+            video == null -> emptyList()
             else -> listOfNotNull(
                 Quick(Icons.Rounded.VideoLibrary, "Download video") { run { app.downloadVideo(tab, video!!) } },
                 videoUrl?.let { u -> Quick(Icons.Rounded.ContentCopy, "Copy address") { copy(u, "Address") } },
@@ -121,17 +135,37 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                 if (model.canSplit) add(Extra(Icons.Rounded.VerticalSplit, "Open picture beside this page", "Pick a side for a new pane") { run { app.showSplitPicker(pane, image, tab.secure) } })
             }
         }
+        val plain = target.isEmpty() && video == null
+        val native = model.native
+        // Text you've picked, or a box you type in.
+        val typing = buildList {
+            if (editable && text != null) add(Extra(Icons.Rounded.ContentCut, "Cut") { run { app.pressCtrl(tab, KeyEvent.KEYCODE_X) } })
+            if (text != null) add(Extra(Icons.Rounded.ContentCopy, "Copy") { copy(text, "Text") })
+            if (editable) add(Extra(Icons.Rounded.ContentPaste, "Paste") { run { app.pressCtrl(tab, KeyEvent.KEYCODE_V) } })
+            if (text != null && !editable) add(Extra(Icons.Rounded.Search, "Search for “${text.trim().take(24)}${if (text.trim().length > 24) "…" else ""}”") { openTab(text.trim().take(500)) })
+        }
+        val pageRows = if (!plain || text != null || editable) emptyList() else buildList {
+            if (tab.canBack) add(Extra(Icons.AutoMirrored.Rounded.ArrowBack, "Back") { run { model.handleBack() } })
+            if (tab.canForward) add(Extra(Icons.AutoMirrored.Rounded.ArrowForward, "Forward") { run { native.tab("forward", tab.id) } })
+            add(Extra(Icons.Rounded.Refresh, "Reload") { run { native.tab("reload", tab.id) } })
+            val marked = library.isBookmarked(tab.url)
+            add(Extra(if (marked) Icons.Rounded.Star else Icons.Rounded.StarOutline, if (marked) "Remove bookmark" else "Bookmark this page") { run { app.toggleBookmarkFor(tab) } })
+            add(Extra(Icons.Outlined.FindInPage, "Find in page") { run { model.openFind(tab) } })
+            add(Extra(Icons.Rounded.Download, "Save from page") { run { app.openPageMedia(tab) } })
+            add(Extra(Icons.Outlined.Print, "Print or PDF") { run { native.tab("print", tab.id) } })
+        }
+        val inspect = if (settings.devTools) Extra(Icons.Rounded.Code, "Inspect", "Look at how this part of the page is made") { run { native.tab("inspectHeld", tab.id) } } else null
         val host = UrlUtil.host(target)
         val title = host.ifEmpty { if (link != null) "Link" else if (image != null) "Picture" else "Video" }
         val isPicture = image != null && link == null
 
-        if (settings.floatingHoldMenu && at != null) {
+        if ((settings.floatingHoldMenu || mouse) && at != null) {
             ui.popup<Unit>(at) {
                 closer = { close() }
                 val clipboard = LocalClipboardManager.current
                 clipboardSet = { clipboard.setText(AnnotatedString(it)) }
                 FloatingCard(width = 300.dp) {
-                    FloatingHeader(title, target.ifEmpty { null }) {
+                    if (!plain) FloatingHeader(title, target.ifEmpty { null }) {
                         Box(
                             Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
                             contentAlignment = Alignment.Center,
@@ -143,10 +177,16 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                             }
                         }
                     }
-                    FloatingDivider()
+                    if (!plain) FloatingDivider()
+                    for (r in typing + pageRows) FloatingRow(r.icon, r.title) { r.onTap() }
+                    if (typing.isNotEmpty() && quick.isNotEmpty()) FloatingDivider()
                     for (q in quick) FloatingRow(q.icon, q.label, tint = if (q.secure) App.colors.secondary else null) { q.onTap() }
                     if (rows.isNotEmpty()) FloatingDivider()
                     for (r in rows) FloatingRow(r.icon, r.title) { r.onTap() }
+                    if (inspect != null) {
+                        if (!plain || typing.isNotEmpty() || pageRows.isNotEmpty()) FloatingDivider()
+                        FloatingRow(inspect.icon, inspect.title) { inspect.onTap() }
+                    }
                 }
             }
             return@launch
@@ -186,14 +226,24 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                     for (q in quick) QuickButton(q, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(14.dp))
-                if (rows.isNotEmpty()) {
+                val all = rows + listOfNotNull(inspect)
+                if (all.isNotEmpty()) {
                     Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(24.dp)) {
-                        Column { rows.forEach { r -> MenuLine(r.icon, r.title, r.subtitle, r.onTap) } }
+                        Column { all.forEach { r -> MenuLine(r.icon, r.title, r.subtitle, r.onTap) } }
                     }
                 }
             }
         }
     }
+}
+
+/** Presses Ctrl and a key in the page, so it cuts or pastes with its own rules. */
+private fun AppState.pressCtrl(tab: BrowserTab, key: Int) {
+    val wv = host.tabs[tab.id]?.webView ?: return
+    wv.requestFocus()
+    val now = android.os.SystemClock.uptimeMillis()
+    val ctrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+    for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) wv.dispatchKeyEvent(KeyEvent(now, now, action, key, 0, ctrl))
 }
 
 /** The first web address a video message names, if any. */

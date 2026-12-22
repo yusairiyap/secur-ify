@@ -141,6 +141,32 @@ class MainActivity : ComponentActivity() {
         window.attributes = attrs
     }
 
+    /** Keyboard shortcuts come before the page. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (app?.keys?.onKey(event) == true) return true
+        // Left alone, Android can turn an unused Escape into Back, which would leave the page.
+        return super.dispatchKeyEvent(event) || event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+    }
+
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
+        app?.keys?.onWheel(ev) == true || super.dispatchGenericMotionEvent(ev)
+
+    /** The list Android shows for its own shortcut key. */
+    override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        val dev = app?.settings?.devTools == true
+        for ((group, list) in com.zr.securify.ui.Shortcut.entries.filter { !it.dev || dev }.groupBy { it.group }) {
+            data.add(android.view.KeyboardShortcutGroup(group, list.map { s ->
+                val c = s.combos.first()
+                var mods = 0
+                if (c.ctrl) mods = mods or android.view.KeyEvent.META_CTRL_ON
+                if (c.shift) mods = mods or android.view.KeyEvent.META_SHIFT_ON
+                if (c.alt) mods = mods or android.view.KeyEvent.META_ALT_ON
+                android.view.KeyboardShortcutInfo(s.label, c.key, mods)
+            }))
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         urlFrom(intent)?.let { host?.openUrlFromIntent(it) }

@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import com.zr.securify.core.isTablet
 import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GppGood
@@ -12,16 +13,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 // Things the toolbar, menu and home screen do. Kept together so every pane
 // behaves the same.
 
-fun AppState.openOmnibox(tab: BrowserTab) = ui.launch {
+/** The address page. [edit] starts with the page's address to change, [typing] with what the keyboard already sent. */
+fun AppState.openOmnibox(tab: BrowserTab, edit: Boolean = false, typing: Boolean = false) = ui.launch {
     model.focusPane(model.paneOfTab(tab.id) ?: model.focusedPane)
     val input = ui.screen<String>(Enter.FADE, area = ThemeArea.ADDRESS) {
         // Starts empty, like Chrome; the page you're on shows above with share, copy and edit.
         OmniboxPage(
-            initial = "", secure = tab.secure,
+            initial = if (edit && !tab.showHome && tab.url.startsWith("http")) tab.url else "", secure = tab.secure, typing = typing,
             page = if (tab.showHome || !tab.url.startsWith("http")) null else (tab.title.ifBlank { UrlUtil.host(tab.url) } to tab.url),
         )
     }
     if (!input.isNullOrEmpty()) model.navigate(tab, input)
+    keys.focusPage(tab)
 }
 
 /**
@@ -34,7 +37,9 @@ fun AppState.openTabs(paneId: String, fromBottom: Boolean = false) = ui.launch {
     // soon as they're in, or after a short wait at most, and late ones fill in.
     val capture = ui.scope.launch { model.captureThumbnails() }
     withTimeoutOrNull(140) { capture.join() }
-    ui.screen<Unit>(if (fromBottom) Enter.BOTTOM else Enter.TOP, area = ThemeArea.SWITCHER) { TabSwitcher(paneId) }
+    ui.screen<Unit>(if (fromBottom) Enter.BOTTOM else Enter.TOP, area = ThemeArea.SWITCHER) {
+        if (isTablet() && settings.tabletSwitcher) TabBoard(paneId) else TabSwitcher(paneId)
+    }
 }
 
 /** Opens the page menu: a sheet, or a floating menu by the button at [at] when that style is on. */

@@ -89,7 +89,7 @@ val DevTool.icon: ImageVector
 @Composable
 fun DevDock(tab: BrowserTab, modifier: Modifier, page: @Composable () -> Unit) {
     val app = LocalApp.current
-    val session = if (tab.showHome || app.model.immersive) null else app.dev.of(tab)
+    val session = if (tab.showHome || app.model.fullscreen || app.model.paneFull) null else app.dev.of(tab)
     var size by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val w = with(density) { size.width.toDp() }

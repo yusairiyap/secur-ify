@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerticalSplit
@@ -55,6 +56,7 @@ object MenuItems {
         MenuDef("layouts", Icons.Outlined.DashboardCustomize, "Pane layouts"),
         MenuDef("closePane", Icons.Outlined.CloseFullscreen, "Close pane", "With more than one pane"),
         MenuDef("torCircuits", Icons.AutoMirrored.Outlined.AltRoute, "New Tor circuits", "When Tor is on"),
+        MenuDef("devTools", Icons.Rounded.Code, "Developer tools", "When turned on in Settings"),
         MenuDef("settings", Icons.Outlined.Settings, "Settings"),
         MenuDef("exit", Icons.Rounded.PowerSettingsNew, "Exit"),
     )
@@ -121,6 +123,7 @@ object MenuItems {
                 "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
                 "downloads" -> e { app.openDownloads() }
                 "pageMedia" -> if (hasPage) e { app.openPageMedia(tab) } else off("When a page is open")
+                "devTools" -> if (!settings.devTools) null else if (hasPage) e(active = app.dev.of(tab) != null) { app.dev.toggle(tab) } else off("When a page is open")
                 "settings" -> e { app.openSettings() }
                 "exit" -> e { model.exitApp() }
                 else -> null

@@ -5,6 +5,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.VerticalSplit
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -623,6 +627,17 @@ private fun PageGroups(page: SettingsPage) {
                     "On each picture you can upload", s.pickerSizes,
                 ) { v -> s.update { pickerSizes = v } }
             }
+            SettingsGroup("Keyboard and developers") {
+                SettingRow(Icons.Rounded.Keyboard, "Keyboard shortcuts", help = "What the keys do when a keyboard is connected", onTap = { app.openShortcuts() })
+                SwitchRow(
+                    Icons.Rounded.Code, "Developer tools",
+                    "Look inside any page, like Inspect on a computer. Find it in the menu, or press F12. While it's open, a computer you've allowed over USB can look at your pages too", s.devTools,
+                ) { v -> if (!v) app.dev.closeAll(); prefs { devTools = v } }
+                if (s.devTools) SettingRow(Icons.Rounded.VerticalSplit, "Where the tools open", help = "Automatic puts them beside the page when there's room, and under it when there isn't", below = {
+                    Spacer(Modifier.height(10.dp))
+                    Segments(listOf("auto" to "Automatic", "right" to "Beside", "bottom" to "Under"), s.devDock) { v -> s.update { devDock = v } }
+                })
+            }
         }
         SettingsPage.LOOK -> {
             ThemesTitle()
@@ -740,6 +755,11 @@ private fun PageGroups(page: SettingsPage) {
                     s.hideBarsOnScroll,
                 ) { v -> s.update { hideBarsOnScroll = v }; if (!v) app.barsAway.clear() }
                 if (tablet) {
+                    SwitchRow(
+                        Icons.Rounded.SpaceDashboard, "Tablet tab overview",
+                        "All tabs shows every pane side by side, with search. When off, you get the same cards as on a phone",
+                        s.tabletSwitcher,
+                    ) { v -> s.update { tabletSwitcher = v } }
                     SwitchRow(
                         Icons.Rounded.TabUnselected, "Hide tabs while split",
                         "More room for pages",

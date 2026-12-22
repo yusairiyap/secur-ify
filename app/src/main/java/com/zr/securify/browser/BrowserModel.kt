@@ -76,7 +76,16 @@ class BrowserModel(
         private set
 
     /** Bars and system bars hidden, for either kind of full screen. */
-    val immersive get() = fullscreen || paneFull
+    val immersive get() = fullscreen || paneFull || wholeScreen
+
+    /** The bars are put away with the keyboard, so the panes get the whole screen. */
+    var wholeScreen by mutableStateOf(false)
+        private set
+
+    fun toggleWholeScreen() {
+        wholeScreen = !wholeScreen
+        native.send("immersive", mapOf("on" to wholeScreen))
+    }
 
     /** Turns full screen on or off in every pane on screen, after one pane's page asked. */
     fun setPaneFull(on: Boolean, fromTab: String? = null, fromFrame: Boolean = false) {
@@ -291,8 +300,37 @@ class BrowserModel(
     /** Called just before a tab on screen closes, so its pane can keep a picture of it until the next tab draws. */
     var beforeClose: ((String) -> Unit)? = null
 
+    /** A tab that was closed, to open again. Only kept while the app runs. */
+    class ClosedTab(val title: String, val url: String, val pane: String)
+
+    /** Tabs closed lately, newest first. Never secure ones. */
+    val closedTabs = mutableStateListOf<ClosedTab>()
+
+    private fun noteClosed(tab: BrowserTab) {
+        if (tab.secure || !tab.url.startsWith("http")) return
+        closedTabs.add(0, ClosedTab(tab.title, tab.url, ownerOf(tab)))
+        while (closedTabs.size > MAX_CLOSED) closedTabs.removeAt(closedTabs.lastIndex)
+    }
+
+    /** Opens a closed tab again, the last one unless told which, in the pane it was in. */
+    fun reopenClosed(pane: String? = null, which: ClosedTab? = closedTabs.firstOrNull()): BrowserTab? {
+        if (which == null || !closedTabs.remove(which)) return null
+        return newTab(secure = false, url = which.url, pane = which.pane.takeIf { it in panes } ?: pane)
+    }
+
+    /** Lists [tabId] in [paneId] without showing it there. A pane left without it shows its next tab. */
+    fun assignTab(tabId: String, paneId: String) {
+        val tab = tabById(tabId) ?: return
+        if (paneId !in panes || ownerOf(tab) == paneId) return
+        val old = paneOfTab(tabId)
+        owner[tabId] = paneId
+        if (old != null) paneTabs[old] = (unshownTab(tabs.indexOf(tab), old) ?: addHiddenTab(tab.secure, old)).id
+        saveLayoutSoon()
+    }
+
     fun closeTab(tabId: String) {
         val tab = tabById(tabId) ?: return
+        noteClosed(tab)
         prunePanes()
         if (paneOfTab(tabId) != null && tab.created && !tab.showHome) beforeClose?.invoke(tabId)
         val onlyTab = tabs.size == 1 && !multiPane
@@ -320,6 +358,7 @@ class BrowserModel(
     }
 
     fun closeAllTabs() {
+        for (t in tabs.toList()) noteClosed(t)
         for (t in tabs.toList()) if (t.created) native.send("closeTab", mapOf("id" to t.id))
         tabs.clear()
         groups.clear()
@@ -552,7 +591,7 @@ class BrowserModel(
      */
     val canHandleBack: Boolean
         get() {
-            if (fullscreen || paneFull) return true
+            if (immersive) return true
             val tab = focusedTab
             if (tab.findOpen) return true
             // On the home page Back closes the tab; the only tab leaves it to Android.
@@ -567,6 +606,10 @@ class BrowserModel(
         }
         if (paneFull) {
             setPaneFull(false)
+            return true
+        }
+        if (wholeScreen) {
+            toggleWholeScreen()
             return true
         }
         val tab = focusedTab
@@ -994,6 +1037,7 @@ class BrowserModel(
     }
 
     companion object {
+        private const val MAX_CLOSED = 25
         const val MAX_PANES = 8
 
         fun decode(bytes: ByteArray): ImageBitmap? =

@@ -187,7 +187,7 @@ private fun Divider(horizontal: Boolean, size: Dp, onTap: (Offset) -> Unit, onSt
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            (if (horizontal) Modifier.requiredWidth(TOUCH).fillMaxHeight() else Modifier.requiredHeight(TOUCH).fillMaxWidth())
+            (if (horizontal) Modifier.requiredWidth(TOUCH).fillMaxHeight() else Modifier.requiredHeight(TOUCH).fillMaxWidth()).resizeCursor(horizontal)
                 .onGloballyPositioned { c -> c.positionInRoot().let { origin[0] = it.x; origin[1] = it.y } }
                 .pointerInput(Unit) {
                     awaitEachGesture {

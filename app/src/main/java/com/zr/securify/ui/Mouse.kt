@@ -3,6 +3,8 @@ package com.zr.securify.ui
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,3 +70,36 @@ fun Modifier.tapMenu(onTap: () -> Unit, onMenu: (Offset) -> Unit): Modifier {
 fun Modifier.resizeCursor(across: Boolean): Modifier = pointerHoverIcon(
     PointerIcon(if (across) android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW else android.view.PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW),
 )
+
+/** Lets a mouse wheel, which only turns up and down, scroll a row sideways. */
+fun Modifier.wheelAcross(state: ScrollableState): Modifier = pointerInput(state) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (e.type != PointerEventType.Scroll) continue
+            val c = e.changes.firstOrNull() ?: continue
+            if (c.scrollDelta.x != 0f || c.scrollDelta.y == 0f) continue
+            state.dispatchRawDelta(c.scrollDelta.y * 64.dp.toPx())
+            c.consume()
+        }
+    }
+}
+
+/** Calls [onRest] once a mouse has rested here a moment, and [onLeave] when it goes. Fingers never set it off. */
+fun Modifier.mouseRest(onRest: () -> Unit, onLeave: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            var e = awaitPointerEvent()
+            if (e.type != PointerEventType.Enter || e.changes.firstOrNull()?.type != PointerType.Mouse) continue
+            var gone = false
+            withTimeoutOrNull(600) {
+                do e = awaitPointerEvent() while (e.type == PointerEventType.Move)
+                gone = true
+            }
+            if (gone) continue
+            onRest()
+            do e = awaitPointerEvent() while (e.type == PointerEventType.Move)
+            onLeave()
+        }
+    }
+}

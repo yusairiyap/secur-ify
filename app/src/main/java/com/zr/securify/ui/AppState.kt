@@ -29,6 +29,7 @@ class AppState(
 ) {
     val drag = TabDrag(this)
     val dev = DevTools(this)
+    val keys = KeyDesk(this)
 
     /** Panes whose bars have slid away while their page scrolls down. */
     val barsAway = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()

@@ -228,7 +228,9 @@ fun ShortcutsGrid(tab: BrowserTab, onBg: Color, shadow: Boolean, editing: Boolea
                 Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
                     ShortcutTile(
                         onBg, shadow, link.title, { ShortcutIcon(link) },
-                        modifier = Modifier.graphicsLayer { alpha = if (lifted) 0f else 1f },
+                        modifier = Modifier.graphicsLayer { alpha = if (lifted) 0f else 1f }.otherClicks(
+                            onMiddle = { app.model.newTab(url = link.url, secure = tab.secure, pane = app.model.paneOfTab(tab.id), show = false, opener = tab.id) },
+                        ) { app.showShortcutOptions(link) },
                         onTap = if (editing) null else ({
                             // A hold that ends where it began still counts as a tap to Android; skip it.
                             val wasHeld = drag.held == link.url && android.os.SystemClock.uptimeMillis() - drag.heldAt < 10_000

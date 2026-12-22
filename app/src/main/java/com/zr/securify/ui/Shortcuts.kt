@@ -1,0 +1,95 @@
+package com.zr.securify.ui
+
+import android.view.KeyEvent
+
+/** One way to press a shortcut. */
+data class Combo(val key: Int, val ctrl: Boolean = false, val shift: Boolean = false, val alt: Boolean = false) {
+    /** How it's written on the keyboard, like "Ctrl + Shift + T". */
+    val text: String
+        get() = listOfNotNull("Ctrl".takeIf { ctrl }, "Alt".takeIf { alt }, "Shift".takeIf { shift }, keyName(key)).joinToString(" + ")
+}
+
+private fun ctrl(key: Int) = Combo(key, ctrl = true)
+private fun ctrlShift(key: Int) = Combo(key, ctrl = true, shift = true)
+private fun alt(key: Int) = Combo(key, alt = true)
+
+private fun keyName(k: Int): String = when (k) {
+    in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> ('A' + (k - KeyEvent.KEYCODE_A)).toString()
+    in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> ('0' + (k - KeyEvent.KEYCODE_0)).toString()
+    in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 -> "F${k - KeyEvent.KEYCODE_F1 + 1}"
+    KeyEvent.KEYCODE_TAB -> "Tab"
+    KeyEvent.KEYCODE_DPAD_LEFT -> "←"
+    KeyEvent.KEYCODE_DPAD_RIGHT -> "→"
+    KeyEvent.KEYCODE_MOVE_HOME -> "Home"
+    KeyEvent.KEYCODE_EQUALS -> "+"
+    KeyEvent.KEYCODE_MINUS -> "-"
+    KeyEvent.KEYCODE_COMMA -> ","
+    KeyEvent.KEYCODE_SLASH -> "/"
+    KeyEvent.KEYCODE_BACKSLASH -> "\\"
+    else -> ""
+}
+
+/**
+ * Everything a keyboard can do in the browser, the way desktop browsers do it. The first
+ * way to press each one is the one the list in Settings shows.
+ * [repeats] ones go on while the keys are held.
+ */
+enum class Shortcut(val group: String, val label: String, vararg val combos: Combo, val repeats: Boolean = false) {
+    NEW_TAB("Tabs", "New tab", ctrl(KeyEvent.KEYCODE_T)),
+    SECURE_TAB("Tabs", "New secure tab", ctrlShift(KeyEvent.KEYCODE_N)),
+    NEW_WINDOW("Tabs", "New window", ctrl(KeyEvent.KEYCODE_N)),
+    CLOSE_TAB("Tabs", "Close the tab", ctrl(KeyEvent.KEYCODE_W), ctrl(KeyEvent.KEYCODE_F4)),
+    REOPEN("Tabs", "Open the last closed tab again", ctrlShift(KeyEvent.KEYCODE_T)),
+    NEXT_TAB("Tabs", "Next tab", ctrl(KeyEvent.KEYCODE_TAB), ctrl(KeyEvent.KEYCODE_PAGE_DOWN), repeats = true),
+    LAST_TAB("Tabs", "Previous tab", ctrlShift(KeyEvent.KEYCODE_TAB), ctrl(KeyEvent.KEYCODE_PAGE_UP), repeats = true),
+    // The number pressed is read separately, so 1 stands for 1 to 8 here.
+    PICK_TAB("Tabs", "Go to a tab by its place, 1 to 8", ctrl(KeyEvent.KEYCODE_1)),
+    END_TAB("Tabs", "Go to the tab at the end", ctrl(KeyEvent.KEYCODE_9)),
+    ALL_TABS("Tabs", "Search your tabs", ctrlShift(KeyEvent.KEYCODE_A)),
+    SPLIT("Tabs", "Split the screen", ctrl(KeyEvent.KEYCODE_BACKSLASH)),
+    NEXT_PANE("Tabs", "Next pane", Combo(KeyEvent.KEYCODE_DPAD_RIGHT, ctrl = true, alt = true)),
+    LAST_PANE("Tabs", "Previous pane", Combo(KeyEvent.KEYCODE_DPAD_LEFT, ctrl = true, alt = true)),
+
+    ADDRESS("Pages", "Go to the address bar", ctrl(KeyEvent.KEYCODE_L), alt(KeyEvent.KEYCODE_D), Combo(KeyEvent.KEYCODE_F6), Combo(KeyEvent.KEYCODE_SEARCH)),
+    BACK("Pages", "Back", alt(KeyEvent.KEYCODE_DPAD_LEFT)),
+    FORWARD("Pages", "Forward", alt(KeyEvent.KEYCODE_DPAD_RIGHT), Combo(KeyEvent.KEYCODE_FORWARD)),
+    HOME("Pages", "Home page", alt(KeyEvent.KEYCODE_MOVE_HOME)),
+    RELOAD("Pages", "Reload", ctrl(KeyEvent.KEYCODE_R), Combo(KeyEvent.KEYCODE_F5), Combo(KeyEvent.KEYCODE_REFRESH)),
+    FRESH("Pages", "Reload without the cache", ctrlShift(KeyEvent.KEYCODE_R), ctrl(KeyEvent.KEYCODE_F5), Combo(KeyEvent.KEYCODE_F5, shift = true)),
+    FIND("Pages", "Find in the page", ctrl(KeyEvent.KEYCODE_F)),
+    FIND_NEXT("Pages", "Next match", ctrl(KeyEvent.KEYCODE_G), Combo(KeyEvent.KEYCODE_F3), repeats = true),
+    FIND_LAST("Pages", "Previous match", ctrlShift(KeyEvent.KEYCODE_G), Combo(KeyEvent.KEYCODE_F3, shift = true), repeats = true),
+    ZOOM_IN("Pages", "Bigger", ctrl(KeyEvent.KEYCODE_EQUALS), ctrlShift(KeyEvent.KEYCODE_EQUALS), ctrl(KeyEvent.KEYCODE_PLUS), ctrl(KeyEvent.KEYCODE_NUMPAD_ADD), repeats = true),
+    ZOOM_OUT("Pages", "Smaller", ctrl(KeyEvent.KEYCODE_MINUS), ctrl(KeyEvent.KEYCODE_NUMPAD_SUBTRACT), repeats = true),
+    ZOOM_RESET("Pages", "Usual size", ctrl(KeyEvent.KEYCODE_0), ctrl(KeyEvent.KEYCODE_NUMPAD_0)),
+    PRINT("Pages", "Print or save as PDF", ctrl(KeyEvent.KEYCODE_P)),
+    WHOLE_SCREEN("Pages", "Whole screen", Combo(KeyEvent.KEYCODE_F11)),
+
+    BOOKMARK("Library", "Bookmark this page", ctrl(KeyEvent.KEYCODE_D)),
+    BOOKMARKS("Library", "Bookmarks", ctrlShift(KeyEvent.KEYCODE_O)),
+    HISTORY("Library", "History", ctrl(KeyEvent.KEYCODE_H)),
+    DOWNLOADS("Library", "Downloads", ctrl(KeyEvent.KEYCODE_J)),
+    SETTINGS("Library", "Settings", ctrl(KeyEvent.KEYCODE_COMMA)),
+    HELP("Library", "This list", ctrl(KeyEvent.KEYCODE_SLASH)),
+
+    DEV_TOOLS("Developer tools", "Open or close them", Combo(KeyEvent.KEYCODE_F12), ctrlShift(KeyEvent.KEYCODE_I)),
+    DEV_PICK("Developer tools", "Pick an element", ctrlShift(KeyEvent.KEYCODE_C)),
+    DEV_CONSOLE("Developer tools", "Console", ctrlShift(KeyEvent.KEYCODE_J)),
+    ;
+
+    /** Whether it has to do with the developer tools, which stay out of the way until they're turned on. */
+    val dev get() = group == "Developer tools"
+
+    companion object {
+        private val byCombo: Map<Combo, Shortcut> = buildMap { for (s in Shortcut.entries) for (c in s.combos) put(c, s) }
+
+        /** What a key press means here, or null to leave it to the page. */
+        fun of(key: Int, ctrl: Boolean, shift: Boolean, alt: Boolean): Shortcut? {
+            val k = when (key) {
+                in KeyEvent.KEYCODE_2..KeyEvent.KEYCODE_8 -> KeyEvent.KEYCODE_1
+                else -> key
+            }
+            return byCombo[Combo(k, ctrl, shift, alt)]
+        }
+    }
+}

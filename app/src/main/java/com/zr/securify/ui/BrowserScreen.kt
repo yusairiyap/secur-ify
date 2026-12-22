@@ -65,6 +65,8 @@ fun BrowserScreen() {
         if (!model.multiPane && model.paneFull) model.setPaneFull(false)
     }
     TorWatcher()
+    // The developer tools of a closed tab go with it.
+    LaunchedEffect(Unit) { snapshotFlow { model.tabs.map { it.id }.toSet() }.collect { app.dev.prune(it) } }
     // New here: the setup guide comes first, unless a link opened the app. Then it waits for the next start.
     LaunchedEffect(Unit) {
         if (!app.settings.onboarded && app.activity.intent?.action != android.content.Intent.ACTION_VIEW) app.openSetupGuide()
@@ -231,7 +233,13 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 e["link"] as? String, e["image"] as? String, tab, model.paneOfTab(tab.id) ?: model.focusedPane,
                 at = if (x != null && y != null) androidx.compose.ui.geometry.Offset(x, y) else null,
                 video = e["video"] as? String,
+                mouse = e["mouse"] == true, text = e["text"] as? String, editable = e["editable"] == true,
             )
+        }
+        // "Inspect" in a page's own menu: the element it was opened on is already marked in the page.
+        "inspect" -> model.tabById(e["tab"] as? String)?.let { tab ->
+            val open = dev.of(tab) != null
+            dev.show(tab, com.zr.securify.dev.DevTool.ELEMENTS)?.let { if (open) it.takePicked() }
         }
         // Over a full-screen video the app's own notices are hidden, so the phone's toast shows instead.
         "videoNote" -> (e["text"] as? String)?.let {

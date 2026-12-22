@@ -66,6 +66,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -510,7 +514,12 @@ fun FindBar(tab: BrowserTab) {
                 text = v
                 native.tab("find", tab.id, mapOf("text" to v))
             },
-            modifier = Modifier.weight(1f).focusRequester(focus),
+            // Enter goes to the next match, and with Shift to the one before.
+            modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { e ->
+                if (e.key != androidx.compose.ui.input.key.Key.Enter) return@onPreviewKeyEvent false
+                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) native.tab("findNext", tab.id, mapOf("forward" to !e.isShiftPressed))
+                true
+            },
             placeholder = { Text("Find in page") },
             singleLine = true,
             colors = TextFieldDefaults.colors(

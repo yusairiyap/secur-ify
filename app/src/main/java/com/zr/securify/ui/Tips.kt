@@ -100,6 +100,9 @@ fun IconButton(
         Box(
             Modifier
                 .minimumInteractiveComponentSize()
+                // A mouse gets the name by resting on the button, and the hold's action by right clicking.
+                .mouseRest({ if ((tip ?: holder.text) != null) scope.launch { state.show() } }, { state.dismiss() })
+                .then(if (onLongClick != null) Modifier.otherClicks(onRight = { onLongClick() }) else Modifier)
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(if (enabled) colors.containerColor else colors.disabledContainerColor)
