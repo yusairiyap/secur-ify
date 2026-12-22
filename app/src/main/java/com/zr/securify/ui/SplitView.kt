@@ -60,6 +60,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import kotlin.math.abs
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.Dp
@@ -89,11 +93,18 @@ private fun SplitBox(node: SplitNode, live: Boolean, tick: Int, gap: Dp, pane: @
     val horizontal = node.axis == Axis.HORIZONTAL
     var dragIndex by remember { mutableStateOf(-1) }
     var dragDelta by remember { mutableFloatStateOf(0f) }
+    // Where the finger is, which can be past the smallest size a pane can have, and where it started.
+    val from = remember { doubleArrayOf(0.0) }
+    var moved by remember { mutableFloatStateOf(0f) }
+    var closing by remember { mutableFloatStateOf(0f) }
+    val haptics = LocalHapticFeedback.current
     val gapPx = with(LocalDensity.current) { gap.toPx() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val full = with(LocalDensity.current) { if (horizontal) maxWidth.toPx() else maxHeight.toPx() }
         val extent = (full - gapPx * (node.children.size - 1)).coerceAtLeast(1f)
         val total = node.weights.sum()
+        // Close to the far edge, but never so close that the finger can't get there.
+        val closeAt = maxOf(0.05, (with(LocalDensity.current) { 36.dp.toPx() } / extent).toDouble())
         val content: @Composable ((Float) -> Modifier) -> Unit = { weighted ->
             node.children.forEachIndexed { i, child ->
                 val w = (node.weights[i] / total).toFloat().coerceAtLeast(0.0001f)
@@ -107,18 +118,35 @@ private fun SplitBox(node: SplitNode, live: Boolean, tick: Int, gap: Dp, pane: @
                         onTap = { at -> app.showDividerMenu(node, i, at) },
                         onStart = {
                             PaneMotion.still = live
-                            if (!live) { dragIndex = i; dragDelta = 0f }
+                            dragIndex = i
+                            dragDelta = 0f
+                            moved = 0f
+                            closing = 0f
+                            from[0] = node.weights[i] / node.weights.sum()
                         },
                         onDrag = { d ->
-                            if (live) app.model.resizeSplit(node, i, (d / extent).toDouble())
-                            else if (dragIndex == i) dragDelta = clampDelta(node, i, dragDelta + d, extent)
+                            if (dragIndex == i) {
+                                moved += d
+                                val t = node.weights.sum()
+                                val want = from[0] + moved / extent
+                                if (live) app.model.resizeSplit(node, i, want - node.weights[i] / t)
+                                else dragDelta = clampDelta(node, i, moved, extent)
+                                val now = Layouts.closing(want, (node.weights[i] + node.weights[i + 1]) / t, closeAt).toFloat()
+                                if (abs(now) == 1f != (abs(closing) == 1f)) {
+                                    haptics.performHapticFeedback(if (abs(now) == 1f) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
+                                }
+                                closing = now
+                            }
                         },
-                        onEnd = {
+                        onEnd = { let ->
                             PaneMotion.still = false
                             if (dragIndex == i) {
-                                app.model.resizeSplit(node, i, (dragDelta / extent).toDouble())
+                                val shut = if (let && abs(closing) == 1f) node.children[if (closing < 0) i else i + 1].panes else emptyList()
+                                if (shut.isNotEmpty()) shut.forEach { app.model.closePane(it) }
+                                else if (!live) app.model.resizeSplit(node, i, (dragDelta / extent).toDouble())
                                 dragIndex = -1
                                 dragDelta = 0f
+                                closing = 0f
                             }
                         },
                         onReset = { app.model.evenSplit(node) },
@@ -128,7 +156,7 @@ private fun SplitBox(node: SplitNode, live: Boolean, tick: Int, gap: Dp, pane: @
         }
         if (horizontal) Row(Modifier.fillMaxSize()) { content { Modifier.fillMaxHeight().weight(it) } }
         else Column(Modifier.fillMaxSize()) { content { Modifier.fillMaxWidth().weight(it) } }
-        if (dragIndex >= 0) {
+        if (dragIndex >= 0 && !live) {
             val color = MaterialTheme.colorScheme.primary
             val weights = node.weights.toList()
             Canvas(Modifier.fillMaxSize()) {
@@ -154,6 +182,48 @@ private fun SplitBox(node: SplitNode, live: Boolean, tick: Int, gap: Dp, pane: @
                 drawRoundRect(color, bar.topLeft, Size(bar.width, bar.height), CornerRadius(4.dp.toPx()))
             }
         }
+        if (dragIndex in 0 until node.children.size - 1 && closing != 0f) {
+            val i = dragIndex
+            var a = 0f
+            for (j in 0 until i) a += (node.weights[j] / total * extent).toFloat() + gapPx
+            val split = a + (node.weights[i] / total * extent).toFloat() + dragDelta
+            val b = a + ((node.weights[i] + node.weights[i + 1]) / total * extent).toFloat() + gapPx
+            val (start, end) = if (closing < 0) a to split else split + gapPx to b
+            with(LocalDensity.current) {
+                val at = start.toDp()
+                val long = (end - start).coerceAtLeast(0f).toDp()
+                CloseSign(
+                    abs(closing), node.children[if (closing < 0) i else i + 1].panes.size,
+                    if (horizontal) Modifier.offset(x = at).width(long).fillMaxHeight() else Modifier.offset(y = at).height(long).fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Covers a pane that's being dragged shut. It comes in as the divider nears the edge ([near], 0 to 1);
+ * at 1 it fills with colour, and letting go closes the pane, or all [count] of them on that side.
+ */
+@Composable
+private fun CloseSign(near: Float, count: Int, modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val ready = near >= 1f
+    val back by animateColorAsState(if (ready) cs.error else cs.surfaceContainerHighest, tween(160), label = "closeBack")
+    val ink by animateColorAsState(if (ready) cs.onError else cs.onSurfaceVariant, tween(160), label = "closeInk")
+    val pop by animateFloatAsState(if (ready) 1.25f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "closePop")
+    Box(
+        modifier.graphicsLayer { alpha = (near * 1.4f).coerceAtMost(1f); shape = RoundedCornerShape(16.dp); clip = true }
+            .background(back.copy(alpha = 0.92f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.graphicsLayer { val k = (0.5f + 0.5f * near) * pop; scaleX = k; scaleY = k },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(Icons.Rounded.Close, if (count > 1) "Let go to close $count panes" else "Let go to close this pane", Modifier.size(28.dp), tint = ink)
+            if (count > 1) androidx.compose.material3.Text("$count", style = MaterialTheme.typography.labelLarge, color = ink)
+        }
     }
 }
 
@@ -162,12 +232,18 @@ private fun clampDelta(node: SplitNode, i: Int, delta: Float, extent: Float): Fl
     val total = node.weights.sum()
     val a = node.weights[i] / total
     val b = node.weights[i + 1] / total
-    val na = (a + delta / extent).coerceIn(0.12, a + b - 0.12)
+    val na = (a + delta / extent).coerceIn(0.12, maxOf(0.12, a + b - 0.12))
     return ((na - a) * extent).toFloat()
 }
 
 @Composable
-private fun Divider(horizontal: Boolean, size: Dp, onTap: (Offset) -> Unit, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit, onReset: () -> Unit) {
+private fun Divider(horizontal: Boolean, size: Dp, onTap: (Offset) -> Unit, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: (Boolean) -> Unit, onReset: () -> Unit) {
+    // The gestures outlive a resize or a turn of the screen, so they always use the latest of these.
+    val tap by rememberUpdatedState(onTap)
+    val begin by rememberUpdatedState(onStart)
+    val drag by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onEnd)
+    val reset by rememberUpdatedState(onReset)
     var active by remember { mutableStateOf(false) }
     var touching by remember { mutableStateOf(false) }
     val origin = remember { floatArrayOf(0f, 0f) }
@@ -203,9 +279,9 @@ private fun Divider(horizontal: Boolean, size: Dp, onTap: (Offset) -> Unit, onSt
                     detectTapGestures(
                         onTap = { at ->
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onTap(Offset(origin[0], origin[1]) + at)
+                            tap(Offset(origin[0], origin[1]) + at)
                         },
-                        onDoubleTap = { onReset() },
+                        onDoubleTap = { reset() },
                     )
                 }
                 .pointerInput(horizontal) {
@@ -213,13 +289,13 @@ private fun Divider(horizontal: Boolean, size: Dp, onTap: (Offset) -> Unit, onSt
                         onDragStart = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             active = true
-                            onStart()
+                            begin()
                         },
-                        onDragEnd = { active = false; onEnd() },
-                        onDragCancel = { active = false; onEnd() },
+                        onDragEnd = { active = false; end(true) },
+                        onDragCancel = { active = false; end(false) },
                         onDrag = { change, amount ->
                             change.consume()
-                            onDrag(if (horizontal) amount.x else amount.y)
+                            drag(if (horizontal) amount.x else amount.y)
                         },
                     )
                 },

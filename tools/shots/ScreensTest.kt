@@ -238,6 +238,52 @@ class ScreensTestTabs : ScreensBase() {
     }
 }
 
+/** Dragging the line between panes to an edge closes the pane there. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestPanes : ScreensBase() {
+    private var downAt = 0L
+    private fun touch(what: Int, x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (what == android.view.MotionEvent.ACTION_DOWN) downAt = now
+        app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(downAt, now, what, x, y, 0)); idle(16)
+    }
+    private fun drag(x0: Float, y0: Float, x1: Float, y1: Float) {
+        touch(android.view.MotionEvent.ACTION_DOWN, x0, y0)
+        for (i in 1..20) touch(android.view.MotionEvent.ACTION_MOVE, x0 + (x1 - x0) * i / 20, y0 + (y1 - y0) * i / 20)
+        idle(400)
+    }
+    private fun up(x: Float, y: Float) { touch(android.view.MotionEvent.ACTION_UP, x, y); idle(1000) }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun close() {
+        start(false); val m = app.model
+        for (live in listOf(true, false)) for (mode in 1..2) {
+            app.settings.update { liveResize = live; themeMode = mode }
+            m.splitPane(m.focusedPane, Axis.HORIZONTAL); idle(1500)
+            // Part of the way shows the sign; back again and letting go changes nothing.
+            drag(640f, 400f, 1190f, 400f); shot("pane-near-$live$mode", 200)
+            touch(android.view.MotionEvent.ACTION_MOVE, 1270f, 400f); shot("pane-ready-$live$mode", 500)
+            touch(android.view.MotionEvent.ACTION_MOVE, 640f, 400f); up(640f, 400f)
+            check(m.panes.size == 2) { "cancelled" }
+            check(kotlin.math.abs((m.root as com.zr.securify.browser.SplitNode).weights.let { it[0] / it.sum() } - 0.5) < 0.03) { "followed the finger back" }
+            val left = m.panes.first(); drag(PaneMotion.last[left]!!.right + 5f, 400f, 1272f, 400f); up(1272f, 400f)
+            check(m.panes == listOf(left)) { "right ${m.panes} ${(m.root as? com.zr.securify.browser.SplitNode)?.weights}" }
+            m.splitPane(m.focusedPane, Axis.HORIZONTAL); idle(1500); val right = m.panes.last()
+            drag(PaneMotion.last[m.panes.first()]!!.right + 5f, 400f, 6f, 400f); up(6f, 400f); check(m.panes == listOf(right)) { "left" }
+            // Up and down, with two panes on the side that goes.
+            for (y in listOf(795f, 5f)) {
+                m.splitPane(m.focusedPane, Axis.VERTICAL); idle(1500)
+                m.splitPane(if (y > 400f) m.panes.last() else m.panes.first(), Axis.HORIZONTAL); idle(1500)
+                val keep = if (y > 400f) m.panes.first() else m.panes.last(); check(m.panes.size == 3)
+                val at = PaneMotion.last[if (y > 400f) keep else m.panes.first()]!!.bottom + 5f
+                drag(300f, at, 300f, y); if (y > 400f) shot("pane-two-$live$mode", 300); up(300f, y)
+                check(m.panes == listOf(keep)) { "$y ${m.panes}" }
+            }
+        }
+    }
+}
+
 /** Every toolbar and floating widget, with made-up answers from the web. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -528,5 +574,12 @@ class ScreensTestTranslate : ScreensBase() {
         app.ui.launch { app.pickLanguage("Translate to", "ms") }; shot("translate-languages", 1500); app.ui.closeAll(); idle()
         app.settings.update { showHelp = true; translateBy = "libre" }
         app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.TRANSLATE) { close() } } }; shot("translate-settings", 1500)
+    }
+
+    /** Descriptions are one short line each, on a phone too. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h1900dp-port-mdpi")
+    fun settingsOnPhone() {
+        ready(); app.settings.update { showHelp = true }
+        for (p in listOf(SettingsPage.TRANSLATE, SettingsPage.WIDGETS)) { app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(p) { close() } } }; shot("settings-phone-${p.name.lowercase()}", 1500); app.ui.closeAll(); idle(800) }
     }
 }

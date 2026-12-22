@@ -31,7 +31,15 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PictureInPicture
@@ -531,26 +539,26 @@ internal fun TranslateGroups() {
     val s = app.settings
     fun set(change: Settings.() -> Unit) { s.update(change); app.model.applyPrefs() }
     SettingsGroup {
-        SwitchRow(Icons.Rounded.Translate, "Translate held text", "Hold words on a page to see them in your language. Links have it in their hold menu", s.translateOn) { v -> set { translateOn = v } }
-        SettingRow(Icons.Rounded.OpenInFull, "Open the translator", onTap = { app.openTranslator(app.model.focusedTab) }, help = "Type or paste anything to translate. You can also add Translate to the menu in Layout")
+        SwitchRow(Icons.Rounded.Translate, "Translate held text", "Hold words on a page, or a link", s.translateOn) { v -> set { translateOn = v } }
+        SettingRow(Icons.Rounded.OpenInFull, "Open the translator", onTap = { app.openTranslator(app.model.focusedTab) }, help = "Type or paste anything")
     }
     if (s.translateOn) SettingsGroup("Holding text") {
-        SettingRow(Icons.Rounded.TouchApp, "When you hold text", help = "Right away translates as soon as you pick text, and again when you drag the ends to pick more. Not in secure tabs or boxes you type in. To copy text, use the button or a mouse", below = {
+        SettingRow(Icons.Rounded.TouchApp, "When you hold text", help = "Right away skips the menu, so no copying", below = {
             Spacer(Modifier.height(8.dp))
             Segments(listOf("button" to "Show a button", "auto" to "Right away"), s.translateHold) { v -> set { translateHold = v } }
         })
-        SettingRow(null, "Start with", help = "You can always switch between them while reading", below = {
+        SettingRow(Icons.Rounded.FormatQuote, "Start with", help = "How much to translate first", below = {
             Spacer(Modifier.height(8.dp))
             Segments(listOf(HeldText.PICKED to "What I pick", HeldText.SENTENCE to "Sentence", HeldText.PARAGRAPH to "Paragraph"), s.translateStart) { v -> set { translateStart = v } }
         })
-        SettingRow(null, "Show it in", help = "A card floats by the text. A panel opens at the side on tablets, or from the bottom. Right away always starts with the card, so you can still pick more text", below = {
+        SettingRow(Icons.Rounded.PictureInPicture, "Show it in", help = "Right away always uses the card", below = {
             Spacer(Modifier.height(8.dp))
             Segments(
                 listOf("card" to "Floating card", "panel" to "Panel"), s.translateOpen,
                 icons = mapOf("card" to Icons.Rounded.PictureInPicture, "panel" to Icons.Rounded.VerticalSplit),
             ) { v -> set { translateOpen = v } }
         })
-        SwitchRow(null, "In secure tabs", "The text leaves on the tab's own route, but the service still sees the words. It's never sent unless you tap Translate", s.translateSecure) { v -> set { translateSecure = v } }
+        SwitchRow(Icons.Rounded.Lock, "In secure tabs", "Only on tap. Service sees the text", s.translateSecure) { v -> set { translateSecure = v } }
     }
     SettingsGroup("Languages") {
         SettingRow(
@@ -559,31 +567,31 @@ internal fun TranslateGroups() {
                 app.ui.launch { app.pickLanguage("Translate to", s.translateTo, "Same as the phone", "", Icons.Rounded.Language)?.let { v -> set { translateTo = v } } }
             },
         )
-        SettingRow(null, "Translate from", value = if (s.translateFrom == Languages.AUTO) "Automatic" else Languages.name(s.translateFrom), help = "Automatic works out the language from the text", onTap = {
+        SettingRow(Icons.Rounded.AutoAwesome, "Translate from", value = if (s.translateFrom == Languages.AUTO) "Automatic" else Languages.name(s.translateFrom), help = "Automatic finds it for you", onTap = {
             app.ui.launch { app.pickLanguage("Translate from", s.translateFrom, "Find it for me")?.let { v -> set { translateFrom = v } } }
         })
-        SettingRow(null, "Second language", value = if (s.translateSecond.isEmpty()) "None" else Languages.name(s.translateSecond), help = "Text that's already in your language is translated to this one instead", onTap = {
+        SettingRow(Icons.Rounded.SwapHoriz, "Second language", value = if (s.translateSecond.isEmpty()) "None" else Languages.name(s.translateSecond), help = "For text already in your language", onTap = {
             app.ui.launch { app.pickLanguage("Second language", s.translateSecond, "None", "", Icons.Rounded.Close)?.let { v -> set { translateSecond = v } } }
         })
-        SwitchRow(null, "Remember changes", "Languages you pick while translating are kept for next time", s.translateRemember) { v -> set { translateRemember = v } }
+        SwitchRow(Icons.Rounded.History, "Remember changes", "Keeps the languages you last picked", s.translateRemember) { v -> set { translateRemember = v } }
     }
     SettingsGroup("What to show") {
-        SettingRow(null, "Text size", below = {
+        SettingRow(Icons.Rounded.FormatSize, "Text size", below = {
             Spacer(Modifier.height(8.dp))
             Segments(listOf("small" to "Small", "normal" to "Normal", "large" to "Large"), s.translateSize) { v -> set { translateSize = v } }
-        }, help = "How big the translation is")
-        SwitchRow(null, "Original text", "Above the translation, on the floating card", s.translateOriginal) { v -> set { translateOriginal = v } }
-        SwitchRow(null, "Other meanings", "More words for a single word. Only Google has these", s.translateMeanings) { v -> set { translateMeanings = v } }
-        SwitchRow(null, "How to say it", "In our letters, for languages like Japanese. Only Google has these", s.translateSound) { v -> set { translateSound = v } }
-        SwitchRow(null, "Read aloud button", "Uses your phone's own voice. Not in secure tabs", s.translateSpeak) { v -> set { translateSpeak = v } }
+        }, help = "Of the translation")
+        SwitchRow(Icons.Rounded.Notes, "Original text", "Above the translation, on the card", s.translateOriginal) { v -> set { translateOriginal = v } }
+        SwitchRow(Icons.Rounded.FormatListBulleted, "Other meanings", "For single words, from Google", s.translateMeanings) { v -> set { translateMeanings = v } }
+        SwitchRow(Icons.Rounded.RecordVoiceOver, "How to say it", "Spelled out in our letters, from Google", s.translateSound) { v -> set { translateSound = v } }
+        SwitchRow(Icons.AutoMirrored.Rounded.VolumeUp, "Read aloud button", "Not in secure tabs", s.translateSpeak) { v -> set { translateSpeak = v } }
     }
     SettingsGroup("Service") {
-        SettingRow(Icons.Rounded.Dns, "Translated by", help = "The words you translate are sent there, on the same route as the tab. All of them are free. Google knows the most languages, but may turn you away when you use Tor", below = {
+        SettingRow(Icons.Rounded.Dns, "Translated by", help = "Sees your text. Google may refuse Tor", below = {
             Spacer(Modifier.height(8.dp))
             Segments(listOf(TranslateWire.GOOGLE to "Google", TranslateWire.MEMORY to "MyMemory", TranslateWire.LIBRE to "My server"), s.translateBy) { v -> set { translateBy = v } }
         })
         if (s.translateBy == TranslateWire.LIBRE) {
-            SettingRow(null, "Server address", value = s.translateServer.ifEmpty { "Add" }, help = "A LibreTranslate server, which you can run yourself", onTap = {
+            SettingRow(Icons.Rounded.Link, "Server address", value = s.translateServer.ifEmpty { "Add" }, help = "Runs LibreTranslate", onTap = {
                 app.ui.launch {
                     val v = app.ui.prompt("Server address", s.translateServer, hint = "https://translate.example.com", icon = Icons.Rounded.Dns)?.trim() ?: return@launch
                     if (v.isNotEmpty() && TranslateWire.libreUrl(v) == null) app.ui.notify("That isn't a web address", tone = NoticeTone.BAD) else set { translateServer = v }
@@ -592,6 +600,6 @@ internal fun TranslateGroups() {
             SettingRow(Icons.Rounded.Key, "Server key", value = if (s.translateKey.isEmpty()) "None" else "Saved", help = "Only if your server asks for one", onTap = {
                 app.ui.launch { app.ui.prompt("Server key", s.translateKey, icon = Icons.Rounded.Key)?.let { v -> set { translateKey = v.trim() } } }
             })
-        } else SwitchRow(null, "Try another if it fails", "Google and MyMemory stand in for each other, so the words may go to both", s.translateBackup) { v -> set { translateBackup = v } }
+        } else SwitchRow(Icons.Rounded.Refresh, "Try another if it fails", "Text may go to both services", s.translateBackup) { v -> set { translateBackup = v } }
     }
 }

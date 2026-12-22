@@ -38,6 +38,18 @@ class LayoutTest {
         assertTrue(root is PaneNode)
     }
 
+    @Test fun draggingToTheEdgeCloses() {
+        assertEquals(0.0, Layouts.closing(0.5, 1.0, 0.05), 1e-9)
+        assertEquals(0.0, Layouts.closing(0.12, 1.0, 0.05), 1e-9)
+        assertTrue(Layouts.closing(0.09, 1.0, 0.05).let { it < 0 && it > -1 })
+        assertEquals(-1.0, Layouts.closing(0.04, 1.0, 0.05), 1e-9)
+        assertEquals(-1.0, Layouts.closing(-0.3, 1.0, 0.05), 1e-9)
+        assertEquals(1.0, Layouts.closing(0.97, 1.0, 0.05), 1e-9)
+        // Between two of many panes, only the two beside the divider count.
+        assertEquals(1.0, Layouts.closing(0.19, 0.2, 0.05), 1e-9)
+        assertEquals(0.0, Layouts.closing(0.1, 0.2, 0.05), 1e-9)
+    }
+
     @Test fun resizeKeepsMinimum() {
         val s = Layouts.build(LayoutPreset.COLUMNS2, listOf("a", "b")) as SplitNode
         Layouts.resize(s, 0, 0.9)

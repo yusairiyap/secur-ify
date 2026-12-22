@@ -148,13 +148,13 @@ object ToolWidgetKinds {
                 WidgetOption.Choice("cover", "Behind it", listOf("color" to "Colour", "frame" to "Picture from the video"), "color"),
                 WidgetOption.Toggle("title", "Title", "What's playing", true),
                 WidgetOption.Toggle("play", "Play and pause", null, true),
-                WidgetOption.Toggle("prev", "Previous", "Goes back to the start when the site has no previous one", true),
+                WidgetOption.Toggle("prev", "Previous", "Or back to the start", true),
                 WidgetOption.Toggle("next", "Next", "Greyed out when the site has no next one", true),
                 WidgetOption.Toggle("skip", "Skip 10 seconds", "Back and forward", true),
                 WidgetOption.Toggle("quieter", "Volume down", null, false),
                 WidgetOption.Toggle("louder", "Volume up", null, false),
                 WidgetOption.Toggle("download", "Download", "Saves the video, picking a quality first", false),
-                WidgetOption.Toggle("barButtons", "Buttons in the toolbar", "The first few, where there's room for two widgets. Otherwise a tap plays and pauses", false),
+                WidgetOption.Toggle("barButtons", "Buttons in the toolbar", "When there's room. If not, tap to play", false),
             ),
         ),
         ToolWidgetKind(
@@ -162,7 +162,7 @@ object ToolWidgetKinds {
             listOf(
                 WidgetOption.Choice("mode", "Kind", listOf("down" to "Countdown", "up" to "Stopwatch"), "down"),
                 WidgetOption.Choice("minutes", "Countdown minutes", listOf("5" to "5", "10" to "10", "15" to "15", "25" to "25", "45" to "45", "60" to "60"), "25"),
-                WidgetOption.Toggle("sound", "Sound at the end", "Your phone's notification sound, while secur-ify is running", true),
+                WidgetOption.Toggle("sound", "Sound at the end", "While secur-ify is running", true),
             ),
         ),
         ToolWidgetKind(
@@ -178,7 +178,7 @@ object ToolWidgetKinds {
             "weather", "Weather", "The weather now in a place you choose",
             listOf(
                 WidgetOption.Choice("unit", "Temperature", listOf("celsius" to "°C", "fahrenheit" to "°F"), "celsius"),
-                WidgetOption.Toggle("range", "High, low and rain", "Today's range and chance of rain, only when floating", true),
+                WidgetOption.Toggle("range", "High, low and rain", "Today's, only when floating", true),
             ),
         ),
         ToolWidgetKind(

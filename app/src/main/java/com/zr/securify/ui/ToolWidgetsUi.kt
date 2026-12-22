@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -804,17 +805,17 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
                 "weather" -> SettingsGroup("Place") {
                     SettingRow(
                         Icons.Rounded.Place, "Place", value = w.text("place", "").ifEmpty { "Choose" }, onTap = { app.pickWeatherPlace(id) },
-                        help = "The weather comes from Open-Meteo, on the same route as your normal tabs. It only gets this place, not where you are.",
+                        help = "Open-Meteo gets this place, not where you are",
                     )
                 }
                 "note" -> SettingsGroup("Note") {
-                    SettingRow(Icons.AutoMirrored.Rounded.StickyNote2, "Write", onTap = { app.editWidgetNote(id) }, help = "Kept with your settings, and in your backup if you make one")
+                    SettingRow(Icons.AutoMirrored.Rounded.StickyNote2, "Write", onTap = { app.editWidgetNote(id) }, help = "Included in backups")
                 }
                 "playing" -> if (w.text("cover", "color") == "frame" && MediaCenter.isVideo && MediaCenter.tab != null) SettingsGroup("Picture") {
-                    SettingRow(Icons.Rounded.Replay, "Take a new picture", onTap = { MediaCenter.command("frame") }, help = "Uses the moment the video is at now. Secure tabs never show a picture")
+                    SettingRow(Icons.Rounded.Replay, "Take a new picture", onTap = { MediaCenter.command("frame") }, help = "From the video right now. Never in secure tabs")
                 }
                 "timer" -> SettingsGroup("Timer") {
-                    SettingRow(Icons.Rounded.Replay, "Start over", onTap = { WidgetTimers.reset(id) }, help = "Stops it and goes back to the beginning")
+                    SettingRow(Icons.Rounded.Replay, "Start over", onTap = { WidgetTimers.reset(id) }, help = "Stops and resets it")
                 }
             }
             SettingsGroup("Show") {
@@ -963,7 +964,7 @@ fun WidgetGroups() {
             Segments(listOf("tab" to "Like a tab", "pill" to "Rounded cards"), app.settings.barWidgetLook) { v -> app.settings.update { barWidgetLook = v } }
         }
         if (app.settings.barWidgetLook == "tab") SwitchRow(
-            null, "Lines between widgets", "A thin line between widgets in the toolbar. Without it, their colours and pictures blend into each other",
+            Icons.Rounded.VerticalSplit, "Lines between widgets", "Off: colours blend together",
             app.settings.barWidgetLines,
         ) { v -> app.settings.update { barWidgetLines = v } }
     }
