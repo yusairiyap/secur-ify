@@ -676,7 +676,7 @@ private fun BarBack(w: ToolWidget, at: Int, softStart: Boolean, softEnd: Boolean
  * Beside the address bar [room] is what they share: they show less to fit, and are as round as it.
  */
 @Composable
-fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boolean = false, room: Dp = Dp.Infinity, end: (@Composable (Color?) -> Unit)? = null) {
+fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, room: Dp = Dp.Infinity, end: (@Composable (Color?) -> Unit)? = null) {
     val app = LocalApp.current
     val list = ToolWidgetKinds.fitBar(app.toolWidgets, max)
     if (list.isEmpty()) return
@@ -692,9 +692,9 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boole
         if (tabLook) {
             // One piece shaped like a tab, in the open tab's colour, blending from widget to widget, or with thin lines between them.
             // Against the screen's edge it runs right into it, without a corner or a gap.
-            val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = if (toEdge) 0.dp else 12.dp) else RoundedCornerShape(round)
+            val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp) else RoundedCornerShape(round)
             Row(
-                Modifier.padding(start = 4.dp, end = if (toEdge) 0.dp else 4.dp).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(ADDRESS_HEIGHT))
+                Modifier.padding(horizontal = 4.dp).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(ADDRESS_HEIGHT))
                     .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

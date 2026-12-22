@@ -13,6 +13,7 @@ import org.junit.runner.RunWith
 import androidx.compose.ui.semantics.getOrNull
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import androidx.compose.ui.test.performSemanticsAction
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -549,6 +550,23 @@ class ScreensTestPlaying : ScreensBase() {
         val slides = kinds.make("media", "bar").with("slides", SlideConfig(src = listOf(pic.path)).toJson())
         app.saveToolWidgets(listOf(clock.withColor("cBack", 0xFF2B4C9B.toInt()), slides, battery.withColor("cBack", 0xFFB3476B.toInt())).mapIndexed { n, w -> w.copy(id = "m$n") }); shot("blend-loading", 300); repeat(5) { Thread.sleep(300); idle(600) }; shot("blend-slides", 1000)
         media("tab", null)
+    }
+
+    /** The menu's edit mode: zoom is its whole line of controls, shown or hidden. */
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h800dp-land-mdpi")
+    fun menuEdit() {
+        start(false); app.model.newTab(secure = false, url = "https://a.test/"); idle()
+        val pane = app.model.focusedPane
+        for (mode in 1..2) {
+            app.settings.update { themeMode = mode }
+            app.ui.launch { app.ui.sheet<Unit> { MenuSheet(pane) } }; shot("menu-$mode-plain", 1500); app.ui.closeAll(); idle(800)
+            app.ui.launch { app.ui.sheet<Unit> { MenuSheet(pane, startEditing = true) } }; shot("menu-$mode-edit", 1500)
+            fun tap(name: String) { rule.onNode(androidx.compose.ui.test.hasContentDescription(name)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle(900) }
+            tap("Hide zoom"); check("zoom" in app.settings.menuHiddenOf(false)); shot("menu-$mode-hidden")
+            tap("Show zoom"); check("zoom" !in app.settings.menuHiddenOf(false)); app.ui.closeAll(); idle(800)
+        }
+        app.settings.setMenuHidden(true, app.settings.menuHiddenOf(true) + "zoom")
+        app.ui.launch { app.ui.sheet<Unit> { MenuSheet(pane, startEditing = true, floating = true) } }; shot("menu-floating-hidden", 1500)
     }
 
     /** Tabs in a window's title bar: the widgets stop before the system's buttons, and light up whole under a mouse. */

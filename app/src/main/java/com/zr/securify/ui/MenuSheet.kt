@@ -134,7 +134,7 @@ fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false, floati
             transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
             label = "menu",
         ) { edit ->
-            if (edit) MenuEditGrid(floating = floating, onDone = { if (floating) close() else editing = false })
+            if (edit) MenuEditGrid(tab, floating = floating, onDone = { if (floating) close() else editing = false })
             else Column(Modifier.fillMaxWidth()) {
                 // Zoom needs the full width for its buttons, so it sits above the tiles.
                 entries.firstOrNull { it.def.id == "zoom" }?.let { e ->
