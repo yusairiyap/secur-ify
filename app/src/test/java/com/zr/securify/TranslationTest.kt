@@ -77,6 +77,8 @@ class TranslationTest {
         assertEquals(listOf("google"), TranslateWire.order("google", false))
         assertEquals("en", TranslateWire.otherTarget("ms", "ms", "en"))
         assertNull(TranslateWire.otherTarget("en", "ms", "en"))
+        assertEquals("en", TranslateWire.otherTarget("id", "ms", "en", same = true))
+        assertNull(TranslateWire.otherTarget("id", "ms", "", same = true))
         assertNull(TranslateWire.otherTarget("en", "en", "en"))
     }
 }

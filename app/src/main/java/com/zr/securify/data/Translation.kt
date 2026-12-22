@@ -199,9 +199,12 @@ object TranslateWire {
         else -> listOf(GOOGLE, MEMORY)
     }
 
-    /** Text already in the language it would go to is translated to the [second] one instead; null when it's fine as it is. */
-    fun otherTarget(found: String?, to: String, second: String): String? =
-        second.takeIf { it.isNotEmpty() && it != to && found == to }
+    /**
+     * Text already in the language it would go to is translated to the [second] one instead; null when it's fine as it is.
+     * [same] is when it came back unchanged, because services mix up close languages like Malay and Indonesian.
+     */
+    fun otherTarget(found: String?, to: String, second: String, same: Boolean = false): String? =
+        second.takeIf { it.isNotEmpty() && it != to && (found == to || same) }
 
     private fun JSONObject.word(key: String): String = if (isNull(key)) "" else optString(key)
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }

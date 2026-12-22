@@ -154,9 +154,11 @@ internal class Translation(private val app: AppState, private val tab: BrowserTa
         busy = true
         job = app.ui.launch {
             delay(wait)
-            val got = translate(to)
-            // Already in the language it would go to, so the other one is more use.
-            val other = got?.let { TranslateWire.otherTarget(it.from, to, s.translateSecond) }
+            // Already in the language it would go to, so the other one is more use. Some services refuse
+            // the same language twice, so when that's picked they're only asked for the other.
+            val sure = TranslateWire.otherTarget(from, to, s.translateSecond)
+            val got = if (sure == null) translate(to) else null
+            val other = sure ?: got?.let { TranslateWire.otherTarget(it.from, to, s.translateSecond, same = it.text.trim().equals(text.trim(), true)) }
             val second = other?.let { translate(it) }
             val done = second ?: got
             busy = false
