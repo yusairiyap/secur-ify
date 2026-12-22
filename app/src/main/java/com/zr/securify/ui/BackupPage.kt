@@ -87,7 +87,7 @@ fun BackupGroups() {
         SettingsGroup("Backup") {
             SettingRow(
                 Icons.Rounded.CloudUpload, "Back up now", value = if (g.lastBackup > 0) backupTime(g.lastBackup) else null,
-                help = "To your own Drive, not over Tor. No secure tabs",
+                help = "To your Drive, but not over Tor",
                 onTap = { if (g.busy == null) app.googleBackUp() },
             )
             SettingRow(

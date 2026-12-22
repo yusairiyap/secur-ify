@@ -46,6 +46,14 @@ object WidgetMath {
         else -> String.format(Locale.US, "%.6f", value)
     }
 
+    /** "860", "1.2k", "34k", "1.2M", for a small badge. */
+    fun count(n: Int): String = when {
+        n < 1000 -> "$n"
+        n < 9950 -> String.format(Locale.US, "%.1fk", n / 1000.0)
+        n < 999_500 -> "${(n / 1000.0).roundToInt()}k"
+        else -> String.format(Locale.US, "%.1fM", n / 1_000_000.0)
+    }
+
     /** A picture and words for a weather code (the World Meteorological Organization's list). */
     fun weather(code: Int, day: Boolean): Pair<String, String> = when (code) {
         0 -> (if (day) "☀️" else "🌙") to "Clear"
@@ -58,6 +66,58 @@ object WidgetMath {
         in 80..82 -> "🌧️" to "Showers"
         in 95..99 -> "⛈️" to "Thunder"
         else -> "🌡️" to "Weather"
+    }
+}
+
+/**
+ * What a widget shows in the room it has, from everything down to its icon alone. The text keeps
+ * its size; what matters least goes first.
+ */
+enum class FaceFit(val icon: Boolean, val short: Boolean, val words: Boolean, val second: Boolean) {
+    FULL(true, false, true, true),
+    ONE_LINE(true, false, true, false),
+    SHORT(true, true, true, true),
+    SHORT_LINE(true, true, true, false),
+    NO_ICON(false, true, true, true),
+    NO_ICON_LINE(false, true, true, false),
+    ICON(true, true, false, false);
+
+    companion object {
+        /**
+         * The fullest one that fits in [room], from the widths of each part. [short] and [shortSecond]
+         * are the brief wording; [short] is 0 when only the icon makes sense.
+         */
+        fun pick(room: Float, icon: Float, top: Float, second: Float, short: Float, shortSecond: Float): FaceFit = entries.first { f ->
+            when {
+                f == ICON -> true
+                f.short && short <= 0f -> false
+                else -> (if (f.icon) icon else 0f) + maxOf(if (f.short) short else top, if (!f.second) 0f else if (f.short) shortSecond else second) <= room
+            }
+        }
+    }
+}
+
+/**
+ * How a toolbar without a tab strip shares its room. The address always keeps some; two of the
+ * user's buttons and one small widget come next, then more buttons, more widgets, and room to grow.
+ */
+data class BarPlan(val buttons: Int, val widgets: Int, /** For all the widgets together, in dp. */ val room: Float) {
+    companion object {
+        const val BUTTON = 48f
+        /** The least the address gets, and what it gets before anything optional is added. */
+        private const val TIGHT = 100f
+        private const val COMFY = 150f
+
+        /** [free] is what's left after the buttons that are always there; [small] is a widget at its smallest. */
+        fun of(free: Float, buttons: Int, widgets: Int, small: Float): BarPlan {
+            var b = minOf(buttons, 2)
+            var w = 0
+            if (widgets > 0) for (keep in b downTo minOf(b, 1)) if (free - BUTTON * keep - small >= TIGHT) { b = keep; w = 1; break }
+            while (b > 0 && free - BUTTON * b - small * w < TIGHT) b--
+            while (b < buttons && free - BUTTON * (b + 1) - small * w >= COMFY) b++
+            while (w in 1 until minOf(widgets, 4) && free - BUTTON * b - small * (w + 1) >= COMFY) w++
+            return BarPlan(b, w, if (w == 0) 0f else maxOf(small * w, free - BUTTON * b - COMFY))
+        }
     }
 }
 

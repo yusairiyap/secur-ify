@@ -194,7 +194,7 @@ fun AdBlockRows() {
     val config = AdLists.read(app.activity)
     SettingRow(
         Icons.Rounded.Speed, "Strength", on = config.level == AdLists.AGGRESSIVE,
-        help = "Aggressive blocks more, but can break pages",
+        help = "Aggressive can break some pages",
         below = {
             Spacer(Modifier.height(10.dp))
             val options = listOf(AdLists.STANDARD to "Standard", AdLists.AGGRESSIVE to "Aggressive") +
@@ -291,7 +291,7 @@ fun MyFiltersRow() {
     @Suppress("UNUSED_VARIABLE") val tick = adTick.intValue
     val rules = AdLists.read(app.activity).customRules.lines().count { it.isNotBlank() && !it.trimStart().startsWith("!") }
     SettingRow(
-        Icons.Outlined.Code, "My filters", help = "Your own rules, like in uBlock Origin", value = if (rules == 0) "None" else "$rules",
+        Icons.Outlined.Code, "My filters", help = "Your own rules, uBlock Origin style", value = if (rules == 0) "None" else "$rules",
         onTap = { app.ui.launch { app.editMyFilters() } },
     )
 }

@@ -119,7 +119,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.sp
 import com.zr.securify.core.App
 import com.zr.securify.core.Accents
@@ -290,10 +292,10 @@ private fun WidgetPaint(w: ToolWidget, content: @Composable () -> Unit) {
 /** A widget's face: what it shows, in a rounded pill. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modifier, bare: Boolean = false, wide: Boolean = false, onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null, touches: MutableInteractionSource? = null) {
+fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modifier, bare: Boolean = false, wide: Boolean = false, onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null, touches: MutableInteractionSource? = null, corner: androidx.compose.ui.unit.Dp = if (floating) 16.dp else 12.dp) {
     val cs = MaterialTheme.colorScheme
     val scale = when (own.text("size", "normal")) { "small" -> 0.85f; "large" -> 1.2f; else -> 1f }
-    val shape = RoundedCornerShape((if (floating) 16 else 12).dp)
+    val shape = RoundedCornerShape(corner)
     // Over a picture, text and icons are light on a dimmed version of it, whatever the widget's colours.
     val cover = playingCover(own)
     val w = if (cover == null) own else own.withColors(mapOf(ToolWidget.INK to 0xFFFFFFFF.toInt(), ToolWidget.ACCENT to 0xFFFFFFFF.toInt()))
@@ -304,7 +306,7 @@ fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modi
         // The bar lights it up too (BarGlow), told by [touches], so the light has the shape of its background.
         val press = if (onTap != null || onHold != null) Modifier.combinedClickable(touches, null, onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
         // The air at the sides can be tapped too. The slideshow is all picture and needs none.
-        val air = if (w.type == "media") 0.dp else 4.dp
+        val air = if (w.type == "media" || LocalFaceRoom.current.isFinite) 0.dp else 4.dp
         Box(modifier.fillMaxHeight().then(press).padding(horizontal = air), contentAlignment = Alignment.Center) { WidgetPaint(w) { FaceOf(w, false, scale, wide, bare = true) } }
         return
     }
@@ -315,7 +317,7 @@ fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modi
         shadowElevation = if (floating) 10.dp else 0.dp,
         border = if (floating) BorderStroke(0.5.dp, cs.outlineVariant.copy(alpha = 0.7f)) else null,
     ) {
-        Box(Modifier.animateContentSize(spring(stiffness = 600f))) {
+        Box(Modifier.animateContentSize(spring(stiffness = 600f)), contentAlignment = Alignment.Center) {
             cover?.invoke(Modifier.matchParentSize())
             WidgetPaint(w) { FaceOf(w, floating, scale, wide) }
         }
@@ -356,6 +358,26 @@ private fun SpeedFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val upColor = w.color(ToolWidget.SECOND)?.let { Color(it) }
         ?: w.color(ToolWidget.BACK)?.let { Color(Ink.lift(App.colors.secondary.toArgb(), it, Ink.on(it))) } ?: App.colors.secondary
     val style = w.text("style", "fill")
+    val room = LocalFaceRoom.current
+    if (room.isFinite) {
+        // Beside the address bar there may only be room for one number, over its unit and without the graph.
+        val each = with(LocalDensity.current) { (11 * scale).sp.toDp() } * 0.62f
+        val needs = maxOf(96.dp * scale, each * 9 + 20.dp * scale + (if (arrows) 14.dp else 0.dp) * scale)
+        if (needs > room) {
+            val up = show == "up"
+            val (number, unit) = NetMeter.format(if (up) NetMeter.up else NetMeter.down, bits).split(' ')
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, null, Modifier.size((14 * scale).dp), tint = if (up) upColor else downColor)
+                Spacer(Modifier.width(3.dp))
+                Column(Modifier.width(each * 4 + 2.dp)) {
+                    val size = (11.5f * scale).sp
+                    Text(number, fontSize = size, lineHeight = size, fontWeight = FontWeight.SemiBold, maxLines = 1, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+                    Text(unit, fontSize = size * 0.9f, lineHeight = size, color = cs.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            return
+        }
+    }
     // A fixed width, so the widget doesn't grow and shrink as the numbers change.
     // Large text sizes need more, and the digits are padded, so the numbers still keep one width.
     Box(Modifier.height((if (floating) 44 else 34).dp * scale).widthIn(min = (if (floating) 112 else 96).dp * scale)) {
@@ -435,12 +457,27 @@ private fun IpFace(w: ToolWidget, floating: Boolean, scale: Float) {
         }
     }
     val text = ((if (floating) 12.5f else 11.5f) * scale).sp
+    // Beside the address bar the address goes first, then the country code, down to the flag alone.
+    val room = LocalFaceRoom.current
+    val ipRoom = if (!room.isFinite) Dp.Infinity else room - 20.dp * scale - (if (w.flag("flag", true)) with(LocalDensity.current) { (17 * scale).sp.toDp() } * 1.4f + 6.dp else 0.dp)
+    val each = with(LocalDensity.current) { text.toDp() } * 0.92f * 0.62f
+    val showIp = w.flag("ip", true) && (!room.isFinite || each * (seen?.ip?.length ?: 0) <= ipRoom)
+    val showCode = w.flag("code", true) && (each * 3 <= ipRoom || !w.flag("flag", true))
     Row(
         Modifier.heightIn(min = (if (floating) 44 else 34).dp * scale).padding(horizontal = (10 * scale).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val busy = IpInfo.busy[route] == true
+        // Looking takes the picture's place, so the widget keeps its width.
+        val shown by androidx.compose.animation.core.animateFloatAsState(if (busy) 0f else 1f, tween(160), label = "shown")
+        @Composable
+        fun Spinning(size: Dp, picture: @Composable () -> Unit) = Box(contentAlignment = Alignment.Center) {
+            Box(Modifier.graphicsLayer { alpha = shown }) { picture() }
+            if (shown < 1f) androidx.compose.material3.CircularProgressIndicator(Modifier.size(size).graphicsLayer { alpha = 1f - shown }, strokeWidth = 2.dp)
+        }
         if (seen == null) {
-            Icon(Icons.Rounded.Language, null, Modifier.size((16 * scale).dp), tint = cs.onSurfaceVariant)
+            Spinning((14 * scale).dp) { Icon(Icons.Rounded.Language, null, Modifier.size((16 * scale).dp), tint = cs.onSurfaceVariant) }
+            if (room.isFinite && room < 130.dp) return@Row
             Spacer(Modifier.width(6.dp))
             Text(
                 when {
@@ -453,25 +490,24 @@ private fun IpFace(w: ToolWidget, floating: Boolean, scale: Float) {
             return@Row
         }
         val top = buildList {
-            if (w.flag("code", true)) add(seen.country)
+            if (showCode) add(seen.country)
             if (floating && w.flag("name", false)) add(IpInfo.countryName(seen.country))
         }.joinToString(" · ")
-        val words = top.isNotEmpty() || w.flag("ip", true)
+        val words = top.isNotEmpty() || showIp
         if (w.flag("flag", true)) {
             // A flag alone sits in the middle, with the same room on every side.
-            Text(IpInfo.flag(seen.country), fontSize = ((if (floating) 20f else 17f) * scale).sp, lineHeight = ((if (floating) 20f else 17f) * scale).sp)
+            Spinning(((if (floating) 18 else 16) * scale).dp) {
+                Text(IpInfo.flag(seen.country), fontSize = ((if (floating) 20f else 17f) * scale).sp, lineHeight = ((if (floating) 20f else 17f) * scale).sp)
+            }
             if (words) Spacer(Modifier.width(6.dp))
         }
-        if (words) Column {
+        // With no flag to stand in for, the words dim instead.
+        if (words) Column(Modifier.graphicsLayer { alpha = if (w.flag("flag", true)) 1f else 0.4f + 0.6f * shown }) {
             if (top.isNotEmpty()) Text(top, fontSize = text, lineHeight = text, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            if (w.flag("ip", true)) Text(
+            if (showIp) Text(
                 seen.ip, fontSize = text * 0.92f, lineHeight = text, fontFamily = FontFamily.Monospace,
                 color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (IpInfo.busy[route] == true) {
-            Spacer(Modifier.width(6.dp))
-            androidx.compose.material3.CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp)
         }
     }
 }
@@ -480,13 +516,16 @@ private fun IpFace(w: ToolWidget, floating: Boolean, scale: Float) {
 private fun MediaFace(w: ToolWidget, floating: Boolean, scale: Float, bare: Boolean) {
     val config = SlideConfig.parse(w.text("slides", ""))
     val shape = w.text("shape", "wide")
-    val h = (if (floating) 110 else 34).dp * scale
+    // Beside the address bar the pictures fill the whole pill.
+    val beside = LocalFaceRoom.current.isFinite
+    val h = if (beside) ADDRESS_HEIGHT else (if (floating) 110 else 34).dp * scale
     val ratio = when (shape) { "square" -> 1f; "tall" -> 0.75f; else -> if (floating) 1.6f else 2.2f }
+    val wide = (h * ratio).coerceAtMost(LocalFaceRoom.current)
     // In the tab-shaped bar the pictures are drawn behind (BarBack), so they can blend into what's beside them.
-    if (bare) Box(Modifier.fillMaxHeight().width(h * ratio))
+    if (bare) Box(Modifier.fillMaxHeight().width(wide))
     else SlideShow(
         config,
-        Modifier.height(h).width(h * ratio).clip(RoundedCornerShape((if (floating) 16 else 10).dp)),
+        Modifier.height(h).width(wide).clip(RoundedCornerShape(if (beside) ADDRESS_HEIGHT / 2 else if (floating) 16.dp else 10.dp)),
         maxWidth = if (floating) 600 else 240,
     )
 }
@@ -634,9 +673,10 @@ private fun BarBack(w: ToolWidget, at: Int, softStart: Boolean, softEnd: Boolean
  * The toolbar's widgets. With more than one pane only the focused pane shows
  * them, so they don't repeat. [max] is how many fit. [end] sits inside the tab-shaped bar after the
  * last widget and shares its background; it's told a colour that can be read on that, or null.
+ * Beside the address bar [room] is what they share: they show less to fit, and are as round as it.
  */
 @Composable
-fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boolean = false, end: (@Composable (Color?) -> Unit)? = null) {
+fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boolean = false, room: Dp = Dp.Infinity, end: (@Composable (Color?) -> Unit)? = null) {
     val app = LocalApp.current
     val list = ToolWidgetKinds.fitBar(app.toolWidgets, max)
     if (list.isEmpty()) return
@@ -644,38 +684,60 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boole
     val haptics = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
     val tabLook = app.settings.barWidgetLook == "tab"
+    val place = if (!room.isFinite) Dp.Infinity else (room - 8.dp - (if (tabLook) 0.dp else 8.dp * (list.size - 1))) / list.sumOf { (if (it.second) 2 else 1).toInt() }
+    val round = if (room.isFinite) ADDRESS_HEIGHT / 2 else 12.dp
+    @Composable
+    fun Sized(wide: Boolean, face: @Composable () -> Unit) = CompositionLocalProvider(LocalFaceRoom provides (if (wide) place * 2 else place), content = face)
     AnimatedVisibility(mine, enter = fadeIn(tween(200)) + scaleIn(tween(200), 0.9f), exit = fadeOut(tween(150)) + scaleOut(tween(150), 0.9f)) {
         if (tabLook) {
             // One piece shaped like a tab, in the open tab's colour, blending from widget to widget, or with thin lines between them.
             // Against the screen's edge it runs right into it, without a corner or a gap.
-            val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = if (toEdge) 0.dp else 12.dp) else RoundedCornerShape(12.dp)
+            val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = if (toEdge) 0.dp else 12.dp) else RoundedCornerShape(round)
             Row(
-                Modifier.padding(start = 4.dp, end = if (toEdge) 0.dp else 4.dp).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(40.dp))
+                Modifier.padding(start = 4.dp, end = if (toEdge) 0.dp else 4.dp).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(ADDRESS_HEIGHT))
                     .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BarParts(list.map { it.first }, app.settings.barWidgetLines) { i, w, touches ->
                     val wide = list[i].second
-                    ToolWidgetFace(
-                        w, floating = false, bare = true, wide = wide, touches = touches,
-                        onTap = { app.tapWidget(w, wide) },
-                        onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
-                    )
+                    Sized(wide) {
+                        ToolWidgetFace(
+                            w, floating = false, bare = true, wide = wide, touches = touches,
+                            onTap = { app.tapWidget(w, wide) },
+                            onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
+                        )
+                    }
                     if (i == list.lastIndex) end?.invoke(if (playingCover(w) != null) Color.White else w.color(ToolWidget.BACK)?.let { Color(Ink.on(it)) })
                 }
             }
         } else {
             Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((w, wide) in list) androidx.compose.runtime.key(w.id) {
-                    ToolWidgetFace(
-                        w, floating = false, wide = wide,
-                        onTap = { app.tapWidget(w, wide) },
-                        onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
-                    )
+                    Sized(wide) {
+                        ToolWidgetFace(
+                            w, floating = false, wide = wide, corner = round,
+                            modifier = if (room.isFinite) Modifier.height(ADDRESS_HEIGHT) else Modifier,
+                            onTap = { app.tapWidget(w, wide) },
+                            onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+/** How tall the address bar is. Widgets beside it are the same, so they match. */
+internal val ADDRESS_HEIGHT = 42.dp
+
+/** A widget at its smallest beside the address bar, in dp, with the space around it. */
+@Composable
+internal fun smallestWidget(): Float = 80f * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
+
+/** How many places the widgets of a [BarPlan] get: one more than there are when a player's buttons fit. */
+internal fun AppState.barPlacesIn(plan: com.zr.securify.data.BarPlan): Int {
+    val all = toolWidgets.count { it.place == "bar" }
+    return if (plan.widgets == all && plan.widgets > 0 && plan.room / (plan.widgets + 1) >= 112f) plan.widgets + 1 else plan.widgets
 }
 
 /** How many places the toolbar's widgets take, out of [room]. */
@@ -805,14 +867,14 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
                 "weather" -> SettingsGroup("Place") {
                     SettingRow(
                         Icons.Rounded.Place, "Place", value = w.text("place", "").ifEmpty { "Choose" }, onTap = { app.pickWeatherPlace(id) },
-                        help = "Open-Meteo gets this place, not where you are",
+                        help = "Open-Meteo sees only this place",
                     )
                 }
                 "note" -> SettingsGroup("Note") {
                     SettingRow(Icons.AutoMirrored.Rounded.StickyNote2, "Write", onTap = { app.editWidgetNote(id) }, help = "Included in backups")
                 }
                 "playing" -> if (w.text("cover", "color") == "frame" && MediaCenter.isVideo && MediaCenter.tab != null) SettingsGroup("Picture") {
-                    SettingRow(Icons.Rounded.Replay, "Take a new picture", onTap = { MediaCenter.command("frame") }, help = "From the video right now. Never in secure tabs")
+                    SettingRow(Icons.Rounded.Replay, "Take a new picture", onTap = { MediaCenter.command("frame") }, help = "Never from secure tabs")
                 }
                 "timer" -> SettingsGroup("Timer") {
                     SettingRow(Icons.Rounded.Replay, "Start over", onTap = { WidgetTimers.reset(id) }, help = "Stops and resets it")
@@ -918,7 +980,7 @@ private fun WidgetColors(w: ToolWidget, set: (ToolWidget) -> Unit, commit: () ->
     }
 }
 
-private fun toolIcon(type: String): ImageVector = when (type) {
+internal fun toolIcon(type: String): ImageVector = when (type) {
     "speed" -> Icons.Rounded.Speed
     "media" -> Icons.Outlined.PhotoLibrary
     "read" -> Icons.AutoMirrored.Rounded.MenuBook

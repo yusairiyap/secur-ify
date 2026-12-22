@@ -58,7 +58,9 @@ Good to know:
 - Single-action notices: tapping the whole card runs its first action.
 - Secure tabs never keep history or open-tab state; anything leaving the phone goes through `LocalProxy` on the tab's route.
 - New shortcut: add it to `enum Shortcut` and handle it in `KeyDesk`; the help list fills itself. Anything with a long-press menu also opens it on right click: use `Modifier.tapMenu` or `otherClicks` (Mouse.kt).
-- New toolbar/floating widget: add a `ToolWidgetKind`, a face (start from `LineFace`), and its line in `FaceOf`, `toolIcon` and, if a tap does something, `tapWidget`. In the toolbar it has about 112 dp.
+- New toolbar/floating widget: add a `ToolWidgetKind`, a face (start from `LineFace`), and its line in `FaceOf`, `toolIcon` and, if a tap does something, `tapWidget`. In the toolbar it has about 112 dp. Beside a phone's address bar it has as little as 80: give `LineFace` a `short` (and `cut` for titles), and it drops parts to fit (`FaceFit`) without changing the text size.
+- Toolbar room without a tab strip is shared by `BarPlan` (WidgetMath.kt): two of the user's buttons and one widget come first. `BarButtons.usable` leaves out buttons with nothing to show, so they never take a place.
+- Settings tiles: a new `SettingsPage` needs a `summary` and a small live picture in `CategoryBadge` (SettingsBadges.kt).
 - New menu item: add it to `MenuItems.all` where it belongs and in `build`. To start it hidden, add its id to `MenuHiding.OFF` (Settings.kt).
 - Watch for spring overshoot making padding or sizes negative (crashes); clamp with `coerceIn`.
 - Battery: avoid polling loops; start timers only while something on screen needs them (see `NetMeter.acquire/release`).

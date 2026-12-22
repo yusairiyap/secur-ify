@@ -325,6 +325,44 @@ class ScreensTestWidgets : ScreensBase() {
         }
     }
 
+    /** Every widget and button order beside a phone's address bar, at the smallest common width too. */
+    private fun phoneBar(name: String) {
+        start(false); page()
+        IpInfo.seen[IpInfo.routeOf(app).first] = IpInfo.Seen("203.0.113.7", "MY", System.currentTimeMillis())
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        val all = listOf(kinds.make("speed", "bar"), kinds.make("ip", "bar"), kinds.make("media", "bar")) + widgets("bar")
+        app.settings.update { barLead = "home"; bottomBar = true; barButtons = listOf("pageMedia", "bookmark", "downloads", "secureToggle") }
+        for (look in listOf("tab", "pill")) for (w in all) {
+            app.settings.update { barWidgetLook = look }
+            app.saveToolWidgets(listOf(w)); shot("$name-$look-${w.type}", 900)
+        }
+        app.saveToolWidgets(listOf(all[1])); IpInfo.busy[IpInfo.routeOf(app).first] = true; shot("$name-ipbusy", 900); IpInfo.busy.clear()
+        app.saveToolWidgets(listOf(all[0], all[1])); shot("$name-two", 900)
+        for ((i, order) in listOf(listOf("reload", "zoom", "bookmark", "secureToggle"), listOf("resetIdentity", "downloads", "back", "forward")).withIndex()) {
+            app.settings.update { barButtons = order; themeMode = 2 }; shot("$name-order$i", 900)
+        }
+        // The home page has nothing to save, so that button leaves its place to the next ones.
+        app.settings.update { barButtons = listOf("pageMedia", "bookmark", "downloads", "secureToggle"); themeMode = 1 }
+        app.model.newTab(secure = false); shot("$name-home", 1200)
+        app.saveToolWidgets(emptyList()); shot("$name-none", 900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp-port-xhdpi") fun phoneSmall() = phoneBar("bar360")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h640dp-port-xhdpi") fun phoneBig() = phoneBar("bar411")
+
+    /** The settings tiles with something behind each badge. */
+    private fun tiles(name: String) {
+        start(false); page(); app.model.newTab(secure = false, url = "https://b.test/")
+        IpInfo.seen[IpInfo.routeOf(app).first] = IpInfo.Seen("203.0.113.7", "MY", System.currentTimeMillis())
+        com.zr.securify.net.AdFilter.blocked.set(1284)
+        app.saveToolWidgets(widgets("bar").take(3))
+        for (mode in 1..2) {
+            app.settings.update { themeMode = mode }
+            app.ui.launch { app.ui.screen<Unit> { SettingsScreen() } }; shot("$name-$mode", 1500); app.ui.closeAll(); idle(800)
+        }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h1200dp-port-xhdpi") fun tilesPhone() = tiles("tiles-phone")
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h850dp-land-mdpi") fun tilesTablet() = tiles("tiles-tablet")
+
     /** Panels open in a window of their own on phones, which pictures miss, so these use a tablet. */
     @Test @Config(sdk = [35], qualifiers = "w1100dp-h1900dp-port-mdpi")
     fun options() {
@@ -580,6 +618,6 @@ class ScreensTestTranslate : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w411dp-h1900dp-port-mdpi")
     fun settingsOnPhone() {
         ready(); app.settings.update { showHelp = true }
-        for (p in listOf(SettingsPage.TRANSLATE, SettingsPage.WIDGETS)) { app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(p) { close() } } }; shot("settings-phone-${p.name.lowercase()}", 1500); app.ui.closeAll(); idle(800) }
+        for (p in SettingsPage.entries - SettingsPage.DIAGNOSTICS) { app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(p) { close() } } }; shot("settings-phone-${p.name.lowercase()}", 1500); app.ui.closeAll(); idle(800) }
     }
 }

@@ -79,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -114,10 +115,20 @@ private fun LineFace(
     /** The narrowest the words get, so numbers that change don't push the widgets beside them. */
     least: Int = 0,
     after: (@Composable () -> Unit)? = null,
+    /** Brief wording for a narrow toolbar: null when [top] is brief already, empty when the icon says enough. */
+    short: String? = null,
+    shortBottom: String? = null,
+    /** Words that still help when they're cut short, like a title. */
+    cut: Boolean = false,
     lead: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val text = ((if (floating) 12.5f else 11.5f) * scale).sp
+    val room = LocalFaceRoom.current
+    if (room.isFinite) {
+        SmallFace(room, scale, text, top, bottom, short ?: top, if (short == null && shortBottom == null) null else shortBottom, cut, after, lead)
+        return
+    }
     Row(
         Modifier.heightIn(min = (if (floating) 44 else 34).dp * scale).padding(horizontal = (10 * scale).dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -131,6 +142,49 @@ private fun LineFace(
                 bottom, fontSize = text * 0.9f, lineHeight = text * 1.1f, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             )
+        }
+        after?.invoke()
+    }
+}
+
+/** How wide a widget may get beside the address bar; without a limit elsewhere. */
+internal val LocalFaceRoom = androidx.compose.runtime.compositionLocalOf { Dp.Infinity }
+
+/** A widget beside the address bar: the most it can show in [room], with the same text size throughout. */
+@Composable
+private fun SmallFace(
+    room: Dp, scale: Float, text: androidx.compose.ui.unit.TextUnit, top: String, bottom: String?, short: String, shortBottom: String?, cut: Boolean,
+    after: (@Composable () -> Unit)?, lead: @Composable () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum", fontSize = text, lineHeight = text * 1.1f)
+    val strong = style.copy(fontWeight = FontWeight.SemiBold)
+    fun wide(s: String?, st: androidx.compose.ui.text.TextStyle) =
+        if (s.isNullOrEmpty()) 0f else with(density) { measurer.measure(s, st, maxLines = 1).size.width.toDp().value + 1f }
+    val most = 92f * scale
+    val second = style.copy(fontSize = text * 0.9f)
+    val icon = 20f * scale + 4f
+    val pad = 8f
+    // The player's buttons have places of their own, so the words only get what those leave.
+    val left = room.value - pad * 2 - (if (after != null) 96f * scale else 0f)
+    val fit = com.zr.securify.data.FaceFit.pick(
+        left, icon, wide(top, strong).coerceAtMost(most), wide(bottom, second).coerceAtMost(most), wide(short, strong), wide(shortBottom, second),
+    )
+    val trimmed = cut && !fit.words && left - icon >= 40f
+    Row(Modifier.padding(horizontal = pad.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (fit.icon) lead()
+        if (fit.words || trimmed) {
+            if (fit.icon) Spacer(Modifier.width(4.dp))
+            Column(
+                Modifier.widthIn(max = if (trimmed) (left - icon).dp else most.dp),
+                horizontalAlignment = if (fit.icon) Alignment.Start else Alignment.CenterHorizontally,
+            ) {
+                Text(if (fit.short && !trimmed) short else top, style = strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val under = if (trimmed) bottom else if (!fit.second) null else if (fit.short) shortBottom else bottom
+                if (!under.isNullOrEmpty()) Text(under, style = second, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         after?.invoke()
     }
@@ -174,7 +228,7 @@ internal fun ReadFace(w: ToolWidget, floating: Boolean, scale: Float) {
         floating, scale, "${(share * 100).roundToInt()}%",
         // Very short pages have no reading time worth telling.
         if (!minutes || tab.showHome || words < 60) null else if (share >= 0.99f) "Finished" else "$left min left",
-        least = 34,
+        least = 34, shortBottom = if (!minutes || tab.showHome || words < 60 || share >= 0.99f) null else "$left min",
     ) { FaceRing(share, scale) }
 }
 
@@ -260,7 +314,7 @@ internal fun ScrollFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val speed = w.text("speed", "45")
     // Changing the speed counts straight away, while it runs.
     SideEffect { if (AutoScroll.widget == w.id) AutoScroll.speed = speed.toFloatOrNull() ?: 45f }
-    LineFace(floating, scale, if (on) "Scrolling" else "Auto scroll", when (speed) { "20" -> "Slow"; "90" -> "Fast"; else -> "Normal" }, least = 60) {
+    LineFace(floating, scale, if (on) "Scrolling" else "Auto scroll", when (speed) { "20" -> "Slow"; "90" -> "Fast"; else -> "Normal" }, least = 60, short = "") {
         FaceIcon(if (on) Icons.Rounded.Pause else Icons.Rounded.SwipeVertical, scale)
     }
 }
@@ -273,7 +327,7 @@ internal fun BlockedFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val here = if (tab.showHome) 0 else tab.blocked
     // Plain counters, so they're read again whenever the page's own count moves.
     val total = remember(tab.id, tab.blocked, tab.loading) { Blocklist.blockedCount.get() + AdFilter.blocked.get() }
-    LineFace(floating, scale, "$here blocked", if (w.flag("total", true)) String.format(Locale.US, "%,d in total", total) else null) {
+    LineFace(floating, scale, "$here blocked", if (w.flag("total", true)) String.format(Locale.US, "%,d in total", total) else null, short = "$here") {
         FaceIcon(Icons.Rounded.Shield, scale)
     }
 }
@@ -300,7 +354,7 @@ internal fun PlayingFace(w: ToolWidget, floating: Boolean, scale: Float, wide: B
     val cs = MaterialTheme.colorScheme
     val sample = MediaCenter.tab == null && LocalWidgetSample.current
     if (MediaCenter.tab == null && !sample) {
-        LineFace(floating, scale, "Not playing") { FaceIcon(Icons.Rounded.MusicNote, scale, cs.onSurfaceVariant) }
+        LineFace(floating, scale, "Not playing", short = "") { FaceIcon(Icons.Rounded.MusicNote, scale, cs.onSurfaceVariant) }
         return
     }
     val playing = MediaCenter.playing
@@ -318,7 +372,7 @@ internal fun PlayingFace(w: ToolWidget, floating: Boolean, scale: Float, wide: B
             return
         }
         LineFace(
-            false, scale, if (titled) title else if (playing) "Playing" else "Paused", artist.takeIf { titled },
+            false, scale, if (titled) title else if (playing) "Playing" else "Paused", artist.takeIf { titled }, short = "", cut = titled,
             after = if (some.isEmpty()) null else ({ for (b in some) PlayingButton(b, 32.dp * scale) }),
         ) { FaceIcon(if (some.isEmpty()) state else Icons.Rounded.MusicNote, scale) }
         return
@@ -456,7 +510,7 @@ internal fun TimerFace(w: ToolWidget, floating: Boolean, scale: Float) {
         run != null -> "Paused"
         else -> "Tap to start"
     }
-    LineFace(floating, scale, WidgetMath.clock(seconds), state, least = 58, after = if (floating && run != null) ({
+    LineFace(floating, scale, WidgetMath.clock(seconds), state, least = 58, short = WidgetMath.clock(seconds), after = if (floating && run != null) ({
         Spacer(Modifier.width(4.dp))
         IconButton({ WidgetTimers.reset(w.id) }, Modifier.size((40 * scale).dp)) { Icon(Icons.Rounded.Replay, "Start over", Modifier.size((20 * scale).dp)) }
     }) else null) {
@@ -483,7 +537,9 @@ internal fun ClockFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val pattern = (if (full) "HH:mm" else "h:mm") + (if (seconds) ":ss" else "") + (if (full) "" else " a")
     val city = if (place.isEmpty()) null else com.zr.securify.data.ToolWidgetKinds.zoneName(place)
     val date = if (w.flag("date", true)) time.format(DateTimeFormatter.ofPattern(if (city != null) "EEE" else "EEE d MMM")) else null
-    LineFace(floating, scale, time.format(DateTimeFormatter.ofPattern(pattern)), listOfNotNull(city, date).joinToString(" · ")) {
+    LineFace(floating, scale, time.format(DateTimeFormatter.ofPattern(pattern)), listOfNotNull(city, date).joinToString(" · "),
+        short = time.format(DateTimeFormatter.ofPattern(if (full) "HH:mm" else "h:mm")), shortBottom = if (full) null else time.format(DateTimeFormatter.ofPattern("a")),
+    ) {
         FaceIcon(Icons.Rounded.Schedule, scale)
     }
 }
@@ -545,7 +601,7 @@ internal fun WeatherFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val now = rememberFact(url, 30)?.optJSONObject("current")
     if (url == null || now == null) {
         val words = when { url == null -> "Choose a place"; WebFacts.failed[url] == true -> "Can't check yet"; else -> "Checking…" }
-        LineFace(floating, scale, words) { FaceIcon(if (url == null) Icons.Rounded.Place else Icons.Rounded.WbSunny, scale, cs.onSurfaceVariant) }
+        LineFace(floating, scale, words, short = "") { FaceIcon(if (url == null) Icons.Rounded.Place else Icons.Rounded.WbSunny, scale, cs.onSurfaceVariant) }
         return
     }
     val (picture, words) = WidgetMath.weather(now.optInt("weather_code", -1), now.optInt("is_day", 1) == 1)
@@ -556,7 +612,7 @@ internal fun WeatherFace(w: ToolWidget, floating: Boolean, scale: Float) {
         first("temperature_2m_max")?.let { "↑$it°" }, first("temperature_2m_min")?.let { "↓$it°" }, first("precipitation_probability_max")?.let { "💧$it%" },
     ).joinToString(" ") else ""
     val degrees = now.optDouble("temperature_2m").takeIf { !it.isNaN() }?.roundToInt()?.let { "$it°" } ?: "–"
-    LineFace(floating, scale, if (floating) "$degrees $words · $place" else "$degrees $words", more.ifEmpty { if (floating) null else place }) {
+    LineFace(floating, scale, if (floating) "$degrees $words · $place" else "$degrees $words", more.ifEmpty { if (floating) null else place }, short = degrees) {
         Text(picture, fontSize = ((if (floating) 20f else 17f) * scale).sp, lineHeight = ((if (floating) 20f else 17f) * scale).sp)
     }
 }
@@ -587,7 +643,8 @@ internal fun RatesFace(w: ToolWidget, floating: Boolean, scale: Float) {
         WebFacts.failed[url] == true -> "Can't check yet"
         else -> "Checking…"
     }
-    LineFace(floating, scale, value, "1 $from") { FaceIcon(Icons.Rounded.CurrencyExchange, scale) }
+    val brief = rate?.let { WidgetMath.rate(it).let { r -> if (it >= 0.1 && it < 1000) String.format(Locale.US, "%.2f", it) else r } }
+    LineFace(floating, scale, value, "1 $from", short = brief ?: "", shortBottom = to) { FaceIcon(Icons.Rounded.CurrencyExchange, scale) }
 }
 
 // ---- The phone ----
@@ -624,7 +681,8 @@ internal fun DataFace(w: ToolWidget, floating: Boolean, scale: Float) {
         }
     }
     val month = w.text("span", "today") == "month"
-    LineFace(floating, scale, WidgetMath.size(if (month) DataMeter.tally.month else DataMeter.tally.today), if (month) "This month" else "Today", least = 50) {
+    val used = WidgetMath.size(if (month) DataMeter.tally.month else DataMeter.tally.today)
+    LineFace(floating, scale, used, if (month) "This month" else "Today", least = 50, short = used.substringBefore(' '), shortBottom = used.substringAfter(' ')) {
         FaceIcon(Icons.Rounded.DataUsage, scale)
     }
 }
@@ -662,7 +720,7 @@ internal fun BatteryFace(w: ToolWidget, floating: Boolean, scale: Float) {
 internal fun NoteFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val text = w.text("note", "").trim()
     if (!floating || text.isEmpty()) {
-        LineFace(floating, scale, text.lineSequence().first().ifEmpty { "Write a note" }) { FaceIcon(Icons.AutoMirrored.Rounded.StickyNote2, scale) }
+        LineFace(floating, scale, text.lineSequence().first().ifEmpty { "Write a note" }, short = "", cut = text.isNotEmpty()) { FaceIcon(Icons.AutoMirrored.Rounded.StickyNote2, scale) }
         return
     }
     val size = (12.5f * scale).sp

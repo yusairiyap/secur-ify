@@ -103,17 +103,17 @@ object ToolWidgetKinds {
 
     val list = listOf(
         ToolWidgetKind(
-            "speed", "Network speed", "How fast secur-ify is downloading and uploading right now",
+            "speed", "Network speed", "Download and upload speed now",
             listOf(
                 WidgetOption.Choice("show", "Show", listOf("both" to "Down and up", "down" to "Down", "up" to "Up"), "both"),
                 WidgetOption.Choice("unit", "Units", listOf("bytes" to "KB/s, MB/s", "bits" to "Kbps, Mbps"), "bytes"),
-                WidgetOption.Toggle("graph", "Small graph", "The last 30 seconds behind the numbers", true),
+                WidgetOption.Toggle("graph", "Small graph", "The last 30 seconds", true),
                 WidgetOption.Choice("style", "Graph style", listOf("fill" to "Filled", "line" to "Line", "bars" to "Bars"), "fill"),
                 WidgetOption.Toggle("arrows", "Arrows", "Down and up arrows by the numbers", true),
             ),
         ),
         ToolWidgetKind(
-            "ip", "Country and IP", "The country and IP address sites see for the tab you're on",
+            "ip", "Country and IP", "What sites see for this tab",
             listOf(
                 WidgetOption.Toggle("flag", "Flag", null, true),
                 WidgetOption.Toggle("code", "Country code", "Like MY or DE", true),
@@ -123,42 +123,42 @@ object ToolWidgetKinds {
             ),
         ),
         ToolWidgetKind(
-            "media", "Slideshow", "Your photos and videos playing in the toolbar or over the page",
+            "media", "Slideshow", "Your own photos and videos",
             listOf(
                 WidgetOption.Choice("shape", "Shape", listOf("wide" to "Wide", "square" to "Square", "tall" to "Tall"), "wide"),
             ),
         ),
         ToolWidgetKind(
-            "read", "Reading progress", "How far down the page you are. Tap to jump to the top and back",
-            listOf(WidgetOption.Toggle("minutes", "Minutes left", "About how long the rest takes to read", true)),
+            "read", "Reading progress", "Tap for the top of the page and back",
+            listOf(WidgetOption.Toggle("minutes", "Minutes left", "How long the rest takes to read", true)),
         ),
         ToolWidgetKind(
-            "scroll", "Auto scroll", "Scrolls the page for you. Tap to start and stop",
+            "scroll", "Auto scroll", "Tap to start and stop",
             listOf(
                 WidgetOption.Choice("speed", "Speed", listOf("20" to "Slow", "45" to "Normal", "90" to "Fast"), "45"),
             ),
         ),
         ToolWidgetKind(
-            "blocked", "Ads blocked", "Ads and trackers stopped on this page",
-            listOf(WidgetOption.Toggle("total", "Total", "Everything stopped since secur-ify started", true)),
+            "blocked", "Ads blocked", "Stopped on this page",
+            listOf(WidgetOption.Toggle("total", "Total", "Since secur-ify started", true)),
         ),
         ToolWidgetKind(
-            "playing", "Now playing", "Control the sound or video playing in any tab",
+            "playing", "Now playing", "Sound or video from any tab",
             listOf(
                 WidgetOption.Choice("cover", "Behind it", listOf("color" to "Colour", "frame" to "Picture from the video"), "color"),
                 WidgetOption.Toggle("title", "Title", "What's playing", true),
                 WidgetOption.Toggle("play", "Play and pause", null, true),
                 WidgetOption.Toggle("prev", "Previous", "Or back to the start", true),
-                WidgetOption.Toggle("next", "Next", "Greyed out when the site has no next one", true),
+                WidgetOption.Toggle("next", "Next", "Grey when there isn't one", true),
                 WidgetOption.Toggle("skip", "Skip 10 seconds", "Back and forward", true),
                 WidgetOption.Toggle("quieter", "Volume down", null, false),
                 WidgetOption.Toggle("louder", "Volume up", null, false),
-                WidgetOption.Toggle("download", "Download", "Saves the video, picking a quality first", false),
-                WidgetOption.Toggle("barButtons", "Buttons in the toolbar", "When there's room. If not, tap to play", false),
+                WidgetOption.Toggle("download", "Download", "You pick a quality first", false),
+                WidgetOption.Toggle("barButtons", "Buttons in the toolbar", "Only when there's room", false),
             ),
         ),
         ToolWidgetKind(
-            "timer", "Timer", "A countdown or stopwatch. Tap to start and pause",
+            "timer", "Timer", "Countdown or stopwatch",
             listOf(
                 WidgetOption.Choice("mode", "Kind", listOf("down" to "Countdown", "up" to "Stopwatch"), "down"),
                 WidgetOption.Choice("minutes", "Countdown minutes", listOf("5" to "5", "10" to "10", "15" to "15", "25" to "25", "45" to "45", "60" to "60"), "25"),
@@ -166,7 +166,7 @@ object ToolWidgetKinds {
             ),
         ),
         ToolWidgetKind(
-            "clock", "Clock", "The time and date, here or in another city",
+            "clock", "Clock", "Here or in another city",
             listOf(
                 WidgetOption.Pick("zone", "City", zones, ""),
                 WidgetOption.Choice("hours", "Hours", listOf("phone" to "Like phone", "12" to "12", "24" to "24"), "phone"),
@@ -175,29 +175,29 @@ object ToolWidgetKinds {
             ),
         ),
         ToolWidgetKind(
-            "weather", "Weather", "The weather now in a place you choose",
+            "weather", "Weather", "For a place you choose",
             listOf(
                 WidgetOption.Choice("unit", "Temperature", listOf("celsius" to "°C", "fahrenheit" to "°F"), "celsius"),
                 WidgetOption.Toggle("range", "High, low and rain", "Today's, only when floating", true),
             ),
         ),
         ToolWidgetKind(
-            "rates", "Currency", "An exchange rate, updated each working day. Tap to swap",
+            "rates", "Currency", "Daily rates. Tap to swap",
             listOf(
                 WidgetOption.Pick("from", "From", currencies, "USD"),
                 WidgetOption.Pick("to", "To", currencies, "EUR"),
             ),
         ),
         ToolWidgetKind(
-            "data", "Data used", "How much your browsing has downloaded and uploaded",
+            "data", "Data used", "What your browsing has used",
             listOf(WidgetOption.Choice("span", "Count", listOf("today" to "Today", "month" to "This month"), "today")),
         ),
         ToolWidgetKind(
-            "battery", "Battery", "Your battery level, handy when the status bar is hidden",
+            "battery", "Battery", "For when the status bar is hidden",
             listOf(WidgetOption.Toggle("heat", "Temperature", "How warm the battery is", false)),
         ),
         ToolWidgetKind(
-            "note", "Quick note", "Jot something down without leaving the page. Tap to write",
+            "note", "Quick note", "Tap to write",
             emptyList(),
         ),
     )

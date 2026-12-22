@@ -3,6 +3,8 @@ package com.zr.securify
 import com.zr.securify.data.DataTally
 import com.zr.securify.data.ToolWidget
 import com.zr.securify.data.ToolWidgetKinds
+import com.zr.securify.data.BarPlan
+import com.zr.securify.data.FaceFit
 import com.zr.securify.data.WidgetMath
 import com.zr.securify.data.WidgetOption
 import org.junit.Assert.assertEquals
@@ -66,6 +68,43 @@ class ToolWidgetsTest {
     @Test fun otherTranslateButtonsAreSpotted() {
         for (t in listOf("Translate", "Terjemahkan", "Google Translate", "翻译", "Übersetzen", "Перевести")) assertTrue(t, com.zr.securify.web.OtherTranslate.named(t))
         for (t in listOf("Copy", "Share", "Select all", "Web search", "Inspect", null)) assertTrue(t ?: "none", !com.zr.securify.web.OtherTranslate.named(t))
+    }
+
+    @Test fun widgetsShowLessInLessRoom() {
+        // An icon of 24, "23 blocked" 60, "1,284 in total" 75, brief "23" 14.
+        fun at(room: Float) = FaceFit.pick(room, 24f, 60f, 75f, 14f, 0f)
+        assertEquals(FaceFit.FULL, at(99f))
+        assertEquals(FaceFit.ONE_LINE, at(98f))
+        assertEquals(FaceFit.SHORT, at(83f))
+        assertEquals(FaceFit.NO_ICON, at(37f))
+        assertEquals(FaceFit.ICON, at(13f))
+        // With no brief wording, the icon is all that's left.
+        assertEquals(FaceFit.ICON, FaceFit.pick(50f, 24f, 60f, 0f, 0f, 0f))
+    }
+
+    @Test fun phoneToolbarKeepsTwoButtonsAndAWidget() {
+        // What's left on 360, 393 and 411 dp phones after the button before the address.
+        for (free in listOf(300f, 333f, 351f)) {
+            val plan = BarPlan.of(free, 4, 1, 80f)
+            assertTrue("$free", plan.buttons >= 2 && plan.widgets == 1 && plan.room >= 80f)
+            assertTrue("$free", free - plan.buttons * 48 - plan.room >= 100f)
+        }
+        // A tight split pane gives up the widget's place last, then buttons.
+        assertEquals(BarPlan(1, 1, 80f), BarPlan.of(240f, 4, 1, 80f))
+        assertEquals(BarPlan(1, 0, 0f), BarPlan.of(150f, 4, 1, 80f))
+        assertEquals(0, BarPlan.of(120f, 4, 0, 80f).buttons)
+        // Plenty of room: everything shows.
+        val wide = BarPlan.of(900f, 4, 3, 80f)
+        assertEquals(4 to 3, wide.buttons to wide.widgets)
+    }
+
+    @Test fun bigNumbersStayShort() {
+        assertEquals(listOf("0", "999", "1.3k", "35k", "1.2M"), listOf(0, 999, 1284, 34_600, 1_234_000).map(WidgetMath::count))
+    }
+
+    /** One short line each: see "Show, don't explain" in CLAUDE.md. */
+    @Test fun widgetDescriptionsAreShort() {
+        for (k in ToolWidgetKinds.list) for (t in listOf(k.about) + k.options.mapNotNull { (it as? WidgetOption.Toggle)?.about }) assertTrue(t, t.length <= 36)
     }
 
     @Test fun readingProgress() {

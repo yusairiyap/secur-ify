@@ -543,7 +543,7 @@ internal fun TranslateGroups() {
         SettingRow(Icons.Rounded.OpenInFull, "Open the translator", onTap = { app.openTranslator(app.model.focusedTab) }, help = "Type or paste anything")
     }
     if (s.translateOn) SettingsGroup("Holding text") {
-        SettingRow(Icons.Rounded.TouchApp, "When you hold text", help = "Right away skips the menu, so no copying", below = {
+        SettingRow(Icons.Rounded.TouchApp, "When you hold text", help = "Right away: no menu, so no copying", below = {
             Spacer(Modifier.height(8.dp))
             Segments(listOf("button" to "Show a button", "auto" to "Right away"), s.translateHold) { v -> set { translateHold = v } }
         })
@@ -582,11 +582,11 @@ internal fun TranslateGroups() {
         }, help = "Of the translation")
         SwitchRow(Icons.Rounded.Notes, "Original text", "Above the translation, on the card", s.translateOriginal) { v -> set { translateOriginal = v } }
         SwitchRow(Icons.Rounded.FormatListBulleted, "Other meanings", "For single words, from Google", s.translateMeanings) { v -> set { translateMeanings = v } }
-        SwitchRow(Icons.Rounded.RecordVoiceOver, "How to say it", "Spelled out in our letters, from Google", s.translateSound) { v -> set { translateSound = v } }
+        SwitchRow(Icons.Rounded.RecordVoiceOver, "How to say it", "Spelled in our letters, from Google", s.translateSound) { v -> set { translateSound = v } }
         SwitchRow(Icons.AutoMirrored.Rounded.VolumeUp, "Read aloud button", "Not in secure tabs", s.translateSpeak) { v -> set { translateSpeak = v } }
     }
     SettingsGroup("Service") {
-        SettingRow(Icons.Rounded.Dns, "Translated by", help = "Sees your text. Google may refuse Tor", below = {
+        SettingRow(Icons.Rounded.Dns, "Translated by", help = "Sees your text. Google may block Tor", below = {
             Spacer(Modifier.height(8.dp))
             Segments(listOf(TranslateWire.GOOGLE to "Google", TranslateWire.MEMORY to "MyMemory", TranslateWire.LIBRE to "My server"), s.translateBy) { v -> set { translateBy = v } }
         })

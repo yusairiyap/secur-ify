@@ -94,6 +94,19 @@ object BarButtons {
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
 
+    /** The user's buttons that have something to show on this page, in their order. */
+    fun usable(app: AppState, paneId: String, tab: BrowserTab): List<String> {
+        val menu by lazy { MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.filter { it.enabled }.map { it.def.id }.toSet() }
+        return app.settings.barButtons.filter { id ->
+            when (id) {
+                "secureToggle", "back", "forward", "bookmark", "home", "downloads" -> true
+                "reload" -> !tab.showHome
+                "resetIdentity" -> tab.secure && tab.created && !tab.showHome
+                else -> byId(id) != null && id in menu
+            }
+        }
+    }
+
     /** The choices for the button before the address bar. */
     val leads = listOf(
         "site" to "Site info",

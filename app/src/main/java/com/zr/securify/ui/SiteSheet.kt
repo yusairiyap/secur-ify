@@ -111,7 +111,7 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
             SettingRow(
                 if (tab.secure) Icons.Rounded.CleaningServices else Icons.Outlined.DeleteSweep,
                 if (tab.secure) "New identity" else "Clear this site's data",
-                help = if (tab.secure) "Wipes this tab and reloads as someone new" else "Cookies, storage and cache for $host",
+                help = if (tab.secure) "Wipes this tab and starts again" else "Cookies, storage and cache",
                 onTap = {
                     close()
                     app.ui.launch { if (tab.secure) app.resetTab(tab) else app.clearSite(tab) }
