@@ -25,6 +25,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -245,8 +252,20 @@ private fun OverlayScope.ThemeStudio(saved: ThemeLook?) {
 private fun AreaChips(area: ThemeArea?, look: LookSide, onPick: (ThemeArea?) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val scroll = rememberScrollState()
+    // Where each chip's middle is along the strip.
+    val middles = remember { HashMap<ThemeArea?, Float>() }
+    val strip = remember { BringIntoViewRequester() }
+    var first by remember { mutableStateOf(true) }
+    // A part can be picked on the model too, so its chip slides to the middle, and the
+    // strip comes back if the controls were scrolled past it.
+    LaunchedEffect(area) {
+        if (first) { first = false; return@LaunchedEffect }
+        launch { strip.bringIntoView() }
+        middles[area]?.let { scroll.animateScrollTo((it - scroll.viewportSize / 2f).roundToInt().coerceIn(0, scroll.maxValue), Motion.move()) }
+    }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().bringIntoViewRequester(strip).horizontalScroll(scroll).padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (a in listOf<ThemeArea?>(null) + ThemeArea.entries) {
@@ -255,7 +274,8 @@ private fun AreaChips(area: ThemeArea?, look: LookSide, onPick: (ThemeArea?) -> 
             val corner by animateDpAsState(if (on) 14.dp else 22.dp, Motion.lively(), label = "corner")
             val ink = if (on) cs.onPrimary else cs.onSurface
             Row(
-                Modifier.height(44.dp).clip(RoundedCornerShape(corner.coerceIn(0.dp, 22.dp))).background(back)
+                Modifier.onGloballyPositioned { middles[a] = it.positionInParent().x + it.size.width / 2f }
+                    .height(44.dp).clip(RoundedCornerShape(corner.coerceIn(0.dp, 22.dp))).background(back)
                     .clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPick(a) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
