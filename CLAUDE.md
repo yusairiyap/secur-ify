@@ -29,6 +29,11 @@ Good to know:
 
 ## Working on it
 - Improving the app: if a PR is open, keep working on its branch; otherwise branch from the latest `main`. Use `.github/pull_request_template.md`. The owner merges.
+- Every PR that changes how the app looks shows screenshots, without being asked, and they're retaken when a later push changes those screens:
+  1. Take them with `tools/shots.sh`, adding the screen to `ScreensTest.kt` if it isn't there. Cover light and dark, phone and tablet, where they differ. Look at each one before using it.
+  2. Join them with `tools/shots/sheet.py` into a few JPGs in `docs/screenshots/<feature>-<what>.jpg`, under about 200 KB each. Replace a feature's old pictures instead of adding more. The repo is public: demo content only.
+  3. Commit them with the change in one push (each push restarts the build), then put them in the PR's Screenshots section, each with a line saying what it shows: `![...](https://raw.githubusercontent.com/yusairiyap/secur-ify/<full commit hash>/docs/screenshots/<file>.jpg)`. The hash keeps them working after the branch is gone.
+  4. Under them, list the checks that ran and their results, and say what the pictures can't prove: they come from a simulated screen with made-up data, not a phone.
 - Report every build with the PR link, the Actions run link and the artifact name.
 - Keep `README.md` feature rows up to date when adding features.
 

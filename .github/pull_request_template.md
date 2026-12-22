@@ -34,4 +34,6 @@
 
 ## Screenshots
 
-<!-- Before / after for UI changes, light and dark. -->
+<!-- Needed for UI changes: light and dark, phone and tablet, before / after where it helps.
+     How to make and link them is in CLAUDE.md, "Working on it". Then the checks that ran and
+     their results. Write "No UI changes" if there are none. -->
