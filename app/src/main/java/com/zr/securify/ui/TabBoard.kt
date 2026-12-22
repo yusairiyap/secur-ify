@@ -273,7 +273,6 @@ private fun SideList(look: BoardView, modifier: Modifier, onLook: (BoardView) ->
     val model = LocalApp.current.model
     val cs = MaterialTheme.colorScheme
     Column(modifier.verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (model.multiPane) PaneMap((look as? BoardView.Pane)?.id) { onLook(if (look == BoardView.Pane(it)) BoardView.Panes else BoardView.Pane(it)) }
         for (p in places(model)) {
             val on = p.look == look
             val ink = if (on) cs.onSecondaryContainer else cs.onSurface
@@ -283,6 +282,7 @@ private fun SideList(look: BoardView, modifier: Modifier, onLook: (BoardView) ->
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (p.look is BoardView.Group) Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(13.dp).background(p.tint ?: ink, CircleShape)) }
+                else if (p.look is BoardView.Pane) PaneGlyph(p.look.id, Modifier.size(20.dp, 15.dp), if (on) ink else cs.onSurfaceVariant)
                 else Icon(p.icon, null, Modifier.size(20.dp), tint = p.tint ?: if (on) ink else cs.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
                 Text(p.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -298,28 +298,6 @@ private fun LookChips(look: BoardView, onLook: (BoardView) -> Unit) {
     val scroll = rememberScrollState()
     Row(Modifier.fillMaxWidth().wheelAcross(scroll).horizontalScroll(scroll).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (p in places(model)) SmallChip("${p.name}  ${p.count}", p.look == look) { onLook(p.look) }
-    }
-}
-
-/** The panes in small, where they are on screen. Tap one to see only its tabs. */
-@Composable
-private fun PaneMap(on: String?, onPick: (String) -> Unit) {
-    val model = LocalApp.current.model
-    val cs = MaterialTheme.colorScheme
-    @Suppress("UNUSED_VARIABLE") val tick = model.layoutTick
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 10.dp).aspectRatio(1.6f)) {
-        val w = maxWidth
-        val h = maxHeight
-        for ((pane, r) in Layouts.rects(model.root)) {
-            val here = pane == on
-            Box(
-                Modifier.offset(w * r.left.toFloat(), h * r.top.toFloat()).size(w * r.width.toFloat(), h * r.height.toFloat()).padding(2.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(if (here) cs.primaryContainer else cs.surfaceContainerHigh)
-                    .border(1.5.dp, if (pane == model.focusedPane) cs.primary else Color.Transparent, RoundedCornerShape(12.dp))
-                    .clickable { onPick(pane) },
-                contentAlignment = Alignment.Center,
-            ) { Text("${model.tabsIn(pane).size}", style = MaterialTheme.typography.titleMedium, color = if (here) cs.onPrimaryContainer else cs.onSurface) }
-        }
     }
 }
 
@@ -349,7 +327,7 @@ private fun OverlayScope.Board(pane: String, drag: CardDrag, modifier: Modifier)
     val cs = MaterialTheme.colorScheme
     val names = Layouts.positionNames(model.root)
     val over = drag.board == pane
-    val edge by animateColorAsState(if (over) cs.primary else if (pane == model.focusedPane) cs.outline.copy(alpha = 0.6f) else Color.Transparent, tween(160), label = "edge")
+    val edge by animateColorAsState(if (over) cs.primary else if (pane == model.focusedPane) cs.outline.copy(alpha = 0.6f) else cs.outline.copy(alpha = 0f), tween(160), label = "edge")
     DisposableEffect(pane) { onDispose { drag.boards.remove(pane) } }
     Column(
         modifier.onGloballyPositioned { drag.boards[pane] = it.boundsInRoot() }

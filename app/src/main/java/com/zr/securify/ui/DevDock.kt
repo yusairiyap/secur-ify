@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -56,8 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -92,7 +95,29 @@ val DevTool.icon: ImageVector
 @Composable
 fun DevDock(tab: BrowserTab, modifier: Modifier, page: @Composable () -> Unit) {
     val app = LocalApp.current
-    val session = if (tab.showHome || app.model.fullscreen || app.model.paneFull) null else app.dev.of(tab)
+    val hidden = tab.showHome || app.model.fullscreen || app.model.paneFull
+    val opened = app.dev.of(tab)
+    // Switching to a tab whose tools are already open shows them at once: only opening and closing move.
+    val slide = remember(tab.id) { Animatable(if (opened != null) 1f else 0f) }
+    // The page changes size once, behind the panel: laying a website out again on every frame would stutter.
+    var settled by remember(tab.id) { mutableStateOf(opened != null) }
+    // The tools that were just closed stay on screen until they've slid away.
+    var last by remember(tab.id) { mutableStateOf(opened) }
+    LaunchedEffect(tab.id, opened) {
+        if (opened != null) {
+            last = opened
+            if (!settled) {
+                slide.animateTo(1f, Motion.move())
+                settled = true
+            }
+        } else if (last != null) {
+            settled = false
+            slide.animateTo(0f, Motion.move())
+            last = null
+        }
+    }
+    val session = if (hidden) null else opened ?: last
+    val leaving = opened == null
     var size by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val w = with(density) { size.width.toDp() }
@@ -111,8 +136,8 @@ fun DevDock(tab: BrowserTab, modifier: Modifier, page: @Composable () -> Unit) {
         session?.picking == true && !right -> share.coerceAtMost(0.3f)
         else -> share
     }
-    Box(modifier.onSizeChanged { size = it }) {
-        val room = session != null && !cover
+    Box(modifier.clipToBounds().onSizeChanged { size = it }) {
+        val room = session != null && !cover && settled && !leaving
         Box(
             Modifier.fillMaxSize().padding(
                 end = if (room && right) w * part else 0.dp,
@@ -121,11 +146,16 @@ fun DevDock(tab: BrowserTab, modifier: Modifier, page: @Composable () -> Unit) {
         ) { page() }
         if (session != null && size != IntSize.Zero) Box(
             Modifier.align(if (right) Alignment.CenterEnd else Alignment.BottomCenter)
-                .then(if (right) Modifier.fillMaxHeight().width(w * part) else Modifier.fillMaxWidth().height(h * part)),
+                .then(if (right) Modifier.fillMaxHeight().width(w * part) else Modifier.fillMaxWidth().height(h * part))
+                .graphicsLayer {
+                    // Clamped, as the spring runs a little past its end.
+                    val away = 1f - slide.value.coerceIn(0f, 1f)
+                    if (right) translationX = this.size.width * away else translationY = this.size.height * away
+                },
         ) {
             ThemedArea(ThemeArea.MENU, solid = true) {
                 androidx.compose.runtime.key(session) {
-                    DevPanel(tab, session, right, wide = (if (right) w * part else w) >= 640.dp, tall = (if (right) h else h * part) >= 460.dp) { by, done ->
+                    DevPanel(tab, session, right, leaving, wide = (if (right) w * part else w) >= 640.dp, tall = (if (right) h else h * part) >= 460.dp) { by, done ->
                         val whole = (if (right) size.width else size.height).coerceAtLeast(1)
                         share = (share - by / whole).coerceIn(0.2f, 0.85f)
                         if (done) app.settings.update { devShare = (share * 100).toInt() }
@@ -138,10 +168,13 @@ fun DevDock(tab: BrowserTab, modifier: Modifier, page: @Composable () -> Unit) {
 
 /** The tools themselves: a row of pages, and the one that's open. */
 @Composable
-private fun DevPanel(tab: BrowserTab, s: DevSession, right: Boolean, wide: Boolean, tall: Boolean, onSize: (Float, Boolean) -> Unit) {
+private fun DevPanel(tab: BrowserTab, s: DevSession, right: Boolean, leaving: Boolean, wide: Boolean, tall: Boolean, onSize: (Float, Boolean) -> Unit) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val resize by rememberUpdatedState(onSize)
+    // Closing cuts the line to the page first, so what was showing is kept while the panel slides away.
+    val kept = remember { arrayOf(s.state) }
+    if (!leaving) kept[0] = s.state
     LaunchedEffect(s.message) {
         s.message?.let { app.ui.toast(it); s.message = null }
     }
@@ -179,7 +212,7 @@ private fun DevPanel(tab: BrowserTab, s: DevSession, right: Boolean, wide: Boole
             }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (s.state) {
+                when (kept[0]) {
                     DevState.CONNECTING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
                     DevState.FAILED, DevState.OFF -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.LinkOff, null, tint = cs.onSurfaceVariant)

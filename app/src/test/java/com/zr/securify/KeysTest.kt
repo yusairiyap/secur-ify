@@ -9,6 +9,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeysTest {
+    @Test
+    fun newMenuItemsKeepTheirPlace() {
+        val all = com.zr.securify.ui.MenuItems.all.map { it.id }
+        // An order saved before dark mode was added, with Exit moved to the top.
+        val saved = listOf("exit") + all.filter { it != "dark" && it != "exit" }
+        val now = com.zr.securify.ui.MenuItems.ordered(saved).map { it.id }
+        assertEquals("exit", now.first())
+        assertEquals("desktop", now[now.indexOf("dark") - 1])
+        assertEquals(all, com.zr.securify.ui.MenuItems.ordered(emptyList()).map { it.id })
+        assertEquals(all.toSet(), now.toSet())
+        assertEquals(all.size, now.size)
+    }
+
     private fun of(key: Int, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false) = Shortcut.of(key, ctrl, shift, alt)
 
     @Test

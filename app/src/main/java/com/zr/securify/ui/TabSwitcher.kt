@@ -247,12 +247,28 @@ fun OverlayScope.TabSwitcher(paneId: String) {
     }
 }
 
+/** The split screen in small, with [pane] filled in. */
+@Composable
+internal fun PaneGlyph(pane: String, modifier: Modifier, color: Color) {
+    val model = LocalApp.current.model
+    @Suppress("UNUSED_VARIABLE") val tick = model.layoutTick
+    val rects = Layouts.rects(model.root)
+    val line = MaterialTheme.colorScheme.outline
+    Canvas(modifier) {
+        for ((id, r) in rects) {
+            val tl = Offset(r.left.toFloat() * size.width + 1.5f, r.top.toFloat() * size.height + 1.5f)
+            val sz = Size(r.width.toFloat() * size.width - 3f, r.height.toFloat() * size.height - 3f)
+            if (id == pane) drawRoundRect(color, tl, sz, CornerRadius(4f))
+            else drawRoundRect(line, tl, sz, CornerRadius(4f), style = Stroke(2f))
+        }
+    }
+}
+
 /** One chip per pane, named by where it is, and one for every tab. */
 @Composable
 private fun PaneChips(view: String?, from: String, onPick: (String?) -> Unit) {
     val model = LocalApp.current.model
     val names = Layouts.positionNames(model.root)
-    val rects = Layouts.rects(model.root)
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -265,14 +281,7 @@ private fun PaneChips(view: String?, from: String, onPick: (String?) -> Unit) {
                 onClick = { onPick(pane) },
                 label = { Text("${names[pane] ?: "Pane"} · $count" + if (pane == from) " (here)" else "") },
                 leadingIcon = {
-                    Canvas(Modifier.size(22.dp, 16.dp)) {
-                        for ((id, r) in rects) {
-                            val tl = Offset(r.left.toFloat() * size.width + 1.5f, r.top.toFloat() * size.height + 1.5f)
-                            val sz = Size(r.width.toFloat() * size.width - 3f, r.height.toFloat() * size.height - 3f)
-                            if (id == pane) drawRoundRect(cs.primary, tl, sz, CornerRadius(4f))
-                            else drawRoundRect(cs.outline, tl, sz, CornerRadius(4f), style = Stroke(2f))
-                        }
-                    }
+                    PaneGlyph(pane, Modifier.size(22.dp, 16.dp), cs.primary)
                 },
             )
         }

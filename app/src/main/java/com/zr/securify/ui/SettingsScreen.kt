@@ -406,10 +406,12 @@ private fun SettingsList(selected: Any?, onOpen: (Any) -> Unit) {
 @Composable
 private fun CategoryRow(look: Look, selected: Boolean, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (selected) cs.secondaryContainer else Color.Transparent, label = "sel")
-    val corner by animateDpAsState(if (selected) 28.dp else 16.dp, Motion.lively(), label = "corner")
+    // Fades from its own colour, not from Color.Transparent: that's see-through black, which shows as a
+    // grey flash. The shape and the letters stay put, so the tap is one calm change.
+    val bg by animateColorAsState(cs.secondaryContainer.copy(alpha = if (selected) 1f else 0f), Motion.fade(), label = "sel")
+    val ink by animateColorAsState(if (selected) cs.onSecondaryContainer else cs.onSurface, Motion.fade(), label = "ink")
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(corner.coerceIn(0.dp, 40.dp))).background(bg)
+        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.CircleShape).background(bg)
             .clickable(onClick = onTap).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -417,8 +419,7 @@ private fun CategoryRow(look: Look, selected: Boolean, onTap: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Text(
             look.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) cs.onSecondaryContainer else cs.onSurface,
+            fontWeight = FontWeight.Medium, color = ink,
         )
     }
 }

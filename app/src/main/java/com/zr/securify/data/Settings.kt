@@ -175,7 +175,7 @@ class Settings(private val sp: SavedPrefs) {
     fun look(dark: Boolean) = if (dark) darkLook else lightLook
 
     /** Whether the app is dark right now, for code outside the screens. */
-    private val darkNow: Boolean
+    val darkNow: Boolean
         get() = when (themeMode) {
             1 -> false
             2 -> true

@@ -28,8 +28,8 @@ abstract class ScreensBase {
         // pictures lag one step behind.
         repeat(((ms + 99) / 100).toInt()) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(100) }
     }
-    fun shot(name: String) {
-        idle()
+    fun shot(name: String, wait: Long = 700) {
+        idle(wait)
         val v = act.window.decorView
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         v.draw(Canvas(b))
@@ -102,6 +102,24 @@ class ScreensTestTools : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tabletTools() = tour("tab", true)
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun phoneTools() = tour("phone", false)
 
+    /** The panel caught halfway in and out, and the menu's dark mode. */
+    fun moving(name: String) {
+        start(true)
+        val m = app.model
+        val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle()
+        val s = app.dev.show(t)!!; shot("$name-in", 100); idle(1500)
+        fill(s); shot("$name-open")
+        app.dev.close(t.id); shot("$name-out", 100); shot("$name-gone", 1500)
+        app.openMenu(m.focusedPane); idle(1500); shot("$name-dark-off"); app.ui.closeAll(); idle()
+        val item = MenuItems.forTab(app, m.focusedPane, t) { it() }.first { it.def.id == "dark" }
+        check(!item.active); item.onTap(); shot("$name-dark-toast"); check(app.settings.themeMode == 2)
+        idle(3000); app.openMenu(m.focusedPane); idle(1500); shot("$name-dark-on"); app.ui.closeAll(); idle()
+        MenuItems.forTab(app, m.focusedPane, t) { it() }.first { it.def.id == "dark" }.let { check(it.active); it.onTap() }
+        check(app.settings.themeMode == 1)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tabletMoving() = moving("tm")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun phoneMoving() = moving("pm")
+
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -137,6 +155,9 @@ class ScreensTestTabs : ScreensBase() {
         for (c in listOf(KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S)) for (a in listOf(0, 1)) act.dispatchKeyEvent(KeyEvent(now, now, a, c, 0, 0))
         idle(1500); shot("typing")
     }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun settingsTablet() { start(false); app.openSettings(); idle(1500); shot("settings-tablet") }
 
     @Test @Config(sdk = [35], qualifiers = "w800dp-h1280dp-port-mdpi")
     fun boardTall() { start(false); tabs(); app.openTabs(app.model.focusedPane); shot("board-tall") }
