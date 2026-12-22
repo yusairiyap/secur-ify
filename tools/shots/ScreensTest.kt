@@ -439,8 +439,13 @@ class ScreensTestPlaying : ScreensBase() {
         val sets = listOf(
             listOf(clock, media), listOf(clock.withColor("cBack", 0xFF2C1534.toInt()), battery, kinds.make("timer", "bar").withColor("cBack", 0xFFFFE9B8.toInt())),
             listOf(media, clock.withColor("cBack", 0xFF10352F.toInt())),
+            listOf(clock.withColor("cBack", 0xFF2B4C9B.toInt()), battery.withColor("cBack", 0xFFB3476B.toInt()), kinds.make("timer", "bar").withColor("cBack", 0xFFFFC46B.toInt())),
         )
         for (mode in 1..2) for ((i, some) in sets.withIndex()) { app.settings.update { themeMode = mode; barWidgetLook = "tab" }; app.saveToolWidgets(some.mapIndexed { n, w -> w.copy(id = "$i$n") }); shot("blend-$mode$i", 1500); if (i < 2) { app.settings.update { barWidgetLines = true }; shot("blend-lines$mode$i", 800); app.settings.update { barWidgetLines = false } } }
+        // A slideshow blends too, and keeps its size and its hold menu.
+        val pic = java.io.File(app.activity.filesDir, "demo.png").also { f -> f.outputStream().use { frame().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        val slides = kinds.make("media", "bar").with("slides", SlideConfig(src = listOf(pic.path)).toJson())
+        app.saveToolWidgets(listOf(clock.withColor("cBack", 0xFF2B4C9B.toInt()), slides, battery.withColor("cBack", 0xFFB3476B.toInt())).mapIndexed { n, w -> w.copy(id = "m$n") }); shot("blend-loading", 300); repeat(5) { Thread.sleep(300); idle(600) }; shot("blend-slides", 1000)
         media("tab", null)
     }
 

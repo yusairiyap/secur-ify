@@ -92,6 +92,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -289,7 +295,7 @@ fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modi
     val back = w.color(ToolWidget.BACK)?.let { Color(it) }
     val touch = if (onTap != null || onHold != null) Modifier.combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
     if (bare) {
-        // Part of a shared tab-shaped bar, which draws what's behind it (BarPart).
+        // Part of a shared tab-shaped bar, which draws what's behind it (BarBack).
         Box(modifier.fillMaxHeight().then(touch), contentAlignment = Alignment.Center) { WidgetPaint(w) { FaceOf(w, false, scale, wide, bare = true) } }
         return
     }
@@ -467,9 +473,11 @@ private fun MediaFace(w: ToolWidget, floating: Boolean, scale: Float, bare: Bool
     val shape = w.text("shape", "wide")
     val h = (if (floating) 110 else 34).dp * scale
     val ratio = when (shape) { "square" -> 1f; "tall" -> 0.75f; else -> if (floating) 1.6f else 2.2f }
-    SlideShow(
+    // In the tab-shaped bar the pictures are drawn behind (BarBack), so they can blend into what's beside them.
+    if (bare) Box(Modifier.fillMaxHeight().width(h * ratio))
+    else SlideShow(
         config,
-        if (bare) Modifier.fillMaxHeight().width(h * ratio) else Modifier.height(h).width(h * ratio).clip(RoundedCornerShape((if (floating) 16 else 10).dp)),
+        Modifier.height(h).width(h * ratio).clip(RoundedCornerShape((if (floating) 16 else 10).dp)),
         maxWidth = if (floating) 600 else 240,
     )
 }
@@ -501,20 +509,87 @@ private fun AppState.tapWidget(w: ToolWidget, wide: Boolean = false) {
     }
 }
 
+/** Whether a widget in the tab-shaped bar has a colour or picture of its own behind it. */
+@Composable
+private fun barFilled(w: ToolWidget) = w.type == "media" || w.color(ToolWidget.BACK) != null || playingCover(w) != null
+
 /**
- * One widget's stretch of the tab-shaped bar. Its colour or picture fills it from top to bottom and
- * from one widget to the next, or to the bar's own edge.
+ * The widgets of the tab-shaped bar side by side, with their colours and pictures behind them from
+ * top to bottom. Where two meet, one melts into the other: the backgrounds overlap there, so what's
+ * between them is a mix of the two and never the bar's own colour. Beside a widget without a
+ * background they ease into the bar. With lines between the widgets they stop at the line instead.
  */
 @Composable
-private fun BarPart(w: ToolWidget, content: @Composable RowScope.() -> Unit) {
-    val cover = playingCover(w)
-    val back = w.color(ToolWidget.BACK)?.let { Color(it) }
-    Box(Modifier.fillMaxHeight()) {
-        if (back != null) Box(Modifier.matchParentSize().background(back))
-        cover?.invoke(Modifier.matchParentSize())
-        // The slideshow is all picture, so it touches its neighbours; the others keep a little air.
-        val air = if (w.type == "media") 0.dp else 4.dp
-        Row(Modifier.fillMaxHeight().padding(start = air, end = air), verticalAlignment = Alignment.CenterVertically, content = content)
+private fun BarParts(list: List<ToolWidget>, lines: Boolean, part: @Composable RowScope.(Int, ToolWidget) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val filled = list.map { barFilled(it) }
+    androidx.compose.ui.layout.Layout(content = {
+        list.forEachIndexed { i, w ->
+            androidx.compose.runtime.key(w.id) {
+                // The one before stays solid under this one while this one fades in over it.
+                if (filled[i]) BarBack(w, i, softStart = !lines && i > 0, softEnd = !lines && i < list.lastIndex && !filled[i + 1])
+            }
+        }
+        list.forEachIndexed { i, w ->
+            androidx.compose.runtime.key(w.id) {
+                // The slideshow is all picture; the others keep a little air.
+                val air = if (w.type == "media") 0.dp else 4.dp
+                Row(Modifier.layoutId("part").fillMaxHeight().padding(horizontal = air), verticalAlignment = Alignment.CenterVertically) { part(i, w) }
+            }
+        }
+        if (lines) repeat(list.size - 1) { Box(Modifier.layoutId("line").width(1.dp).height(20.dp).background(cs.outlineVariant.copy(alpha = 0.7f))) }
+    }) { all, c ->
+        var left = c.maxWidth
+        val parts = all.filter { it.layoutId == "part" }.map { m ->
+            m.measure(c.copy(minWidth = 0, maxWidth = left)).also { if (c.hasBoundedWidth) left = (left - it.width).coerceAtLeast(0) }
+        }
+        val h = if (c.hasBoundedHeight) c.maxHeight else parts.maxOfOrNull { it.height } ?: 0
+        val starts = parts.runningFold(0) { x, p -> x + p.width }
+        // How far a background reaches past its own widget, never past the middle of the next.
+        val reach = if (lines) 0 else minOf(BAR_BLEND.roundToPx(), (parts.minOfOrNull { it.width } ?: 0) / 2)
+        val backs = all.filter { it.layoutId is Int }.map { m ->
+            val i = m.layoutId as Int
+            val x = if (i > 0) starts[i] - reach else 0
+            val end = if (i < parts.lastIndex) starts[i + 1] + reach else starts[i + 1]
+            x to m.measure(androidx.compose.ui.unit.Constraints.fixed(end - x, h))
+        }
+        val rules = all.filter { it.layoutId == "line" }.map { it.measure(androidx.compose.ui.unit.Constraints()) }
+        layout(starts.last(), h) {
+            backs.forEach { (x, p) -> p.placeRelative(x, 0) }
+            parts.forEachIndexed { i, p -> p.placeRelative(starts[i], (h - p.height) / 2) }
+            rules.forEachIndexed { i, p -> p.placeRelative(starts[i + 1], (h - p.height) / 2) }
+        }
+    }
+}
+
+/** How far a widget's background in the bar reaches into the next one while they blend. */
+private val BAR_BLEND = 20.dp
+
+/** One widget's colour or picture in the tab-shaped bar, fading at the sides that are soft. */
+@Composable
+private fun BarBack(w: ToolWidget, at: Int, softStart: Boolean, softEnd: Boolean) {
+    val soft = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val wide = (BAR_BLEND.toPx() * 2).coerceAtMost(size.width / 2f)
+        // Eased, so neither end of the fade shows as an edge.
+        val stops = Array(9) { val t = it / 8f; t to Color.Black.copy(alpha = t * t * (3f - 2f * t)) }
+        val turned = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+        fun fade(onLeft: Boolean) {
+            val edge = if (onLeft) 0f else size.width
+            val inner = if (onLeft) wide else size.width - wide
+            drawRect(Brush.horizontalGradient(*stops, startX = edge, endX = inner), blendMode = BlendMode.DstIn)
+        }
+        if (softStart) fade(!turned)
+        if (softEnd) fade(turned)
+    }
+    Box(Modifier.layoutId(at).clipToBounds().then(if (softStart || softEnd) soft else Modifier)) {
+        w.color(ToolWidget.BACK)?.let { Box(Modifier.matchParentSize().background(Color(it))) }
+        if (w.type == "media") {
+            // Something solid to blend with while a picture is still loading.
+            Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))
+            SlideShow(SlideConfig.parse(w.text("slides", "")), Modifier.matchParentSize(), maxWidth = 240)
+        }
+        playingCover(w)?.invoke(Modifier.matchParentSize())
     }
 }
 
@@ -534,7 +609,7 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boole
     val tabLook = app.settings.barWidgetLook == "tab"
     AnimatedVisibility(mine, enter = fadeIn(tween(200)) + scaleIn(tween(200), 0.9f), exit = fadeOut(tween(150)) + scaleOut(tween(150), 0.9f)) {
         if (tabLook) {
-            // One piece shaped like a tab, in the open tab's colour, with thin lines between widgets if they're wanted.
+            // One piece shaped like a tab, in the open tab's colour, blending from widget to widget, or with thin lines between them.
             // Against the screen's edge it runs right into it, without a corner or a gap.
             val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = if (toEdge) 0.dp else 12.dp) else RoundedCornerShape(12.dp)
             Row(
@@ -542,18 +617,14 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boole
                     .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                list.forEachIndexed { i, (w, wide) ->
-                    androidx.compose.runtime.key(w.id) {
-                        if (i > 0 && app.settings.barWidgetLines) Box(Modifier.width(1.dp).height(20.dp).background(cs.outlineVariant.copy(alpha = 0.7f)))
-                        BarPart(w) {
-                            ToolWidgetFace(
-                                w, floating = false, bare = true, wide = wide,
-                                onTap = { app.tapWidget(w, wide) },
-                                onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
-                            )
-                            if (i == list.lastIndex) end?.invoke(if (playingCover(w) != null) Color.White else w.color(ToolWidget.BACK)?.let { Color(Ink.on(it)) })
-                        }
-                    }
+                BarParts(list.map { it.first }, app.settings.barWidgetLines) { i, w ->
+                    val wide = list[i].second
+                    ToolWidgetFace(
+                        w, floating = false, bare = true, wide = wide,
+                        onTap = { app.tapWidget(w, wide) },
+                        onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
+                    )
+                    if (i == list.lastIndex) end?.invoke(if (playingCover(w) != null) Color.White else w.color(ToolWidget.BACK)?.let { Color(Ink.on(it)) })
                 }
             }
         } else {
@@ -856,7 +927,7 @@ fun WidgetGroups() {
             Segments(listOf("tab" to "Like a tab", "pill" to "Rounded cards"), app.settings.barWidgetLook) { v -> app.settings.update { barWidgetLook = v } }
         }
         if (app.settings.barWidgetLook == "tab") SwitchRow(
-            null, "Lines between widgets", "A thin line between widgets in the toolbar",
+            null, "Lines between widgets", "A thin line between widgets in the toolbar. Without it, their colours and pictures blend into each other",
             app.settings.barWidgetLines,
         ) { v -> app.settings.update { barWidgetLines = v } }
     }
