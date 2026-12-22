@@ -111,7 +111,7 @@ fun OverlayScope.LibraryScreen(page: Int) {
             if (tab == 0) BookmarkActions(folder)
             if (tab == 1 && all.isNotEmpty()) IconButton({
                 app.ui.launch {
-                    if (app.ui.confirm("Clear all history?", "Bookmarks stay.", yes = "Clear")) library.clearHistory()
+                    if (app.ui.confirm("Clear all history?", "Bookmarks stay.", yes = "Clear")) { library.clearHistory(); app.model.closedTabs.clear() }
                 }
             }) { Icon(Icons.Outlined.DeleteSweep, "Clear history") }
         }
@@ -231,8 +231,8 @@ private fun siteTint(url: String): Color {
 }
 
 @Composable
-private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit, onEdit: (() -> Unit)? = null, icon: @Composable () -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun LinkMenu(link: SiteLink, onNewTab: () -> Unit, onRemove: () -> Unit, onEdit: (() -> Unit)? = null, state: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) }, icon: @Composable () -> Unit) {
+    var open by state
     val clip = LocalClipboardManager.current
     val app = LocalApp.current
     Box {
@@ -262,7 +262,8 @@ internal fun PageCard(
     val shown by animateFloatAsState(if (shot != null) 1f else 0f, tween(220), label = "shot")
     val tint = siteTint(link.url)
     Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.combinedClickable(onClick = onOpen, onLongClick = if (holdOpensTab) onNewTab else null)) {
+        val menu = remember { mutableStateOf(false) }
+        Column(Modifier.otherClicks(onNewTab) { menu.value = true }.combinedClickable(onClick = onOpen, onLongClick = if (holdOpensTab) onNewTab else null)) {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(1.25f)
                     .background(Brush.linearGradient(listOf(tint.copy(alpha = 0.85f), tint.copy(alpha = 0.45f)))),
@@ -280,7 +281,7 @@ internal fun PageCard(
                     contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
                 )
                 Box(Modifier.align(Alignment.TopEnd)) {
-                    LinkMenu(link, onNewTab, onRemove, onEdit) {
+                    LinkMenu(link, onNewTab, onRemove, onEdit, menu) {
                         Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.MoreHoriz, "More", Modifier.size(18.dp), tint = Color.White)
                         }
@@ -314,8 +315,9 @@ internal fun PageRow(
     val cs = MaterialTheme.colorScheme
     val shot = pageShot(link.url)
     val tint = siteTint(link.url)
+    val menu = remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).otherClicks(onNewTab) { menu.value = true }
             .combinedClickable(onClick = onOpen, onLongClick = if (holdOpensTab) onNewTab else null)
             .padding(start = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -336,6 +338,6 @@ internal fun PageRow(
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
         }
-        LinkMenu(link, onNewTab, onRemove, onEdit) { Icon(Icons.Rounded.MoreVert, "More") }
+        LinkMenu(link, onNewTab, onRemove, onEdit, menu) { Icon(Icons.Rounded.MoreVert, "More") }
     }
 }

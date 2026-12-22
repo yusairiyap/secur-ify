@@ -75,6 +75,23 @@ fun Modifier.tabDragSource(tab: BrowserTab, paneId: String?, onHold: (() -> Unit
     val origin = remember { floatArrayOf(0f, 0f) }
     return this
         .onGloballyPositioned { c -> c.positionInRoot().let { origin[0] = it.x; origin[1] = it.y } }
+        // A mouse drags straight away, like in a desktop browser.
+        .pointerInput(tab.id) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (down.type != androidx.compose.ui.input.pointer.PointerType.Mouse) return@awaitEachGesture
+                val slop = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+                if (app.drag.tab != null) return@awaitEachGesture
+                app.drag.start(tab, Offset(origin[0], origin[1]) + down.position, paneId)
+                app.drag.move(slop.position - down.position)
+                val done = drag(slop.id) { change ->
+                    val by = change.positionChange()
+                    change.consume()
+                    app.drag.move(by)
+                }
+                if (done) app.drag.end() else app.drag.cancel()
+            }
+        }
         .pointerInput(tab.id) {
             detectDragGesturesAfterLongPress(
                 onDragStart = { at ->

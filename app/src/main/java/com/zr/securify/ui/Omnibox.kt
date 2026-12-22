@@ -47,6 +47,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -69,7 +72,7 @@ import com.zr.securify.core.UrlUtil
 
 /** Full-screen address entry with suggestions from bookmarks and history. Closes with what to open. */
 @Composable
-fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String, String>? = null) {
+fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String, String>? = null, typing: Boolean = false) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     var text by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
@@ -79,6 +82,8 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
     val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) {
         focus.focusWhenReady()
+        // Letters typed on the home page while this was opening.
+        if (typing) app.keys.takeAhead().let { t -> text = TextFieldValue(t + text.text, TextRange(t.length + text.text.length)) }
         val cm = app.activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clip = runCatching { cm?.primaryClip?.getItemAt(0)?.coerceToText(app.activity)?.toString()?.trim() }.getOrNull()
         if (!clip.isNullOrEmpty() && clip.length < 2000) clipboard = clip
@@ -108,6 +113,17 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
             com.zr.securify.core.Suggest.fetch(app.settings.searchEngine, input)
         }
     }
+    // What Enter opens: what's typed, or the row the arrow keys are on.
+    val rows = if (input.isEmpty()) listOfNotNull(clipboard) else listOf(input) + predicted + suggestions.map { it.url }
+    var at by remember(input) { androidx.compose.runtime.mutableIntStateOf(-1) }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    fun step(by: Int) {
+        if (rows.isEmpty()) return
+        at = (at + by).coerceIn(-1, rows.lastIndex)
+        app.ui.launch { if (at >= 0 && input.isNotEmpty()) list.animateScrollToItem((at - 2).coerceAtLeast(0)) }
+    }
+    @Composable
+    fun Modifier.row(value: String) = if (at >= 0 && rows.getOrNull(at) == value) background(cs.secondaryContainer.copy(alpha = 0.7f)) else this
     val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
 
     Column(Modifier.fillMaxSize().background(cs.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -133,7 +149,15 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                     }
                     BasicTextField(
                         text, { text = it },
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
+                            val down = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                            when (e.key) {
+                                androidx.compose.ui.input.key.Key.DirectionDown -> { if (down) step(1); true }
+                                androidx.compose.ui.input.key.Key.DirectionUp -> { if (down) step(-1); true }
+                                androidx.compose.ui.input.key.Key.Enter, androidx.compose.ui.input.key.Key.NumPadEnter -> { if (down) go(rows.getOrNull(at) ?: text.text); true }
+                                else -> false
+                            }
+                        },
                         singleLine = true,
                         textStyle = TextStyle(fontSize = 16.sp, color = cs.onSurface),
                         cursorBrush = SolidColor(cs.primary),
@@ -149,7 +173,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                 IconButton(onClick = { text = TextFieldValue("") }) { Icon(Icons.Rounded.Close, "Clear") }
             }
         }
-        LazyColumn(Modifier.fillMaxSize().imePadding()) {
+        LazyColumn(Modifier.fillMaxSize().imePadding(), list) {
             // The page you're on, like Chrome: share it, copy its address, or edit it.
             if (input.isEmpty() && page != null) item(key = "page") {
                 val (title, url) = page
@@ -217,7 +241,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                     supportingContent = { Text(if (isSearch) "Search with $engineName" else "Go to site") },
                     leadingContent = { Icon(if (isSearch) Icons.Rounded.Search else Icons.Rounded.Public, null) },
                     colors = itemColors,
-                    modifier = Modifier.clickable { go(input) },
+                    modifier = Modifier.row(input).clickable { go(input) },
                 )
             }
             items(predicted, key = { "p$it" }) { q ->
@@ -230,7 +254,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                         }
                     },
                     colors = itemColors,
-                    modifier = Modifier.animateItem().clickable { go(q) },
+                    modifier = Modifier.animateItem().row(q).clickable { go(q) },
                 )
             }
             val clip = clipboard
@@ -240,7 +264,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                     supportingContent = { Text("Open what you copied") },
                     leadingContent = { Icon(Icons.Rounded.ContentPasteGo, null) },
                     colors = itemColors,
-                    modifier = Modifier.clickable { go(clip) },
+                    modifier = Modifier.row(clip).clickable { go(clip) },
                 )
             }
             items(suggestions, key = { it.url }) { link ->
@@ -254,7 +278,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                         }
                     },
                     colors = itemColors,
-                    modifier = Modifier.clickable { go(link.url) },
+                    modifier = Modifier.row(link.url).clickable { go(link.url) },
                 )
             }
             if (secure && input.isEmpty()) item {

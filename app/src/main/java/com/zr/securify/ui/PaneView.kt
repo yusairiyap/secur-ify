@@ -66,6 +66,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -133,7 +137,7 @@ fun PaneView(paneId: String) {
             }
             if (bars) ProgressLine(tab)
             if (bars && tab.findOpen) ThemedArea(ThemeArea.ADDRESS, solid = true) { FindBar(tab) }
-            Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
+            DevDock(tab, Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
         // Drop hints for dragged tabs and links are drawn over every pane at once, in DropOverlay.
     }
@@ -510,7 +514,12 @@ fun FindBar(tab: BrowserTab) {
                 text = v
                 native.tab("find", tab.id, mapOf("text" to v))
             },
-            modifier = Modifier.weight(1f).focusRequester(focus),
+            // Enter goes to the next match, and with Shift to the one before.
+            modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { e ->
+                if (e.key != androidx.compose.ui.input.key.Key.Enter) return@onPreviewKeyEvent false
+                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) native.tab("findNext", tab.id, mapOf("forward" to !e.isShiftPressed))
+                true
+            },
             placeholder = { Text("Find in page") },
             singleLine = true,
             colors = TextFieldDefaults.colors(
@@ -642,6 +651,12 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
 
 
 
+
+/** Slides a pane's bars back into view, and lets its page know so scrolling can hide them again. */
+fun AppState.showBars(paneId: String) {
+    barsAway.remove(paneId)
+    model.native.tab("showBars", model.tabInPane(paneId).id)
+}
 
 /** Whether a pane's bars are slid away because its page is scrolling down. */
 fun AppState.barsScrolledAway(paneId: String): Boolean {

@@ -5,6 +5,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.VerticalSplit
+import androidx.compose.material.icons.rounded.Circle
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -402,10 +407,12 @@ private fun SettingsList(selected: Any?, onOpen: (Any) -> Unit) {
 @Composable
 private fun CategoryRow(look: Look, selected: Boolean, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (selected) cs.secondaryContainer else Color.Transparent, label = "sel")
-    val corner by animateDpAsState(if (selected) 28.dp else 16.dp, Motion.lively(), label = "corner")
+    // Fades from its own colour, not from Color.Transparent: that's see-through black, which shows as a
+    // grey flash. The shape and the letters stay put, so the tap is one calm change.
+    val bg by animateColorAsState(cs.secondaryContainer.copy(alpha = if (selected) 1f else 0f), Motion.fade(), label = "sel")
+    val ink by animateColorAsState(if (selected) cs.onSecondaryContainer else cs.onSurface, Motion.fade(), label = "ink")
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(corner.coerceIn(0.dp, 40.dp))).background(bg)
+        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.CircleShape).background(bg)
             .clickable(onClick = onTap).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -413,8 +420,7 @@ private fun CategoryRow(look: Look, selected: Boolean, onTap: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Text(
             look.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) cs.onSecondaryContainer else cs.onSurface,
+            fontWeight = FontWeight.Medium, color = ink,
         )
     }
 }
@@ -623,6 +629,17 @@ private fun PageGroups(page: SettingsPage) {
                     "On each picture you can upload", s.pickerSizes,
                 ) { v -> s.update { pickerSizes = v } }
             }
+            SettingsGroup("Keyboard and developers") {
+                SettingRow(Icons.Rounded.Keyboard, "Keyboard shortcuts", help = "What the keys do when a keyboard is connected", onTap = { app.openShortcuts() })
+                SwitchRow(
+                    Icons.Rounded.Code, "Developer tools",
+                    "Look inside any page, like Inspect on a computer. Find it in the menu, or press F12. While it's open, a computer you've allowed over USB can look at your pages too", s.devTools,
+                ) { v -> if (!v) app.dev.closeAll(); prefs { devTools = v } }
+                if (s.devTools) SettingRow(Icons.Rounded.VerticalSplit, "Where the tools open", help = "Automatic puts them beside the page when there's room, and under it when there isn't", below = {
+                    Spacer(Modifier.height(10.dp))
+                    Segments(listOf("auto" to "Automatic", "right" to "Beside", "bottom" to "Under"), s.devDock) { v -> s.update { devDock = v } }
+                })
+            }
         }
         SettingsPage.LOOK -> {
             ThemesTitle()
@@ -678,6 +695,12 @@ private fun PageGroups(page: SettingsPage) {
                 SettingRow(
                     Icons.Rounded.Tune, "Top bar buttons", help = "The buttons beside the address", value = s.barButtons.count { BarButtons.byId(it) != null }.let { if (it == 0) "None" else "$it" },
                     onTap = { app.editTopBar() },
+                )
+                SettingRow(
+                    Icons.Rounded.Circle, "Save from page badge", help = "Shows on its toolbar button when the page has pictures or videos to save", below = {
+                        Spacer(Modifier.height(8.dp))
+                        Segments(listOf(true to "Dot", false to "Number"), s.mediaDot) { v -> s.update { mediaDot = v } }
+                    },
                 )
                 SettingRow(
                     Icons.Rounded.EditNote, "Menu order", help = "Tap the pencil in the menu to change it",
@@ -740,6 +763,11 @@ private fun PageGroups(page: SettingsPage) {
                     s.hideBarsOnScroll,
                 ) { v -> s.update { hideBarsOnScroll = v }; if (!v) app.barsAway.clear() }
                 if (tablet) {
+                    SwitchRow(
+                        Icons.Rounded.SpaceDashboard, "Tablet tab overview",
+                        "All tabs shows every pane side by side, with search. When off, you get the same cards as on a phone",
+                        s.tabletSwitcher,
+                    ) { v -> s.update { tabletSwitcher = v } }
                     SwitchRow(
                         Icons.Rounded.TabUnselected, "Hide tabs while split",
                         "More room for pages",

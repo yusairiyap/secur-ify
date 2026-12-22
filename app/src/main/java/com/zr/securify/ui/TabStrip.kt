@@ -175,7 +175,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             // In the window's title bar the system takes touches for moving the window,
             // so the tabs and buttons ask for their own touches; the empty part still moves it.
             val own = if (caption != null) Modifier.systemGestureExclusion() else Modifier
-            LazyRow(Modifier.width(stripWidth).fillMaxHeight().then(own), state = state) {
+            LazyRow(Modifier.width(stripWidth).fillMaxHeight().then(own).wheelAcross(state), state = state) {
                 itemsIndexed(list, key = { _, t -> t.id }) { _, tab ->
                     StripTab(
                         paneId, tab, width, tab.id == active,
@@ -230,6 +230,7 @@ private fun StripTab(paneId: String, tab: BrowserTab, width: Dp, active: Boolean
         Box(
             Modifier
                 .fillMaxHeight()
+                .otherClicks(onMiddle = { model.closeTab(tab.id) }) { menu = true }
                 .tabDragSource(tab, paneId) { menu = true }
                 // A plain tap, like a desktop browser's tabs: no ripple.
                 .clickable(

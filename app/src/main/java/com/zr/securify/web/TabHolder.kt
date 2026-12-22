@@ -53,7 +53,7 @@ class TabHolder(
     /** Pull down at the top of a page to reload it. */
     private var refresh = newRefresh()
 
-    private fun newRefresh() = SwipeRefreshLayout(host.activity).apply {
+    private fun newRefresh() = PullRefresh(host.activity) { picker != null }.apply {
         setOnRefreshListener { webView?.reload() ?: run { isRefreshing = false } }
         // Only pull when the page itself is at its top; a page that scrolls
         // gets the gesture for its own scrolling.
@@ -170,6 +170,91 @@ class TabHolder(
         frame.addView(refresh, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         applyLivePrefs()
         create()
+        frame.addOnLayoutChangeListener { _, l, t, right, b, ol, ot, or, ob ->
+            if (testWidth > 0 && (right - l != or - ol || b - t != ob - ot)) frame.post { applyPageSize() }
+        }
+    }
+
+    // ---- Developer tools ----
+
+    /** While set, touches and the mouse choose an element instead of using the page. */
+    interface Picker {
+        fun over(fx: Float, fy: Float)
+        fun pick(fx: Float, fy: Float)
+    }
+    var picker: Picker? = null
+
+    /** The size the page is laid out for while it's being tested, in the page's own pixels; 0 fills the pane. */
+    private var testWidth = 0
+    private var testHeight = 0
+
+    /** Where the last press went down on the page, as shares of its width and height. */
+    private var spotX = 0f
+    private var spotY = 0f
+
+    /** The last press came from a mouse. */
+    private var mouseDown = false
+    private val mouseScripts = Features.documentStart && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+
+    /** Lays the page out for another screen size, shrunk to fit the pane. The page really is that size, so sites react as they would there. */
+    fun setPageSize(width: Int, height: Int) {
+        testWidth = width
+        testHeight = height
+        applyPageSize()
+    }
+
+    private fun applyPageSize() {
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        if (testWidth <= 0 || testHeight <= 0) {
+            if (refresh.scaleX != 1f || refresh.layoutParams?.width != match) {
+                refresh.scaleX = 1f
+                refresh.scaleY = 1f
+                refresh.translationX = 0f
+                refresh.translationY = 0f
+                refresh.layoutParams = FrameLayout.LayoutParams(match, match)
+                frame.setBackgroundColor(Color.WHITE)
+            }
+            return
+        }
+        val d = frame.resources.displayMetrics.density
+        val w = (testWidth * d).toInt()
+        val h = (testHeight * d).toInt()
+        val lp = refresh.layoutParams
+        if (lp == null || lp.width != w || lp.height != h) refresh.layoutParams = FrameLayout.LayoutParams(w, h, android.view.Gravity.TOP or android.view.Gravity.LEFT)
+        if (frame.width <= 0 || frame.height <= 0) return
+        val scale = minOf(1f, frame.width / w.toFloat(), frame.height / h.toFloat())
+        refresh.pivotX = 0f
+        refresh.pivotY = 0f
+        refresh.scaleX = scale
+        refresh.scaleY = scale
+        refresh.translationX = (frame.width - w * scale) / 2
+        refresh.translationY = (frame.height - h * scale) / 2
+        frame.setBackgroundColor(0xFF8A8F99.toInt())
+    }
+
+    /** Remembers the element last pressed, then opens the developer tools on it. */
+    fun inspectHeld() {
+        val wv = webView ?: return
+        wv.evaluateJavascript(com.zr.securify.dev.PageScripts.keep(spotX, spotY)) { host.emit(id, "inspect") }
+    }
+
+    /** Loads the page again without using anything saved. */
+    fun hardReload() {
+        val wv = webView ?: return
+        wv.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        wv.reload()
+    }
+
+    private fun onMouseMessage(data: String?) {
+        val o = runCatching { org.json.JSONObject(data ?: return) }.getOrNull() ?: return
+        fun text(k: String) = o.optString(k).ifEmpty { null }
+        when (o.optString("k")) {
+            "menu" -> host.emit(id, "contextMenu", mapOf(
+                "mouse" to true, "link" to text("link"), "image" to text("image"), "text" to text("text"), "editable" to o.optBoolean("editable"),
+            ) + touchPoint())
+            "open" -> text("link")?.let { host.emit(id, "newTab", mapOf("url" to it, "secure" to secure, "background" to o.optBoolean("back"))) }
+            "drag" -> text("link")?.let { link -> webView?.let { startLinkDrag(it, link) } }
+        }
     }
 
     val currentUrl: String? get() = webView?.url ?: lastUrl
@@ -187,7 +272,7 @@ class TabHolder(
 
     private fun create() {
         val activity = host.activity
-        val wv = WebView(activity)
+        val wv = PageView(activity) { inspectHeld() }
         if (secure && Features.multiProfile) {
             profileName = "$SECURE_PREFIX${id}_$generation"
             ProfileStore.getInstance().getOrCreateProfile(profileName)
@@ -256,6 +341,9 @@ class TabHolder(
                     pageScrolled = message.data == "1"
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, SCROLL_SCRIPT, setOf("*"))
+                // A mouse: right click menus, and middle or Ctrl clicks that open links in new tabs.
+                WebViewCompat.addWebMessageListener(wv, MOUSE_BRIDGE, setOf("*")) { _, message, _, _, _ -> onMouseMessage(message.data) }
+                WebViewCompat.addDocumentStartJavaScript(wv, MOUSE_SCRIPT, setOf("*"))
                 // Videos: a download button on each one, and "Download video" when you hold one.
                 WebViewCompat.addWebMessageListener(wv, VIDEO_BRIDGE, setOf("*")) { _, message, _, isMain, reply ->
                     if (message.data?.contains("\"hello\"") == true) {
@@ -287,23 +375,43 @@ class TabHolder(
         wv.setDownloadListener { url, userAgent, disposition, mime, length ->
             host.downloads.start(id, url, userAgent, disposition, mime, length, cookieFor(url))
         }
-        wv.setOnCreateContextMenuListener { _, _, _ -> onContextMenu(wv) }
+        // A right click's menu comes from the page script instead, which knows more about the spot.
+        wv.setOnCreateContextMenuListener { _, _, _ -> if (!mouseDown || !mouseScripts) onContextMenu(wv) }
+        wv.setOnHoverListener { v, ev ->
+            val p = picker ?: return@setOnHoverListener false
+            p.over((ev.x / v.width).coerceIn(0f, 1f), (ev.y / v.height).coerceIn(0f, 1f))
+            true
+        }
         val where = IntArray(2)
         wv.setOnTouchListener { v, ev ->
+            picker?.let { p ->
+                val fx = (ev.x / v.width).coerceIn(0f, 1f)
+                val fy = (ev.y / v.height).coerceIn(0f, 1f)
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> p.over(fx, fy)
+                    android.view.MotionEvent.ACTION_UP -> p.pick(fx, fy)
+                }
+                return@setOnTouchListener true
+            }
+            // A page shown at a test size is drawn smaller, and its touches count in its own size.
+            val sx = refresh.scaleX
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     touching = true
                     heldLink = null
                     v.getLocationInWindow(where)
-                    touchX = where[0] + ev.x
-                    touchY = where[1] + ev.y
+                    mouseDown = ev.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_MOUSE
+                    spotX = (ev.x / v.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    spotY = (ev.y / v.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    touchX = where[0] + ev.x * sx
+                    touchY = where[1] + ev.y * sx
                     fingerX = touchX
                     fingerY = touchY
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
                     v.getLocationInWindow(where)
-                    fingerX = where[0] + ev.x
-                    fingerY = where[1] + ev.y
+                    fingerX = where[0] + ev.x * sx
+                    fingerY = where[1] + ev.y * sx
                     val link = heldLink
                     // Only a clear move after the menu is up drags the link: a finger
                     // that wobbles while holding still just gets the menu.
@@ -641,6 +749,7 @@ class TabHolder(
         frame.removeView(refresh)
         refresh = newRefresh()
         frame.addView(refresh, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        applyPageSize()
         applyLivePrefs()
     }
 
@@ -755,6 +864,11 @@ class TabHolder(
             val first = siteScripts.keys.first()
             siteScripts.remove(first)?.let { runCatching { it.remove() } }
         }
+    }
+
+    /** Brings the bars back without a scroll. The next scroll down hides them again as usual. */
+    fun showBars() {
+        if (barsHidden) sendBars(false, android.os.SystemClock.uptimeMillis())
     }
 
     private fun sendBars(hide: Boolean, now: Long) {
@@ -1140,9 +1254,56 @@ class TabHolder(
 
         const val DOWNLOAD_BRIDGE = "__sfdl"
         const val SCROLL_BRIDGE = "__sfsc"
+        const val MOUSE_BRIDGE = "__sfms"
         const val VIDEO_BRIDGE = "__sfvd"
         const val AD_BRIDGE = "__sfad"
         private val cssPool = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+        /**
+         * Mouse habits from a computer. It listens after the page's own handlers and stays out
+         * of anything the page dealt with itself, like a map with its own right click menu.
+         */
+        val MOUSE_SCRIPT = """
+            (function(){
+              var bridge = window.__sfms; if (!bridge) return;
+              try { delete window.__sfms; } catch (e) {}
+              function send(o) { try { bridge.postMessage(JSON.stringify(o)); } catch (e) {} }
+              function path(e) { return e.composedPath ? e.composedPath() : [e.target]; }
+              function link(e) {
+                var p = path(e);
+                for (var i = 0; i < p.length; i++) if (p[i].tagName && /^(a|area)$/i.test(p[i].tagName) && p[i].href) {
+                  var h = p[i].href.baseVal !== undefined ? new URL(p[i].href.baseVal, location.href).href : p[i].href;
+                  return /^https?:/i.test(h) ? h : '';
+                }
+                return '';
+              }
+              var mouse = false;
+              window.addEventListener('pointerdown', function (e) { mouse = e.pointerType === 'mouse'; }, { capture: true, passive: true });
+              window.addEventListener('contextmenu', function (e) {
+                if (!e.isTrusted || e.defaultPrevented || e.pointerType !== 'mouse') return;
+                e.preventDefault();
+                var t = path(e)[0] || e.target, img = '';
+                if (t.tagName === 'IMG') img = t.currentSrc || t.src || '';
+                var editable = !!(t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|image|file|range|color|reset)$/i.test(t.type)));
+                var text = '';
+                try { text = editable && t.selectionStart !== undefined && t.type !== 'password' ? t.value.slice(t.selectionStart, t.selectionEnd) : String(getSelection()); } catch (x) {}
+                send({ k: 'menu', link: link(e), image: img, text: text.slice(0, 5000), editable: editable });
+              });
+              function open(e, back) { var l = link(e); if (!l) return; e.preventDefault(); send({ k: 'open', link: l, back: back }); }
+              window.addEventListener('auxclick', function (e) { if (e.isTrusted && e.button === 1 && !e.defaultPrevented) open(e, !e.shiftKey); });
+              window.addEventListener('click', function (e) {
+                if (!e.isTrusted || e.button !== 0 || e.defaultPrevented || !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
+                open(e, !e.shiftKey);
+              });
+              window.addEventListener('dragstart', function (e) {
+                if (!mouse || !e.isTrusted) return;
+                var l = link(e), t = e.target;
+                if (!l || (t && t.getAttribute && t.getAttribute('draggable') === 'true')) return;
+                e.preventDefault();
+                send({ k: 'drag', link: l });
+              }, true);
+            })();
+        """.trimIndent()
 
         /** Undoes a page's "no zooming" setting, so you can always pinch to zoom. */
         /** Turns a phone-width viewport into a computer-width one, for desktop view. */

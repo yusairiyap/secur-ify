@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import com.zr.securify.core.isTablet
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.animation.AnimatedContent
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -119,7 +121,7 @@ private val Side = 12.dp
 private val Header = 52.dp
 
 /** A tab being held in the overview, and where the finger is. */
-private class CardDrag {
+internal class CardDrag {
     var id by mutableStateOf<String?>(null)
     var finger by mutableStateOf(Offset.Zero)
     var grab = Offset.Zero
@@ -127,6 +129,10 @@ private class CardDrag {
     val cards = HashMap<String, Rect>()
     val spots = HashMap<String, Rect>()
     val headers = HashMap<String, Rect>()
+
+    /** The panes' boards when they're all on screen at once, and the one under the finger. */
+    val boards = HashMap<String, Rect>()
+    var board by mutableStateOf<String?>(null)
 
     /** Over the split map: the pane, and the side for a new pane (no side: show it in that pane). */
     var target by mutableStateOf<Pair<String, SplitSide?>?>(null)
@@ -178,6 +184,9 @@ fun OverlayScope.TabSwitcher(paneId: String) {
     val tabs = if (view == null) model.tabs else model.tabsIn(view!!)
     var menuOpen by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
+    var query by remember { mutableStateOf("") }
+    var at by remember(query) { androidx.compose.runtime.mutableIntStateOf(0) }
+    val found = if (query.isBlank()) emptyList() else TabSearch.find(query, model.tabs.toList()) { TabSearch.score(query, it.label, it.url, model.groupById(it.groupId)?.name) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -187,13 +196,14 @@ fun OverlayScope.TabSwitcher(paneId: String) {
             ) {
                 IconButton({ close() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 Text(
-                    "${tabs.size} ${if (tabs.size == 1) "tab" else "tabs"}",
+                    if (query.isNotBlank()) "${found.size} found" else "${tabs.size} ${if (tabs.size == 1) "tab" else "tabs"}",
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Box {
                     IconButton({ menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                     DropdownMenu(menuOpen, { menuOpen = false }) {
+                        if (isTablet()) DropdownMenuItem(text = { Text("Show panes side by side") }, onClick = { menuOpen = false; app.settings.update { tabletSwitcher = true } })
                         DropdownMenuItem(text = { Text("Close all tabs") }, onClick = {
                             menuOpen = false
                             model.closeAllTabs()
@@ -202,8 +212,15 @@ fun OverlayScope.TabSwitcher(paneId: String) {
                     }
                 }
             }
-            if (model.multiPane) PaneChips(view, paneId) { view = it }
-            AnimatedContent(
+            Box(Modifier.fillMaxWidth().padding(start = Side, end = Side, bottom = 8.dp), contentAlignment = Alignment.Center) {
+                SearchPill(query, { query = it }, onMove = { by -> at = (at + by).coerceIn(0, (found.size - 1).coerceAtLeast(0)) }) {
+                    found.getOrNull(at)?.let { model.showTab(it.id, model.ownerOf(it)); close() }
+                }
+            }
+            // A search looks through every pane, so the panes make way for what it found.
+            if (query.isNotBlank()) Box(Modifier.weight(1f).fillMaxWidth().imePadding()) { Found(query, found, at, list = false, cell = 150.dp) }
+            if (model.multiPane && query.isBlank()) PaneChips(view, paneId) { view = it }
+            if (query.isBlank()) AnimatedContent(
                 view,
                 transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
                 label = "paneTabs",
@@ -211,7 +228,7 @@ fun OverlayScope.TabSwitcher(paneId: String) {
             ) { v -> TabGrid(v ?: paneId, v, drag, Modifier.fillMaxSize()) }
         }
 
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        if (query.isBlank()) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             AnimatedContent(
                 drag.id,
                 transitionSpec = {
@@ -241,12 +258,28 @@ fun OverlayScope.TabSwitcher(paneId: String) {
     }
 }
 
+/** The split screen in small, with [pane] filled in. */
+@Composable
+internal fun PaneGlyph(pane: String, modifier: Modifier, color: Color) {
+    val model = LocalApp.current.model
+    @Suppress("UNUSED_VARIABLE") val tick = model.layoutTick
+    val rects = Layouts.rects(model.root)
+    val line = MaterialTheme.colorScheme.outline
+    Canvas(modifier) {
+        for ((id, r) in rects) {
+            val tl = Offset(r.left.toFloat() * size.width + 1.5f, r.top.toFloat() * size.height + 1.5f)
+            val sz = Size(r.width.toFloat() * size.width - 3f, r.height.toFloat() * size.height - 3f)
+            if (id == pane) drawRoundRect(color, tl, sz, CornerRadius(4f))
+            else drawRoundRect(line, tl, sz, CornerRadius(4f), style = Stroke(2f))
+        }
+    }
+}
+
 /** One chip per pane, named by where it is, and one for every tab. */
 @Composable
 private fun PaneChips(view: String?, from: String, onPick: (String?) -> Unit) {
     val model = LocalApp.current.model
     val names = Layouts.positionNames(model.root)
-    val rects = Layouts.rects(model.root)
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -259,14 +292,7 @@ private fun PaneChips(view: String?, from: String, onPick: (String?) -> Unit) {
                 onClick = { onPick(pane) },
                 label = { Text("${names[pane] ?: "Pane"} · $count" + if (pane == from) " (here)" else "") },
                 leadingIcon = {
-                    Canvas(Modifier.size(22.dp, 16.dp)) {
-                        for ((id, r) in rects) {
-                            val tl = Offset(r.left.toFloat() * size.width + 1.5f, r.top.toFloat() * size.height + 1.5f)
-                            val sz = Size(r.width.toFloat() * size.width - 3f, r.height.toFloat() * size.height - 3f)
-                            if (id == pane) drawRoundRect(cs.primary, tl, sz, CornerRadius(4f))
-                            else drawRoundRect(cs.outline, tl, sz, CornerRadius(4f), style = Stroke(2f))
-                        }
-                    }
+                    PaneGlyph(pane, Modifier.size(22.dp, 16.dp), cs.primary)
                 },
             )
         }
@@ -310,7 +336,7 @@ private fun OverlayScope.NewTabButtons(paneId: String) {
 
 /** Drop spots shown while a tab is held: start a group, leave a group, close. */
 @Composable
-private fun DropBar(tabId: String, drag: CardDrag) {
+internal fun DropBar(tabId: String, drag: CardDrag) {
     val model = LocalApp.current.model
     val grouped = model.tabById(tabId)?.groupId != null
     val split = model.canSplit || model.multiPane
@@ -407,14 +433,20 @@ private class BandSlot(val group: TabGroup, val seg: Int, override val rect: Rec
  * band in their colour.
  */
 @Composable
-private fun OverlayScope.TabGrid(paneId: String, only: String?, drag: CardDrag, modifier: Modifier) {
+internal fun OverlayScope.TabGrid(
+    paneId: String, only: String?, drag: CardDrag, modifier: Modifier,
+    /** How wide a card is at least, and the fewest side by side. */
+    cell: Int = 200, fewest: Int = 2,
+    /** Whether a card says which pane shows it. */
+    badges: Boolean = true,
+) {
     val app = LocalApp.current
     val model = app.model
     val closing = remember { mutableStateMapOf<String, Boolean>() }
     val initial = remember { model.tabs.map { it.id }.toSet() }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val names = if (model.multiPane) Layouts.positionNames(model.root) else emptyMap()
+    val names = if (badges && model.multiPane) Layouts.positionNames(model.root) else emptyMap()
     @Suppress("UNUSED_VARIABLE") val tick = model.layoutTick
 
     fun closeCard(id: String) {
@@ -428,7 +460,7 @@ private fun OverlayScope.TabGrid(paneId: String, only: String?, drag: CardDrag, 
     }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val cols = (maxWidth.value / 200).toInt().coerceIn(2, 6)
+        val cols = (maxWidth.value / cell).toInt().coerceIn(fewest, 6.coerceAtLeast(fewest))
         val full = maxWidth
         val cellW = (full - Side * 2 - Gap * (cols - 1)) / cols
         val cellH = cellW / 0.72f
@@ -494,10 +526,13 @@ private fun OverlayScope.TabGrid(paneId: String, only: String?, drag: CardDrag, 
                                     LaunchedEffect(Unit) { appear.animateTo(1f, tween(220)) }
                                     val swipe = remember { Animatable(0f) }
                                     val held = drag.id == tab.id
+                                    // Its place is forgotten with it, unless another view has drawn the same tab since.
+                                    val place = remember { arrayOfNulls<Rect>(1) }
+                                    DisposableEffect(tab.id) { onDispose { if (drag.cards[tab.id] === place[0]) drag.cards.remove(tab.id) } }
                                     Box(
                                         Modifier
                                             .fillMaxSize()
-                                            .onGloballyPositioned { drag.cards[tab.id] = it.boundsInRoot() }
+                                            .onGloballyPositioned { val at = it.boundsInRoot(); place[0] = at; drag.cards[tab.id] = at }
                                             .graphicsLayer {
                                                 val s = scale * appear.value
                                                 scaleX = s; scaleY = s
@@ -522,6 +557,7 @@ private fun OverlayScope.TabGrid(paneId: String, only: String?, drag: CardDrag, 
                                                     scope.launch { swipe.snapTo(swipe.value + amount) }
                                                 }
                                             }
+                                            .otherClicks(onMiddle = { closeCard(tab.id) }) { app.showTabOptions(tab, paneId, { closeCard(tab.id) }, this@TabGrid) }
                                             .cardDrag(tab, drag) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
                                     ) {
                                         TabCard(tab, paneId, names[model.paneOfTab(tab.id)], onClose = { closeCard(tab.id) })
@@ -538,7 +574,7 @@ private fun OverlayScope.TabGrid(paneId: String, only: String?, drag: CardDrag, 
 
 /** Puts [content] at [rect] (in dp), sliding to new places when it changes. */
 @Composable
-private fun Placed(rect: Rect, content: @Composable () -> Unit) {
+internal fun Placed(rect: Rect, content: @Composable () -> Unit) {
     val d = LocalDensity.current
     val x = remember { Animatable(rect.left) }
     val y = remember { Animatable(rect.top) }
@@ -553,7 +589,7 @@ private fun Placed(rect: Rect, content: @Composable () -> Unit) {
 
 /** Hold a card, then drag: passing over another card moves it there and into that card's group. */
 @Composable
-private fun Modifier.cardDrag(tab: BrowserTab, drag: CardDrag, onStart: () -> Unit): Modifier {
+internal fun Modifier.cardDrag(tab: BrowserTab, drag: CardDrag, onStart: () -> Unit): Modifier {
     val model = LocalApp.current.model
     val haptics = LocalHapticFeedback.current
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -588,6 +624,13 @@ private fun Modifier.cardDrag(tab: BrowserTab, drag: CardDrag, onStart: () -> Un
                             }
                         }
                         else -> {
+                            // Let go over another pane's board: it's listed there from now on.
+                            drag.board?.let { to ->
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val over = drag.cards.entries.firstOrNull { (id, r) -> id != tab.id && r.contains(drag.finger) }?.key
+                                model.assignTab(tab.id, to)
+                                if (over != null) model.moveTabTo(tab.id, over)
+                            }
                             val head = drag.headers.entries.firstOrNull { it.value.contains(drag.finger) }?.key
                             if (head != null && model.tabById(tab.id)?.groupId != head) {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -597,15 +640,22 @@ private fun Modifier.cardDrag(tab: BrowserTab, drag: CardDrag, onStart: () -> Un
                     }
                     drag.id = null
                     drag.target = null
+                    drag.board = null
                 },
-                onDragCancel = { drag.id = null; drag.target = null },
+                onDragCancel = { drag.id = null; drag.target = null; drag.board = null },
             ) { change, amount ->
                 change.consume()
                 drag.finger += amount
                 val before = drag.target
                 drag.aim(model)
                 if (drag.target != null && drag.target != before) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (drag.spotUnder() != null) return@detectDragGesturesAfterLongPress
+                val spot = drag.spotUnder()
+                val own = model.tabById(tab.id)?.let { model.ownerOf(it) }
+                val board = if (spot != null) null else drag.boards.entries.firstOrNull { it.key != own && it.value.contains(drag.finger) }?.key
+                if (board != null && board != drag.board) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                drag.board = board
+                // Cards only shuffle live inside the tab's own pane.
+                if (spot != null || board != null) return@detectDragGesturesAfterLongPress
                 val over = drag.cards.entries.firstOrNull { (id, r) -> id != tab.id && r.contains(drag.finger) }?.key
                 if (over != null && over != drag.lastTarget) {
                     drag.lastTarget = over
@@ -617,7 +667,7 @@ private fun Modifier.cardDrag(tab: BrowserTab, drag: CardDrag, onStart: () -> Un
 }
 
 @Composable
-private fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: String?, lifted: Boolean = false, onClose: () -> Unit) {
+internal fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: String?, lifted: Boolean = false, onClose: () -> Unit) {
     val app = LocalApp.current
     val model = app.model
     val cs = MaterialTheme.colorScheme
@@ -694,7 +744,7 @@ private fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Stri
 
 /** A small icon button that fits in a card or group header. */
 @Composable
-private fun MiniButton(
+internal fun MiniButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     size: Dp = 18.dp,
@@ -741,7 +791,7 @@ fun ListRow(
 }
 
 /** The three-dot menu on a tab card. */
-private fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: () -> Unit, switcher: OverlayScope) = ui.launch {
+internal fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: () -> Unit, switcher: OverlayScope) = ui.launch {
     val pick = ui.sheet<String> {
         val cs = MaterialTheme.colorScheme
         val group = model.groupById(tab.groupId)

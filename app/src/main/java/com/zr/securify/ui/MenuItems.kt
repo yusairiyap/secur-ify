@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.CloseFullscreen
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DesktopWindows
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerticalSplit
@@ -47,6 +50,7 @@ object MenuItems {
         MenuDef("find", Icons.Outlined.FindInPage, "Find in page", "When a page is open"),
         MenuDef("share", Icons.Outlined.Share, "Share", "When a page is open"),
         MenuDef("desktop", Icons.Outlined.DesktopWindows, "Desktop site"),
+        MenuDef("dark", Icons.Outlined.DarkMode, "Dark mode", "Light or dark for the app"),
         MenuDef("zoom", Icons.Rounded.ZoomIn, "Zoom", "When a page is open"),
         MenuDef("identity", Icons.Rounded.CleaningServices, "Clear site data", "New identity in secure tabs"),
         MenuDef("adblock", Icons.Rounded.GppGood, "Ad blocker", "On or off for this site"),
@@ -55,17 +59,21 @@ object MenuItems {
         MenuDef("layouts", Icons.Outlined.DashboardCustomize, "Pane layouts"),
         MenuDef("closePane", Icons.Outlined.CloseFullscreen, "Close pane", "With more than one pane"),
         MenuDef("torCircuits", Icons.AutoMirrored.Outlined.AltRoute, "New Tor circuits", "When Tor is on"),
+        MenuDef("devTools", Icons.Rounded.Code, "Developer tools", "When turned on in Settings"),
+        MenuDef("shortcuts", Icons.Rounded.Keyboard, "Keyboard shortcuts"),
         MenuDef("settings", Icons.Outlined.Settings, "Settings"),
         MenuDef("exit", Icons.Rounded.PowerSettingsNew, "Exit"),
     )
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
 
-    /** The saved order, with items added in later versions at the end. */
+    /** The saved order. Items added in later versions go after the one they follow in [all], not below Exit. */
     fun ordered(saved: List<String>): List<MenuDef> {
         val out = ArrayList<MenuDef>()
         for (id in saved) byId(id)?.let { if (it !in out) out.add(it) }
-        for (d in all) if (d !in out) out.add(d)
+        all.forEachIndexed { i, d ->
+            if (d !in out) out.add(if (i == 0) 0 else out.indexOf(all[i - 1]) + 1, d)
+        }
         return out
     }
 
@@ -95,6 +103,14 @@ object MenuItems {
                 "closePane" -> if (model.multiPane) e { model.closePane(paneId) } else off()
                 "find" -> if (hasPage) e { model.openFind(tab) } else off()
                 "desktop" -> e(active = tab.desktop) { model.setDesktop(tab, !tab.desktop) }
+                "dark" -> settings.darkNow.let { dark ->
+                    e(active = dark) {
+                        val followed = settings.themeMode == 0
+                        settings.update { themeMode = if (dark) 1 else 2 }
+                        // Choosing one stops it following the phone, so say how to get that back.
+                        if (followed) app.ui.toast("Dark mode is ${if (dark) "off" else "on"}. To follow your phone again, pick Automatic in Settings > Appearance")
+                    }
+                }
                 // Drawn as its own line with buttons (ZoomRow), so there is nothing to tap here.
                 "zoom" -> MenuEntry(d, d.icon, settings.menuLabelsOf(floating)[d.id] ?: d.label, false, enabled = hasPage) {}
                 "addHome" -> if (hasPage) e {
@@ -121,6 +137,8 @@ object MenuItems {
                 "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
                 "downloads" -> e { app.openDownloads() }
                 "pageMedia" -> if (hasPage) e { app.openPageMedia(tab) } else off("When a page is open")
+                "devTools" -> if (!settings.devTools) null else if (hasPage) e(active = app.dev.of(tab) != null) { app.dev.toggle(tab) } else off("When a page is open")
+                "shortcuts" -> e { app.openShortcuts() }
                 "settings" -> e { app.openSettings() }
                 "exit" -> e { model.exitApp() }
                 else -> null

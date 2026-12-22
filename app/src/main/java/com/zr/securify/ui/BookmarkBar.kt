@@ -83,7 +83,7 @@ fun bookmarkBarShown(): Boolean = when (LocalApp.current.settings.bookmarkBar) {
 private val BarHeight = 40.dp
 
 /** One thing on the bar: a folder or a bookmark. Ids are folder ids and bookmark addresses, as the library keeps them. */
-private class BarEntry(val id: String, val folder: BookmarkFolder?, val link: SiteLink?)
+internal class BarEntry(val id: String, val folder: BookmarkFolder?, val link: SiteLink?)
 
 /**
  * The bookmark bar under the address bar, like a desktop browser's: your
@@ -154,8 +154,9 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val scroll = rememberScrollState()
         Row(
-            Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState(), enabled = dragId == null),
+            Modifier.weight(1f).fillMaxHeight().wheelAcross(scroll).horizontalScroll(scroll, enabled = dragId == null),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -189,6 +190,9 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                             shape = RoundedCornerShape(12.dp)
                             clip = lift > 0f
                         }
+                        .otherClicks(
+                            onMiddle = e.link?.let { l -> { app.model.newTab(url = l.url, secure = tabNow.secure, pane = paneNow, show = false, opener = tabNow.id) } },
+                        ) { at -> app.showBarMenu(current.firstOrNull { it.id == e.id } ?: e, tabNow, paneNow, at) }
                         .pointerInput(e.id) {
                             awaitPointerEventScope {
                                 while (true) {
@@ -432,7 +436,7 @@ private fun Modifier.folderItemDrag(list: OverlayScope, link: SiteLink, paneId: 
 }
 
 /** The hold menu for a bar item, as a small floating menu where you pressed. */
-private fun AppState.showBarMenu(e: BarEntry, tab: BrowserTab, paneId: String, at: Offset) = ui.launch {
+internal fun AppState.showBarMenu(e: BarEntry, tab: BrowserTab, paneId: String, at: Offset) = ui.launch {
     val lib = library
     val appUi = ui
     appUi.popup<Unit>(at) {

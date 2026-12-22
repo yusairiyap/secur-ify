@@ -64,6 +64,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -367,7 +370,12 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             }
         }
         androidx.activity.compose.BackHandler(enabled = !o.closing) { scope.close(null) }
-        Box {
+        // The sheet is its own window, so Escape comes here and not to the browser.
+        Box(Modifier.onKeyEvent { e ->
+            if (e.key != androidx.compose.ui.input.key.Key.Escape) return@onKeyEvent false
+            if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) scope.close(null)
+            true
+        }) {
             Box(Modifier.matchParentSize().areaBackground(area))
             Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
                 Box(
@@ -465,7 +473,7 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             @Composable
             fun Grip() {
                 Box(
-                    Modifier.width(20.dp).fillMaxHeight()
+                    Modifier.width(20.dp).fillMaxHeight().resizeCursor(true)
                         .pointerInput(most) {
                             detectTapGestures(onDoubleTap = {
                                 width = SIDE_PANEL_WIDTH.dp

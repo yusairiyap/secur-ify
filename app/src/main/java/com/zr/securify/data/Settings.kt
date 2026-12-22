@@ -11,6 +11,18 @@ import com.zr.securify.core.SearchEngines
 import org.json.JSONObject
 
 /**
+ * Which menu items are hidden, as saved. Items in [OFF] start hidden, also for someone whose menu was
+ * saved before they existed, so it's showing one of those that gets saved, with a + before its name.
+ */
+object MenuHiding {
+    val OFF = setOf("shortcuts")
+
+    fun read(saved: Set<String>): Set<String> = saved.filterNot { it.startsWith("+") }.toSet() + OFF.filter { "+$it" !in saved }
+
+    fun write(hidden: Set<String>): Set<String> = (hidden - OFF) + OFF.filter { it !in hidden }.map { "+$it" }
+}
+
+/**
  * Every setting, saved where the Flutter version kept them (same keys), so an
  * update keeps them. Values the native browser needs go to it through
  * [prefsMap] and [networkMap]. Each field is Compose state, so screens redraw
@@ -59,6 +71,9 @@ class Settings(private val sp: SavedPrefs) {
     var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload", "resetIdentity", "pageMedia"))
     /** What the button before the address bar does: site, home or back. */
     var barLead by mutableStateOf("site")
+
+    /** Save from page shows just a dot when there's something to save, or how many when this is off. */
+    var mediaDot by mutableStateOf<Boolean>(true)
     var menuHidden by mutableStateOf<Set<String>>(emptySet())
     var menuLabels by mutableStateOf<Map<String, String>>(emptyMap())
     var menuHintSeen by mutableStateOf<Boolean>(false)
@@ -151,6 +166,18 @@ class Settings(private val sp: SavedPrefs) {
     var savedLooks by mutableStateOf<List<ThemeLook>>(emptyList())
     /** On tablets, panels open as a pane on the right instead of a sheet from the bottom. */
     var sidePanels by mutableStateOf<Boolean>(true)
+    /** Developer tools for pages: Inspect in the menus, and a panel beside the page. Off unless asked for. */
+    var devTools by mutableStateOf<Boolean>(false)
+    /** Where the developer tools sit: "auto", "right" or "bottom". */
+    var devDock by mutableStateOf<String>("auto")
+    /** How much of the pane they take, in percent. */
+    var devShare by mutableStateOf<Int>(50)
+    /** The developer tools' console and network lists carry on when a new page opens. */
+    var devKeep by mutableStateOf<Boolean>(false)
+    /** On tablets, all tabs open as a board with every pane side by side and a search box. */
+    var tabletSwitcher by mutableStateOf<Boolean>(true)
+    /** That board shows tabs as lines instead of cards. */
+    var switcherList by mutableStateOf<Boolean>(false)
     /** Every setting says what it does, instead of only while it's held. */
     var showHelp by mutableStateOf<Boolean>(false)
     /** The right pane's width in dp, as last dragged. */
@@ -163,7 +190,7 @@ class Settings(private val sp: SavedPrefs) {
     fun look(dark: Boolean) = if (dark) darkLook else lightLook
 
     /** Whether the app is dark right now, for code outside the screens. */
-    private val darkNow: Boolean
+    val darkNow: Boolean
         get() = when (themeMode) {
             1 -> false
             2 -> true
@@ -229,15 +256,16 @@ class Settings(private val sp: SavedPrefs) {
             "videoPeek" to videoPeek,
             "protectAllTabs" to protectAllTabs,
             "strictPopups" to strictPopups,
+            "devTools" to devTools,
         )
 
     /** The page menu's order, hidden items and names: the floating menu's or the panel's. */
     fun menuOrderOf(floating: Boolean) = if (floating) floatMenuOrder else menuOrder
-    fun menuHiddenOf(floating: Boolean) = if (floating) floatMenuHidden else menuHidden
+    fun menuHiddenOf(floating: Boolean) = MenuHiding.read(if (floating) floatMenuHidden else menuHidden)
     fun menuLabelsOf(floating: Boolean) = if (floating) floatMenuLabels else menuLabels
 
     fun setMenuOrder(floating: Boolean, v: List<String>) = update { if (floating) floatMenuOrder = v else menuOrder = v }
-    fun setMenuHidden(floating: Boolean, v: Set<String>) = update { if (floating) floatMenuHidden = v else menuHidden = v }
+    fun setMenuHidden(floating: Boolean, v: Set<String>) = MenuHiding.write(v).let { update { if (floating) floatMenuHidden = it else menuHidden = it } }
     fun setMenuLabels(floating: Boolean, v: Map<String, String>) = update { if (floating) floatMenuLabels = v else menuLabels = v }
 
     /** The network for normal or secure tabs: "direct", "tor", "socks" or "http". */
@@ -313,6 +341,7 @@ class Settings(private val sp: SavedPrefs) {
             if (r >= 0) barButtons = barButtons.toMutableList().apply { add(r + 1, "resetIdentity") }
         }
         sp.getString("barLead")?.let { barLead = it }
+        sp.getBool("mediaDot")?.let { mediaDot = it }
         sp.getStringList("menuHidden")?.let { menuHidden = it.toSet() }
         sp.getString("menuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); menuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("menuHintSeen")?.let { menuHintSeen = it }
@@ -398,6 +427,12 @@ class Settings(private val sp: SavedPrefs) {
         }
         sp.getString("savedLooks")?.let { savedLooks = ThemeLook.decodeList(it) }
         sp.getBool("sidePanels")?.let { sidePanels = it }
+        sp.getBool("devTools")?.let { devTools = it }
+        sp.getString("devDock")?.takeIf { it in listOf("auto", "right", "bottom") }?.let { devDock = it }
+        sp.getInt("devShare")?.let { devShare = it.coerceIn(20, 85) }
+        sp.getBool("devKeep")?.let { devKeep = it }
+        sp.getBool("tabletSwitcher")?.let { tabletSwitcher = it }
+        sp.getBool("switcherList")?.let { switcherList = it }
         sp.getBool("showHelp")?.let { showHelp = it }
         sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
         sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
@@ -444,6 +479,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("pageMediaMoved", true)
             putBool("resetSplit", true)
             putString("barLead", barLead)
+            putBool("mediaDot", mediaDot)
             putStringList("menuHidden", menuHidden.toList())
             putString("menuLabels", JSONObject(menuLabels).toString())
             putBool("menuHintSeen", menuHintSeen)
@@ -516,6 +552,12 @@ class Settings(private val sp: SavedPrefs) {
             for (old in listOf("accent", "accentOwn", "areaStyles")) remove(old)
             putString("savedLooks", ThemeLook.encodeList(savedLooks))
             putBool("sidePanels", sidePanels)
+            putBool("devTools", devTools)
+            putString("devDock", devDock)
+            putInt("devShare", devShare)
+            putBool("devKeep", devKeep)
+            putBool("tabletSwitcher", tabletSwitcher)
+            putBool("switcherList", switcherList)
             putBool("showHelp", showHelp)
             putInt("sidePanelWidth", sidePanelWidth)
             putString("thumbQuality", thumbQuality)
