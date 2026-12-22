@@ -1,0 +1,125 @@
+package com.zr.securify
+
+import com.zr.securify.core.LockRules
+import com.zr.securify.data.Article
+import com.zr.securify.data.ReaderLook
+import com.zr.securify.data.ReaderPage
+import com.zr.securify.data.SavedPage
+import com.zr.securify.data.SavedPages
+import com.zr.securify.ext.CodeEdit
+import com.zr.securify.ext.CodeEdit.At
+import com.zr.securify.ext.ExtBuild
+import com.zr.securify.ext.StoreUpdates
+import com.zr.securify.ext.UrlRules
+import com.zr.securify.ext.UserScript
+import com.zr.securify.ext.ScriptMeta
+import com.zr.securify.ui.PopupRoom
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+class AddonsTest {
+    @Test fun lockWaits() {
+        assertFalse(LockRules.over(0, 1_000_000, 0))
+        assertTrue(LockRules.over(1000, 1000, 0))
+        assertFalse(LockRules.over(1000, 60_999, 60))
+        assertTrue(LockRules.over(1000, 61_000, 60))
+    }
+
+    @Test fun screenHidden() {
+        assertTrue(LockRules.hides("always", false))
+        assertTrue(LockRules.hides("secure", true))
+        assertFalse(LockRules.hides("secure", false))
+        assertFalse(LockRules.hides("off", true))
+    }
+
+    private fun article(html: String): Article? = ReaderPage.read(JSONObject.quote(JSONObject().put("title", "A <b> title").put("html", html).put("size", html.length).put("words", 160).toString()), "https://a.test/x")
+
+    @Test fun readerPageRunsNothing() {
+        val a = article("<p>" + "Hello there. ".repeat(80) + "</p><script>bad()</script>") ?: return fail("Not read")
+        val page = ReaderPage.html(a, ReaderLook(), dark = false, top = 1, bottom = 2)
+        assertTrue("default-src 'none'" in page && "script-src" !in page)
+        assertTrue(page.indexOf("Content-Security-Policy") < page.indexOf("<main>"))
+        assertTrue("A &lt;b&gt; title" in page)
+    }
+
+    @Test fun readerNothingToRead() { assertNull(ReaderPage.read("null", "https://a.test/")); assertNull(ReaderPage.read(null, "https://a.test/")) }
+
+    @Test fun spokenPieces() {
+        val text = "One sentence here. ".repeat(50).trim()
+        val parts = ReaderPage.pieces(text, 100)
+        assertTrue(parts.all { it.length <= 100 && it.endsWith(".") })
+        assertEquals(text, parts.joinToString(" "))
+        assertEquals("x".repeat(250), ReaderPage.pieces("x".repeat(250), 100).joinToString(""))
+    }
+
+    @Test fun savedList() {
+        val l = listOf(SavedPage("p1", "https://a.test/", "A \"quote\"", 5, 9))
+        val back = SavedPages.read(SavedPages.write(l)).single()
+        assertEquals("A \"quote\"", back.title); assertEquals(9L, back.size)
+        // An ID is part of a file name, so nothing that could point elsewhere gets in.
+        assertTrue(SavedPages.read("""[{"id":"../x","url":"u"}]""").isEmpty())
+        assertTrue(SavedPages.read("oops").isEmpty())
+        assertTrue(SavedPages.same("https://a.test/x/#top", "https://a.test/x"))
+    }
+
+    @Test fun editorIndents() {
+        assertEquals(At("if (a) {\n    ", 13), CodeEdit.indent(At("if (a) {", 8), At("if (a) {\n", 9)))
+        assertEquals(At("f({\n    \n})", 8), CodeEdit.indent(At("f({})", 3), At("f({\n})", 4)))
+        assertEquals(At("  a\n  ", 6), CodeEdit.indent(At("  a", 3), At("  a\n", 4)))
+        assertEquals(At("\nab", 1), CodeEdit.indent(At("ab", 0), At("\nab", 1)))
+        assertEquals(At("ax", 2), CodeEdit.indent(At("a", 1), At("ax", 2)))
+    }
+
+    @Test fun editorPutsAndFinds() {
+        assertEquals(At("a(b)c", 2, 3), CodeEdit.wrap(At("abc", 1, 2), "(", ")"))
+        assertEquals(At("a;c", 2), CodeEdit.put(At("abc", 2, 1), ";"))
+        assertEquals(4, CodeEdit.find("one One", "one", 1))
+        assertEquals(0, CodeEdit.find("one One", "one", 5))
+        assertEquals(4, CodeEdit.find("one One", "one", 0, back = true))
+        assertEquals(0, CodeEdit.find("one One", "one", 4, back = true))
+        assertNull(CodeEdit.find("one", "two", 0))
+    }
+
+    @Test fun storeAnswers() {
+        val id = "abcdefghijklmnopabcdefghijklmnop"
+        val xml = """<?xml version="1.0"?><gupdate><app appid="$id" status="ok"><updatecheck codebase="https://x/y.crx" status="ok" version="1.2.3"/></app><app appid="${id.reversed()}" status="ok"><updatecheck status="noupdate"/></app></gupdate>"""
+        assertEquals(mapOf(id to "1.2.3"), StoreUpdates.read(xml))
+        assertTrue("x=id%3D$id%26v%3D1.0%26uc" in StoreUpdates.url(mapOf(id to "1.0"), "140", false))
+    }
+
+    @Test fun popupPlaces() {
+        assertFalse("a phone slides", PopupRoom.beside(411, 880, 200, 200))
+        assertTrue(PopupRoom.beside(1280, 800, 400, 500))
+        assertFalse("too tall", PopupRoom.beside(1280, 800, 400, 700))
+        assertFalse("too wide", PopupRoom.beside(1280, 800, 900, 300))
+        assertEquals(1f, PopupRoom.shrink(300, 411)); assertEquals(0.5f, PopupRoom.shrink(800, 400)); assertEquals(0.5f, PopupRoom.shrink(2000, 400))
+    }
+
+    /** What the app puts in a page for a script and an extension, run in a real browser. */
+    @Test fun runsInABrowser() {
+        val chromium = System.getenv("CHROMIUM") ?: ""
+        assumeTrue(chromium.isNotEmpty())
+        val js = File("src/main/assets/js").takeIf { it.isDirectory } ?: File("app/src/main/assets/js")
+        val code = "// ==UserScript==\n// @name T\n// @match file:///*\n// @include *\n// @grant GM_getValue\n// @grant GM_addStyle\n// @require https://lib.test/a.js\n// ==/UserScript==\nGM_addStyle('p{color:red}');document.title=[GM_getValue('n'),lib(),typeof GM_openInTab,GM_info.script.name,this===window,unsafeWindow===window].join()// end"
+        val s = UserScript("id", File("x")).also { it.code = code; it.meta = ScriptMeta.read(code)!! }
+        val bridge = ExtBuild.Bridge("_b", "k")
+        val first = ExtBuild.script(File(js, "gm.js").readText(), s, bridge, JSONObject().put("n", "</script>\u2028ok"), JSONObject().put("https://lib.test/a.js", JSONObject().put("text", "function lib(){return 7}// no new line")))
+        val any = com.zr.securify.ext.ExtManifest.script(JSONObject("""{"matches":["<all_urls>"],"js":["a.js"],"run_at":"document_end"}"""))
+        val main = ExtBuild.main(any, emptyList(), "document.title+='main'")
+        val dir = File.createTempFile("page", "").also { it.delete(); it.mkdirs() }
+        try {
+            File(dir, "gm.js").writeText(first)
+            File(dir, "main.js").writeText(main)
+            File(dir, "p.html").writeText("<!doctype html><script>window._b={postMessage:function(s){}}</script><script src=gm.js></script><script src=main.js></script><body><p>x</p>")
+            val p = ProcessBuilder(chromium, "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=2000", "--user-data-dir=" + File(dir, "u").path, "--dump-dom", File(dir, "p.html").toURI().toString()).redirectError(ProcessBuilder.Redirect.to(File("/dev/null"))).start()
+            val out = p.inputStream.bufferedReader().readText()
+            val title = Regex("<title>([\\s\\S]*?)</title>").find(out)?.groupValues?.get(1)
+            assertEquals("&lt;/script&gt;\u2028ok,7,undefined,T,true,true", title)
+            assertTrue("<style>p{color:red}</style>" in out)
+            assertTrue(UrlRules.hits(any.matches, "https://a.test/"))
+        } finally { dir.deleteRecursively() }
+    }
+}

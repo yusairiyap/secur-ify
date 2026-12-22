@@ -694,3 +694,131 @@ class ScreensTestTranslate : ScreensBase() {
         for (p in SettingsPage.entries - SettingsPage.DIAGNOSTICS) { app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(p) { close() } } }; shot("settings-phone-${p.name.lowercase()}", 1500); app.ui.closeAll(); idle(800) }
     }
 }
+
+/** Extensions, scripts, the lock and saved pages, with made-up ones added from files. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestAddons : ScreensBase() {
+    private val shelf = com.zr.securify.ext.ExtShelf
+    private fun picture(color: Int, round: Boolean): ByteArray {
+        val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+        val p = android.graphics.Paint().apply { isAntiAlias = true; this.color = color }
+        if (round) c.drawCircle(48f, 48f, 46f, p) else c.drawRoundRect(4f, 4f, 92f, 92f, 24f, 24f, p)
+        p.color = -1; if (round) c.drawRect(30f, 42f, 66f, 54f, p) else c.drawCircle(48f, 48f, 18f, p)
+        return java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+    private fun ready(name: String, about: String, color: Int, more: String): com.zr.securify.ext.ExtShelf.Ready {
+        val f = File.createTempFile("demo", ".zip")
+        java.util.zip.ZipOutputStream(f.outputStream()).use { z ->
+            fun put(n: String, b: ByteArray) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(b); z.closeEntry() }
+            put("manifest.json", """{"manifest_version":3,"name":"$name","version":"2.4.1","description":"$about","icons":{"96":"i.png"},"action":{"default_popup":"p.html"},"options_page":"o.html"$more}""".toByteArray())
+            put("i.png", picture(color, color % 2 == 0)); put("p.html", "x".toByteArray()); put("o.html", "x".toByteArray())
+        }
+        return shelf.open(f, null, null)
+    }
+    private val script = "// ==UserScript==\n// @name         Tidy recipes\n// @namespace    demo\n// @version      1.3\n// @description  Hides the long story above a recipe\n// @author       Sam\n// @match        https://*.food.test/*\n// @grant        GM_getValue\n// @grant        GM_xmlhttpRequest\n// @connect      api.food.test\n// ==/UserScript==\n\n(function () {\n    'use strict';\n\n    // Straight to the ingredients\n    const story = document.querySelector('.story');\n    if (story) story.remove();\n    let size = GM_getValue('size', 18);\n    document.body.style.fontSize = size + 'px';\n})();\n"
+    private fun begin(dark: Boolean) {
+        start(false)
+        shelf.exts.clear(); shelf.scripts.clear()
+        val f = com.zr.securify.ext.ExtHost::class.java.getDeclaredField("works\$delegate"); f.isAccessible = true; f.set(app.host.ext, lazyOf(true))
+        for (r in listOf(
+            ready("Word helper", "Explains the word you pick", 0xFF2F6FDE.toInt(), ""","permissions":["storage","notifications"],"host_permissions":["https://words.test/*"]"""),
+            ready("Night paper", "Dark pages everywhere", 0xFF7A3FF2.toInt(), ""","host_permissions":["<all_urls>"],"permissions":["tabs"]"""),
+            ready("Price watch", "Tells you when a price drops", 0xFF1E9E62.toInt(), ""","permissions":["alarms","nativeMessaging"]"""),
+            ready("Tab notes", "A note for every tab", 0xFFE0702A.toInt(), ""),
+            ready("Colour picker", "Any colour on the page", 0xFFD33F6A.toInt(), ""),
+        )) shelf.add(r)
+        shelf.put(script, "https://scripts.test/tidy.user.js", JSONObject())
+        app.settings.update { themeMode = if (dark) 2 else 1; showHelp = true }
+        val t = app.model.newTab(secure = false, url = "https://www.food.test/soup"); t.title = "Soup"; idle(1500)
+        app.host.ext.looks[shelf.exts[2].id] = com.zr.securify.ext.ExtHost.Look().apply { values["text"] = "3" }
+        app.ui.dismissNotice()
+        shelf.exts.forEach { it.log.clear() }; shelf.scripts.forEach { it.log.clear() }
+    }
+    private fun wait(name: String, ms: Long = 1500) { idle(ms); shelf.exts.forEach { it.log.clear() }; shelf.scripts.forEach { it.log.clear() }; shot(name); app.ui.closeAll(); idle(900) }
+    private fun visit(n: String, dark: Boolean) {
+        begin(dark)
+        app.openExtensions(); wait("$n-manage")
+        app.showAddon(shelf.exts[1]); wait("$n-detail")
+        app.showAddon(shelf.scripts[0]); wait("$n-script")
+        val r = ready("Sound booster", "Makes quiet videos louder", 0xFF0E8FA8.toInt(), ""","permissions":["cookies","tabCapture"],"host_permissions":["<all_urls>"]""")
+        app.ui.launch { app.askToAdd(r) }; wait("$n-ask")
+        app.editScript(shelf.scripts[0]); wait("$n-editor")
+        app.showAddonMenu(if (n.startsWith("tablet")) androidx.compose.ui.geometry.Rect(700f, 60f, 740f, 100f) else null); wait("$n-menu")
+        for (place in listOf("bar", "float")) {
+            app.saveToolWidgets(listOf(com.zr.securify.data.ToolWidgetKinds.make("extensions", place).copy(y = 0.5f))); shot("$n-widget-$place", 1200)
+        }
+        app.showWidgetOptions(app.toolWidgets[0].id); wait("$n-options")
+        app.model.focusedTab.url = "https://chromewebstore.google.com/detail/demo/abcdefghijklmnopabcdefghijklmnop"; shot("$n-store")
+        app.openSettings(); wait("$n-settings")
+        check(app.ui.overlays.isEmpty())
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun phoneLight() = visit("phone", false)
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tabletDark() = visit("tablet", true)
+
+    /** A page's popup can't draw itself here, so a stand-in is painted over it; its size and place are real. */
+    private fun popup(name: String, w: Int, h: Int, beside: Boolean) {
+        app.openExtPopup(shelf.exts[0], "p.html", app.model.focusedTab, androidx.compose.ui.geometry.Rect(1150f, 20f, 1180f, 50f)); idle(900); shot("$name-loading", 100)
+        val p = app.addons.showing!!
+        p.view.foreground = object : android.graphics.drawable.Drawable() {
+            override fun draw(c: Canvas) {
+                val t = android.graphics.Paint().apply { isAntiAlias = true; textSize = 22f; color = 0xFF222222.toInt() }
+                c.drawColor(-1); c.drawText("simmer", 20f, 44f, t); t.textSize = 15f; t.color = 0xFF666666.toInt()
+                c.drawText("To cook just below boiling", 20f, 74f, t); t.color = 0xFF2F6FDE.toInt()
+                c.drawRoundRect(20f, bounds.height() - 58f, bounds.width() - 20f, bounds.height() - 18f, 12f, 12f, t); t.color = -1; c.drawText("Save word", 40f, bounds.height() - 33f, t)
+            }
+            override fun setAlpha(a: Int) {}
+            override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+            @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+        }
+        p.width = w; p.height = h; idle(1500); shot(name)
+        check(app.ui.overlays.any { it.kind == OverlayKind.SCREEN } == !beside) { "$name ${app.ui.overlays.map { it.kind }}" }
+        check(!p.closed && p.view.parent != null) { "$name lost its page" }
+        app.addons.shut!!(); idle(1200)
+        check(p.closed && app.addons.showing == null && app.ui.overlays.isEmpty()) { "$name should be gone" }
+    }
+    private fun old() { val f = com.zr.securify.ext.ExtHost::class.java.getDeclaredField("works\$delegate"); f.isAccessible = true; f.set(app.host.ext, lazyOf(false)) }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun popupsTablet() { begin(false); old(); popup("pop-beside", 340, 260, true); popup("pop-big", 700, 720, false) }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun popupsPhone() {
+        begin(false); old(); popup("pop-phone", 340, 260, false)
+        // Dragging the bar at the bottom: down for taller, far up to close.
+        app.openExtPopup(shelf.exts[0], "p.html", app.model.focusedTab, null); idle(900); val p = app.addons.showing!!; p.width = 340; p.height = 260; idle(1500)
+        fun swipe(from: Float, to: Float) {
+            val t0 = android.os.SystemClock.uptimeMillis()
+            fun at(a: Int, v: Float) { act.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), a, 205f, v, 0)); idle(100) }
+            at(0, from); for (i in 1..10) at(2, from + (to - from) * i / 10); at(1, to); idle(1200)
+        }
+        val bar = rule.onNode(androidx.compose.ui.test.hasContentDescription("Drag to resize"))
+        fun mid() = bar.fetchSemanticsNode().boundsInRoot.center.y
+        val was = mid(); swipe(was, was + 250f); check(mid() > was + 180f) { "taller $was ${mid()}" }; shot("pop-taller")
+        val now = mid(); swipe(now, 60f); check(p.closed) { "dragged shut" }
+    }
+
+    /** The panels that slide up on a phone are windows of their own, which a picture can't catch, so these are taken as side panels. */
+    @Test @Config(sdk = [35], qualifiers = "w1000dp-h2100dp-port-mdpi")
+    fun panels() {
+        begin(false)
+        val id = app.saved.fresh(); app.saved.file(id).writeText("x".repeat(420_000)); app.saved.add(id, "https://www.food.test/soup", "Soup for a rainy day")
+        app.openSavedPages(app.model.focusedTab); wait("tall-saved")
+        app.ui.launch { app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { SettingsPageScreen(SettingsPage.SECURITY) { close() } } }; wait("tall-security")
+        shelf.exts.clear(); shelf.scripts.clear(); app.showAddonMenu(androidx.compose.ui.geometry.Rect(500f, 60f, 540f, 100f)); wait("tall-empty")
+    }
+
+    /** The lock over the app, a covered secure tab, the reader and saved pages. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun lockAndRead() {
+        start(false); shelf.exts.clear(); shelf.scripts.clear(); app.settings.update { showHelp = true; themeMode = 1 }
+        val t = app.model.newTab(secure = false, url = "https://www.food.test/soup"); t.title = "Soup"; idle()
+        app.ui.launch { app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { SettingsPageScreen(SettingsPage.SECURITY) { close() } } }; wait("lock-settings")
+        app.ui.closeAll(); idle()
+        val id = app.saved.fresh(); app.saved.file(id).writeText("x".repeat(420_000)); app.saved.add(id, "https://www.food.test/soup", "Soup for a rainy day")
+        app.openSavedPages(t); wait("saved")
+        val st = app.model.newTab(secure = true, url = "https://secret.test/"); st.title = "Private thing"
+        fun lock(n: String, v: Boolean) { val f = com.zr.securify.core.AppLock::class.java.getDeclaredField(n + "\$delegate"); f.isAccessible = true; @Suppress("UNCHECKED_CAST") (f.get(com.zr.securify.core.AppLock) as androidx.compose.runtime.MutableState<Boolean>).value = v }
+        app.settings.update { lockSecure = true }; lock("secure", true); shot("lock-secure", 1200)
+        app.openTabs(app.model.focusedPane); wait("lock-tabs", 2500)
+        // Without a screen lock on the phone there is nothing to ask for, and the app opens.
+        shadowOf(act.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true)
+        app.settings.update { lockApp = true }; lock("app", true); shot("lock-app", 1200); lock("app", false); lock("secure", false)
+    }
+}

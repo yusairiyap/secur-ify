@@ -177,7 +177,7 @@ fun DropOverlay() {
                     .widthIn(max = 240.dp),
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (tab != null) SiteIcon(tab.url, image = tab.favicon, title = tab.label, lookUp = false)
+                    if (tab != null) SiteIcon(tab.shownUrl, image = tab.shownIcon, title = tab.label, lookUp = false)
                     else Icon(Icons.Rounded.Link, null, Modifier.size(20.dp), tint = cs.primary)
                     Spacer(Modifier.width(8.dp))
                     Text(tab?.label ?: link.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)

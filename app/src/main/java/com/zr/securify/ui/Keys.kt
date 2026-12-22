@@ -67,7 +67,7 @@ class KeyDesk(private val app: AppState) {
         }
         // Typing on the home page goes straight to the address bar.
         val tab = model.focusedTab
-        if (tab.showHome && app.activity.currentFocus?.onCheckIsTextEditor() != true) {
+        if (tab.showHome && !tab.veiled && app.activity.currentFocus?.onCheckIsTextEditor() != true) {
             val c = letter(e) ?: return false
             if (c == ' ') return false
             ahead = StringBuilder().append(c)
@@ -103,7 +103,9 @@ class KeyDesk(private val app: AppState) {
     private fun run(s: Shortcut, number: Int) {
         val pane = model.focusedPane
         val tab = model.focusedTab
-        val page = tab.created && !tab.showHome
+        // A locked secure tab answers only to what has nothing to do with its page.
+        if (tab.veiled && s in setOf(ADDRESS, BACK, HOME, FORWARD)) return
+        val page = tab.created && !tab.showHome && !tab.veiled
         val native = model.native
         fun show(t: BrowserTab?) { if (t != null) { model.showTab(t.id, pane); focusPage(t) } }
         fun step(by: Int) {

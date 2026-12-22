@@ -135,8 +135,12 @@ fun PaneView(paneId: String) {
             val bars = !model.paneFull
             Column(Modifier.slideAway({ gone }, fromTop = true)) {
                 if (bars && tabStripShown()) ThemedArea(ThemeArea.TABS) { TabStrip(paneId) }
-                if (bars) ThemedArea(ThemeArea.ADDRESS) { PaneToolbar(paneId, tab) }
-                if (bars && bookmarkBarShown() && !app.model.fullscreen) ThemedArea(ThemeArea.BOOKBAR) { BookmarkBar(paneId, tab) }
+                if (bars && !tab.veiled) ThemedArea(ThemeArea.ADDRESS) { PaneToolbar(paneId, tab) }
+                if (bars && !tab.veiled && bookmarkBarShown() && !app.model.fullscreen) ThemedArea(ThemeArea.BOOKBAR) { BookmarkBar(paneId, tab) }
+            }
+            if (tab.veiled) {
+                SecureCover(paneId, Modifier.weight(1f).fillMaxWidth())
+                return@Column
             }
             if (bars) ProgressLine(tab)
             if (bars && tab.findOpen) ThemedArea(ThemeArea.ADDRESS, solid = true) { FindBar(tab) }
@@ -260,6 +264,8 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
             else WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))
         }
         if (needWeb) FailedPage(tab)
+        StoreButton(tab, Modifier.align(Alignment.BottomCenter))
+        ReaderLayer(tab)
         androidx.compose.animation.AnimatedVisibility(
             homeState,
             enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(tween(280, easing = FastOutSlowInEasing), 0.94f),

@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -358,6 +359,7 @@ private fun FaceOf(w: ToolWidget, floating: Boolean, scale: Float, wide: Boolean
     "data" -> DataFace(w, floating, scale)
     "battery" -> BatteryFace(w, floating, scale)
     "note" -> NoteFace(w, floating, scale)
+    "extensions" -> ExtensionsFace(w, floating, scale)
     else -> Unit
 }
 
@@ -590,6 +592,7 @@ private fun AppState.tapWidget(w: ToolWidget, wide: Boolean = false) {
         "weather" -> if (w.config["lat"] == null) pickWeatherPlace(w.id) else ui.launch { WebFacts.refresh(this@tapWidget, weatherUrl(w)) }
         "rates" -> changeToolWidget(w.id) { it.with("from", it.text("to", "EUR")).with("to", it.text("from", "USD")) }
         "note" -> editWidgetNote(w.id)
+        "extensions" -> showAddonMenu(null)
         else -> showWidgetOptions(w.id)
     }
 }
@@ -913,6 +916,10 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
                 "playing" -> if (w.text("cover", "color") == "frame" && MediaCenter.isVideo && MediaCenter.tab != null) SettingsGroup("Picture") {
                     SettingRow(Icons.Rounded.Replay, "Take a new picture", onTap = { MediaCenter.command("frame") }, help = "Never from secure tabs")
                 }
+                "extensions" -> SettingsGroup("Icons") {
+                    for (a in com.zr.securify.ext.ExtShelf.exts) SettingRow(null, a.name, art = { AddonIcon(a, 32.dp) }) { AppSwitch(a.pinned) { v -> a.pinned = v; com.zr.securify.ext.ExtShelf.save() } }
+                    SettingRow(Icons.Rounded.Extension, "Manage extensions", onTap = { app.openExtensions() }, help = "Add, remove and set up")
+                }
                 "timer" -> SettingsGroup("Timer") {
                     SettingRow(Icons.Rounded.Replay, "Start over", onTap = { WidgetTimers.reset(id) }, help = "Stops and resets it")
                 }
@@ -1020,6 +1027,7 @@ private fun WidgetColors(w: ToolWidget, set: (ToolWidget) -> Unit, commit: () ->
 internal fun toolIcon(type: String): ImageVector = when (type) {
     "speed" -> Icons.Rounded.Speed
     "media" -> Icons.Outlined.PhotoLibrary
+    "extensions" -> Icons.Rounded.Extension
     "read" -> Icons.AutoMirrored.Rounded.MenuBook
     "scroll" -> Icons.Rounded.SwipeVertical
     "blocked" -> Icons.Rounded.Shield

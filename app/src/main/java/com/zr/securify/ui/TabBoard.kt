@@ -138,7 +138,7 @@ fun OverlayScope.TabBoard(paneId: String) {
     if (gone) look = BoardView.Panes
     var query by remember { mutableStateOf("") }
     var at by remember(query) { mutableIntStateOf(0) }
-    val found = if (query.isBlank()) emptyList() else TabSearch.find(query, model.tabs.toList()) { TabSearch.score(query, it.label, it.url, model.groupById(it.groupId)?.name) }
+    val found = if (query.isBlank()) emptyList() else TabSearch.find(query, model.tabs.toList()) { TabSearch.score(query, it.label, it.shownUrl, model.groupById(it.groupId)?.name) }
     fun open(tab: BrowserTab) { model.showTab(tab.id, model.ownerOf(tab)); close() }
 
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -388,11 +388,11 @@ private fun OverlayScope.TabLine(tab: BrowserTab, pane: String, picked: Boolean,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (group != null) { Box(Modifier.size(4.dp, 28.dp).background(group.value, CircleShape)); Spacer(Modifier.width(10.dp)) }
-        SiteIcon(tab.url, 22.dp, tab.favicon, tab.title)
+        SiteIcon(tab.shownUrl, 22.dp, tab.shownIcon, tab.shownTitle)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(tab.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!tab.showHome && tab.url.isNotEmpty()) Text(UrlUtil.host(tab.url), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!tab.showHome && tab.shownUrl.isNotEmpty()) Text(UrlUtil.host(tab.shownUrl), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (tab.secure) Icon(Icons.Rounded.Shield, "Secure", Modifier.padding(horizontal = 6.dp).size(16.dp), tint = App.colors.secondary)
         MiniButton(Icons.Rounded.MoreVert, "More") { app.showTabOptions(tab, pane, { model.closeTab(tab.id) }, this@TabLine) }

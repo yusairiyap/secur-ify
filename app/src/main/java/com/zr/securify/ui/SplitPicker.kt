@@ -304,7 +304,7 @@ private fun LayoutMap(
                 val tab = if (isPreview || model.tabById(model.paneTabs[id]) == null) null else model.tabInPane(id)
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(4.dp)) {
                     if (isPreview) Icon(Icons.Rounded.Add, null, Modifier.size(18.dp), tint = fg)
-                    else if (tab != null) SiteIcon(tab.url, 16.dp, tab.favicon, tab.title)
+                    else if (tab != null) SiteIcon(tab.shownUrl, 16.dp, tab.shownIcon, tab.shownTitle)
                     Text(
                         label,
                         style = MaterialTheme.typography.labelSmall,

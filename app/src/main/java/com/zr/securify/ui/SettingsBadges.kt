@@ -85,6 +85,9 @@ internal fun CategoryBadge(page: SettingsPage) {
                 }
             }
         }
+        SettingsPage.EXTENSIONS -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (a in (com.zr.securify.ext.ExtShelf.exts + com.zr.securify.ext.ExtShelf.scripts).filter { it.on }.take(3)) AddonIcon(a, 22.dp)
+        }
         SettingsPage.TABS -> {
             val n = app.model.tabs.size
             Box(Modifier.defaultMinSize(24.dp, 24.dp).border(2.dp, cs.primary, RoundedCornerShape(7.dp)).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {

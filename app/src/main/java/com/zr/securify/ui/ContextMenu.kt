@@ -2,6 +2,7 @@ package com.zr.securify.ui
 
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -138,6 +139,7 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                 add(Extra(Icons.Rounded.Tab, "Open picture in new tab") { openTab(image) })
                 if (model.canSplit) add(Extra(Icons.Rounded.VerticalSplit, "Open picture beside this page", "Pick a side for a new pane") { run { app.showSplitPicker(pane, image, tab.secure) } })
             }
+            for ((e, line, tap) in app.host.ext.menuFor(tab, link, image, text, editable)) add(Extra(Icons.Rounded.Extension, line, e.name) { run(tap) })
         }
         val plain = target.isEmpty() && video == null
         val native = model.native

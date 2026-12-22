@@ -123,6 +123,10 @@ object ToolWidgetKinds {
             ),
         ),
         ToolWidgetKind(
+            "extensions", "Extensions", "Tap an icon for its popup",
+            listOf(WidgetOption.Toggle("badge", "Numbers", "Like how many ads were blocked", true)),
+        ),
+        ToolWidgetKind(
             "media", "Slideshow", "Your own photos and videos",
             listOf(
                 WidgetOption.Choice("shape", "Shape", listOf("wide" to "Wide", "square" to "Square", "tall" to "Tall"), "wide"),

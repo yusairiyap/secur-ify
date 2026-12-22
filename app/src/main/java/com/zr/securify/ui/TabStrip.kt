@@ -314,7 +314,7 @@ fun TabFace(tab: BrowserTab, active: Boolean, onClose: (() -> Unit)?, floating: 
             when {
                 tab.loading && !home -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
                 home -> Icon(Icons.Rounded.Home, null, Modifier.size(16.dp), tint = text)
-                else -> SiteIcon(tab.url, 16.dp, tab.favicon, tab.title, lookUp = false)
+                else -> SiteIcon(tab.shownUrl, 16.dp, tab.shownIcon, tab.shownTitle, lookUp = false)
             }
         }
         if (tab.secure) {

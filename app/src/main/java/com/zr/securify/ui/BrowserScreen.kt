@@ -66,6 +66,7 @@ fun BrowserScreen() {
     }
     TorWatcher()
     OnlineWatcher()
+    AddonWatcher()
     // The developer tools of a closed tab go with it.
     LaunchedEffect(Unit) { snapshotFlow { model.tabs.map { it.id }.toSet() }.collect { app.dev.prune(it) } }
     // New here: the setup guide comes first, unless a link opened the app. Then it waits for the next start.
@@ -186,6 +187,7 @@ fun BrowserScreen() {
     OverlayHost(ui)
     TabFlightLayer(app.flights)
     NoticeHost(ui)
+    AppLockLayer()
 }
 
 /** Keeps the page clear of the gesture or button bar at the bottom. */
@@ -231,6 +233,7 @@ private fun KeyboardInset(modifier: Modifier, content: @Composable (coming: Bool
 private fun AppState.onPageEvent(e: Map<String, Any?>) {
     when (e["type"]) {
         "permission" -> permission(e)
+        "userScript" -> addons.addScript(e["url"] as? String ?: "", model.tabById(e["tab"] as? String))
         "external" -> external(e["url"] as? String ?: "")
         "contextMenu" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab

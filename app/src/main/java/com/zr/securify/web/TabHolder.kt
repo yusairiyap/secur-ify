@@ -467,6 +467,8 @@ class TabHolder(
             }
         }
 
+        webView = wv
+        host.ext.prepare(this)
         wv.webViewClient = Client()
         wv.webChromeClient = Chrome()
         wv.setFindListener { active, count, done ->
@@ -649,6 +651,9 @@ class TabHolder(
     } catch (e: Exception) {
         null
     }
+
+    /** Where this tab's cookies live. */
+    fun cookieJar(): CookieManager = (if (profileName != DEFAULT_PROFILE && Features.multiProfile) ProfileStore.getInstance().getProfile(profileName)?.cookieManager else null) ?: CookieManager.getInstance()
 
     /** Settings that change open tabs at once: pull to refresh and its colour. */
     fun applyLivePrefs() {
@@ -932,6 +937,41 @@ class TabHolder(
         return true
     }
 
+    /**
+     * A second page view for this tab, like reader mode's: the same cookies, route and name to sites,
+     * and nothing from the page's own scripts. [onLink] gets links tapped in it.
+     */
+    fun sideView(onLink: (String) -> Unit): WebView {
+        val wv = WebView(host.activity)
+        if (profileName != DEFAULT_PROFILE) WebViewCompat.setProfile(wv, profileName)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            setGeolocationEnabled(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+        applyUserAgent(wv)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet())
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
+        wv.webViewClient = object : WebViewClient() {
+            override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, authHost: String?, realm: String?) {
+                if (!answerProxyLogin(handler, authHost, realm)) handler.cancel()
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val u = request.url.toString()
+                if (request.hasGesture() && u.startsWith("http")) onLink(u)
+                return true
+            }
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (Blocklist.isBlocked(request.url.host)) WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0))) else null
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = true
+        }
+        return wv
+    }
+
     /** The site's icon, for the media notification. */
     var icon: Bitmap? = null
 
@@ -947,6 +987,7 @@ class TabHolder(
         // The site scripts belonged to that page view.
         siteScripts.clear()
         siteScriptsVersion = -1
+        host.ext.detach(id)
         webView?.let {
             it.stopLoading()
             refresh.removeView(it)
@@ -1053,6 +1094,7 @@ class TabHolder(
      */
     private fun prepareSite(url: String?) {
         val wv = webView ?: return
+        host.ext.prepare(this)
         if (!Features.documentStart) return
         val v = com.zr.securify.net.AdFilter.version
         if (v != siteScriptsVersion) {
@@ -1260,6 +1302,11 @@ class TabHolder(
                 return true
             }
             if (!request.isForMainFrame) return false
+            // A tapped userscript is offered to be added, rather than shown as text.
+            if (request.hasGesture() && com.zr.securify.ext.ScriptMeta.isLink(url)) {
+                host.emit(id, "userScript", mapOf("url" to url))
+                return true
+            }
             asked = url
             prepareSite(url)
             if (shielded && Prefs.httpsOnlySecure && scheme == "http") {
@@ -1313,6 +1360,7 @@ class TabHolder(
             MediaCenter.tabGone(id)
             setPage(url)
             host.emit(id, "pageStarted", mapOf("url" to url))
+            host.ext.tabEvent(id, "started", url)
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
@@ -1327,6 +1375,7 @@ class TabHolder(
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
             host.emit(id, "pageFinished", navState())
+            host.ext.tabEvent(id, "finished", url)
             if (failure == null) countMedia(view, url)
         }
 
@@ -1344,8 +1393,10 @@ class TabHolder(
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             if (failure != null && failure?.url != url && url.startsWith("http") && System.currentTimeMillis() - failedAt > 1000) fresh()
+            val moved = !isReload && url != lastUrl
             lastUrl = url
             host.emit(id, "nav", navState())
+            if (moved) host.ext.tabEvent(id, "moved", url)
         }
 
         /** What a request is for, told from what it accepts and its file type, for the ad filter rules. */
@@ -1372,9 +1423,10 @@ class TabHolder(
             }
             if (request.isForMainFrame) {
                 asked = request.url.toString()
-                return null
+                return if (com.zr.securify.ext.ExtFiles.owner(request.url.host) != null) com.zr.securify.ext.ExtFiles.none() else null
             }
             val kind = kindOf(request)
+            host.ext.intercept(this@TabHolder, request, pageHost, kind)?.let { return it }
             val verdict = when {
                 !siteExcluded && Blocklist.isBlocked(request.url.host) -> ""
                 Blocklist.enabled && !pageAllowed -> com.zr.securify.net.AdFilter.check(request.url.toString(), pageHost, kind)
@@ -1416,6 +1468,7 @@ class TabHolder(
 
         override fun onReceivedTitle(view: WebView, title: String?) {
             if (failure == null) host.emit(id, "title", mapOf("title" to title))
+            host.ext.tabEvent(id, "title")
         }
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {

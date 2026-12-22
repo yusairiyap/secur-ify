@@ -209,6 +209,19 @@ class Settings(private val sp: SavedPrefs) {
     /** That board shows tabs as lines instead of cards. */
     var switcherList by mutableStateOf<Boolean>(false)
     /** Every setting says what it does, instead of only while it's held. */
+    var readerPaper by mutableStateOf<String>("auto")
+    var readerFont by mutableStateOf<String>("serif")
+    var readerSize by mutableStateOf<Int>(100)
+    var readerWidth by mutableStateOf<String>("normal")
+    var readerSpacing by mutableStateOf<String>("normal")
+    /** The whole app asks for the phone's screen lock when it opens. */
+    var lockApp by mutableStateOf<Boolean>(false)
+    /** Secure tabs are covered until the phone's screen lock is given. */
+    var lockSecure by mutableStateOf<Boolean>(false)
+    /** Seconds you can be away before it locks again. */
+    var lockAfter by mutableStateOf<Int>(60)
+    /** When screenshots and the recent apps picture are blocked: off, secure (a secure tab shows) or always. */
+    var hideScreen by mutableStateOf<String>("secure")
     var showHelp by mutableStateOf<Boolean>(false)
     /** The right pane's width in dp, as last dragged. */
     var sidePanelWidth by mutableStateOf<Int>(SIDE_PANEL_WIDTH)
@@ -488,6 +501,15 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("devKeep")?.let { devKeep = it }
         sp.getBool("tabletSwitcher")?.let { tabletSwitcher = it }
         sp.getBool("switcherList")?.let { switcherList = it }
+        sp.getString("readerPaper")?.let { readerPaper = it }
+        sp.getString("readerFont")?.let { readerFont = it }
+        sp.getInt("readerSize")?.let { readerSize = it }
+        sp.getString("readerWidth")?.let { readerWidth = it }
+        sp.getString("readerSpacing")?.let { readerSpacing = it }
+        sp.getBool("lockApp")?.let { lockApp = it }
+        sp.getBool("lockSecure")?.let { lockSecure = it }
+        sp.getInt("lockAfter")?.let { lockAfter = it }
+        sp.getString("hideScreen")?.let { hideScreen = it }
         sp.getBool("showHelp")?.let { showHelp = it }
         sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
         sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
@@ -633,6 +655,15 @@ class Settings(private val sp: SavedPrefs) {
             putBool("devKeep", devKeep)
             putBool("tabletSwitcher", tabletSwitcher)
             putBool("switcherList", switcherList)
+            putString("readerPaper", readerPaper)
+            putString("readerFont", readerFont)
+            putInt("readerSize", readerSize)
+            putString("readerWidth", readerWidth)
+            putString("readerSpacing", readerSpacing)
+            putBool("lockApp", lockApp)
+            putBool("lockSecure", lockSecure)
+            putInt("lockAfter", lockAfter)
+            putString("hideScreen", hideScreen)
             putBool("showHelp", showHelp)
             putInt("sidePanelWidth", sidePanelWidth)
             putString("thumbQuality", thumbQuality)

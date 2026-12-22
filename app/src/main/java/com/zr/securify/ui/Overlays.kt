@@ -298,7 +298,11 @@ val LocalUi = staticCompositionLocalOf<Ui> { error("No Ui") }
 /** Draws every open screen, sheet and dialog, oldest at the bottom. */
 @Composable
 fun OverlayHost(ui: Ui) {
+    // Sheets and dialogs are windows of their own, so one that opens now would land on top of the lock.
+    val locked = com.zr.securify.core.AppLock.app
+    val before = remember(locked) { ui.overlays.toSet() }
     for (o in ui.overlays) {
+        if (locked && o !in before) continue
         key(o) {
             val scope = remember(o) { OverlayScope(ui, o) }
             when (o.kind) {

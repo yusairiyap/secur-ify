@@ -104,10 +104,10 @@ private fun Flight(tab: BrowserTab, from: Offset, to: Offset, done: () -> Unit) 
             shadowElevation = 8.dp,
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).widthIn(max = 240.dp), verticalAlignment = Alignment.CenterVertically) {
-                SiteIcon(tab.url, 22.dp, title = tab.title)
+                SiteIcon(tab.shownUrl, 22.dp, title = tab.shownTitle)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    tab.title.ifEmpty { UrlUtil.host(tab.url).ifEmpty { "New tab" } },
+                    tab.shownTitle.ifEmpty { UrlUtil.host(tab.shownUrl).ifEmpty { "New tab" } },
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
                 )
             }

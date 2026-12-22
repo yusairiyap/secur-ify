@@ -71,6 +71,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Bookmarks
@@ -168,7 +169,7 @@ import com.zr.securify.data.Settings
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class SettingsPage { LOOK, LAYOUT, WIDGETS, TABS, PAGES, TRANSLATE, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
+enum class SettingsPage { LOOK, LAYOUT, WIDGETS, EXTENSIONS, TABS, PAGES, TRANSLATE, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
 
 private class Look(val title: String, val icon: ImageVector, val color: Color)
 
@@ -182,6 +183,7 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.LOOK -> Look("Appearance", Icons.Rounded.Palette, c.tone(2))
         SettingsPage.LAYOUT -> Look("Layout", Icons.Rounded.SpaceDashboard, c.tone(3))
         SettingsPage.WIDGETS -> Look("Widgets", Icons.Rounded.Widgets, c.tone(9))
+        SettingsPage.EXTENSIONS -> Look("Extensions", Icons.Rounded.Extension, c.tone(11))
         SettingsPage.TRANSLATE -> Look("Translate", Icons.Rounded.Translate, c.tone(10))
         SettingsPage.SPEED -> Look("Performance", Icons.Rounded.Speed, c.tone(4))
         SettingsPage.TABS -> Look("Tabs", Icons.Rounded.Tab, c.tone(5))
@@ -203,6 +205,7 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String = when 
     SettingsPage.LOOK -> themeName(s) ?: "Your own theme"
     SettingsPage.LAYOUT -> if (s.bottomBar && !app.wideScreen()) "Bottom bar" else "Top bar"
     SettingsPage.WIDGETS -> when (val n = app.toolWidgets.size) { 0 -> "None yet"; 1 -> "1 in use"; else -> "$n in use" }
+    SettingsPage.EXTENSIONS -> { val n = com.zr.securify.ext.ExtShelf.exts.size + com.zr.securify.ext.ExtShelf.scripts.size; if (n == 0) "None yet" else "$n added" }
     SettingsPage.TRANSLATE -> if (s.translateOn) "To ${Languages.name(s.translateTarget)}" else "Off"
     SettingsPage.SPEED -> if (s.highRefresh) "Always fastest" else "Automatic"
     SettingsPage.TABS -> if (s.restoreTabs) "Reopen on start" else "Fresh start"
@@ -552,6 +555,7 @@ private fun PageGroups(page: SettingsPage) {
                     prefs { fingerprintAllTabs = v }
                 }
             }
+            LockGroup()
             SettingsGroup("Secure tabs") {
                 SwitchRow(Icons.Outlined.Shield, "Start new tabs secure", "New tabs forget all when closed", s.newTabsSecure) { v -> s.update { newTabsSecure = v } }
                 SwitchRow(
@@ -867,6 +871,7 @@ private fun PageGroups(page: SettingsPage) {
         }
         SettingsPage.BACKUP -> BackupGroups()
         SettingsPage.WIDGETS -> WidgetGroups()
+        SettingsPage.EXTENSIONS -> ExtensionGroups()
         SettingsPage.TRANSLATE -> TranslateGroups()
         SettingsPage.DIAGNOSTICS -> Unit
     }

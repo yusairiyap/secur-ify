@@ -44,6 +44,8 @@ class BrowserHost(val activity: Activity) {
     private val io = Executors.newSingleThreadExecutor()
     val tabs = HashMap<String, TabHolder>()
     val downloads = Downloads(this)
+    /** Extensions and userscripts. */
+    val ext = com.zr.securify.ext.ExtHost(this)
     private val media = MediaLibrary(activity)
     private var chooserIntent: Intent? = null
 
@@ -816,6 +818,7 @@ class BrowserHost(val activity: Activity) {
      */
     fun pauseAll() {
         away = true
+        ext.pause()
         // Media that's playing carries on (its tab keeps running), with its notification.
         tabs.values.filter { !MediaCenter.holds(it.id) }.forEach { it.webView?.onPause() }
         if (MediaCenter.tab == null) tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
@@ -824,11 +827,13 @@ class BrowserHost(val activity: Activity) {
     /** Back on screen: the pages showing in a pane run again. */
     fun resumeAll() {
         away = false
+        ext.resume()
         tabs.values.firstNotNullOfOrNull { it.webView }?.resumeTimers()
         tabs.values.filter { it.owner != null }.forEach { it.webView?.onResume() }
     }
 
     fun dispose() {
+        ext.dispose()
         MediaCenter.stop()
         // A new window may already have put its own here.
         if (MediaCenter.onLetGo === letGo) MediaCenter.onLetGo = null

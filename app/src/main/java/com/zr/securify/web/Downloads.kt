@@ -274,6 +274,78 @@ class Downloads(private val host: BrowserHost) {
 
     private val PLAIN_AGENT = "Mozilla/5.0"
 
+    /** A whole answer from a web service, error pages included. */
+    class Answer(val status: Int, val reason: String, val url: String, val headers: List<Pair<String, String>>, val body: ByteArray)
+
+    /**
+     * Any kind of request on [proxyKey]'s route, for extensions and scripts. [cookies] is where the
+     * route's cookies live, or null to send none. Blocking.
+     */
+    fun request(
+        address: String, method: String, headers: List<Pair<String, String>>, body: ByteArray?, proxyKey: String, userAgent: String?,
+        cookies: android.webkit.CookieManager?, moreCookies: String? = null, follow: String = "follow", most: Int = 48 shl 20,
+    ): Answer {
+        var url = URL(address)
+        var verb = method
+        var send = body
+        LocalProxy.loginName.set(proxyKey)
+        try {
+            for (hop in 0..10) {
+                if (url.protocol != "http" && url.protocol != "https") throw java.io.IOException("Not a web address")
+                val c = url.openConnection(proxy()) as HttpURLConnection
+                try {
+                    c.instanceFollowRedirects = false
+                    c.useCaches = false
+                    c.connectTimeout = 30_000
+                    c.readTimeout = 60_000
+                    c.requestMethod = verb
+                    userAgent?.let { c.setRequestProperty("User-Agent", it) }
+                    var own: String? = null
+                    for ((k, v) in headers) when (k.lowercase()) {
+                        "cookie" -> own = v
+                        // Set by the connection itself, or not theirs to set.
+                        "accept-encoding", "content-length", "host", "connection", "proxy-authorization", "transfer-encoding" -> Unit
+                        "authorization" -> if (url.host == URL(address).host) c.setRequestProperty(k, v)
+                        else -> c.setRequestProperty(k, v)
+                    }
+                    val jar = listOfNotNull(cookies?.getCookie(url.toString()), own, moreCookies).filter { it.isNotBlank() }.joinToString("; ")
+                    if (jar.isNotEmpty()) c.setRequestProperty("Cookie", jar)
+                    if (LocalProxy.port > 0) c.setRequestProperty("Proxy-Authorization", LocalProxy.loginHeader(proxyKey))
+                    send?.let { b -> c.doOutput = true; c.setFixedLengthStreamingMode(b.size); c.outputStream.use { it.write(b) } }
+                    val code = c.responseCode
+                    val got = c.headerFields.entries.filter { it.key != null }.flatMap { (k, l) -> l.map { k to it } }
+                    if (cookies != null) got.filter { it.first.equals("Set-Cookie", true) }.forEach { cookies.setCookie(url.toString(), it.second) }
+                    val to = c.getHeaderField("Location")
+                    if (code in setOf(301, 302, 303, 307, 308) && to != null && follow != "manual") {
+                        if (follow == "error" || hop == 10) throw java.io.IOException("Redirected")
+                        url = URL(url, to)
+                        if (code == 303 || code < 303 && verb == "POST") { verb = "GET"; send = null }
+                        continue
+                    }
+                    val s = if (code >= 400) c.errorStream else c.inputStream
+                    val out = ByteArrayOutputStream()
+                    s?.use { i ->
+                        val part = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = i.read(part)
+                            if (n < 0) break
+                            out.write(part, 0, n)
+                            if (out.size() > most) throw java.io.IOException("Too big")
+                        }
+                    }
+                    // Unpacked already, so these would be wrong now.
+                    return Answer(code, c.responseMessage.orEmpty(), url.toString(), got.filterNot { it.first.lowercase() in setOf("content-encoding", "content-length", "transfer-encoding", "set-cookie") }, out.toByteArray())
+                } finally {
+                    c.disconnect()
+                }
+            }
+            throw java.io.IOException("Too many redirects")
+        } finally {
+            LocalProxy.loginName.remove()
+        }
+    }
+
+
     /**
      * Fetches a picture (or any small file) for the viewer through the tab's
      * route, with its cookies. Answers on the main thread; null when it fails.

@@ -186,7 +186,7 @@ fun OverlayScope.TabSwitcher(paneId: String) {
     val cs = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     var at by remember(query) { androidx.compose.runtime.mutableIntStateOf(0) }
-    val found = if (query.isBlank()) emptyList() else TabSearch.find(query, model.tabs.toList()) { TabSearch.score(query, it.label, it.url, model.groupById(it.groupId)?.name) }
+    val found = if (query.isBlank()) emptyList() else TabSearch.find(query, model.tabs.toList()) { TabSearch.score(query, it.label, it.shownUrl, model.groupById(it.groupId)?.name) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -693,7 +693,7 @@ internal fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Str
         ) {
             Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.width(10.dp))
-                SiteIcon(tab.url, 16.dp, tab.favicon, tab.title)
+                SiteIcon(tab.shownUrl, 16.dp, tab.shownIcon, tab.shownTitle)
                 if (tab.secure) {
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Rounded.Shield, "Secure", Modifier.size(14.dp), tint = App.colors.secondary)
@@ -710,7 +710,7 @@ internal fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Str
                 Spacer(Modifier.width(4.dp))
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                val thumb = tab.thumbnail
+                val thumb = tab.shownThumb
                 if (thumb != null && !tab.showHome) {
                     Image(
                         thumb, null, Modifier.fillMaxSize(),
@@ -725,7 +725,7 @@ internal fun OverlayScope.TabCard(tab: BrowserTab, paneId: String, paneName: Str
                         contentAlignment = Alignment.Center,
                     ) {
                         if (tab.showHome || tab.url.isEmpty()) BrandMark(44.dp, tab.secure)
-                        else SiteIcon(tab.url, 44.dp, tab.favicon, tab.title)
+                        else SiteIcon(tab.shownUrl, 44.dp, tab.shownIcon, tab.shownTitle)
                     }
                 }
                 if (paneName != null) {
@@ -796,7 +796,7 @@ internal fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: (
         val cs = MaterialTheme.colorScheme
         val group = model.groupById(tab.groupId)
         val others = model.groups.filter { it.id != tab.groupId }
-        Panel(Icons.Rounded.Public, tab.label, lead = { SiteIcon(tab.url, 44.dp, tab.favicon, tab.title) }) {
+        Panel(Icons.Rounded.Public, tab.label, lead = { SiteIcon(tab.shownUrl, 44.dp, tab.shownIcon, tab.shownTitle) }) {
             ListRow(
                 { Icon(Icons.Outlined.ViewQuilt, null, tint = cs.onSurfaceVariant) },
                 "Move to another pane",
@@ -817,7 +817,8 @@ internal fun AppState.showTabOptions(tab: BrowserTab, paneId: String, onClose: (
                     model.addToGroup(tab.id, g.id); close()
                 }
             }
-            ListRow(
+            // Would open a locked tab's page in the clear.
+            if (!tab.veiled) ListRow(
                 { Icon(if (tab.secure) Icons.Outlined.Shield else Icons.Rounded.Shield, null, tint = cs.onSurfaceVariant) },
                 if (tab.secure) "Turn off secure mode" else "Turn on secure mode",
             ) { model.setSecure(tab, !tab.secure); close() }
@@ -875,7 +876,7 @@ private fun OverlayScope.GroupHeader(group: TabGroup, paneId: String, drag: Card
             if (group.collapsed) {
                 Spacer(Modifier.width(8.dp))
                 for (t in members.take(4)) {
-                    Box(Modifier.padding(end = 4.dp)) { SiteIcon(t.url, 16.dp, t.favicon, t.title) }
+                    Box(Modifier.padding(end = 4.dp)) { SiteIcon(t.shownUrl, 16.dp, t.shownIcon, t.shownTitle) }
                 }
             }
         }

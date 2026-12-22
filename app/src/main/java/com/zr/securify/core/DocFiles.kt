@@ -61,6 +61,34 @@ class DocFiles(private val activity: ComponentActivity) {
         }
     }
 
+    /** Lets the person pick a file and returns a copy to read and delete, or null. */
+    suspend fun openFile(vararg types: String, maxBytes: Long = 150L shl 20): java.io.File? {
+        val uri = suspendCancellableCoroutine<Uri?> { c ->
+            waitOpen?.let { if (it.isActive) it.resume(null) }
+            waitOpen = c
+            opener.launch(arrayOf(*types))
+        } ?: return null
+        return withContext(Dispatchers.IO) {
+            val f = java.io.File.createTempFile("picked", null, activity.cacheDir)
+            runCatching {
+                activity.contentResolver.openInputStream(uri)!!.use { i ->
+                    f.outputStream().use { o ->
+                        val part = ByteArray(64 * 1024)
+                        var all = 0L
+                        while (true) {
+                            val n = i.read(part)
+                            if (n < 0) break
+                            all += n
+                            if (all > maxBytes) error("Too big")
+                            o.write(part, 0, n)
+                        }
+                    }
+                }
+                f
+            }.getOrElse { f.delete(); null }
+        }
+    }
+
     private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteArray(16 * 1024)

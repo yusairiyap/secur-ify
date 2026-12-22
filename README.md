@@ -30,7 +30,12 @@ per tab, split panes for tablets, and a home screen with your own photo.
 | Settings | Tiles and short names. Hold a setting to read what it does, or turn on Show descriptions in Appearance to always see a short line under each one. Tiles carry small live badges: the theme, ads blocked, open tabs, search engine, widgets in use, backup and more. Choices open in a pane with flags and logos. |
 | Backup | Sign in with Google in Settings > Backup and restore to back up settings, bookmarks, history and the home screen (shortcuts, widgets, background and widget photos) to a private secur-ify folder in your own Google Drive, and restore them on this or another phone. Optional daily backup. Or save the same backup as a file and restore from it, with no Google account. |
 | Translate | Hold text on a page and tap Translate, or have it translate right away: the card then stays beside the text while you drag the ends to pick more lines, and follows along. The translation shows in a floating card by the text, or in a panel: switch between the word, its sentence and the paragraph, change or swap languages, hear it, copy or share it. Links can be translated from their hold menu, and the menu can have a translator for typing or pasting. Settings > Translate has the languages (about 70, with one to use when text is already in yours), what to show and the service: Google, MyMemory or your own LibreTranslate server. Text leaves on the tab's own route, and secure tabs never send any unless you tap Translate. |
-| Widgets | Settings > Widgets, 14 kinds: network speed (down, up, units, graph as a fill, line or bars), your country flag and IP address as sites see them for the tab you're on, slideshow, reading progress with minutes left (tap to jump to the top and back), auto scroll, ads blocked, now playing (previous, next, play and pause, skipping, volume and download buttons, each on or off, over a colour or a picture from the video), timer or stopwatch, clock for any of 30 cities, weather (Open-Meteo), currency (Frankfurter, daily rates), browsing data used, battery and a quick note. Each can have its own background, text, icon and graph colours, picked as in the theme studio, or follow the theme. Put each in the toolbar (the tab strip on tablets, several side by side when there's room), where on a phone they shrink step by step beside the address bar, down to a number or an icon, so two of your own buttons still fit, or floating over pages, where you drag it anywhere and it settles against the nearer side. Drag them into the order you like in Settings > Widgets, where thin lines between toolbar widgets can be switched on too; without them, their colours and pictures blend into each other. Hold a widget for its options. |
+| Widgets | Settings > Widgets, 15 kinds: your extensions, network speed (down, up, units, graph as a fill, line or bars), your country flag and IP address as sites see them for the tab you're on, slideshow, reading progress with minutes left (tap to jump to the top and back), auto scroll, ads blocked, now playing (previous, next, play and pause, skipping, volume and download buttons, each on or off, over a colour or a picture from the video), timer or stopwatch, clock for any of 30 cities, weather (Open-Meteo), currency (Frankfurter, daily rates), browsing data used, battery and a quick note. Each can have its own background, text, icon and graph colours, picked as in the theme studio, or follow the theme. Put each in the toolbar (the tab strip on tablets, several side by side when there's room), where on a phone they shrink step by step beside the address bar, down to a number or an icon, so two of your own buttons still fit, or floating over pages, where you drag it anywhere and it settles against the nearer side. Drag them into the order you like in Settings > Widgets, where thin lines between toolbar widgets can be switched on too; without them, their colours and pictures blend into each other. Hold a widget for its options. |
+| Extensions | Add extensions from the Chrome Web Store or Edge Add-ons (open one and tap **Add to secur-ify**), or from a CRX or ZIP file. You see what each one can do, and what won't work here, before it's added. Settings > Extensions switches them on and off, per site and in secure tabs (off there until you say so), opens their own settings, and shows problems. They update once a day; an update that wants more than before waits for your OK. The **Extensions widget** puts their icons, with their numbers, in the toolbar or floating over pages: on tablets a popup opens beside its icon, on phones (or when it's too big) it slides down from the top and can be dragged taller or shut. See [what extensions can't do here](#extensions-what-works-and-what-cant). |
+| Scripts | A userscript manager in the style of Tampermonkey: tap a `.user.js` link to add one, or write your own in an editor with colours, undo, find and a row of code keys. Supports `@match`, `@include`, `@exclude`, `@require`, `@resource`, `@run-at`, `@connect` and the common `GM_` calls, including menu commands. A script asks before it reaches a site its header doesn't name. |
+| Lock | Lock the whole app, or only secure tabs, with the phone's own fingerprint, face or PIN (Settings > Security > Lock). Pick how long you can be away first. Locked secure tabs hide their pages, names and previews. The app's picture in the recent apps list and screenshots can be hidden too. |
+| Reader | Turns an article into a clean page with your choice of paper, font, size, width and spacing, and can read it aloud. The article never runs scripts there. Finds articles with Mozilla's [Readability](https://github.com/mozilla/readability) (Apache 2.0). |
+| Saved pages | Save a whole page to read without internet, from the menu. Offline, the error page offers the saved copy. Pages in secure tabs are only saved when you ask for it. |
 | Bookmarks | Folders, a bookmark bar, import and export. One editor for a bookmark's name, address and folder, with a folder tree and new folders right there. Edit straight from the Added to bookmarks notice. Add any bookmark or history page to the home screen from its menu. Any bookmark can show as its icon alone on the bookmark bar, and the bar's folder list slides between folders. Hold and drag a bookmark, from the bar or from a folder's list, onto a pane or its edge to open it there. |
 
 ## What secure mode protects, and what it can't
@@ -49,10 +54,25 @@ Browser can do are not possible here. This table is honest about both sides.
 | **WebRTC** | Secure tabs block WebRTC so your real IP can't leak around the proxy. | Video calls won't work in secure tabs. Turn this off in settings if you need them. |
 | **HTTPS only** | Secure tabs upgrade http links to https. | A site with no https version won't load in a secure tab. |
 | **Ad and tracker blocking** | Blocks requests the filter lists name (EasyList, EasyPrivacy, uBlock Origin, AdGuard and more), hides what's left, and runs the lists' small script fixes before each page's own scripts. | Header and HTML rewriting rules are skipped, and general script fixes meant for every site are left out to keep pages fast. Downloading the lists goes direct, not through Tor. |
-| **No traces** | Secure tabs leave no history, no suggestions and no saved open tabs. Permission prompts are denied. | Screenshots aren't blocked, and downloads are kept until you delete them. |
+| **No traces** | Secure tabs leave no history, no suggestions and no saved open tabs. Permission prompts are denied. | Downloads, and pages you choose to save, are kept until you delete them. Screenshots are blocked while a secure tab shows, unless you change that in Settings > Security > Lock. |
 
 Other limits: `blob:` downloads aren't supported yet, and dropping files straight
 into a page depends on the WebView version (dropping links always works).
+
+## Extensions: what works and what can't
+
+Android's WebView can't run Chrome extensions by itself. secur-ify downloads and checks the
+package, then plays Chrome's part: it gives the extension's scripts, popup, settings page and
+background page the `chrome.*` calls they expect. Many extensions work, not all.
+
+| | |
+| --- | --- |
+| **Works** | Content scripts and styles, popups, options pages, side panels, background pages and service workers (run as a page), messages and ports, storage, tabs, scripting, badges, page menus, alarms, notifications, cookies, simple block rules, web requests from the extension |
+| **Doesn't** | Changing or holding back requests while they load (`webRequest` blocking, so ad blockers and script blockers do little here; secur-ify has its own), programs on a computer (native messaging), pages inside Developer tools, recording tabs, replacing the new tab page |
+| **Privacy** | An extension's own traffic uses the normal route, not Tor. That's one reason they stay out of secure tabs until you allow them. |
+| **While closed** | Nothing runs when the app isn't open, so alarms wait until it is. |
+
+Popups and pages of an extension live in a storage of their own, apart from every tab.
 
 ## Architecture
 
@@ -78,6 +98,7 @@ app/src/main/java/com/zr/securify/
   ui/                       Every screen in Compose: browser, panes, tab switcher,
                             menu, home page and widgets, settings, library,
                             downloads, picture viewer, photo picker, site sheet
+  ext/                      Extensions and userscripts: store packages, the chrome.* calls
   dev/                      Developer tools: talks to the page's own debugger
   web/
     BrowserHost.kt          Tabs, prompts, downloads, network, media

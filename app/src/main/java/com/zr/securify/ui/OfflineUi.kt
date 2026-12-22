@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
@@ -199,7 +200,12 @@ private fun Choices(app: AppState, tab: BrowserTab, p: PageProblem) {
             Spacer(Modifier.width(8.dp))
             Text("Try again")
         }
-        if (p.kind == Kind.OFFLINE) FilledTonalButton({ app.openDownloads() }, Modifier.heightIn(min = 48.dp)) {
+        val kept = app.saved.find(p.url)
+        if (kept != null) FilledTonalButton({ app.openSavedPage(kept) }, Modifier.heightIn(min = 48.dp)) {
+            Icon(Icons.Rounded.OfflinePin, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Saved copy")
+        } else if (p.kind == Kind.OFFLINE) FilledTonalButton({ app.openDownloads() }, Modifier.heightIn(min = 48.dp)) {
             Icon(Icons.Rounded.Download, null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text("Downloads")
