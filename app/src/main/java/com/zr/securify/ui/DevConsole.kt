@@ -20,6 +20,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -94,11 +97,11 @@ fun DevConsole(s: DevSession) {
             IconButton({ s.clearConsole() }, Modifier.size(34.dp)) { Icon(Icons.Rounded.Block, "Clear", Modifier.size(18.dp)) }
             SmallField(query, { query = it }, "Filter", Modifier.width(170.dp), Icons.Rounded.Search)
             fun count(l: LogLevel) = s.console.count { it.level == l }.let { if (it == 0) "" else " $it" }
-            SmallChip("All", show == "All") { show = "All" }
-            SmallChip("Errors${count(LogLevel.ERROR)}", show == "Errors") { show = "Errors" }
-            SmallChip("Warnings${count(LogLevel.WARNING)}", show == "Warnings") { show = "Warnings" }
-            SmallChip("Info", show == "Info") { show = "Info" }
-            SmallChip("Debug${count(LogLevel.VERBOSE)}", show == "Debug") { show = "Debug" }
+            SmallChip("All", show == "All", icon = Icons.Rounded.Apps) { show = "All" }
+            SmallChip("Errors${count(LogLevel.ERROR)}", show == "Errors", icon = Icons.Rounded.Error, iconTint = MaterialTheme.colorScheme.error) { show = "Errors" }
+            SmallChip("Warnings${count(LogLevel.WARNING)}", show == "Warnings", icon = Icons.Rounded.Warning, iconTint = carefulColor()) { show = "Warnings" }
+            SmallChip("Info", show == "Info", icon = Icons.Rounded.Info) { show = "Info" }
+            SmallChip("Debug${count(LogLevel.VERBOSE)}", show == "Debug", icon = Icons.Rounded.BugReport) { show = "Debug" }
             SmallChip("Keep", s.keepLog, icon = Icons.Rounded.PushPin) { s.keepLog = !s.keepLog; app.settings.update { devKeep = s.keepLog } }
             IconButton({ app.saveText("console.txt", s.console.joinToString("\n") { "${it.level.name.lowercase()}: ${it.text}" + (it.source?.let { f -> "  ($f)" } ?: "") }) }, Modifier.size(34.dp)) {
                 Icon(Icons.Rounded.Download, "Save", Modifier.size(18.dp))

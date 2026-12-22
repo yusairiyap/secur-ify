@@ -298,7 +298,13 @@ private fun LookChips(look: BoardView, onLook: (BoardView) -> Unit) {
     val model = LocalApp.current.model
     val scroll = rememberScrollState()
     Row(Modifier.fillMaxWidth().wheelAcross(scroll).horizontalScroll(scroll).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (p in places(model)) SmallChip("${p.name}  ${p.count}", p.look == look) { onLook(p.look) }
+        for (p in places(model)) SmallChip("${p.name}  ${p.count}", p.look == look, lead = { ink ->
+            when (p.look) {
+                is BoardView.Pane -> PaneGlyph(p.look.id, Modifier.size(18.dp, 13.dp), ink)
+                is BoardView.Group -> Box(Modifier.size(11.dp).background(p.tint ?: ink, CircleShape))
+                else -> Icon(p.icon, null, Modifier.size(16.dp), tint = if (p.look == look) ink else p.tint ?: ink)
+            }
+        }) { onLook(p.look) }
     }
 }
 

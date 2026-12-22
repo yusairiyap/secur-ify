@@ -21,6 +21,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.FilterCenterFocus
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.SpaceDashboard
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Code
@@ -92,8 +101,8 @@ fun DevElements(s: DevSession, wide: Boolean, tall: Boolean) {
         }
         else -> Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SmallChip("Page", !details) { details = false }
-                SmallChip("Styles", details) { details = true }
+                SmallChip("Page", !details, icon = Icons.Rounded.AccountTree) { details = false }
+                SmallChip("Styles", details, icon = Icons.Rounded.Palette) { details = true }
             }
             if (details) Details(s, Modifier.weight(1f)) else Tree(s, Modifier.weight(1f))
         }
@@ -251,7 +260,7 @@ private fun Details(s: DevSession, modifier: Modifier) {
     var page by rememberSaveable { mutableStateOf("Styles") }
     val n = s.picked
     Column(modifier) {
-        ChipRow { for (p in listOf("Styles", "Computed", "Layout", "Attributes")) SmallChip(p, page == p) { page = p } }
+        ChipRow { for ((p, icon) in listOf("Styles" to Icons.Rounded.Palette, "Computed" to Icons.Rounded.Calculate, "Layout" to Icons.Rounded.SpaceDashboard, "Attributes" to Icons.Rounded.Sell)) SmallChip(p, page == p, icon = icon) { page = p } }
         if (n == null) Quiet("Pick an element on the page or in the tree")
         else when (page) {
             "Styles" -> StylesPage(s)
@@ -267,7 +276,7 @@ private fun StylesPage(s: DevSession) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
-        ChipRow { for (f in listOf("hover", "active", "focus", "focus-within", "visited")) SmallChip(":$f", f in s.forced) { s.force(f) } }
+        ChipRow { for ((f, icon) in listOf("hover" to Icons.Rounded.Mouse, "active" to Icons.Rounded.TouchApp, "focus" to Icons.Rounded.CenterFocusStrong, "focus-within" to Icons.Rounded.FilterCenterFocus, "visited" to Icons.Rounded.History)) SmallChip(":$f", f in s.forced, icon = icon) { s.force(f) } }
         LazyColumn(Modifier.fillMaxSize()) {
             items(s.rules) { r ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {

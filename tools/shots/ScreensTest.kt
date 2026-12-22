@@ -102,6 +102,18 @@ class ScreensTestTools : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tabletTools() = tour("tab", true)
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun phoneTools() = tour("phone", false)
 
+    /** A tall screen, so whole pages of the tools fit in one picture, light and dark. */
+    @Test @Config(sdk = [35], qualifiers = "w600dp-h1900dp-port-mdpi")
+    fun toolPages() {
+        start(true)
+        val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle()
+        val s = app.dev.show(t)!!; app.dev.full = true; idle(1500)
+        for (mode in 1..2) {
+            app.settings.update { themeMode = mode }; idle(1500)
+            for (tool in DevTool.entries) { fill(s); s.tool = tool; shot("page$mode-$tool") }
+        }
+    }
+
     /** The panel caught halfway in and out, and the menu's dark mode. */
     fun moving(name: String) {
         start(true)

@@ -154,7 +154,7 @@ fun SmallField(
 
 /** A small word that's picked or not. */
 @Composable
-fun SmallChip(label: String, on: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, tint: Color? = null, iconTint: Color? = null, onTap: () -> Unit) {
+fun SmallChip(label: String, on: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, tint: Color? = null, iconTint: Color? = null, lead: (@Composable (Color) -> Unit)? = null, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ink = if (on) cs.onPrimary else tint ?: cs.onSurfaceVariant
     Row(
@@ -163,6 +163,11 @@ fun SmallChip(label: String, on: Boolean, modifier: Modifier = Modifier, icon: I
             .clickable(onClick = onTap).padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Something drawn instead of an icon, in the chip's own colour.
+        if (lead != null) {
+            lead(ink)
+            Spacer(Modifier.width(6.dp))
+        }
         if (icon != null) {
             Icon(icon, null, Modifier.size(16.dp), tint = if (on) ink else iconTint ?: ink)
             Spacer(Modifier.width(6.dp))
@@ -182,7 +187,7 @@ fun ChipRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> U
 
 /** A part that folds away under its title. */
 @Composable
-fun Fold(title: String, count: Int? = null, startOpen: Boolean = true, actions: @Composable RowScope.() -> Unit = {}, content: @Composable () -> Unit) {
+fun Fold(title: String, count: Int? = null, startOpen: Boolean = true, icon: ImageVector? = null, actions: @Composable RowScope.() -> Unit = {}, content: @Composable () -> Unit) {
     var open by rememberSaveable(title) { mutableStateOf(startOpen) }
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
@@ -192,6 +197,10 @@ fun Fold(title: String, count: Int? = null, startOpen: Boolean = true, actions: 
         ) {
             Icon(Icons.Rounded.ExpandMore, if (open) "Fold" else "Open", Modifier.size(18.dp).rotate(if (open) 0f else -90f), tint = cs.onSurfaceVariant)
             Spacer(Modifier.width(6.dp))
+            if (icon != null) {
+                Icon(icon, null, Modifier.size(18.dp), tint = cs.primary)
+                Spacer(Modifier.width(8.dp))
+            }
             Text(title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (count != null) Text("$count", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             Spacer(Modifier.weight(1f))

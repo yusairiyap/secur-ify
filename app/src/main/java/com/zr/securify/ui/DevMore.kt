@@ -15,6 +15,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Cookie
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.SdStorage
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.FitScreen
@@ -48,11 +60,12 @@ import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SignalCellularAlt2Bar
-import androidx.compose.material.icons.rounded.SignalCellularAlt1Bar
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.zr.securify.dev.DeviceSize
+import com.zr.securify.dev.NetKind
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -104,7 +117,7 @@ fun DevDevice(tab: BrowserTab, s: DevSession) {
     val now = app.dev.sizes[tab.id]
     fun set(t: TestSize?) = app.dev.setSize(tab.id, t)
     DevScroll {
-        Fold("Screen size", actions = {
+        Fold("Screen size", icon = Icons.Rounded.AspectRatio, actions = {
             if (now != null) {
                 IconButton({ set(now.turned) }) { Icon(Icons.Rounded.ScreenRotation, "Turn it", Modifier.size(19.dp)) }
                 IconButton({ set(null) }) { Icon(Icons.Rounded.RestartAlt, "Back to the pane's own size", Modifier.size(19.dp)) }
@@ -133,14 +146,14 @@ fun DevDevice(tab: BrowserTab, s: DevSession) {
                 Modifier.padding(horizontal = 14.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Fold("What sites think you use") {
+        Fold("What sites think you use", icon = Icons.Rounded.Badge) {
             Chips { for (a in Agent.entries) SmallChip(a.label, s.agent == a, icon = a.icon) { s.conditions(agent = a); s.reload(false) } }
         }
-        Fold("Speed") {
+        Fold("Speed", icon = Icons.Rounded.Speed) {
             Chips { for (t in Throttle.entries) SmallChip(t.label, s.throttle == t, icon = t.icon) { s.conditions(throttle = t) } }
             Chips { for (n in listOf(1, 2, 4, 6, 20)) SmallChip(if (n == 1) "Full power" else "$n times slower", s.slow == n, icon = if (n == 1) Icons.Rounded.Bolt else Icons.Rounded.HourglassBottom) { s.conditions(slow = n) } }
         }
-        Fold("How it looks") {
+        Fold("How it looks", icon = Icons.Rounded.Palette) {
             Chips {
                 for ((k, label, icon) in listOf(
                     Triple("", "Own theme", Icons.Rounded.BrightnessAuto), Triple("light", "Light", Icons.Rounded.LightMode), Triple("dark", "Dark", Icons.Rounded.DarkMode),
@@ -158,14 +171,14 @@ fun DevDevice(tab: BrowserTab, s: DevSession) {
                     SmallChip(label, s.vision == k, icon = icon.first, iconTint = icon.second) { s.conditions(vision = k) }
             }
         }
-        Fold("Show on the page") {
+        Fold("Show on the page", icon = Icons.Rounded.Visibility) {
             Chips {
                 SmallChip("Every box", s.outline, icon = Icons.Rounded.BorderAll) { s.showOutline(!s.outline) }
                 SmallChip("What gets redrawn", s.paint, icon = Icons.Rounded.FormatPaint) { s.showPaint(!s.paint) }
                 SmallChip("What jumps around", s.shifts, icon = Icons.Rounded.OpenWith) { s.showShifts(!s.shifts) }
             }
         }
-        Fold("Try things") {
+        Fold("Try things", icon = Icons.Rounded.Science) {
             Chips {
                 SmallChip("Type on the page", s.typing, icon = Icons.Rounded.Keyboard) { s.editText(!s.typing) }
                 SmallChip("No cache", s.noCache, icon = Icons.Rounded.LayersClear) { s.conditions(noCache = !s.noCache) }
@@ -201,7 +214,7 @@ private val Throttle.icon: ImageVector
         Throttle.NONE -> Icons.Rounded.Speed
         Throttle.FAST_4G -> Icons.Rounded.SignalCellularAlt
         Throttle.SLOW_4G -> Icons.Rounded.SignalCellularAlt2Bar
-        Throttle.SLOW_3G -> Icons.Rounded.SignalCellularAlt1Bar
+        Throttle.SLOW_3G -> Icons.Rounded.NetworkCheck
         Throttle.OFFLINE -> Icons.Rounded.WifiOff
     }
 
@@ -238,12 +251,17 @@ private fun FileList(s: DevSession, picked: PageFile?, modifier: Modifier, onPic
             for ((host, list) in groups) {
                 item { Text(host, Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = cs.primary) }
                 items(list) { f ->
-                    Column(Modifier.fillMaxWidth().tapMenu(onTap = { onPick(f) }) { app.copyText(f.url, "Address") }.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                        Text(
-                            f.url.substringBefore('?').trimEnd('/').substringAfterLast('/').ifEmpty { f.url }.take(100), style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (f === picked) cs.primary else cs.onSurface,
-                        )
-                        Text(f.type, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().tapMenu(onTap = { onPick(f) }) { app.copyText(f.url, "Address") }.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val kind = NetKind.of(f.type)
+                        Icon(kind.icon, null, Modifier.size(20.dp), tint = kindColor(kind))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                f.url.substringBefore('?').trimEnd('/').substringAfterLast('/').ifEmpty { f.url }.take(100), style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (f === picked) cs.primary else cs.onSurface,
+                            )
+                            Text(f.type, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -280,7 +298,7 @@ fun DevStorage(s: DevSession) {
     @Composable
     fun Bin(what: String, onTap: () -> Unit) = IconButton(onTap, Modifier.size(32.dp)) { Icon(Icons.Rounded.DeleteOutline, "Delete $what", Modifier.size(18.dp)) }
     @Composable
-    fun Shop(title: String, local: Boolean, list: List<Pair<String, String>>) = Fold(title, list.size, actions = {
+    fun Shop(title: String, local: Boolean, list: List<Pair<String, String>>) = Fold(title, list.size, icon = if (local) Icons.Rounded.SdStorage else Icons.Rounded.Timer, actions = {
         IconButton({
             app.ui.launch {
                 val k = app.ui.prompt("Name", icon = Icons.Rounded.Add, blankOk = false, ok = "Next") ?: return@launch
@@ -302,7 +320,7 @@ fun DevStorage(s: DevSession) {
             IconButton({ s.loadStorage() }) { Icon(Icons.Rounded.Refresh, "Look again", Modifier.size(20.dp)) }
         }
         if (st == null) Quiet("Looking") else DevScroll {
-            Fold("Cookies", st.cookies.size, actions = {
+            Fold("Cookies", st.cookies.size, icon = Icons.Rounded.Cookie, actions = {
                 IconButton({
                     app.ui.launch {
                         val t = app.ui.prompt("Add a cookie", hint = "name=value", icon = Icons.Rounded.Add, blankOk = false) ?: return@launch
@@ -322,9 +340,9 @@ fun DevStorage(s: DevSession) {
             }
             Shop("Local storage", true, st.local)
             Shop("Session storage", false, st.session)
-            if (st.databases.isNotEmpty()) Fold("Databases", st.databases.size) { for (d in st.databases) PairRow(d, "") { Bin(d) { s.dropDatabase(d) } } }
-            if (st.caches.isNotEmpty()) Fold("Saved files", st.caches.size) { for (d in st.caches) PairRow(d, "") { Bin(d) { s.dropCache(d) } } }
-            if (st.workers.isNotEmpty()) Fold("Service workers", st.workers.size) { for (d in st.workers) PairRow(d, "") { Bin(d) { s.dropWorker(d) } } }
+            if (st.databases.isNotEmpty()) Fold("Databases", st.databases.size, icon = Icons.Rounded.Storage) { for (d in st.databases) PairRow(d, "") { Bin(d) { s.dropDatabase(d) } } }
+            if (st.caches.isNotEmpty()) Fold("Saved files", st.caches.size, icon = Icons.Rounded.Folder) { for (d in st.caches) PairRow(d, "") { Bin(d) { s.dropCache(d) } } }
+            if (st.workers.isNotEmpty()) Fold("Service workers", st.workers.size, icon = Icons.Rounded.Settings) { for (d in st.workers) PairRow(d, "") { Bin(d) { s.dropWorker(d) } } }
         }
     }
 }
@@ -347,8 +365,8 @@ fun DevCheck(s: DevSession) {
             }) { Icon(Icons.Rounded.ContentCopy, "Copy the report", Modifier.size(20.dp)) }
             IconButton({ s.check() }) { Icon(Icons.Rounded.Refresh, "Check again", Modifier.size(20.dp)) }
         }
-        Fold("Speed and size") { for ((k, v) in r.numbers) PairRow(k, v) }
-        Fold("Checks", r.findings.size) {
+        Fold("Speed and size", icon = Icons.Rounded.Speed) { for ((k, v) in r.numbers) PairRow(k, v) }
+        Fold("Checks", r.findings.size, icon = Icons.Rounded.Checklist) {
             for (f in r.findings) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (f.good) Icons.Rounded.Check else Icons.Rounded.WarningAmber, if (f.good) "Good" else "Look at this", Modifier.size(18.dp), tint = if (f.good) goodColor() else carefulColor())
                 Spacer(Modifier.width(10.dp))
@@ -358,6 +376,6 @@ fun DevCheck(s: DevSession) {
                 }
             }
         }
-        Fold("About the page") { for ((k, v) in r.info) PairRow(k, v) }
+        Fold("About the page", icon = Icons.Rounded.Info) { for ((k, v) in r.info) PairRow(k, v) }
     }
 }

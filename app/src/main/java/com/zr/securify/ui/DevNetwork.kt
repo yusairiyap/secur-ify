@@ -15,6 +15,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.DataObject
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Subject
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -100,8 +115,8 @@ private fun Requests(tab: BrowserTab, s: DevSession, picked: NetEntry?, modifier
             IconButton({ s.recording = !s.recording }, Modifier.size(34.dp)) { Icon(Icons.Rounded.RadioButtonChecked, if (s.recording) "Stop recording" else "Record", Modifier.size(18.dp), tint = if (s.recording) cs.error else cs.onSurfaceVariant) }
             IconButton({ s.clearNetwork() }, Modifier.size(34.dp)) { Icon(Icons.Rounded.Block, "Clear", Modifier.size(18.dp)) }
             SmallField(query, { query = it }, "Filter, or status:404", Modifier.width(190.dp), Icons.Rounded.Search)
-            SmallChip("All", kind == null) { kind = null }
-            for (k in NetKind.entries) if (kind == k || s.network.any { it.kind == k }) SmallChip(k.label, kind == k) { kind = k }
+            SmallChip("All", kind == null, icon = Icons.Rounded.Apps) { kind = null }
+            for (k in NetKind.entries) if (kind == k || s.network.any { it.kind == k }) SmallChip(k.label, kind == k, icon = k.icon, iconTint = kindColor(k)) { kind = k }
             SmallChip("Keep", s.keepNetwork, icon = Icons.Rounded.PushPin) { s.keepNetwork = !s.keepNetwork; app.settings.update { devKeep = s.keepNetwork } }
             SmallChip(if (s.throttle == Throttle.NONE) "Speed" else s.throttle.label, s.throttle != Throttle.NONE, icon = Icons.Rounded.Speed) {
                 app.ui.launch {
@@ -146,7 +161,7 @@ fun matches(e: NetEntry, query: String): Boolean = query.split(' ').filter { it.
 private fun iso(at: Double): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date((at * 1000).toLong()))
 
 @Composable
-private fun kindColor(k: NetKind): Color {
+internal fun kindColor(k: NetKind): Color {
     val c = codeColors()
     return when (k) {
         NetKind.DOC -> c.text
@@ -227,7 +242,16 @@ private fun Request(tab: BrowserTab, s: DevSession, e: NetEntry, onBack: () -> U
             Text(e.name.ifEmpty { e.host }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconButton({ app.requestMenu(tab, s, e, Offset(at.right, at.bottom)) }, Modifier.onGloballyPositioned { at = it.boundsInRoot() }) { Icon(Icons.Rounded.MoreVert, "What to do with this request") }
         }
-        ChipRow { for (p in pages) SmallChip(p, page == p) { page = p } }
+        ChipRow { for (p in pages) SmallChip(
+            p, page == p,
+            icon = when (p) {
+                "Messages" -> Icons.Rounded.Forum
+                "Answer" -> Icons.Rounded.Description
+                "Sent" -> Icons.Rounded.Upload
+                "Timing" -> Icons.Rounded.Timer
+                else -> Icons.Rounded.Subject
+            },
+        ) { page = p } }
         when (page.takeIf { it in pages } ?: "Headers") {
             "Answer" -> Answer(s, e)
             "Messages" -> LazyColumn(Modifier.fillMaxSize()) {
@@ -244,7 +268,7 @@ private fun Request(tab: BrowserTab, s: DevSession, e: NetEntry, onBack: () -> U
                 val body by produceState(e.postData, e) { value = s.sent(e) }
                 val asked = remember(e) { e.url.substringBefore('#').substringAfter('?', "").split('&').filter { it.isNotEmpty() }.map { plain(it.substringBefore('=')) to plain(it.substringAfter('=', "")) } }
                 Column(Modifier.fillMaxSize()) {
-                    if (asked.isNotEmpty()) Fold("In the address", asked.size) { for ((k, v) in asked) PairRow(k, v) }
+                    if (asked.isNotEmpty()) Fold("In the address", asked.size, icon = Icons.Rounded.Link) { for ((k, v) in asked) PairRow(k, v) }
                     body?.let { b ->
                         val type = e.requestHeaders.firstOrNull { it.first.equals("content-type", true) }?.second.orEmpty()
                         Box(Modifier.weight(1f)) { CodeView(if (CodeFormat.kindOf("", type) == "json") CodeFormat.pretty(b, "json") else b, CodeFormat.kindOf("", type), "sent.txt") }
@@ -253,7 +277,7 @@ private fun Request(tab: BrowserTab, s: DevSession, e: NetEntry, onBack: () -> U
             }
             "Timing" -> Timing(e)
             else -> DevScroll {
-                Fold("About") {
+                Fold("About", icon = Icons.Rounded.Info) {
                     PairRow("Address", e.url)
                     PairRow("Method", e.method)
                     if (e.status > 0) PairRow("Status", "${e.status} ${e.statusText}".trim(), if (e.failed) MaterialTheme.colorScheme.error else goodColor())
@@ -263,8 +287,8 @@ private fun Request(tab: BrowserTab, s: DevSession, e: NetEntry, onBack: () -> U
                     e.secure?.let { PairRow("Encryption", it) }
                     e.initiator?.takeIf { it.isNotEmpty() }?.let { PairRow("Asked for by", it) }
                 }
-                Fold("Came back with", e.responseHeaders.size) { for ((k, v) in e.responseHeaders) PairRow(k, v) }
-                Fold("Sent with", e.requestHeaders.size) { for ((k, v) in e.requestHeaders) PairRow(k, v) }
+                Fold("Came back with", e.responseHeaders.size, icon = Icons.Rounded.ArrowDownward) { for ((k, v) in e.responseHeaders) PairRow(k, v) }
+                Fold("Sent with", e.requestHeaders.size, icon = Icons.Rounded.ArrowUpward) { for ((k, v) in e.requestHeaders) PairRow(k, v) }
             }
         }
     }
@@ -338,3 +362,16 @@ private fun Timing(e: NetEntry) {
         PairRow("In all", ms(e.millis))
     }
 }
+
+internal val NetKind.icon: androidx.compose.ui.graphics.vector.ImageVector
+    get() = when (this) {
+        NetKind.DOC -> Icons.Rounded.Description
+        NetKind.FETCH -> Icons.Rounded.SwapVert
+        NetKind.JS -> Icons.Rounded.DataObject
+        NetKind.CSS -> Icons.Rounded.Palette
+        NetKind.IMG -> Icons.Rounded.Image
+        NetKind.MEDIA -> Icons.Rounded.Movie
+        NetKind.FONT -> Icons.Rounded.TextFields
+        NetKind.WS -> Icons.Rounded.Forum
+        NetKind.OTHER -> Icons.Rounded.MoreHoriz
+    }

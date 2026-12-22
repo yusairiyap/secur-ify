@@ -153,7 +153,7 @@ class DevSession(
     }
 
     private suspend fun call(method: String, params: JSONObject = JSONObject(), timeout: Long = 15_000, apply: ((JSONObject) -> Unit)? = null): JSONObject =
-        (connection ?: throw CdpException("Not connected")).call(method, params, timeout, apply)
+        (connection ?: throw CdpException("The tools aren't connected to this page")).call(method, params, timeout, apply)
 
     /** For extras an older WebView may not have. */
     private suspend fun quiet(method: String, params: JSONObject = JSONObject()): JSONObject? = try {
