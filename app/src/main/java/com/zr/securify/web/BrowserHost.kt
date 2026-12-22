@@ -77,6 +77,25 @@ class BrowserHost(val activity: Activity) {
 
     fun emitGlobal(type: String, data: Map<String, Any?> = emptyMap()) = emit("", type, data)
 
+    /** Lets the developer tools talk to the pages. Only on while they're open. */
+    fun setDebugging(on: Boolean) = android.webkit.WebView.setWebContentsDebuggingEnabled(on)
+
+    /** A line to the page engine, over a socket inside the phone that only this app can use. */
+    fun debugPipe(): com.zr.securify.dev.DevPipe {
+        val s = android.net.LocalSocket()
+        s.connect(android.net.LocalSocketAddress("webview_devtools_remote_" + android.os.Process.myPid()))
+        return object : com.zr.securify.dev.DevPipe {
+            override val input = s.inputStream
+            override val output = s.outputStream
+            override fun close() {
+                // Closing alone doesn't wake a thread that's waiting to read.
+                runCatching { s.shutdownInput() }
+                runCatching { s.shutdownOutput() }
+                s.close()
+            }
+        }
+    }
+
     fun setInitialUrl(url: String?) {
         pendingUrl = url
     }
@@ -172,6 +191,10 @@ class BrowserHost(val activity: Activity) {
             "load" -> { tab(call)?.load(call.argument<String>("url")!!); result.success(null) }
             "back" -> { tab(call)?.webView?.goBack(); result.success(null) }
             "forward" -> { tab(call)?.webView?.goForward(); result.success(null) }
+            "hardReload" -> { tab(call)?.hardReload(); result.success(null) }
+            "focus" -> { tab(call)?.webView?.let { if (it.isAttachedToWindow) it.requestFocus() }; result.success(null) }
+            "inspectHeld" -> { tab(call)?.inspectHeld(); result.success(null) }
+            "pageSize" -> { tab(call)?.setPageSize(call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0); result.success(null) }
             "reload" -> { tab(call)?.webView?.reload(); result.success(null) }
             "stop" -> { tab(call)?.webView?.stopLoading(); result.success(null) }
             "navState" -> result.success(tab(call)?.navState())

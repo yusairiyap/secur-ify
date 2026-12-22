@@ -946,7 +946,7 @@ class BrowserModel(
             }
             "newTab" -> {
                 val pane = tab?.let { paneOfTab(it.id) }
-                newTab(url = e["url"] as? String, secure = e["secure"] == true, pane = pane ?: focusedPane, show = !settings.newTabsInBackground, opener = tab?.id)
+                newTab(url = e["url"] as? String, secure = e["secure"] == true, pane = pane ?: focusedPane, show = !settings.newTabsInBackground && e["background"] != true, opener = tab?.id)
             }
             "openUrl" -> (e["url"] as? String)?.let { openUrl(it) }
             // A tab a link opened just to download a file closes again, like Chrome,

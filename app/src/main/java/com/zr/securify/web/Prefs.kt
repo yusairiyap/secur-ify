@@ -31,6 +31,7 @@ object Prefs {
     @Volatile var videoPeek = false
     @Volatile var protectAllTabs = false
     @Volatile var strictPopups = true
+    @Volatile var devTools = false
 
     fun update(map: Map<*, *>) {
         (map["javaScript"] as? Boolean)?.let { javaScript = it }
@@ -61,6 +62,7 @@ object Prefs {
         (map["videoPeek"] as? Boolean)?.let { videoPeek = it }
         (map["protectAllTabs"] as? Boolean)?.let { protectAllTabs = it }
         (map["strictPopups"] as? Boolean)?.let { strictPopups = it }
+        (map["devTools"] as? Boolean)?.let { devTools = it }
     }
 
     private val trackingParams = setOf(

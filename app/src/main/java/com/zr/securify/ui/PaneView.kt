@@ -133,7 +133,7 @@ fun PaneView(paneId: String) {
             }
             if (bars) ProgressLine(tab)
             if (bars && tab.findOpen) ThemedArea(ThemeArea.ADDRESS, solid = true) { FindBar(tab) }
-            Box(Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
+            DevDock(tab, Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
         // Drop hints for dragged tabs and links are drawn over every pane at once, in DropOverlay.
     }

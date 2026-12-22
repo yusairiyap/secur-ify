@@ -78,7 +78,7 @@ class DevToolsLiveTest {
         }
         side = CdpConnection(pipe(), CdpHttp.targets(::pipe).last { it.url == site }.path, { main.execute(it) }, { _, _ -> }, {})
         runBlocking { withTimeoutOrNull(10_000) { while (page("document.readyState") != "complete" || page("location.href") != site) delay(25) } }
-        session = DevSession(scope, { main.execute(it) }, ::pipe, { site }, { side.call("Runtime.evaluate", JSONObject().put("expression", it)) })
+        session = DevSession(scope, { main.execute(it) }, ::pipe, { site }, { side.call("Runtime.evaluate", JSONObject().put("expression", it)); true })
     }
 
     @After fun stop() {

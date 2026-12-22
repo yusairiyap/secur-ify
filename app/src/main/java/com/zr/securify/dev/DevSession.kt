@@ -35,8 +35,8 @@ class DevSession(
     private val open: () -> DevPipe,
     /** The page's address now, to look at the likeliest page first. */
     private val address: () -> String,
-    /** Runs a script in this very tab, outside the protocol, so its page can be told from the others. */
-    private val mark: suspend (String) -> Unit,
+    /** Runs a script in this very tab, outside the protocol, so its page can be told from the others. False when the page runs no scripts. */
+    private val mark: suspend (String) -> Boolean,
 ) {
     var state by mutableStateOf(DevState.CONNECTING)
         private set
@@ -80,12 +80,18 @@ class DevSession(
     /** Opens the page that belongs to this tab: the engine lists every tab's, some with the same address. */
     private suspend fun find(): CdpConnection? {
         val marker = "t" + System.nanoTime().toString(36)
-        mark(PageScripts.tag(marker))
+        var marked = mark(PageScripts.tag(marker))
         try {
             repeat(3) { round ->
                 if (round > 0) delay(300)
                 val here = address()
-                val targets = withContext(Dispatchers.IO) { CdpHttp.targets(open) }.sortedByDescending { it.url == here }
+                if (round > 0 && !marked) marked = mark(PageScripts.tag(marker))
+                // The engine can take a moment to start listening.
+                val targets = try {
+                    withContext(Dispatchers.IO) { CdpHttp.targets(open) }.sortedByDescending { it.url == here }
+                } catch (e: java.io.IOException) {
+                    if (round == 2) throw e else return@repeat
+                }
                 for (t in targets) {
                     val c = try {
                         withContext(Dispatchers.IO) {
@@ -104,7 +110,8 @@ class DevSession(
                     } catch (e: Exception) {
                         false
                     }
-                    if (mine) return c
+                    // With scripts off nothing can be marked, so the address has to do.
+                    if (mine || (!marked && round == 2 && t.url == here)) return c
                     c.close()
                 }
             }
@@ -232,6 +239,7 @@ class DevSession(
                 files = emptyList()
                 stored = null
                 report = null
+                typing = false
                 navigations++
             }
             "Page.loadEventFired" -> { loads++; if (outline) go { evaluate(PageScripts.outline(true)) } }

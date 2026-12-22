@@ -151,6 +151,18 @@ class Settings(private val sp: SavedPrefs) {
     var savedLooks by mutableStateOf<List<ThemeLook>>(emptyList())
     /** On tablets, panels open as a pane on the right instead of a sheet from the bottom. */
     var sidePanels by mutableStateOf<Boolean>(true)
+    /** Developer tools for pages: Inspect in the menus, and a panel beside the page. Off unless asked for. */
+    var devTools by mutableStateOf<Boolean>(false)
+    /** Where the developer tools sit: "auto", "right" or "bottom". */
+    var devDock by mutableStateOf<String>("auto")
+    /** How much of the pane they take, in percent. */
+    var devShare by mutableStateOf<Int>(50)
+    /** The developer tools' console and network lists carry on when a new page opens. */
+    var devKeep by mutableStateOf<Boolean>(false)
+    /** On tablets, all tabs open as a board with every pane side by side and a search box. */
+    var tabletSwitcher by mutableStateOf<Boolean>(true)
+    /** That board shows tabs as lines instead of cards. */
+    var switcherList by mutableStateOf<Boolean>(false)
     /** Every setting says what it does, instead of only while it's held. */
     var showHelp by mutableStateOf<Boolean>(false)
     /** The right pane's width in dp, as last dragged. */
@@ -229,6 +241,7 @@ class Settings(private val sp: SavedPrefs) {
             "videoPeek" to videoPeek,
             "protectAllTabs" to protectAllTabs,
             "strictPopups" to strictPopups,
+            "devTools" to devTools,
         )
 
     /** The page menu's order, hidden items and names: the floating menu's or the panel's. */
@@ -398,6 +411,12 @@ class Settings(private val sp: SavedPrefs) {
         }
         sp.getString("savedLooks")?.let { savedLooks = ThemeLook.decodeList(it) }
         sp.getBool("sidePanels")?.let { sidePanels = it }
+        sp.getBool("devTools")?.let { devTools = it }
+        sp.getString("devDock")?.takeIf { it in listOf("auto", "right", "bottom") }?.let { devDock = it }
+        sp.getInt("devShare")?.let { devShare = it.coerceIn(20, 85) }
+        sp.getBool("devKeep")?.let { devKeep = it }
+        sp.getBool("tabletSwitcher")?.let { tabletSwitcher = it }
+        sp.getBool("switcherList")?.let { switcherList = it }
         sp.getBool("showHelp")?.let { showHelp = it }
         sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
         sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
@@ -516,6 +535,12 @@ class Settings(private val sp: SavedPrefs) {
             for (old in listOf("accent", "accentOwn", "areaStyles")) remove(old)
             putString("savedLooks", ThemeLook.encodeList(savedLooks))
             putBool("sidePanels", sidePanels)
+            putBool("devTools", devTools)
+            putString("devDock", devDock)
+            putInt("devShare", devShare)
+            putBool("devKeep", devKeep)
+            putBool("tabletSwitcher", tabletSwitcher)
+            putBool("switcherList", switcherList)
             putBool("showHelp", showHelp)
             putInt("sidePanelWidth", sidePanelWidth)
             putString("thumbQuality", thumbQuality)
