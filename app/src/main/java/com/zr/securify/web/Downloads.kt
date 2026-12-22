@@ -238,6 +238,43 @@ class Downloads(private val host: BrowserHost) {
     }
 
     /**
+     * Asks a web service something on [proxyKey]'s route and gives its answer as text. Sends [body] when
+     * there is one. Blocking; throws for an HTTP error. The service sees a plain browser name, because
+     * Android's own one tells it the phone's model.
+     */
+    fun ask(address: String, proxyKey: String, body: String? = null, type: String = "application/x-www-form-urlencoded;charset=utf-8"): String {
+        LocalProxy.loginName.set(proxyKey)
+        try {
+            if (body == null) {
+                val c = open(address, PLAIN_AGENT, null, null, proxyKey)
+                try { return c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
+            }
+            val c = URL(address).openConnection(proxy()) as HttpURLConnection
+            try {
+                // Following a redirect would drop the text or send it somewhere new.
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 20_000
+                c.readTimeout = 30_000
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("User-Agent", PLAIN_AGENT)
+                c.setRequestProperty("Content-Type", type)
+                if (LocalProxy.port > 0) c.setRequestProperty("Proxy-Authorization", LocalProxy.loginHeader(proxyKey))
+                c.outputStream.use { it.write(body.toByteArray()) }
+                val code = c.responseCode
+                if (code !in 200..299) throw java.io.IOException("HTTP $code")
+                return c.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                c.disconnect()
+            }
+        } finally {
+            LocalProxy.loginName.remove()
+        }
+    }
+
+    private val PLAIN_AGENT = "Mozilla/5.0"
+
+    /**
      * Fetches a picture (or any small file) for the viewer through the tab's
      * route, with its cookies. Answers on the main thread; null when it fails.
      */

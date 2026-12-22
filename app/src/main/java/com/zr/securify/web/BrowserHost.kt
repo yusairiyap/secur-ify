@@ -193,6 +193,7 @@ class BrowserHost(val activity: Activity) {
             "forward" -> { tab(call)?.webView?.goForward(); result.success(null) }
             "hardReload" -> { tab(call)?.hardReload(); result.success(null) }
             "focus" -> { tab(call)?.webView?.let { if (it.isAttachedToWindow) it.requestFocus() }; result.success(null) }
+            "translateLink" -> { tab(call)?.translateLink(); result.success(null) }
             "inspectHeld" -> { tab(call)?.inspectHeld(); result.success(null) }
             "pageSize" -> { tab(call)?.setPageSize(call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0); result.success(null) }
             "showBars" -> { tab(call)?.showBars(); result.success(null) }

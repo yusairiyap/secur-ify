@@ -297,3 +297,35 @@ class ScreensTestWidgets : ScreensBase() {
         app.addToolWidget(); shot("widgets-add", 1500)
     }
 }
+
+/** Translating held text: the card, the panel, picking a language and the settings page. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestTranslate : ScreensBase() {
+    private val around = "It rained all day. The cat ran across the wet street. Nobody saw where it went."
+    private fun make(done: Boolean = true): Translation {
+        val t = Translation(app, app.model.focusedTab, com.zr.securify.data.HeldText("ran", around, around.indexOf("ran")))
+        fun f(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (Translation::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(t) as androidx.compose.runtime.MutableState<Any?>).value = v }
+        if (done) f("answer", com.zr.securify.data.Translated("berlari", "en", "ber-la-ri", listOf("verb" to listOf("berlari", "lari", "menjalankan", "mengalir"), "noun" to listOf("larian", "perjalanan"))))
+        else f("busy", true)
+        return t
+    }
+    private fun ready() { start(false); app.settings.update { translateTo = "ms"; translateRecent = "ms,ja" }; val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle() }
+    private val at = androidx.compose.ui.geometry.Offset(180f, 300f)
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun card() {
+        ready()
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; idle(1500); app.translationCard(make(), at); shot("translate-card$mode", 1500); app.ui.closeAll(); idle() }
+        app.translationCard(make(done = false), at); shot("translate-busy"); app.ui.closeAll(); idle()
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h1700dp-port-mdpi")
+    fun panels() {
+        ready()
+        app.translationPanel(make()); shot("translate-panel", 1500); app.ui.closeAll(); idle()
+        app.ui.launch { app.pickLanguage("Translate to", "ms") }; shot("translate-languages", 1500); app.ui.closeAll(); idle()
+        app.settings.update { showHelp = true; translateBy = "libre" }
+        app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.TRANSLATE) { close() } } }; shot("translate-settings", 1500)
+    }
+}

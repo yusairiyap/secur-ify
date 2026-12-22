@@ -126,6 +126,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.TabUnselected
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.CloudSync
@@ -161,12 +162,13 @@ import com.zr.securify.core.DnsProviders
 import com.zr.securify.core.SearchEngines
 import com.zr.securify.core.UrlUtil
 import com.zr.securify.core.isTablet
+import com.zr.securify.data.Languages
 import com.zr.securify.data.Places
 import com.zr.securify.data.Settings
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class SettingsPage { LOOK, LAYOUT, WIDGETS, TABS, PAGES, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
+enum class SettingsPage { LOOK, LAYOUT, WIDGETS, TABS, PAGES, TRANSLATE, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
 
 private class Look(val title: String, val icon: ImageVector, val color: Color)
 
@@ -180,6 +182,7 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.LOOK -> Look("Appearance", Icons.Rounded.Palette, c.tone(2))
         SettingsPage.LAYOUT -> Look("Layout", Icons.Rounded.SpaceDashboard, c.tone(3))
         SettingsPage.WIDGETS -> Look("Widgets", Icons.Rounded.Widgets, c.tone(9))
+        SettingsPage.TRANSLATE -> Look("Translate", Icons.Rounded.Translate, c.tone(10))
         SettingsPage.SPEED -> Look("Performance", Icons.Rounded.Speed, c.tone(4))
         SettingsPage.TABS -> Look("Tabs", Icons.Rounded.Tab, c.tone(5))
         SettingsPage.DOWNLOADS -> Look("Downloads", Icons.Rounded.Download, c.tone(6))
@@ -200,6 +203,7 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String = when 
     SettingsPage.LOOK -> when (s.themeMode) { 1 -> "Light"; 2 -> "Dark"; else -> "Automatic" }
     SettingsPage.LAYOUT -> if (s.bottomBar && !app.wideScreen()) "Bottom bar" else "Top bar"
     SettingsPage.WIDGETS -> when (val n = app.toolWidgets.size) { 0 -> "None yet"; 1 -> "1 in use"; else -> "$n in use" }
+    SettingsPage.TRANSLATE -> if (s.translateOn) "To ${Languages.name(s.translateTarget)}" else "Off"
     SettingsPage.SPEED -> if (s.highRefresh) "Fastest" else "Balanced"
     SettingsPage.TABS -> if (s.restoreTabs) "Reopen on start" else "Fresh start"
     SettingsPage.DOWNLOADS -> "${s.downloadThreads} at once"
@@ -873,6 +877,7 @@ private fun PageGroups(page: SettingsPage) {
         }
         SettingsPage.BACKUP -> BackupGroups()
         SettingsPage.WIDGETS -> WidgetGroups()
+        SettingsPage.TRANSLATE -> TranslateGroups()
         SettingsPage.DIAGNOSTICS -> Unit
     }
 }

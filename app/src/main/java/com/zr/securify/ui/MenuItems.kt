@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.zr.securify.browser.BrowserTab
@@ -48,6 +49,7 @@ object MenuItems {
         MenuDef("pageMedia", Icons.Rounded.Download, "Save from page", "Pictures and videos on this page"),
         MenuDef("downloads", DownloadListIcon, "Downloads"),
         MenuDef("find", Icons.Outlined.FindInPage, "Find in page", "When a page is open"),
+        MenuDef("translate", Icons.Rounded.Translate, "Translate", "Type or paste something to translate"),
         MenuDef("share", Icons.Outlined.Share, "Share", "When a page is open"),
         MenuDef("desktop", Icons.Outlined.DesktopWindows, "Desktop site"),
         MenuDef("dark", Icons.Outlined.DarkMode, "Dark mode", "Light or dark for the app"),
@@ -102,6 +104,7 @@ object MenuItems {
                 "layouts" -> e { app.showLayoutSheet() }
                 "closePane" -> if (model.multiPane) e { model.closePane(paneId) } else off()
                 "find" -> if (hasPage) e { model.openFind(tab) } else off()
+                "translate" -> e { app.openTranslator(tab) }
                 "desktop" -> e(active = tab.desktop) { model.setDesktop(tab, !tab.desktop) }
                 "dark" -> settings.darkNow.let { dark ->
                     e(active = dark) {

@@ -238,6 +238,54 @@ class TabHolder(
         wv.evaluateJavascript(com.zr.securify.dev.PageScripts.keep(spotX, spotY)) { host.emit(id, "inspect") }
     }
 
+    // ---- Translating held text ----
+
+    /** Translating starts by itself once the finger that's still down lifts. */
+    private var translateOnLift = false
+    private val translateNow = Runnable { translateHeld(byItself = true) }
+
+    private fun mayTranslate() = Prefs.translate != "off" && (!secure || Prefs.translateSecure)
+
+    /** The app's own buttons in the menu over selected text. */
+    private fun textButtons(): List<TextButton> = buildList {
+        if (mayTranslate()) add(TextButton(PageView.TRANSLATE, 0, "Translate") { translateHeld() })
+        if (Prefs.devTools) add(TextButton(PageView.INSPECT, 200, "Inspect") { inspectHeld(); (webView as? PageView)?.closeTextMenu() })
+    }
+
+    /** Text was just picked. A secure tab never sends text anywhere by itself, and a mouse drag has only just begun choosing. */
+    private fun textHeld() {
+        if (Prefs.translate != "auto" || secure || mouseDown) return
+        if (touching) translateOnLift = true else liftToTranslate()
+    }
+
+    private fun liftToTranslate() {
+        translateOnLift = false
+        main.removeCallbacks(translateNow)
+        main.postDelayed(translateNow, 120)
+    }
+
+    /** Hands the selected text to the app. [byItself] leaves boxes you type in alone, so holding there still edits. */
+    private fun translateHeld(byItself: Boolean = false) {
+        val wv = webView ?: return
+        wv.evaluateJavascript(HeldScript.SELECTED) { raw ->
+            val o = runCatching { org.json.JSONObject(raw) }.getOrNull()
+            if (byItself && (o == null || o.optBoolean("editable"))) return@evaluateJavascript
+            // Its menu floats above everything in the app, so it would cover the translation.
+            (wv as? PageView)?.closeTextMenu()
+            sendHeld(o)
+        }
+    }
+
+    /** Hands over the words of the link last held. */
+    fun translateLink() {
+        webView?.evaluateJavascript(HeldScript.link(spotX, spotY)) { raw -> sendHeld(runCatching { org.json.JSONObject(raw) }.getOrNull()) }
+    }
+
+    private fun sendHeld(o: org.json.JSONObject?) = host.emit(
+        id, "translate",
+        mapOf("text" to o?.optString("text"), "around" to o?.optString("around"), "at" to (o?.optInt("at") ?: 0)) + touchPoint(),
+    )
+
     /** Loads the page again without using anything saved. */
     fun hardReload() {
         val wv = webView ?: return
@@ -272,7 +320,7 @@ class TabHolder(
 
     private fun create() {
         val activity = host.activity
-        val wv = PageView(activity) { inspectHeld() }
+        val wv = PageView(activity, { textButtons() }) { textHeld() }
         if (secure && Features.multiProfile) {
             profileName = "$SECURE_PREFIX${id}_$generation"
             ProfileStore.getInstance().getOrCreateProfile(profileName)
@@ -429,6 +477,7 @@ class TabHolder(
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                     heldLink = null
                     touching = false
+                    if (translateOnLift) liftToTranslate()
                     touchUpAt = android.os.SystemClock.uptimeMillis()
                 }
             }

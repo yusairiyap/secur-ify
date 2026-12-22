@@ -236,6 +236,17 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 mouse = e["mouse"] == true, text = e["text"] as? String, editable = e["editable"] == true,
             )
         }
+        "translate" -> {
+            val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
+            val text = (e["text"] as? String).orEmpty()
+            val x = (e["x"] as? Number)?.toFloat()
+            val y = (e["y"] as? Number)?.toFloat()
+            if (text.isBlank()) ui.toast("There's no text to translate there")
+            else showTranslation(
+                tab, com.zr.securify.data.HeldText(text, (e["around"] as? String).orEmpty(), (e["at"] as? Number)?.toInt() ?: 0),
+                if (x != null && y != null) androidx.compose.ui.geometry.Offset(x, y) else null,
+            )
+        }
         // "Inspect" in a page's own menu: the element it was opened on is already marked in the page.
         "inspect" -> model.tabById(e["tab"] as? String)?.let { tab ->
             val open = dev.of(tab) != null

@@ -32,6 +32,9 @@ object Prefs {
     @Volatile var protectAllTabs = false
     @Volatile var strictPopups = true
     @Volatile var devTools = false
+    /** What holding text does: "button" adds Translate to its menu, "auto" translates at once, "off" neither. */
+    @Volatile var translate = "button"
+    @Volatile var translateSecure = true
 
     fun update(map: Map<*, *>) {
         (map["javaScript"] as? Boolean)?.let { javaScript = it }
@@ -63,6 +66,8 @@ object Prefs {
         (map["protectAllTabs"] as? Boolean)?.let { protectAllTabs = it }
         (map["strictPopups"] as? Boolean)?.let { strictPopups = it }
         (map["devTools"] as? Boolean)?.let { devTools = it }
+        (map["translate"] as? String)?.let { translate = it }
+        (map["translateSecure"] as? Boolean)?.let { translateSecure = it }
     }
 
     private val trackingParams = setOf(

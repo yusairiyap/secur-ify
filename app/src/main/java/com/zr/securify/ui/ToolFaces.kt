@@ -404,10 +404,7 @@ internal object WebFacts {
 
     /** Asks on the route normal tabs use. */
     suspend fun ask(app: AppState, url: String): JSONObject? = withContext(Dispatchers.IO) {
-        runCatching {
-            val c = app.host.downloads.open(url, null, null, null, TabHolder.SHARED_KEY)
-            try { JSONObject(c.inputStream.bufferedReader().use { it.readText() }) } finally { c.disconnect() }
-        }.getOrNull()
+        runCatching { JSONObject(app.host.downloads.ask(url, TabHolder.SHARED_KEY)) }.getOrNull()
     }
 
     suspend fun refresh(app: AppState, url: String) {

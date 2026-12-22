@@ -13,8 +13,8 @@ class KeysTest {
     fun shortcutsStartHiddenInTheMenu() {
         val h = com.zr.securify.data.MenuHiding
         // Nothing saved, or a menu saved before the item existed.
-        assertEquals(setOf("shortcuts"), h.read(emptySet()))
-        assertEquals(setOf("print", "shortcuts"), h.read(setOf("print")))
+        assertEquals(setOf("shortcuts", "translate"), h.read(emptySet()))
+        assertEquals(setOf("print", "shortcuts", "translate"), h.read(setOf("print")))
         // Shown stays shown, hidden stays hidden, and a reset hides it again without saving anything.
         assertEquals(setOf("print"), h.read(h.write(setOf("print"))))
         assertEquals(setOf("print", "shortcuts"), h.read(h.write(setOf("print", "shortcuts"))))
