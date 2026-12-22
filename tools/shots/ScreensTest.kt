@@ -440,7 +440,7 @@ class ScreensTestPlaying : ScreensBase() {
             listOf(clock, media), listOf(clock.withColor("cBack", 0xFF2C1534.toInt()), battery, kinds.make("timer", "bar").withColor("cBack", 0xFFFFE9B8.toInt())),
             listOf(media, clock.withColor("cBack", 0xFF10352F.toInt())),
         )
-        for (mode in 1..2) for ((i, some) in sets.withIndex()) { app.settings.update { themeMode = mode; barWidgetLook = "tab" }; app.saveToolWidgets(some.mapIndexed { n, w -> w.copy(id = "$i$n") }); shot("blend-$mode$i", 1500) }
+        for (mode in 1..2) for ((i, some) in sets.withIndex()) { app.settings.update { themeMode = mode; barWidgetLook = "tab" }; app.saveToolWidgets(some.mapIndexed { n, w -> w.copy(id = "$i$n") }); shot("blend-$mode$i", 1500); if (i < 2) { app.settings.update { barWidgetLines = true }; shot("blend-lines$mode$i", 800); app.settings.update { barWidgetLines = false } } }
         media("tab", null)
     }
 

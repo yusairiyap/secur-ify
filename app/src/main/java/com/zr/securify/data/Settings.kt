@@ -57,6 +57,8 @@ class Settings(private val sp: SavedPrefs) {
     var desktopSite by mutableStateOf<Boolean>(false)
     /** Toolbar widgets: "tab" for one tab-shaped piece, "pill" for separate rounded cards. */
     var barWidgetLook by mutableStateOf<String>("tab")
+    /** Thin lines between toolbar widgets that look like a tab. */
+    var barWidgetLines by mutableStateOf<Boolean>(false)
     /** Hides the tab strips while more than one pane is on screen, for more page. */
     var hideStripInSplit by mutableStateOf<Boolean>(false)
     /** The bars slide away while you scroll down a page and come back when you scroll up. */
@@ -350,6 +352,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("homeBgSlidesOn")?.let { homeBgSlidesOn = it }
         sp.getBool("desktopSite")?.let { desktopSite = it }
         sp.getString("barWidgetLook")?.takeIf { it == "tab" || it == "pill" }?.let { barWidgetLook = it }
+        sp.getBool("barWidgetLines")?.let { barWidgetLines = it }
         sp.getBool("hideStripInSplit")?.let { hideStripInSplit = it }
         sp.getBool("hideBarsOnScroll")?.let { hideBarsOnScroll = it }
         sp.getBool("stripTabsButton")?.let { stripTabsButton = it }
@@ -520,6 +523,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("homeBgSlidesOn", homeBgSlidesOn)
             putBool("desktopSite", desktopSite)
             putString("barWidgetLook", barWidgetLook)
+            putBool("barWidgetLines", barWidgetLines)
             putBool("hideStripInSplit", hideStripInSplit)
             putBool("hideBarsOnScroll", hideBarsOnScroll)
             putBool("stripTabsButton", stripTabsButton)

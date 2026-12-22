@@ -503,7 +503,7 @@ private fun AppState.tapWidget(w: ToolWidget, wide: Boolean = false) {
 
 /**
  * One widget's stretch of the tab-shaped bar. Its colour or picture fills it from top to bottom and
- * from one thin line to the next, or to the bar's own edge.
+ * from one widget to the next, or to the bar's own edge.
  */
 @Composable
 private fun BarPart(w: ToolWidget, content: @Composable RowScope.() -> Unit) {
@@ -512,7 +512,7 @@ private fun BarPart(w: ToolWidget, content: @Composable RowScope.() -> Unit) {
     Box(Modifier.fillMaxHeight()) {
         if (back != null) Box(Modifier.matchParentSize().background(back))
         cover?.invoke(Modifier.matchParentSize())
-        // The slideshow is all picture, so it touches the lines; the others keep a little air.
+        // The slideshow is all picture, so it touches its neighbours; the others keep a little air.
         val air = if (w.type == "media") 0.dp else 4.dp
         Row(Modifier.fillMaxHeight().padding(start = air, end = air), verticalAlignment = Alignment.CenterVertically, content = content)
     }
@@ -534,7 +534,7 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boole
     val tabLook = app.settings.barWidgetLook == "tab"
     AnimatedVisibility(mine, enter = fadeIn(tween(200)) + scaleIn(tween(200), 0.9f), exit = fadeOut(tween(150)) + scaleOut(tween(150), 0.9f)) {
         if (tabLook) {
-            // One piece shaped like a tab, in the open tab's colour, with thin lines between widgets.
+            // One piece shaped like a tab, in the open tab's colour, with thin lines between widgets if they're wanted.
             // Against the screen's edge it runs right into it, without a corner or a gap.
             val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = if (toEdge) 0.dp else 12.dp) else RoundedCornerShape(12.dp)
             Row(
@@ -544,7 +544,7 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, toEdge: Boole
             ) {
                 list.forEachIndexed { i, (w, wide) ->
                     androidx.compose.runtime.key(w.id) {
-                        if (i > 0) Box(Modifier.width(1.dp).height(20.dp).background(cs.outlineVariant.copy(alpha = 0.7f)))
+                        if (i > 0 && app.settings.barWidgetLines) Box(Modifier.width(1.dp).height(20.dp).background(cs.outlineVariant.copy(alpha = 0.7f)))
                         BarPart(w) {
                             ToolWidgetFace(
                                 w, floating = false, bare = true, wide = wide,
@@ -855,6 +855,10 @@ fun WidgetGroups() {
         SettingsTile {
             Segments(listOf("tab" to "Like a tab", "pill" to "Rounded cards"), app.settings.barWidgetLook) { v -> app.settings.update { barWidgetLook = v } }
         }
+        if (app.settings.barWidgetLook == "tab") SwitchRow(
+            null, "Lines between widgets", "A thin line between widgets in the toolbar",
+            app.settings.barWidgetLines,
+        ) { v -> app.settings.update { barWidgetLines = v } }
     }
 }
 
