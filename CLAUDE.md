@@ -35,7 +35,8 @@ Good to know:
   3. Commit them with the change in one push (each push restarts the build), then put them in the PR's Screenshots section, each with a line saying what it shows: `![...](https://raw.githubusercontent.com/yusairiyap/secur-ify/<full commit hash>/docs/screenshots/<file>.jpg)`. The hash keeps them working after the branch is gone.
   4. Under them, list the checks that ran and their results, and say what the pictures can't prove: they come from a simulated screen with made-up data, not a phone.
 - Report every build with the PR link, the Actions run link and the artifact name.
-- Keep `README.md` feature rows up to date when adding features.
+- `README.md` is mostly pictures and stays short. Keep the feature rows in `docs/FEATURES.md` up to date when adding features; limits of secure mode are in `docs/PRIVACY.md`, code layout in `docs/ARCHITECTURE.md`, signing and Google set-up in `docs/BUILDING.md`.
+- README pictures: `tools/readme/make.sh` (about a minute) draws made-up pages (`pages.html`), photographs the real screens (`ScreensTestReadme`) and sets them on cards (`cards.html`) in `docs/readme/`. `--cards` redoes only the cards. Run it when a screen shown there changes.
 
 ## Layout (app/src/main/java/com/zr/securify)
 - `MainActivity.kt`: start-up, intents, Google backup object, daily auto backup.
@@ -55,7 +56,7 @@ Good to know:
 - User-facing text: plain, friendly sentences in sentence case; no jargon.
 - Comments explain why, in plain English. Keep the existing style.
 - Dialogs in the app's look: `AskCard`, or `DialogCard` + `DialogHeader` (BookmarkEditor.kt); always give an icon. No `AlertDialog`. Floating menus: `FloatingCard`/`FloatingRow` (PopupMenu.kt). Settings rows (SettingsKit.kt): `SettingsGroup`, `SettingRow`, `SwitchRow`, `Segments`, `AppSwitch`. A row shows a title and at most a value; anything longer goes in `help`, which shows when the row is held, or always with `Settings.showHelp`. Give every row a `help`.
-- Show, don't explain: graphics first, few words. Give each row an icon, and use pictures, previews, icons or motion to show what something does. A `help` is one short line, about 35 characters at most ("Off: colours blend together"), saying what the setting does or the one catch that matters, such as where text is sent. Don't repeat the title, list exceptions or explain how it works; details belong in `README.md`. Same for notices, dialogs and hints. Check it in the pictures with `showHelp` on: no line should wrap on a phone.
+- Show, don't explain: graphics first, few words. Give each row an icon, and use pictures, previews, icons or motion to show what something does. A `help` is one short line, about 35 characters at most ("Off: colours blend together"), saying what the setting does or the one catch that matters, such as where text is sent. Don't repeat the title, list exceptions or explain how it works; details belong in `docs/FEATURES.md`. Same for notices, dialogs and hints. Check it in the pictures with `showHelp` on: no line should wrap on a phone.
 - Panels: open with `ui.sheet(area = ThemeArea.X)`, size with `fillMaxHeight(panelShare(0.9f))` so they fill the right-hand pane on tablets. `fromLeft = true` opens on the left, for something opened from a button there. Names in `titleSmall`, details in `bodySmall`. Animate with `Motion.move/lively/fade`.
 - Single-action notices: tapping the whole card runs its first action.
 - Secure tabs never keep history or open-tab state; anything leaving the phone goes through `LocalProxy` on the tab's route.

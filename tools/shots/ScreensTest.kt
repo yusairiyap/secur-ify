@@ -10,6 +10,7 @@ import com.zr.securify.ui.*
 import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.getOrNull
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -57,6 +58,16 @@ abstract class ScreensBase {
         val g = m.newGroup(m.tabs[2].id, "Work"); m.addToGroup(m.tabs[3].id, g.id)
         m.splitPane(m.focusedPane, Axis.values()[0]); m.newTab(secure = false, url = "https://two.test/").title = "In the other pane"
         idle()
+    }
+    fun media(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (com.zr.securify.web.MediaCenter::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(com.zr.securify.web.MediaCenter) as androidx.compose.runtime.MutableState<Any?>).value = v }
+    /** A made-up video frame: hills under an evening sky. */
+    fun frame() = android.graphics.Bitmap.createBitmap(640, 360, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+        val c = android.graphics.Canvas(b); val p = android.graphics.Paint(1)
+        p.shader = android.graphics.LinearGradient(0f, 0f, 0f, 260f, 0xFF27408B.toInt(), 0xFFFF9E6B.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 640f, 360f, p); p.shader = null
+        p.color = 0xFFFFE3A8.toInt(); c.drawCircle(450f, 170f, 42f, p)
+        p.color = 0xFF3C5A4A.toInt(); c.drawOval(-120f, 200f, 420f, 520f, p)
+        p.color = 0xFF27402F.toInt(); c.drawOval(240f, 230f, 800f, 560f, p)
     }
     fun fill(s: DevSession) {
         fun f(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (DevSession::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(s) as androidx.compose.runtime.MutableState<Any?>).value = v }
@@ -406,16 +417,6 @@ class ScreensTestWidgets : ScreensBase() {
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTestPlaying : ScreensBase() {
-    private fun media(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (com.zr.securify.web.MediaCenter::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(com.zr.securify.web.MediaCenter) as androidx.compose.runtime.MutableState<Any?>).value = v }
-    /** A made-up video frame: hills under an evening sky. */
-    private fun frame() = android.graphics.Bitmap.createBitmap(640, 360, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
-        val c = android.graphics.Canvas(b); val p = android.graphics.Paint(1)
-        p.shader = android.graphics.LinearGradient(0f, 0f, 0f, 260f, 0xFF27408B.toInt(), 0xFFFF9E6B.toInt(), android.graphics.Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, 640f, 360f, p); p.shader = null
-        p.color = 0xFFFFE3A8.toInt(); c.drawCircle(450f, 170f, 42f, p)
-        p.color = 0xFF3C5A4A.toInt(); c.drawOval(-120f, 200f, 420f, 520f, p)
-        p.color = 0xFF27402F.toInt(); c.drawOval(240f, 230f, 800f, 560f, p)
-    }
     private fun play() {
         val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"
         media("tab", t.id); media("playing", true); media("title", "Evening in the hills"); media("artist", "Demo channel"); media("video", true); media("canNext", true); media("picture", frame()); idle()
@@ -820,5 +821,145 @@ class ScreensTestAddons : ScreensBase() {
         // Without a screen lock on the phone there is nothing to ask for, and the app opens.
         shadowOf(act.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true)
         app.settings.update { lockApp = true }; lock("app", true); shot("lock-app", 1200); lock("app", false); lock("secure", false)
+    }
+}
+
+/** The pictures in README.md, on made-up pages. tools/readme/make.sh draws the pages, runs this and puts the results together. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestReadme : ScreensBase() {
+    private val pages = File(System.getProperty("shots")).resolve("../pages")
+    private var size = "phone"
+    private fun picture(name: String): Bitmap = android.graphics.BitmapFactory.decodeFile(pages.resolve("$name.png").path)
+
+    /** No WebView here, so a picture of a page stands where the page would be. */
+    private fun open(name: String, title: String, secure: Boolean = false): com.zr.securify.browser.BrowserTab {
+        val t = app.model.newTab(secure = secure, url = "https://$name.example/"); t.title = title; idle(1500)
+        val b = picture("$name-$size")
+        t.thumbnail = b.asImageBitmap(); t.favicon = picture("i-$name").asImageBitmap()
+        t.failed = null; t.progress = 100; t.blocked = 23; t.readShare = 0.42f; t.revealing = false
+        drawn[t.id] = b
+        return t
+    }
+    /** Closes the empty tabs that were there first. */
+    private fun alone() { for (t in app.model.tabs.filter { it.showHome }) app.model.closeTab(t.id); idle() }
+    private val drawn = HashMap<String, Bitmap>()
+    /** Puts the pictures in the panes, which make their page boxes anew as tabs come and go. */
+    private fun look(name: String, wait: Long = 2000) {
+        idle(wait)
+        fun walk(v: android.view.View) {
+            if (v !is android.view.ViewGroup) return
+            val b = drawn[v.tag as? String]
+            if (b != null && v is android.widget.FrameLayout && v.width > 0) {
+                v.removeAllViews()
+                val i = android.widget.ImageView(act); i.setImageBitmap(b); i.scaleType = android.widget.ImageView.ScaleType.MATRIX
+                i.imageMatrix = android.graphics.Matrix().apply { val r = v.width.toFloat() / b.width; setScale(r, r) }
+                v.addView(i, android.widget.FrameLayout.LayoutParams(-1, -1))
+            } else for (k in 0 until v.childCount) walk(v.getChildAt(k))
+        }
+        for (t in app.model.tabs) { t.failed = null; t.revealing = false }
+        idle(500); walk(act.window.decorView)
+        shot(name, 500)
+    }
+    private fun ready(dark: Boolean, wide: Boolean = false) {
+        org.junit.Assume.assumeTrue("tools/readme/make.sh draws the pages first", pages.exists())
+        size = if (wide) "pane" else "phone"
+        val icons = File(org.robolectric.RuntimeEnvironment.getApplication().filesDir, "site_icons").apply { mkdirs() }
+        for (n in sites.keys) pages.resolve("i-$n.png").copyTo(File(icons, "$n.example.png"), true)
+        start(false); com.zr.securify.net.Online.set(com.zr.securify.net.Online.State.ON); app.settings.update { themeMode = if (dark) 2 else 1 }
+        for (l in app.library.shortcuts.toList()) app.library.removeShortcut(l)
+        for ((n, t) in sites) app.library.addShortcut(t, "https://$n.example/")
+    }
+    private val sites = linkedMapOf("hike" to "Trails", "food" to "Kopi", "city" to "Skylark", "docs" to "Loom", "music" to "Mixtape", "book" to "Library")
+    private fun wear(id: String) = app.settings.applyLook(com.zr.securify.data.Looks.all.first { it.id == id })
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h860dp-port-xxhdpi")
+    fun phone() {
+        ready(true)
+        app.settings.update { homeBackground = pages.resolve("wall.png").canonicalPath; homeDim = 0.05 }
+        // The picture is read on another thread, by the real clock.
+        repeat(4) { idle(500); Thread.sleep(400) };  look("readme-home", 2500)
+        open("docs", "Weave your first pattern", secure = true); alone()
+        com.zr.securify.browser.BrowserModel::class.java.getDeclaredMethod("applyTor", Any::class.java).apply { isAccessible = true }.invoke(app.model, mapOf("status" to "on", "progress" to 100, "ready" to true))
+        look("readme-secure", 2000)
+        app.settings.update { themeMode = 1 }
+        open("hike", "The ridge at sunset"); look("readme-page", 2000)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h860dp-port-xxhdpi")
+    fun adBlocking() {
+        // Made-up rules in place of the lists the app downloads, there before it starts so it doesn't go looking for them.
+        val phone = org.robolectric.RuntimeEnvironment.getApplication()
+        val saved = File(phone.filesDir, "filters").apply { mkdirs() }
+        for ((n, l) in com.zr.securify.net.AdLists.read(phone).lists().withIndex()) saved.resolve("${l.first}.txt").bufferedWriter().use { w -> for (i in 1..7018) w.write("||ads$n-$i.example^\n") }
+        ready(false); com.zr.securify.net.AdFilter.blocked.set(1284); com.zr.securify.net.AdFilter.load(act)
+        app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.SECURITY) { close() } } }; idle(1500)
+        // Downloads that other tests' apps started report here too: stop listening to them.
+        com.zr.securify.net.AdFilter.onWork = null
+        val work = Class.forName("com.zr.securify.ui.AdWork")
+        @Suppress("UNCHECKED_CAST") (work.getDeclaredField("now\$delegate").apply { isAccessible = true }.get(null) as androidx.compose.runtime.MutableState<Any?>).value = null
+        repeat(4) { idle(500); Thread.sleep(300) }; look("readme-ads", 1500)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h860dp-port-xxhdpi")
+    fun looks() {
+        ready(false); app.settings.update { bottomBar = true }
+        open("hike", "The ridge at sunset")
+        for ((id, dark) in listOf("sakura" to false, "dune" to false, "forest" to true, "lagoon" to false, "plum" to true, "midnight" to true)) {
+            app.settings.update { themeMode = if (dark) 2 else 1 }; wear(id); idle(1500); app.openMenu(app.model.focusedPane); look("readme-look-$id", 1800); app.ui.closeAll(); idle(800)
+        }
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h860dp-port-xxhdpi")
+    fun widgets() {
+        com.zr.securify.net.AdFilter.blocked.set(1284); ready(true); val t = open("food", "Slow coffee")
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        val weather = kinds.make("weather", "float").copy(id = "w", x = 1f, y = 0.1f).with("place", "Kuala Lumpur").with("lat", 3.14).with("lon", 101.69)
+        WebFacts.got[weatherUrl(weather)] = WebFacts.Fact(JSONObject("""{"current":{"temperature_2m":31.4,"weather_code":80,"is_day":1},"daily":{"temperature_2m_max":[33.2],"temperature_2m_min":[24.6],"precipitation_probability_max":[70]}}"""), System.currentTimeMillis())
+        media("tab", t.id); media("playing", true); media("title", "Evening in the hills"); media("artist", "Demo channel"); media("video", true); media("canNext", true); media("picture", frame())
+        app.saveToolWidgets(listOf(
+            weather, kinds.make("speed", "float").copy(id = "s", x = 0f, y = 0.2f).withColor("cBack", 0xFF11162A.toInt()).withColor("cAccent", 0xFFF2A33A.toInt()).withColor("cSecond", 0xFFE5537A.toInt()).with("style", "bars"),
+            kinds.make("clock", "float").copy(id = "c", x = 1f, y = 0.34f).with("zone", "Asia/Tokyo").withColor("cBack", 0xFFFFEDF3.toInt()),
+            kinds.make("blocked", "float").copy(id = "b", x = 0f, y = 0.46f),
+            kinds.make("playing", "float").copy(id = "p", x = 1f, y = 0.6f).with("cover", "frame").with("quieter", true).with("louder", true),
+        ))
+        idle(1200)
+        // The meter's own readings are all zero here, so it's stopped and given some.
+        fun part(n: String) = NetMeter::class.java.getDeclaredField(n).apply { isAccessible = true }.get(NetMeter)
+        (part("job") as kotlinx.coroutines.Job).cancel()
+        (part("down\$delegate") as androidx.compose.runtime.MutableFloatState).floatValue = 1840000f; (part("up\$delegate") as androidx.compose.runtime.MutableFloatState).floatValue = 212000f
+        NetMeter.downs.clear(); NetMeter.ups.clear()
+        for (i in 0 until 30) { NetMeter.downs.add(1200000f + 800000f * kotlin.math.sin(i / 3f)); NetMeter.ups.add(200000f + 150000f * kotlin.math.cos(i / 2f)) }
+        look("readme-widgets", 900); media("tab", null)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h860dp-port-xxhdpi")
+    fun translate() {
+        ready(false); app.settings.update { translateTo = "ja"; translateRecent = "ja,ms" }
+        open("hike", "The ridge at sunset")
+        val around = "Go late instead. The path is dry by then, the wind drops, and the whole valley turns copper for about twenty minutes."
+        val t = Translation(app, app.model.focusedTab, com.zr.securify.data.HeldText("valley", around, around.indexOf("valley")))
+        @Suppress("UNCHECKED_CAST") (Translation::class.java.getDeclaredField("answer\$delegate").apply { isAccessible = true }.get(t) as androidx.compose.runtime.MutableState<Any?>).value =
+            com.zr.securify.data.Translated("谷", "en", "Tani", listOf("noun" to listOf("谷", "渓谷", "谷間")))
+        app.translationCard(t, androidx.compose.ui.geometry.Offset(600f, 1250f)); look("readme-translate", 1800)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun tablet() {
+        ready(true, wide = true); val m = app.model
+        for ((n, t) in sites) app.library.toggleBookmark(t, "https://$n.example/")
+        open("city", "Skylark"); open("hike", "The ridge at sunset")
+        m.splitPane(m.focusedPane, Axis.HORIZONTAL); idle(1500)
+        open("food", "Slow coffee"); open("docs", "Weave your first pattern"); alone(); look("readme-split", 2500)
+        app.openTabs(m.focusedPane); look("readme-board", 2500); app.ui.closeAll(); idle(800)
+        app.settings.update { themeMode = 1 }; wear("aurora"); idle(1500)
+        app.openThemeStudio(); look("readme-studio", 2500); app.ui.closeAll(); idle(800)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun tools() {
+        ready(true, wide = true); app.settings.update { devTools = true }
+        val t = open("hike", "The ridge at sunset"); val s = app.dev.show(t)!!; idle(1500); fill(s); s.tool = DevTool.ELEMENTS; look("readme-dev", 1200)
+        app.dev.close(t.id); idle()
     }
 }

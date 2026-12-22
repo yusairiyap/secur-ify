@@ -1,0 +1,91 @@
+<!doctype html><meta charset="utf-8">
+<!-- The README's pictures. Every .card becomes one file named after its id. Screens come from ScreensTestReadme. -->
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:transparent;width:1600px;font:500 34px/1.35 Figtree,sans-serif}
+.card{position:relative;width:1600px;overflow:hidden;border-radius:56px;margin-bottom:60px}
+.half{width:790px;height:900px;border-radius:48px}
+h1,h2{font-family:"Bricolage Grotesque",sans-serif;font-weight:700;letter-spacing:-.035em;line-height:1}
+h1{font-size:176px}h2{font-size:92px}.half h2{font-size:72px}
+.t{position:absolute;z-index:5}.half .t{left:56px;top:56px;right:40px}.half p{margin-top:16px;opacity:.8}
+.dev{position:absolute;background:#0a0c12;box-shadow:0 0 0 2px #ffffff2e,0 50px 90px -20px #0009}
+.dev img{display:block;width:100%}
+.phone{padding:12px;border-radius:52px}.phone img{border-radius:41px}
+.pad{padding:18px;border-radius:40px}.pad img{border-radius:24px}
+
+#hero{height:940px;color:#fff;background:radial-gradient(900px 760px at 88% 0,#19c2a0,transparent 70%),radial-gradient(1200px 900px at 30% 115%,#3d7bff,transparent 72%),#0d1430}
+#hero .t{left:88px;top:88px;display:flex;align-items:center;gap:40px}#hero p{position:absolute;left:96px;top:300px;font-size:48px;line-height:1.25;z-index:5;width:520px}
+
+#secure{height:820px;background:#07211f;color:#e2fff8}
+#secure .t{left:88px;top:84px}
+#secure .route{position:absolute;inset:0}
+#secure text{font:600 32px Figtree;fill:#e2fff8;text-anchor:middle}
+
+#split{height:1130px;background:linear-gradient(165deg,#ffd9b0,#f59a9f 60%,#a9689f);color:#33173b}
+#split .t{left:0;right:0;top:76px;text-align:center}
+
+#themes{height:900px;background:#f3eee6;color:#2a2320}
+#themes .t{left:88px;top:76px}
+#widgets{background:#1b1233;color:#f6eeff}
+#translate{background:#cfe0ff;color:#12244d}
+#ads{background:#ffdfd3;color:#54180f}
+.ad{position:absolute;border-radius:22px;background:#fff;color:#c2442a;display:grid;place-items:center;text-align:center;font:800 34px/1.05 "Bricolage Grotesque";box-shadow:0 22px 40px -18px #7a1f0f66}
+.ad:after{content:"";position:absolute;left:-14px;right:-14px;top:50%;height:9px;margin-top:-4px;border-radius:9px;background:#54180f;transform:rotate(-24deg)}
+#studio{background:#e6e0ff;color:#2b1d5c}
+#tools{background:#11162a;color:#dfe8ff}
+#home{background:linear-gradient(170deg,#2d4fae,#3fb8b0);color:#fff}
+</style>
+
+<div class="card" id="hero">
+  <div class="t"><svg width="190" viewBox="0 0 108 108"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3d7bff"/><stop offset="1" stop-color="#19c2a0"/></linearGradient></defs><rect x="8" y="8" width="92" height="92" rx="26" fill="url(#g)" stroke="#ffffff55"/><path fill="#fff" d="M54 28 74 35.500V52C74 65 65.500 75.500 54 80 42.500 75.500 34 65 34 52V35.500Z"/><path fill="#dce7ff" d="M54 28 74 35.500V52C74 65 65.500 75.500 54 80Z"/></svg><h1>secur-ify</h1></div>
+  <p>Private tabs.<br>Your own look.</p>
+  <div class="dev pad" style="width:1130px;left:560px;top:330px"><img src="shots/readme-split.png"></div>
+  <div class="dev phone" style="width:350px;left:250px;top:480px"><img src="shots/readme-home.png"></div>
+</div>
+
+<div class="card" id="secure">
+  <svg class="route" viewBox="0 0 1600 820" fill="none">
+    <path d="M740 560H1420" stroke="#19c2a0" stroke-width="5" stroke-dasharray="2 17" stroke-linecap="round"/>
+    <g fill="#0f3a36" stroke="#19c2a0" stroke-width="3"><circle cx="740" cy="560" r="74"/><circle cx="960" cy="560" r="50"/><circle cx="1110" cy="560" r="50"/><circle cx="1260" cy="560" r="50"/></g>
+    <path fill="#19c2a0" d="M740 518 776 531V562C776 586 761 604 740 612 719 604 704 586 704 562V531Z"/>
+    <path d="m724 564 12 12 22-25" stroke="#07211f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <g stroke="#7ff0d6" stroke-width="6"><circle cx="960" cy="560" r="17"/><circle cx="1110" cy="560" r="17"/><circle cx="1260" cy="560" r="17"/></g>
+    <circle cx="1450" cy="560" r="62" fill="#e2fff8"/><g stroke="#07211f" stroke-width="5"><circle cx="1450" cy="560" r="33"/><ellipse cx="1450" cy="560" rx="14" ry="33"/><path d="M1417 560h66"/></g>
+    <text x="740" y="684">Your tab</text><text x="1110" y="684">Tor</text><text x="1450" y="684">Site</text>
+  </svg>
+  <div class="t" style="left:600px"><h2>One tap,<br>a secure tab.</h2><p style="margin-top:26px;opacity:.85;width:820px">Its own storage, its own route, no history.</p></div>
+  <div class="dev phone" style="width:400px;left:96px;top:84px"><img src="shots/readme-secure.png"></div>
+</div>
+
+<div class="card" id="split">
+  <div class="t"><h2>Two pages, or eight.</h2></div>
+  <div class="dev pad" style="width:1360px;left:120px;top:230px"><img src="shots/readme-split.png"></div>
+</div>
+
+<div class="card" id="themes">
+  <div class="t"><h2>Ten themes. Or yours.</h2></div>
+  <div class="dev phone" style="width:292px;left:44px;top:290px"><img src="shots/readme-look-sakura.png"></div>
+  <div class="dev phone" style="width:292px;left:288px;top:250px"><img src="shots/readme-look-plum.png"></div>
+  <div class="dev phone" style="width:292px;left:532px;top:290px"><img src="shots/readme-look-dune.png"></div>
+  <div class="dev phone" style="width:292px;left:776px;top:250px"><img src="shots/readme-look-forest.png"></div>
+  <div class="dev phone" style="width:292px;left:1020px;top:290px"><img src="shots/readme-look-lagoon.png"></div>
+  <div class="dev phone" style="width:292px;left:1264px;top:250px"><img src="shots/readme-look-midnight.png"></div>
+</div>
+
+<div class="card half" id="home"><div class="t"><h2>Your home page</h2><p>Photos, shortcuts and widgets.</p></div>
+  <div class="dev phone" style="width:460px;left:165px;top:250px"><img src="shots/readme-home.png"></div></div>
+<div class="card half" id="widgets"><div class="t"><h2>Widgets that float</h2><p>14 kinds, over any page.</p></div>
+  <div class="dev phone" style="width:460px;left:165px;top:250px"><img src="shots/readme-widgets.png"></div></div>
+<div class="card half" id="translate"><div class="t"><h2>Hold to translate</h2><p>A word, sentence or paragraph.</p></div>
+  <div class="dev phone" style="width:460px;left:165px;top:250px"><div style="border-radius:41px;overflow:hidden"><img src="shots/readme-translate.png" style="margin-top:-210px;border-radius:0"></div></div></div>
+<div class="card half" id="ads"><div class="t"><h2>Ads stop here</h2><p>Trackers, pop-ups and video ads too.</p></div>
+  <div class="ad" style="width:150px;height:120px;left:-12px;top:330px;transform:rotate(-13deg)">SALE<br>70%</div>
+  <div class="ad" style="width:128px;height:190px;left:18px;top:600px;transform:rotate(9deg);background:#f2a33a;color:#fff">Win a<br>prize</div>
+  <div class="ad" style="width:140px;height:170px;left:640px;top:290px;transform:rotate(11deg);background:#e5537a;color:#fff">Click<br>me!</div>
+  <div class="ad" style="width:150px;height:110px;left:646px;top:590px;transform:rotate(-9deg);background:#3d7bff;color:#fff">Skip<br>in 30</div>
+  <div class="dev phone" style="width:436px;left:177px;top:226px"><img src="shots/readme-ads.png"></div></div>
+<div class="card half" id="studio"><div class="t"><h2>Theme studio</h2><p>Colour or picture, part by part.</p></div>
+  <div class="dev pad" style="width:1060px;right:44px;top:290px"><img src="shots/readme-studio.png"></div></div>
+<div class="card half" id="tools"><div class="t"><h2>Developer tools</h2><p>Inspect a page on the device.</p></div>
+  <div class="dev pad" style="width:1060px;right:44px;top:290px"><img src="shots/readme-dev.png"></div></div>
