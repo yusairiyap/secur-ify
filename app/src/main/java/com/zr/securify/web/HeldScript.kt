@@ -9,7 +9,13 @@ internal object HeldScript {
     val SELECTED = """
         (function(){
           function norm(t){ return t.replace(/\s+/g, ' '); }
-          function look(w){
+          var vv = window.visualViewport, VW = vv ? vv.width : innerWidth, VH = vv ? vv.height : innerHeight;
+          // Where the selection shows, as shares of the page's view.
+          function place(b, ox, oy){
+            var l = b.left + ox - (vv ? vv.offsetLeft : 0), t = b.top + oy - (vv ? vv.offsetTop : 0);
+            return b.width || b.height ? [l / VW, t / VH, (l + b.width) / VW, (t + b.height) / VH] : null;
+          }
+          function look(w, ox, oy){
             try {
               var d = w.document, a = d.activeElement;
               var box = !!(a && /^(TEXTAREA|INPUT)$/.test(a.tagName));
@@ -33,13 +39,18 @@ internal object HeldScript {
                   around = norm(n.textContent);
                   if (around.length > 5000) { var o = Math.max(0, at - 1500); around = around.slice(o, o + 5000); at -= o; }
                 }
-                return { text: t.slice(0, 5000), around: around, at: at, editable: !!(a && a.isContentEditable) };
+                return { text: t.slice(0, 5000), around: around, at: at, editable: !!(a && a.isContentEditable), box: place(r.getBoundingClientRect(), ox, oy) };
               }
-              for (var i = 0; i < w.frames.length; i++) { var f = look(w.frames[i]); if (f) return f; }
+              for (var i = 0; i < w.frames.length; i++) {
+                var b = null;
+                try { b = w.frames[i].frameElement.getBoundingClientRect(); } catch (e) {}
+                var f = b && look(w.frames[i], ox + b.left, oy + b.top);
+                if (f) return f;
+              }
             } catch (e) {}
             return null;
           }
-          return look(window);
+          return look(window, 0, 0);
         })()
     """.trimIndent()
 

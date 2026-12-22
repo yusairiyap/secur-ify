@@ -196,7 +196,9 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                         .pointerInput(e.id) {
                             awaitPointerEventScope {
                                 while (true) {
-                                    val down = awaitPointerEvent(PointerEventPass.Main).changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                                    val down = awaitPointerEvent(PointerEventPass.Main).changes
+                                        // A right or middle click was already dealt with, and must not open the bookmark too.
+                                        .firstOrNull { it.pressed && !it.previousPressed && !it.isConsumed } ?: continue
                                     // The bookmark as it is now, with any edits made since the handler started.
                                     val item = current.firstOrNull { it.id == e.id } ?: e
                                     val origin = (bounds[e.id]?.topLeft ?: Offset.Zero) + down.position

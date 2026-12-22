@@ -269,7 +269,25 @@ class TabHolder(
     private fun liftToTranslate() {
         translateOnLift = false
         main.removeCallbacks(translateNow)
-        main.postDelayed(translateNow, 120)
+        main.postDelayed(translateNow, 300)
+    }
+
+    /** The app shows a translation that follows the selection. */
+    private var following = false
+
+    /** The selection changed, by dragging its ends. Translated again once it's been still a moment. */
+    private fun selectionMoved() {
+        if (!following && (webView as? PageView)?.quietly != true) return
+        if (following) host.emit(id, "translateMoving")
+        main.removeCallbacks(translateNow)
+        if (touching) translateOnLift = true else main.postDelayed(translateNow, 450)
+    }
+
+    /** The translation was closed, so the text it belonged to is let go too. */
+    fun endHeld() {
+        following = false
+        main.removeCallbacks(translateNow)
+        (webView as? PageView)?.closeTextMenu()
     }
 
     /** Hands the selected text to the app. [byItself] leaves boxes you type in alone, so holding there still edits. */
@@ -277,8 +295,18 @@ class TabHolder(
         val wv = webView ?: return
         wv.evaluateJavascript(HeldScript.SELECTED) { raw ->
             val o = runCatching { org.json.JSONObject(raw) }.getOrNull()
-            if (byItself && (o == null || o.optBoolean("editable"))) {
-                (wv as? PageView)?.showTextMenu()
+            if (byItself) {
+                val none = o == null || o.optBoolean("editable")
+                if (!none) {
+                    // The text stays selected, so it can be stretched over more lines.
+                    following = true
+                    sendHeld(o, live = true)
+                } else if (!following) (wv as? PageView)?.showTextMenu()
+                // Tapping the page lets go of the text. Using the card can too, and that must not close it.
+                else if (touching || android.os.SystemClock.uptimeMillis() - touchUpAt < 1500) {
+                    following = false
+                    host.emit(id, "translateEnd")
+                } else host.emit(id, "translateStay")
                 return@evaluateJavascript
             }
             // Its menu floats above everything in the app, so it would cover the translation.
@@ -292,8 +320,20 @@ class TabHolder(
         webView?.evaluateJavascript(HeldScript.link(spotX, spotY)) { raw -> sendHeld(runCatching { org.json.JSONObject(raw) }.getOrNull()) }
     }
 
-    private fun sendHeld(o: org.json.JSONObject?) = host.emit(
-        id, "translate",
+    /** Where the selected text shows, in window pixels, no further than the page's own edges. */
+    private fun heldBox(o: org.json.JSONObject?): Map<String, Any?> {
+        val b = o?.optJSONArray("box") ?: return emptyMap()
+        val wv = webView ?: return emptyMap()
+        val at = IntArray(2)
+        wv.getLocationInWindow(at)
+        val k = refresh.scaleX
+        fun x(i: Int) = at[0] + b.optDouble(i).coerceIn(0.0, 1.0) * wv.width * k
+        fun y(i: Int) = at[1] + b.optDouble(i).coerceIn(0.0, 1.0) * wv.height * k
+        return mapOf("left" to x(0), "top" to y(1), "right" to x(2), "bottom" to y(3))
+    }
+
+    private fun sendHeld(o: org.json.JSONObject?, live: Boolean = false) = host.emit(
+        id, "translate", mapOf("live" to live) + heldBox(o) +
         mapOf("text" to o?.optString("text"), "around" to o?.optString("around"), "at" to (o?.optInt("at") ?: 0)) + touchPoint(),
     )
 
@@ -311,6 +351,7 @@ class TabHolder(
             "menu" -> host.emit(id, "contextMenu", mapOf(
                 "mouse" to true, "link" to text("link"), "image" to text("image"), "text" to text("text"), "editable" to o.optBoolean("editable"),
             ) + touchPoint())
+            "sel" -> selectionMoved()
             "open" -> text("link")?.let { host.emit(id, "newTab", mapOf("url" to it, "secure" to secure, "background" to o.optBoolean("back"))) }
             "drag" -> text("link")?.let { link -> webView?.let { startLinkDrag(it, link) } }
         }
@@ -442,6 +483,30 @@ class TabHolder(
             true
         }
         val where = IntArray(2)
+        // Mouse buttons come this way too, even when a menu lies over the page and takes the touch.
+        var blocked = false
+        wv.setOnGenericMotionListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_BUTTON_PRESS -> {
+                    v.getLocationInWindow(where)
+                    val x = where[0] + ev.x * refresh.scaleX
+                    val y = where[1] + ev.y * refresh.scaleX
+                    val right = ev.actionButton == android.view.MotionEvent.BUTTON_SECONDARY
+                    blocked = host.covered?.invoke(x, y, right) == true
+                    if (right && !blocked) {
+                        // The page's menu opens here, not where the last press it was told of was.
+                        mouseDown = true
+                        spotX = (ev.x / v.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        spotY = (ev.y / v.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        touchX = x
+                        touchY = y
+                    }
+                    blocked
+                }
+                android.view.MotionEvent.ACTION_BUTTON_RELEASE -> blocked
+                else -> false
+            }
+        }
         wv.setOnTouchListener { v, ev ->
             picker?.let { p ->
                 val fx = (ev.x / v.width).coerceIn(0f, 1f)
@@ -488,7 +553,8 @@ class TabHolder(
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                     heldLink = null
                     touching = false
-                    if (translateOnLift) liftToTranslate()
+                    // A tap may have let the text go, and a scroll has moved it.
+                    if (translateOnLift || following) liftToTranslate()
                     touchUpAt = android.os.SystemClock.uptimeMillis()
                 }
             }
@@ -1188,6 +1254,7 @@ class TabHolder(
             synchronized(media) { media.clear() }
             videoReplies.clear()
             videoMain = null
+            following = false
             icon = null
             MediaCenter.tabGone(id)
             setPage(url)
@@ -1421,6 +1488,12 @@ class TabHolder(
                 var text = '';
                 try { text = editable && t.selectionStart !== undefined && t.type !== 'password' ? t.value.slice(t.selectionStart, t.selectionEnd) : String(getSelection()); } catch (x) {}
                 send({ k: 'menu', link: link(e), image: img, text: text.slice(0, 5000), editable: editable });
+              });
+              // Tells the app the selected text changed, at most a few times a second.
+              var selAt = 0;
+              document.addEventListener('selectionchange', function () {
+                var n = Date.now();
+                if (n - selAt > 120) { selAt = n; send({ k: 'sel' }); }
               });
               function open(e, back) { var l = link(e); if (!l) return; e.preventDefault(); send({ k: 'open', link: l, back: back }); }
               window.addEventListener('auxclick', function (e) { if (e.isTrusted && e.button === 1 && !e.defaultPrevented) open(e, !e.shiftKey); });

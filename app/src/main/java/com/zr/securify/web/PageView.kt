@@ -48,6 +48,9 @@ class PageView(
 
     private fun startReal(callback: ActionMode.Callback): ActionMode? = super.startActionMode(callback, ActionMode.TYPE_FLOATING)
 
+    /** Text is selected, with its menu kept out of sight. */
+    val quietly: Boolean get() = (textMenu as? QuietMode)?.waiting == true
+
     /** Brings out the menu that was kept out of sight. */
     fun showTextMenu() { (textMenu as? QuietMode)?.show() }
 
@@ -63,6 +66,8 @@ class PageView(
         private var real: ActionMode? = null
         private var over = false
         private val items by lazy { android.widget.PopupMenu(context, this@PageView).menu }
+
+        val waiting get() = !over && real == null
 
         fun show() {
             if (over || real != null) return

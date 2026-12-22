@@ -103,7 +103,13 @@ class Overlay internal constructor(
     val tapOutside: Boolean = false,
     /** A floating menu that glides in and out, for something to read rather than a menu to tap. */
     val gentle: Boolean = false,
+    /** Floats beside the page instead of over it: everything around the card can still be used. */
+    val live: Boolean = false,
 ) {
+    /** What a [live] card keeps clear of, in window pixels. */
+    var spot by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+    /** Where a floating card is, in window pixels. */
+    internal var card = androidx.compose.ui.geometry.Rect.Zero
     internal val result = CompletableDeferred<Any?>()
     internal var value: Any? = null
     var closing by mutableStateOf(false)
@@ -170,6 +176,35 @@ class Ui(val scope: CoroutineScope) {
         overlays.add(o)
         @Suppress("UNCHECKED_CAST")
         return o.result.await() as T?
+    }
+
+    /** A card that floats clear of [spot] while the page stays usable. [made] gets it, to move it along. */
+    suspend fun live(spot: androidx.compose.ui.geometry.Rect, made: (Overlay) -> Unit, content: @Composable OverlayScope.() -> Unit) {
+        val o = Overlay(OverlayKind.POPUP, Enter.FADE, true, true, content, gentle = true, live = true)
+        o.spot = spot
+        overlays.add(o)
+        made(o)
+        o.result.await()
+    }
+
+    /** Nothing is on top of the browser, apart from a card that leaves it usable. */
+    val clear get() = overlays.none { !it.live }
+
+    /** Closes the floating menus, but not a card that stays beside the page. */
+    fun closePopups() = overlays.filter { it.kind == OverlayKind.POPUP && !it.live }.forEach { close(it, null) }
+
+    /**
+     * Whether something covers the page at a spot (window pixels), so a mouse button pressed there
+     * isn't for the page. A right click beside a floating menu is: it opens the page's menu there.
+     */
+    fun covers(x: Float, y: Float, right: Boolean): Boolean {
+        val at = androidx.compose.ui.geometry.Offset(x, y)
+        for (o in overlays.reversed()) {
+            if (o.closing) continue
+            if (o.kind != OverlayKind.POPUP || o.card.contains(at)) return true
+            if (!o.live && !right) return true
+        }
+        return false
     }
 
     /** Starts [block] without waiting, for button handlers. */

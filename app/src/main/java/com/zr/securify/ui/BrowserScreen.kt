@@ -200,7 +200,7 @@ private fun KeyboardInset(modifier: Modifier, content: @Composable (coming: Bool
     val density = LocalDensity.current
     var applied by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
-        snapshotFlow { if (app.ui.overlays.isEmpty()) ime.getBottom(density) else -1 }
+        snapshotFlow { if (app.ui.clear) ime.getBottom(density) else -1 }
             .debounce(140)
             .collect { if (it >= 0) applied = it }
     }
@@ -208,12 +208,12 @@ private fun KeyboardInset(modifier: Modifier, content: @Composable (coming: Bool
     // down, so the keyboard slides away over the page instead of leaving a gap.
     val target = WindowInsets.imeAnimationTarget
     LaunchedEffect(Unit) {
-        snapshotFlow { if (app.ui.overlays.isEmpty()) target.getBottom(density) else -1 }
+        snapshotFlow { if (app.ui.clear) target.getBottom(density) else -1 }
             .collect { if (it >= 0 && it < applied) applied = it }
     }
     // The bottom inset under the keyboard is the navigation bar, already left out.
     val nav = with(density) { WindowInsets.navigationBars.getBottom(this) }
-    val coming by remember { androidx.compose.runtime.derivedStateOf { app.ui.overlays.isEmpty() && target.getBottom(density) > 0 } }
+    val coming by remember { androidx.compose.runtime.derivedStateOf { app.ui.clear && target.getBottom(density) > 0 } }
     Box(modifier.padding(bottom = with(density) { (applied - if (applied > 0) nav else 0).coerceAtLeast(0).toDp() })) {
         content(coming, applied > 0)
     }
@@ -236,13 +236,23 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 mouse = e["mouse"] == true, text = e["text"] as? String, editable = e["editable"] == true,
             )
         }
+        // The selection is being changed: the card steps aside until it's settled, or goes with it.
+        "translateMoving" -> HeldCard.moving(e["tab"] as? String)
+        "translateStay" -> HeldCard.back(e["tab"] as? String)
+        "translateEnd" -> HeldCard.end(e["tab"] as? String)
         "translate" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
             val text = (e["text"] as? String).orEmpty()
             val x = (e["x"] as? Number)?.toFloat()
             val y = (e["y"] as? Number)?.toFloat()
             if (text.isBlank()) ui.toast("There's no text to translate there")
-            else showTranslation(
+            else if (e["live"] == true) {
+                fun at(k: String, or: Float?) = (e[k] as? Number)?.toFloat() ?: or ?: 0f
+                followSelection(
+                    tab, com.zr.securify.data.HeldText(text, (e["around"] as? String).orEmpty(), (e["at"] as? Number)?.toInt() ?: 0),
+                    androidx.compose.ui.geometry.Rect(at("left", x), at("top", y), at("right", x), at("bottom", y)),
+                )
+            } else showTranslation(
                 tab, com.zr.securify.data.HeldText(text, (e["around"] as? String).orEmpty(), (e["at"] as? Number)?.toInt() ?: 0),
                 if (x != null && y != null) androidx.compose.ui.geometry.Offset(x, y) else null,
             )

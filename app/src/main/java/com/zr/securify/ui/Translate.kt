@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -85,7 +86,9 @@ fun AppState.canTranslate(tab: BrowserTab): Boolean = settings.translateOn && (!
 
 /** One translation on screen: what's being translated, between which languages, and how it's going. */
 @Stable
-internal class Translation(private val app: AppState, private val tab: BrowserTab, val held: HeldText) {
+internal class Translation(private val app: AppState, private val tab: BrowserTab, first: HeldText) {
+    var held by mutableStateOf(first)
+        private set
     val secure = tab.secure
     private val s get() = app.settings
     var scope by mutableStateOf(held.take(s.translateStart).first)
@@ -122,6 +125,15 @@ internal class Translation(private val app: AppState, private val tab: BrowserTa
         job?.cancel()
         job = null
         busy = false
+    }
+
+    /** The selection was changed on the page: what's picked now is what to translate. */
+    fun follow(now: HeldText) {
+        if (now == held) return
+        held = now
+        typed = false
+        now.take(HeldText.PICKED).let { scope = it.first; text = it.second }
+        run()
     }
 
     fun pickScope(key: String) { held.take(key).let { scope = it.first; text = it.second }; run() }
@@ -254,6 +266,57 @@ fun AppState.showTranslation(tab: BrowserTab, held: HeldText, at: Offset?) {
     if (settings.translateOpen == "card" && at != null) translationCard(t, at) else translationPanel(t)
 }
 
+/**
+ * The card that translates right away. It stays beside the selected text and leaves the page
+ * alone, so the selection can still be stretched over more lines, and follows it.
+ */
+internal object HeldCard {
+    private var tab: String? = null
+    private var t: Translation? = null
+    private var card: Overlay? = null
+
+    private fun mine(id: String?) = card?.takeIf { !it.closing && tab == id }
+
+    fun moving(id: String?) { mine(id)?.ghost = true }
+    fun back(id: String?) { mine(id)?.ghost = false }
+    fun end(id: String?) { mine(id)?.let { it.ghost = false; shut?.invoke() } }
+    private var shut: (() -> Unit)? = null
+
+    fun show(app: AppState, of: BrowserTab, held: HeldText, spot: Rect) {
+        mine(of.id)?.let { o ->
+            o.spot = spot
+            o.ghost = false
+            t?.follow(held)
+            return
+        }
+        shut?.invoke()
+        val now = Translation(app, of, held)
+        t = now
+        tab = of.id
+        app.ui.launch {
+            var o: Overlay? = null
+            app.ui.live(spot, { o = it; card = it }) {
+                shut = { close() }
+                val url = remember { of.url }
+                val gone = app.model.focusedTab.id != of.id || of.showHome || of.url != url
+                LaunchedEffect(gone) { if (gone) close() }
+                FloatingCard(width = 360.dp) {
+                    Column(Modifier.animateContentSize(Motion.move()).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        TranslationBody(now, panel = false, openAsPanel = { close(); app.translationPanel(now) }, openSettings = { close(); app.openTranslateSettings() }, onClose = { close() })
+                    }
+                }
+            }
+            // A newer card may already have taken over, with a selection of its own.
+            if (card === o) {
+                card = null; t = null; shut = null
+                app.host.tabs[of.id]?.endHeld()
+            }
+        }
+    }
+}
+
+internal fun AppState.followSelection(tab: BrowserTab, held: HeldText, spot: Rect) = HeldCard.show(this, tab, held, spot)
+
 /** The panel with nothing in it yet, for typing or pasting. */
 fun AppState.openTranslator(tab: BrowserTab, text: String = "") = translationPanel(Translation(this, tab, HeldText(text)))
 
@@ -299,7 +362,7 @@ private fun LanguagePill(name: String, modifier: Modifier, onTap: () -> Unit) {
 
 /** Everything about one translation; the card and the panel both show this. */
 @Composable
-private fun TranslationBody(t: Translation, panel: Boolean, openAsPanel: () -> Unit = {}, openSettings: () -> Unit = {}) {
+private fun TranslationBody(t: Translation, panel: Boolean, openAsPanel: () -> Unit = {}, openSettings: () -> Unit = {}, onClose: (() -> Unit)? = null) {
     val app = LocalApp.current
     val s = app.settings
     val cs = MaterialTheme.colorScheme
@@ -384,6 +447,7 @@ private fun TranslationBody(t: Translation, panel: Boolean, openAsPanel: () -> U
         if (!panel) {
             IconButton(openSettings) { Icon(Icons.Outlined.Settings, "Translate settings") }
             IconButton(openAsPanel) { Icon(Icons.Rounded.OpenInFull, "Open as a panel") }
+            if (onClose != null) IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
         }
     }
 }
@@ -471,7 +535,7 @@ internal fun TranslateGroups() {
         SettingRow(Icons.Rounded.OpenInFull, "Open the translator", onTap = { app.openTranslator(app.model.focusedTab) }, help = "Type or paste anything to translate. You can also add Translate to the menu in Layout")
     }
     if (s.translateOn) SettingsGroup("Holding text") {
-        SettingRow(Icons.Rounded.TouchApp, "When you hold text", help = "Right away skips the menu, except in secure tabs and in boxes you type in. To copy text then, use the button or a mouse", below = {
+        SettingRow(Icons.Rounded.TouchApp, "When you hold text", help = "Right away translates as soon as you pick text, and again when you drag the ends to pick more. Not in secure tabs or boxes you type in. To copy text, use the button or a mouse", below = {
             Spacer(Modifier.height(8.dp))
             Segments(listOf("button" to "Show a button", "auto" to "Right away"), s.translateHold) { v -> set { translateHold = v } }
         })
@@ -479,7 +543,7 @@ internal fun TranslateGroups() {
             Spacer(Modifier.height(8.dp))
             Segments(listOf(HeldText.PICKED to "What I pick", HeldText.SENTENCE to "Sentence", HeldText.PARAGRAPH to "Paragraph"), s.translateStart) { v -> set { translateStart = v } }
         })
-        SettingRow(null, "Show it in", help = "A card floats by the text. A panel opens at the side on tablets, or from the bottom", below = {
+        SettingRow(null, "Show it in", help = "A card floats by the text. A panel opens at the side on tablets, or from the bottom. Right away always starts with the card, so you can still pick more text", below = {
             Spacer(Modifier.height(8.dp))
             Segments(
                 listOf("card" to "Floating card", "panel" to "Panel"), s.translateOpen,

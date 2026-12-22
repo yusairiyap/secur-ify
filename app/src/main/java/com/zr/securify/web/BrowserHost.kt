@@ -805,6 +805,12 @@ class BrowserHost(val activity: Activity) {
     var linkDrag: ((event: android.view.DragEvent, x: Float, y: Float, inPage: Boolean) -> Boolean)? = null
 
     /**
+     * Whether something of the app's lies over the page at window pixels (x, y) for a mouse button,
+     * the right one or another. Android hands mouse buttons to the page even then. Set by the activity.
+     */
+    var covered: ((x: Float, y: Float, right: Boolean) -> Boolean)? = null
+
+    /**
      * The app left the screen: every page stops its timers and scripts, so open
      * tabs don't use the battery in the background. Downloads and Tor carry on.
      */

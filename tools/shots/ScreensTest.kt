@@ -399,6 +399,51 @@ class ScreensTestPlaying : ScreensBase() {
         check(seen(later) == listOf("Translate", "Copy")); later.finish(); idle(); check(gone == 3) { gone }
     }
 
+    /** One press and release of a mouse button. */
+    private fun click(button: Int, x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val p = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }
+        val c = android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f }
+        for ((what, held) in listOf(android.view.MotionEvent.ACTION_DOWN to button, android.view.MotionEvent.ACTION_UP to 0)) {
+            app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(now, now + 40, what, 1, arrayOf(p), arrayOf(c), 0, held, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)); idle(100)
+        }
+        idle(600)
+    }
+
+    /** A right click on a bookmark only opens its menu, and one beside a page's menu goes to the page. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun rightClicks() {
+        start(false); play(); media("tab", null)
+        app.library.toggleBookmark("Bee", "https://b.test/"); idle(1500)
+        val tab = app.model.focusedTab; val before = tab.url
+        shot("bookmark-bar")
+        click(android.view.MotionEvent.BUTTON_SECONDARY, 40f, 120f)
+        check(tab.url == before) { "opened ${tab.url}" }; check(app.ui.overlays.size == 1) { app.ui.overlays.size }
+        val card = app.ui.overlays.single().card
+        check(!card.isEmpty && app.ui.covers(card.center.x, card.center.y, true) && app.ui.covers(1000f, 600f, false) && !app.ui.covers(1000f, 600f, true))
+        app.ui.closeAll(); idle()
+        app.showPageMenu("https://c.test/", null, tab, app.model.focusedPane, at = androidx.compose.ui.geometry.Offset(300f, 300f), mouse = true); idle()
+        app.showPageMenu("https://d.test/", null, tab, app.model.focusedPane, at = androidx.compose.ui.geometry.Offset(700f, 400f), mouse = true); idle()
+        check(app.ui.overlays.size == 1 && app.ui.overlays.single().card.left == 700f) { app.ui.overlays.map { it.card } }
+        app.ui.closeAll(); idle(); check(!app.ui.covers(1000f, 600f, false))
+        click(android.view.MotionEvent.BUTTON_PRIMARY, 40f, 120f); check(tab.url == "https://b.test/") { tab.url }
+    }
+
+    /** Widgets like a tab, with colours and pictures that run from line to line and to the screen's edge. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun blended() {
+        start(false); play()
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        val clock = kinds.make("clock", "bar"); val battery = kinds.make("battery", "bar")
+        val media = make("bar").with("barButtons", true).with("cover", "frame")
+        val sets = listOf(
+            listOf(clock, media), listOf(clock.withColor("cBack", 0xFF2C1534.toInt()), battery, kinds.make("timer", "bar").withColor("cBack", 0xFFFFE9B8.toInt())),
+            listOf(media, clock.withColor("cBack", 0xFF10352F.toInt())),
+        )
+        for (mode in 1..2) for ((i, some) in sets.withIndex()) { app.settings.update { themeMode = mode; barWidgetLook = "tab" }; app.saveToolWidgets(some.mapIndexed { n, w -> w.copy(id = "$i$n") }); shot("blend-$mode$i", 1500) }
+        media("tab", null)
+    }
+
     private companion object { const val ORDER_TOP = 230f }
 }
 
@@ -424,6 +469,26 @@ class ScreensTestTranslate : ScreensBase() {
         // Part way in and part way out, to see that it glides.
         app.translationCard(make(), at); shot("translate-opening", 300); idle(1500); app.ui.closeAll(); shot("translate-closing", 100); idle()
         app.translationCard(make(done = false), at); shot("translate-busy"); app.ui.closeAll(); idle()
+    }
+
+    /** Translating right away: the card keeps clear of the selected text and goes along with it. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun follows() {
+        ready(); val tab = app.model.focusedTab
+        fun answer(text: String) {
+            val t = HeldCard::class.java.getDeclaredField("t").apply { isAccessible = true }.get(HeldCard)
+            fun f(n: String, v: Any?) { @Suppress("UNCHECKED_CAST") (Translation::class.java.getDeclaredField(n + "\$delegate").apply { isAccessible = true }.get(t) as androidx.compose.runtime.MutableState<Any?>).value = v }
+            f("problem", null); f("busy", false); f("answer", com.zr.securify.data.Translated(text, "en", null)); idle(1200)
+        }
+        fun hold(text: String, top: Float, bottom: Float) = app.followSelection(tab, com.zr.securify.data.HeldText(text, around, around.indexOf(text)), androidx.compose.ui.geometry.Rect(60f, top, 330f, bottom))
+        hold("ran", 200f, 222f); idle(1500); answer("berlari"); shot("translate-follow1")
+        val o = app.ui.overlays.single(); check(o.live && app.ui.clear && o.card.top > 222f) { o.card }
+        check(!app.ui.covers(200f, 100f, false) && app.ui.covers(o.card.center.x, o.card.center.y, false))
+        HeldCard.moving(tab.id); idle(); check(o.ghost); shot("translate-follow-hidden")
+        hold("The cat ran across the wet street", 560f, 640f); idle(1500)
+        check(app.ui.overlays.single() === o && !o.ghost && o.card.bottom < 560f) { o.card }; answer("Kucing itu berlari melintasi jalan yang basah"); shot("translate-follow2")
+        HeldCard.end(tab.id); idle(1000); check(app.ui.overlays.isEmpty())
+        hold("ran", 200f, 222f); idle(); check(app.ui.overlays.size == 1); app.model.newTab(secure = false); idle(1000); check(app.ui.overlays.isEmpty())
     }
 
     @Test @Config(sdk = [35], qualifiers = "w1100dp-h1700dp-port-mdpi")

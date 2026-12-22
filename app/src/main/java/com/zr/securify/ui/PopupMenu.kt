@@ -39,6 +39,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -83,8 +84,10 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = (shown.value * seen).coerceIn(0f, 1f) }
-            .background(Color.Black.copy(alpha = 0.10f))
-            .pointerInput(o) { detectTapGestures { scope.close(null) } },
+            .then(
+                if (o.live) Modifier
+                else Modifier.background(Color.Black.copy(alpha = 0.10f)).pointerInput(o) { detectTapGestures { scope.close(null) } },
+            ),
     ) {
         var origin = TransformOrigin(0f, 0f)
         Layout(
@@ -113,6 +116,19 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             val p = measurables.first().measure(
                 Constraints(maxWidth = (right - left).coerceAtLeast(0), maxHeight = (bottom - top).coerceAtLeast(0)),
             )
+            if (o.live) {
+                // Under the selected text, past its handles; above it when there's more room there.
+                val s = o.spot
+                val tall = maxOf(p.height, 320.dp.roundToPx())
+                val under = s.bottom.roundToInt() + 44.dp.roundToPx()
+                val over = s.top.roundToInt() - 14.dp.roundToPx()
+                val below = under + tall <= bottom || bottom - under >= over - top
+                val x = (s.center.x.roundToInt() - p.width / 2).coerceIn(left, (right - p.width).coerceAtLeast(left))
+                val y = (if (below) under else over - p.height).coerceIn(top, (bottom - p.height).coerceAtLeast(top))
+                origin = TransformOrigin(((s.center.x - x) / p.width.coerceAtLeast(1)).coerceIn(0f, 1f), if (below) 0f else 1f)
+                o.card = Rect(x.toFloat(), y.toFloat(), (x + p.width).toFloat(), (y + p.height).toFloat())
+                return@Layout layout(w, h) { p.place(x, y) }
+            }
             val at = if (o.anchor.isSpecified) o.anchor else Offset(w / 2f, h / 2f)
             // Opens to the right of and below the finger, and flips when there's no room.
             var x = at.x.roundToInt()
@@ -127,6 +143,7 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                 ((at.x - x) / p.width.coerceAtLeast(1)).coerceIn(0f, 1f),
                 ((at.y - y) / p.height.coerceAtLeast(1)).coerceIn(0f, 1f),
             )
+            o.card = Rect(x.toFloat(), y.toFloat(), (x + p.width).toFloat(), (y + p.height).toFloat())
             layout(w, h) { p.place(x, y) }
         }
     }

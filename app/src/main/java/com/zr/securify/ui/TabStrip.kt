@@ -198,16 +198,22 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                     })
                 },
             )
-            Box(own.fillMaxHeight()) { BarWidgets(paneId, widgetRoom, inStrip = true) }
-            if (tabsButton) {
+            @Composable
+            fun AllTabs(tint: Color) {
                 IconButton(
                     onClick = { app.openTabs(paneId) },
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         model.newTab(pane = paneId)
                     },
-                ) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = fg) }
+                ) { Icon(Icons.Rounded.GridView, "All tabs", Modifier.size(20.dp), tint = tint) }
             }
+            // Widgets that look like a tab run on to the edge, with the button on the last one's background.
+            val joined = app.settings.barWidgetLook == "tab" && widgetsWidth > 0.dp && (!model.multiPane || model.focusedPane == paneId)
+            Box(own.fillMaxHeight()) {
+                BarWidgets(paneId, widgetRoom, inStrip = true, toEdge = true, end = if (tabsButton && joined) ({ ink -> AllTabs(ink ?: fg) }) else null)
+            }
+            if (tabsButton && !joined) AllTabs(fg)
         }
     }
 }

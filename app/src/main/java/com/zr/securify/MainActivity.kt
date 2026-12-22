@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
 
         window.decorView.setOnDragListener(::onDrag)
         h.linkDrag = ::linkDrag
+        h.covered = { x, y, right -> app?.ui?.covers(x, y, right) == true }
 
         setContent {
             SecurifyTheme(settings) {

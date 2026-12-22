@@ -74,6 +74,8 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
     // A right click opens a menu anywhere on the page. A hold only does on something you can use.
     if (target.isEmpty() && video == null && !mouse) return
     val app = this
+    // A right click somewhere else moves the menu there.
+    ui.closePopups()
     ui.launch {
         var closer: (() -> Unit)? = null
         lateinit var clipboardSet: (String) -> Unit
