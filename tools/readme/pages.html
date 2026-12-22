@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8">
+<!-- Made-up web pages and pictures for the README's screenshots. #name picks one; make.mjs photographs them. -->
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:16px/1.6 Figtree,sans-serif;color:#1c2333;background:#fff;overflow:hidden}
+section{display:none}section:target{display:block;width:100vw;height:100vh;overflow:hidden}
+h1{font:700 30px/1.12 "Bricolage Grotesque",sans-serif;letter-spacing:-.02em}
+h2{font:700 20px/1.3 "Bricolage Grotesque",sans-serif}
+.in{padding:22px 24px;max-width:760px}.by{color:#6b7488;font-size:14px;margin:10px 0 14px}p{margin-bottom:12px}
+svg{display:block}.hero svg{width:100%;height:auto}
+nav{display:flex;gap:20px;align-items:center;padding:14px 24px;font-weight:600;font-size:15px}nav b{font:800 19px "Bricolage Grotesque";margin-right:auto}
+#food{background:#fff8ef;color:#3a2418}#food nav{color:#b3431f}#food .by{color:#97705a}
+.dish{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-top:16px}
+.dish div{border-radius:18px;height:150px;padding:14px;font:700 17px/1.2 "Bricolage Grotesque";display:flex;align-items:end;color:#fff}
+#docs{background:#0f1424;color:#d8def0}#docs nav{border-bottom:1px solid #232b45}#docs .by{color:#8d98b8}
+#docs pre{font:14px/1.7 "DejaVu Sans Mono",monospace;background:#171e35;border-radius:14px;padding:18px;margin:14px 0;white-space:pre-wrap}
+#docs i{font-style:normal;color:#7aa2ff}#docs u{text-decoration:none;color:#5ee0c8}#docs s{text-decoration:none;color:#f2a33a}
+#city{background:#f2f5ff}#city .in{max-width:none}.day{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:18px}.day div{background:#fff;border-radius:14px;padding:12px 4px;text-align:center;font-weight:600;font-size:14px}.day span{display:block;font-size:20px;margin-top:4px}
+.temp{font:700 92px/1 "Bricolage Grotesque";letter-spacing:-.05em}
+.ic{width:100vw;height:100vh;display:grid;place-items:center}
+</style>
+<section id="hike"><nav><b>Tide &amp; Trail</b><span>Walks</span><span>Maps</span></nav>
+<div class="hero"><svg viewBox="0 0 640 330" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#27408b"/><stop offset=".55" stop-color="#e5739a"/><stop offset=".85" stop-color="#ffc08a"/></linearGradient></defs><path fill="url(#s)" d="M0 0h640v330H0z"/><circle cx="450" cy="176" r="38" fill="#ffe9bf"/><path fill="#7a5a94" d="M0 220 90 150l70 50 100-100 110 110 90-50 180 100v110H0z"/><path fill="#46417a" d="M0 260 120 200l90 45 130-65 140 80 160-50v120H0z"/><path fill="#232750" d="M0 300 150 255l170 40 170-45 150 45v35H0z"/></svg></div>
+<div class="in"><h1>The ridge you walk at sunset, not at dawn</h1><div class="by">Mira Tan, 6 min read</div><p>Most people climb this ridge in the dark to catch the sun coming up. Go late instead. The path is dry by then, the wind drops, and the whole valley turns copper for about twenty minutes.</p><p>Start from the old ferry landing and follow the stone wall until it ends. The cat from the last farm will walk with you for a while.</p><h2>What to bring</h2><p>A light, a thin jacket, and something warm to drink at the top.</p><p>The way down is wide and easy, even once the light has gone.</p></div></section>
+<section id="food"><nav><b>Kopi Journal</b><span>Recipes</span><span>Shops</span></nav><div class="hero"><svg viewBox="0 0 640 300"><path fill="#f2a33a" d="M0 0h640v300H0z"/><circle cx="320" cy="170" r="190" fill="#e8772e"/><ellipse cx="320" cy="232" rx="170" ry="26" fill="#8c3517"/><path fill="#fff8ef" d="M205 110h210v60a88 78 0 0 1-88 78h-34a88 78 0 0 1-88-78z"/><path d="M415 130h22a30 30 0 0 1 0 60h-26" fill="none" stroke="#fff8ef" stroke-width="16"/><ellipse cx="310" cy="112" rx="105" ry="17" fill="#5b2512"/><path d="M280 80c-14-20 14-30 0-52M320 80c-14-20 14-30 0-52M360 80c-14-20 14-30 0-52" stroke="#fff8ef" stroke-width="7" fill="none" stroke-linecap="round" opacity=".8"/></svg></div><div class="in"><h1>Slow coffee for a rainy afternoon</h1><div class="by">Four recipes, one pot</div><p>Warm the cup first. It takes ten seconds and makes more difference than the beans.</p><div class="dish"><div style="background:#b3431f">Ginger kopi</div><div style="background:#5b2512">Palm sugar latte</div><div style="background:#3d7a5c">Pandan cold brew</div><div style="background:#d18a1c">Burnt honey</div></div></div></section>
+<section id="docs"><nav><b>Loom docs</b><span>Guide</span><span>API</span></nav><div class="in"><h1 style="margin-top:14px">Weave your first pattern</h1><div class="by">Getting started, 3 of 8</div><p>A pattern is a small function that gives each thread a colour. Loom calls it once for every crossing.</p><pre><i>fun</i> <u>stripes</u>(x: Int, y: Int) =
+    <i>if</i> (x % <s>4</s> == <s>0</s>) Teal <i>else</i> Ink
+
+loom.<u>weave</u>(<s>120</s>, <s>80</s>, ::stripes)
+    .<u>save</u>(<s>"scarf.png"</s>)</pre><p>Run it and open the picture. Change the 4 to a 7 and run it again to see the spacing move.</p><h2>Next</h2><p>Mix two patterns, then add a border.</p></div></section>
+<section id="city"><nav><b>Skylark</b><span>Today</span><span>Week</span></nav><div class="in"><div style="border-radius:26px;padding:26px;color:#fff;background:linear-gradient(140deg,#3d7bff,#19c2a0)"><h2>Harbour Town</h2><div class="temp">27°</div><p style="margin:8px 0 0">Bright, with a breeze from the sea</p></div><div class="day"><div>Mon<span>28°</span></div><div>Tue<span>26°</span></div><div>Wed<span>25°</span></div><div>Thu<span>27°</span></div><div>Fri<span>29°</span></div></div><h2 style="margin:24px 0 8px">Good evening for a walk</h2><p>No rain until Wednesday. Sunset is at 19:12.</p></div></section>
+<section id="wall"><svg viewBox="0 0 900 1200" width="100%" height="100%" preserveAspectRatio="xMidYMax slice"><defs><linearGradient id="n" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#0c1540"/><stop offset=".5" stop-color="#2d4fae"/><stop offset=".78" stop-color="#3fb8b0"/><stop offset="1" stop-color="#bff0d2"/></linearGradient></defs><path fill="url(#n)" d="M0 0h900v1200H0z"/><circle cx="690" cy="140" r="44" fill="#f3fff2" opacity=".92"/><path fill="#2f7fa3" d="M0 860 190 680l130 110 200-210 190 200 190-120v600H0z"/><path fill="#1f5688" d="M0 960 240 800l180 100 230-150 250 170v400H0z"/><path fill="#153565" d="M0 1070 260 950l250 90 390-130v320H0z"/><path fill="#0b1c40" d="M0 1150 300 1060l300 70 300-80v200H0z"/></svg></section>
+<section id="i-hike"><div class="ic" style="background:#46417a"><svg viewBox="0 0 24 24" width="66%"><path fill="#ffc08a" d="m2 19 7-12 4 6 2-3 7 9z"/></svg></div></section>
+<section id="i-food"><div class="ic" style="background:#e8772e"><svg viewBox="0 0 24 24" width="66%"><path fill="#fff8ef" d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 9h2a3 3 0 0 1 0 6h-2z"/></svg></div></section>
+<section id="i-docs"><div class="ic" style="background:#171e35"><svg viewBox="0 0 24 24" width="66%"><path stroke="#5ee0c8" stroke-width="2.6" stroke-linecap="round" d="M7 4v16M12 4v16M17 4v16"/><path stroke="#7aa2ff" stroke-width="2.6" stroke-linecap="round" d="M4 9h16M4 15h16"/></svg></div></section>
+<section id="i-city"><div class="ic" style="background:#3d7bff"><svg viewBox="0 0 24 24" width="66%"><circle cx="9" cy="9" r="5" fill="#ffe08a"/><path fill="#fff" d="M8 20a4 4 0 0 1 0-8 5 5 0 0 1 9 1 3.500 3.500 0 0 1 0 7z"/></svg></div></section>
+<section id="i-music"><div class="ic" style="background:#e5537a"><svg viewBox="0 0 24 24" width="62%"><path fill="#fff" d="M9 4l11-2v14a3 3 0 1 1-2.500-3V7L11.500 8v10A3 3 0 1 1 9 15z"/></svg></div></section>
+<section id="i-book"><div class="ic" style="background:#2f7d3b"><svg viewBox="0 0 24 24" width="62%"><path fill="#fff" d="M2 5c4-1 7 0 9 2v13c-2-2-5-3-9-2zM22 5c-4-1-7 0-9 2v13c2-2 5-3 9-2z"/></svg></div></section>
