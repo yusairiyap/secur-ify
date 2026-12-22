@@ -17,6 +17,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.webkit.JavaScriptReplyProxy
 import org.json.JSONObject
 
@@ -40,15 +43,24 @@ object MediaCenter {
     private var session: MediaSession? = null
 
     /** The tab whose media the notification shows, or null. */
-    var tab: String? = null
+    var tab by mutableStateOf<String?>(null)
         private set
     private var reply: JavaScriptReplyProxy? = null
-    var playing = false
+    var playing by mutableStateOf(false)
         private set
-    private var title = ""
-    private var artist = ""
-    private var video = false
-    private var secure = false
+    private var title by mutableStateOf("")
+    private var artist by mutableStateOf("")
+    private var video by mutableStateOf(false)
+    private var secure by mutableStateOf(false)
+
+    /** What's playing and who by, for the notification and the widget. A secure tab's title stays private. */
+    val shownTitle: String
+        get() = when {
+            secure -> "Playing in a secure tab"
+            title.isNotEmpty() -> title
+            else -> if (video) "Video" else "Audio"
+        }
+    val shownArtist: String get() = if (secure) "" else artist
     private var position = 0L
     private var duration = -1L
     private var rate = 1f
@@ -160,12 +172,8 @@ object MediaCenter {
     private fun show() {
         val c = app ?: return
         val s = session(c)
-        val name = when {
-            secure -> "Playing in a secure tab"
-            title.isNotEmpty() -> title
-            else -> if (video) "Video" else "Audio"
-        }
-        val by = if (secure) "secur-ify" else artist.ifEmpty { "secur-ify" }
+        val name = shownTitle
+        val by = shownArtist.ifEmpty { "secur-ify" }
         s.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, name)

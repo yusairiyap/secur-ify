@@ -948,6 +948,7 @@ class BrowserModel(
                 url = e["url"] as? String ?: url
                 progress = 10
                 blocked = 0
+                readShare = 0f
                 mediaCount = 0
                 favicon = null
             }
@@ -982,6 +983,7 @@ class BrowserModel(
                 }
             }
             "blocked" -> tab?.apply { blocked = (e["count"] as? Number)?.toInt() ?: blocked }
+            "read" -> tab?.apply { readShare = (e["share"] as? Number)?.toFloat() ?: 0f }
             "mediaCount" -> tab?.apply { mediaCount = (e["count"] as? Number)?.toInt() ?: 0 }
             "find" -> tab?.apply {
                 findActive = (e["active"] as? Number)?.toInt() ?: 0

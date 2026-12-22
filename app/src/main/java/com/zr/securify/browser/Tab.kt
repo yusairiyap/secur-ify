@@ -2,6 +2,7 @@ package com.zr.securify.browser
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,6 +47,8 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var favicon by mutableStateOf<ImageBitmap?>(null)
     var thumbnail by mutableStateOf<ImageBitmap?>(null)
     var blocked by mutableIntStateOf(0)
+    /** How far down the page is scrolled, 0 to 1. Starts at 0 for each page. */
+    var readShare by mutableFloatStateOf(0f)
     /** Pictures and videos found on the page, shown as a badge on the Save from page button. */
     var mediaCount by mutableIntStateOf(0)
 

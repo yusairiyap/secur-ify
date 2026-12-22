@@ -26,6 +26,9 @@ object LocalProxy {
 
     val port: Int get() = server?.localPort ?: 0
 
+    /** Bytes carried to and from the internet since the app started, for the data used widget. */
+    val carried = java.util.concurrent.atomic.AtomicLong(0)
+
     /** The tab name a download thread logs in to this proxy with (Tor per tab). */
     val loginName = ThreadLocal<String?>()
 
@@ -182,6 +185,7 @@ object LocalProxy {
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
+                carried.addAndGet(n.toLong())
                 output.write(buf, 0, n)
                 output.flush()
             }

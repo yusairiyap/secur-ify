@@ -1,0 +1,73 @@
+package com.zr.securify
+
+import com.zr.securify.data.DataTally
+import com.zr.securify.data.ToolWidget
+import com.zr.securify.data.ToolWidgetKinds
+import com.zr.securify.data.WidgetMath
+import com.zr.securify.data.WidgetOption
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ToolWidgetsTest {
+    @Test fun everyKindIsSavedAndReadBack() {
+        val made = ToolWidgetKinds.list.map { ToolWidgetKinds.make(it.type, "float").with("place", "Kuala Lumpur") }
+        val back = ToolWidget.parse(ToolWidget.encode(made))
+        assertEquals(made.map { it.type }, back.map { it.type })
+        assertEquals(made.map { it.config }, back.map { it.config })
+    }
+
+    @Test fun coloursAreKeptUntilTheyFollowTheThemeAgain() {
+        val white = 0xFFFFFFFF.toInt()
+        val w = ToolWidgetKinds.make("speed", "bar").withColor(ToolWidget.BACK, white).withColor(ToolWidget.ACCENT, 0xFF102030.toInt())
+        val back = ToolWidget.parse(ToolWidget.encode(listOf(w))).single()
+        assertEquals(white, back.color(ToolWidget.BACK))
+        assertEquals(0xFF102030.toInt(), back.color(ToolWidget.ACCENT))
+        assertNull(back.color(ToolWidget.INK))
+        val plain = back.withColors(emptyMap())
+        assertTrue(plain.colors.isEmpty())
+        assertEquals("bytes", plain.text("unit", ""))
+    }
+
+    @Test fun defaultsAreAmongTheChoices() {
+        for (k in ToolWidgetKinds.list) for (o in k.options) when (o) {
+            is WidgetOption.Choice -> assertTrue("${k.type} ${o.key}", o.choices.any { it.first == o.default })
+            is WidgetOption.Pick -> assertTrue("${k.type} ${o.key}", o.choices.any { it.first == o.default })
+            is WidgetOption.Toggle -> Unit
+        }
+    }
+
+    @Test fun everyCityHasARealTimeZone() {
+        val zones = ToolWidgetKinds.byType("clock")!!.options.filterIsInstance<WidgetOption.Pick>().single().choices
+        for ((zone, _) in zones) if (zone.isNotEmpty()) java.time.ZoneId.of(zone)
+    }
+
+    @Test fun readingProgress() {
+        assertNull(WidgetMath.shareRead(0, 800f, 800))
+        assertEquals(0.5f, WidgetMath.shareRead(600, 2000f, 800)!!, 0.001f)
+        assertEquals(1f, WidgetMath.shareRead(5000, 2000f, 800)!!, 0f)
+        assertEquals(5, WidgetMath.minutesLeft(1100, 0f))
+        assertEquals(3, WidgetMath.minutesLeft(1100, 0.5f))
+        assertEquals(0, WidgetMath.minutesLeft(1100, 1f))
+    }
+
+    @Test fun numbersReadWell() {
+        assertEquals("0:00", WidgetMath.clock(0))
+        assertEquals("4:59", WidgetMath.clock(299))
+        assertEquals("1:02:03", WidgetMath.clock(3723))
+        assertEquals("0 KB", WidgetMath.size(0))
+        assertEquals("12.0 MB", WidgetMath.size(12L * 1024 * 1024))
+        assertEquals("1.0 GB", WidgetMath.size(1023L * 1024 * 1024))
+        assertEquals("16,250", WidgetMath.rate(16250.0))
+        assertEquals("0.000062", WidgetMath.rate(0.0000615))
+    }
+
+    @Test fun dataStartsAgainEachDayAndMonth() {
+        var t = DataTally().add(100, "2026-01-30").add(50, "2026-01-30")
+        assertEquals(DataTally("2026-01-30", 150, 150), t)
+        t = t.add(10, "2026-01-31")
+        assertEquals(DataTally("2026-01-31", 10, 160), t)
+        assertEquals(DataTally("2026-02-01", 5, 5), t.add(5, "2026-02-01"))
+    }
+}

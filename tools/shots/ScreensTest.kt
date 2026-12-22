@@ -236,3 +236,64 @@ class ScreensTestTabs : ScreensBase() {
         val sec = m.newTab(secure = true, url = "https://x.test/"); m.closeTab(sec.id); check(m.closedTabs.size == before)
     }
 }
+
+/** Every toolbar and floating widget, with made-up answers from the web. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestWidgets : ScreensBase() {
+    private fun widgets(place: String): List<com.zr.securify.data.ToolWidget> {
+        val all = com.zr.securify.data.ToolWidgetKinds.list.filter { it.type !in listOf("speed", "ip", "media") }.mapIndexed { i, k ->
+            var w = com.zr.securify.data.ToolWidgetKinds.make(k.type, place).copy(id = "w$i", x = (i % 2).toFloat(), y = (i / 2) / 6f)
+            if (k.type == "weather") w = w.with("place", "Kuala Lumpur").with("lat", 3.14).with("lon", 101.69)
+            if (k.type == "clock") w = w.with("zone", "Asia/Tokyo")
+            if (k.type == "note") w = w.with("note", "Milk, eggs\nCall the bank about the card")
+            w
+        }
+        fun fact(j: String) = WebFacts.Fact(JSONObject(j), System.currentTimeMillis())
+        for (w in all) when (w.type) {
+            "weather" -> WebFacts.got[weatherUrl(w)] = fact("""{"current":{"temperature_2m":31.4,"weather_code":80,"is_day":1},"daily":{"temperature_2m_max":[33.2],"temperature_2m_min":[24.6],"precipitation_probability_max":[70]}}""")
+            "rates" -> WebFacts.got["https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR"] = fact("""{"rates":{"EUR":0.9132}}""")
+        }
+        return all
+    }
+    private fun page() { val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; t.blocked = 23; t.readShare = 0.42f; idle() }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi")
+    fun floating() {
+        start(false); page()
+        val all = widgets("float")
+        app.saveToolWidgets(all)
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; shot("widgets-float$mode", 2000) }
+        val timer = all.first { it.type == "timer" }
+        WidgetTimers.tap(app, timer); idle(); check(WidgetTimers.runs[timer.id]?.since != null)
+        shot("widgets-timer"); WidgetTimers.tap(app, timer); idle(); check(WidgetTimers.runs[timer.id]?.since == null)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun toolbar() {
+        start(false); page()
+        for ((i, some) in widgets("bar").chunked(4).withIndex()) for (look in listOf("tab", "pill")) {
+            app.settings.update { barWidgetLook = look }
+            app.saveToolWidgets(some); shot("widgets-bar$i-$look", 1200)
+        }
+    }
+
+    /** Panels open in a window of their own on phones, which pictures miss, so these use a tablet. */
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h1900dp-port-mdpi")
+    fun options() {
+        start(false); page()
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        val speed = kinds.make("speed", "float").copy(id = "s", y = 0.3f).withColor("cBack", 0xFF11162A.toInt()).withColor("cAccent", 0xFFF2A33A.toInt()).withColor("cSecond", 0xFFE5537A.toInt()).with("style", "bars")
+        val ip = kinds.make("ip", "float").copy(id = "f", y = 0.4f).withColor("cBack", 0xFFFFEDF3.toInt())
+        IpInfo.seen[IpInfo.routeOf(app).first] = IpInfo.Seen("203.0.113.7", "MY", System.currentTimeMillis())
+        val all = widgets("float") + speed + ip
+        // Both dark and light backgrounds, to see that text and icons stay readable.
+        app.saveToolWidgets(all.mapIndexed { i, w -> if (w.id in listOf("s", "f") || i % 3 == 0) w else w.withColor("cBack", if (i % 3 == 1) 0xFF2C1534.toInt() else 0xFFFFFBE0.toInt()) })
+        idle(1500)
+        for (i in 0 until 30) { NetMeter.downs.add(20000f + 15000f * kotlin.math.sin(i / 3f)); NetMeter.ups.add(4000f + 3000f * kotlin.math.cos(i / 2f)) }
+        shot("widgets-colours")
+        for (id in listOf("s", "f") + all.filter { it.type in listOf("weather", "clock", "timer") }.map { it.id }) { app.showWidgetOptions(id); shot("widgets-options-$id", 1500); app.ui.closeAll(); idle() }
+        app.editWidgetNote(all.first { it.type == "note" }.id); shot("widgets-note", 1500); app.ui.closeAll(); idle()
+        app.addToolWidget(); shot("widgets-add", 1500)
+    }
+}

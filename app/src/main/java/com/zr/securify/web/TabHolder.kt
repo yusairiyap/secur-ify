@@ -438,6 +438,7 @@ class TabHolder(
         // brings them back. Only scrolls made by a finger (or its fling) count: the page
         // growing taller when the bars go would otherwise read as a scroll and bounce them.
         wv.setOnScrollChangeListener { v, _, y, _, oldY ->
+            sendRead()
             val now = android.os.SystemClock.uptimeMillis()
             if (y <= 8) {
                 scrollRun = 0
@@ -866,6 +867,20 @@ class TabHolder(
         }
     }
 
+    private var readSent = 0
+
+    /** Tells the app how far down the page is, only when the whole percent changes. */
+    private fun sendRead() {
+        val wv = webView ?: return
+        // The page's own zoom isn't told anywhere else; the event for it only comes on changes.
+        @Suppress("DEPRECATION") val height = wv.contentHeight * wv.scale
+        val share = com.zr.securify.data.WidgetMath.shareRead(wv.scrollY, height, wv.height) ?: 0f
+        val percent = (share * 100).toInt()
+        if (percent == readSent) return
+        readSent = percent
+        host.emit(id, "read", mapOf("share" to percent / 100f))
+    }
+
     /** Brings the bars back without a scroll. The next scroll down hides them again as usual. */
     fun showBars() {
         if (barsHidden) sendBars(false, android.os.SystemClock.uptimeMillis())
@@ -1051,6 +1066,7 @@ class TabHolder(
             // A new page starts with the bars showing.
             sendBars(false, 0L)
             blockedOnPage = 0
+            readSent = 0
             pageScrolled = false
             synchronized(media) { media.clear() }
             videoReplies.clear()

@@ -329,17 +329,17 @@ private fun turned(c: Int): Int {
 }
 
 private fun c(v: Long) = v.toInt()
-private val Bases = listOf(
+internal val Bases = listOf(
     c(0xFF11162A), c(0xFF10292E), c(0xFF17281D), c(0xFF2C1534), c(0xFF301A1C), c(0xFF1C1C1E), c(0xFF000000),
     c(0xFFDDE8FF), c(0xFFDDF4F4), c(0xFFE2F3DF), c(0xFFFFEDF3), c(0xFFF9EBD6), c(0xFFFFFBE0), c(0xFFFFFFFF),
 )
-private val Inks = listOf(
+internal val Inks = listOf(
     Ink.LIGHT, Ink.DARK, c(0xFFFFE9C7), c(0xFFCFE3FF), c(0xFFD7F5DF), c(0xFFFFD6E0), c(0xFF1B2F66), c(0xFF4A1230),
 )
 
 /** Round colours to tap: leave it to the app, a few picks, and mixing your own. */
 @Composable
-private fun Swatches(colors: List<Int>, picked: Int?, auto: Boolean, mixing: Boolean, onAuto: () -> Unit, onMix: () -> Unit, onPick: (Int) -> Unit) {
+internal fun Swatches(colors: List<Int>, picked: Int?, auto: Boolean, mixing: Boolean, onAuto: () -> Unit, onMix: () -> Unit, onPick: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     @Composable
@@ -380,7 +380,7 @@ private fun MixButton(open: Boolean, own: Int?, onTap: () -> Unit) {
 }
 
 @Composable
-private fun Mixer(open: Boolean, color: Int, onChange: (Int) -> Unit, onDone: () -> Unit) {
+internal fun Mixer(open: Boolean, color: Int, onChange: (Int) -> Unit, onDone: () -> Unit) {
     AnimatedVisibility(open, enter = expandVertically(Motion.move()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.move()) + fadeOut(Motion.fade())) {
         Box(Modifier.padding(top = 14.dp)) { ColorBoard(color, onChange, onDone) }
     }

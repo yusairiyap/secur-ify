@@ -37,6 +37,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.StickyNote2
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SwipeVertical
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -45,11 +58,13 @@ import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.ViewDay
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,10 +78,13 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,9 +99,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zr.securify.core.App
+import com.zr.securify.core.Accents
+import com.zr.securify.data.Ink
 import com.zr.securify.data.ToolWidget
 import com.zr.securify.data.ToolWidgetKinds
 import com.zr.securify.data.WidgetOption
+import com.zr.securify.web.MediaCenter
 import com.zr.securify.web.TabHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -222,6 +243,27 @@ fun AppState.saveToolWidgets(list: List<ToolWidget>) = settings.update { toolWid
 fun AppState.changeToolWidget(id: String, change: (ToolWidget) -> ToolWidget) =
     saveToolWidgets(toolWidgets.map { if (it.id == id) change(it) else it })
 
+/** Draws [content] in the widget's own colours, or the theme's where it has none. */
+@Composable
+private fun WidgetPaint(w: ToolWidget, content: @Composable () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val back = w.color(ToolWidget.BACK)
+    // On a background of its own, text and icons from the theme might not show up.
+    val ink = w.color(ToolWidget.INK) ?: back?.let(Ink::on)
+    val accent = w.color(ToolWidget.ACCENT) ?: if (back != null) Ink.lift(cs.primary.toArgb(), back, Ink.on(back)) else null
+    if (ink == null && accent == null) return content()
+    val text = ink?.let { Color(it) } ?: cs.onSurface
+    val scheme = cs.copy(
+        primary = accent?.let { Color(it) } ?: cs.primary,
+        onSurface = text,
+        onSurfaceVariant = if (ink != null) text.copy(alpha = 0.75f) else cs.onSurfaceVariant,
+    )
+    MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+        if (ink == null) content()
+        else CompositionLocalProvider(LocalContentColor provides text, content = content)
+    }
+}
+
 /** A widget's face: what it shows, in a rounded pill. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -229,38 +271,45 @@ fun ToolWidgetFace(w: ToolWidget, floating: Boolean, modifier: Modifier = Modifi
     val cs = MaterialTheme.colorScheme
     val scale = when (w.text("size", "normal")) { "small" -> 0.85f; "large" -> 1.2f; else -> 1f }
     val shape = RoundedCornerShape((if (floating) 16 else 12).dp)
+    val back = w.color(ToolWidget.BACK)?.let { Color(it) }
+    val touch = if (onTap != null || onHold != null) Modifier.combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
     if (bare) {
-        // Part of a shared tab-shaped bar: no card of its own.
-        Box(
-            modifier.clip(shape).then(
-                if (onTap != null || onHold != null) Modifier.combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier,
-            ),
-        ) {
-            when (w.type) {
-                "speed" -> SpeedFace(w, false, scale)
-                "ip" -> IpFace(w, false, scale)
-                "media" -> MediaFace(w, false, scale)
-            }
+        // Part of a shared tab-shaped bar: no card of its own, unless it has its own colour.
+        Box(modifier.clip(shape).then(if (back != null) Modifier.background(back) else Modifier).then(touch)) {
+            WidgetPaint(w) { FaceOf(w, false, scale) }
         }
         return
     }
     Surface(
-        modifier.clip(shape).then(
-            if (onTap != null || onHold != null) Modifier.combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier,
-        ),
+        modifier.clip(shape).then(touch),
         shape = shape,
-        color = if (floating) App.colors.sheet.copy(alpha = 0.92f) else cs.surfaceContainerHighest.copy(alpha = 0.7f),
+        color = back ?: if (floating) App.colors.sheet.copy(alpha = 0.92f) else cs.surfaceContainerHighest.copy(alpha = 0.7f),
         shadowElevation = if (floating) 10.dp else 0.dp,
         border = if (floating) BorderStroke(0.5.dp, cs.outlineVariant.copy(alpha = 0.7f)) else null,
     ) {
         Box(Modifier.animateContentSize(spring(stiffness = 600f))) {
-            when (w.type) {
-                "speed" -> SpeedFace(w, floating, scale)
-                "ip" -> IpFace(w, floating, scale)
-                "media" -> MediaFace(w, floating, scale)
-            }
+            WidgetPaint(w) { FaceOf(w, floating, scale) }
         }
     }
+}
+
+@Composable
+private fun FaceOf(w: ToolWidget, floating: Boolean, scale: Float) = when (w.type) {
+    "speed" -> SpeedFace(w, floating, scale)
+    "ip" -> IpFace(w, floating, scale)
+    "media" -> MediaFace(w, floating, scale)
+    "read" -> ReadFace(w, floating, scale)
+    "scroll" -> ScrollFace(w, floating, scale)
+    "blocked" -> BlockedFace(w, floating, scale)
+    "playing" -> PlayingFace(w, floating, scale)
+    "timer" -> TimerFace(w, floating, scale)
+    "clock" -> ClockFace(w, floating, scale)
+    "weather" -> WeatherFace(w, floating, scale)
+    "rates" -> RatesFace(w, floating, scale)
+    "data" -> DataFace(w, floating, scale)
+    "battery" -> BatteryFace(w, floating, scale)
+    "note" -> NoteFace(w, floating, scale)
+    else -> Unit
 }
 
 @Composable
@@ -275,7 +324,9 @@ private fun SpeedFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val arrows = w.flag("arrows", true)
     val graph = w.flag("graph", true)
     val downColor = cs.primary
-    val upColor = App.colors.secondary
+    val upColor = w.color(ToolWidget.SECOND)?.let { Color(it) }
+        ?: w.color(ToolWidget.BACK)?.let { Color(Ink.lift(App.colors.secondary.toArgb(), it, Ink.on(it))) } ?: App.colors.secondary
+    val style = w.text("style", "fill")
     // A fixed width, so the widget doesn't grow and shrink as the numbers change.
     // Large text sizes need more, and the digits are padded, so the numbers still keep one width.
     Box(Modifier.height((if (floating) 44 else 34).dp * scale).widthIn(min = (if (floating) 112 else 96).dp * scale)) {
@@ -300,8 +351,22 @@ private fun SpeedFace(w: ToolWidget, floating: Boolean, scale: Float) {
                     }
                     drawPath(p, color.copy(alpha = 0.55f), style = Stroke(1.5.dp.toPx()))
                 }
-                if (show != "up") line(downs.toList(), downColor, true)
-                if (show != "down") line(ups.toList(), upColor, show == "up")
+                /** One bar a second. With both on, uploads stand in front of downloads. */
+                fun bars(values: List<Float>, color: Color) {
+                    val step = size.width / 30f
+                    val start = size.width - step * values.size
+                    values.forEachIndexed { i, v ->
+                        val h = (v / top) * size.height * 0.85f
+                        if (h >= 1f) drawRect(color.copy(alpha = 0.28f), Offset(start + i * step, size.height - h), Size(step * 0.7f, h))
+                    }
+                }
+                if (style == "bars") {
+                    if (show != "up") bars(downs.toList(), downColor)
+                    if (show != "down") bars(ups.toList(), upColor)
+                } else {
+                    if (show != "up") line(downs.toList(), downColor, style == "fill")
+                    if (show != "down") line(ups.toList(), upColor, style == "fill" && show == "up")
+                }
             }
         }
         Column(
@@ -395,12 +460,31 @@ private fun MediaFace(w: ToolWidget, floating: Boolean, scale: Float) {
     )
 }
 
-/** What a tap on a widget does: the IP widget looks again; others open their options. */
+/** What a tap on a widget does: most do the thing they're for; the rest open their options. */
 private fun AppState.tapWidget(w: ToolWidget) {
-    if (w.type == "ip") {
-        val (route, key) = IpInfo.routeOf(this)
-        ui.launch { IpInfo.refresh(this@tapWidget, route, key) }
-    } else showWidgetOptions(w.id)
+    when (w.type) {
+        "ip" -> {
+            val (route, key) = IpInfo.routeOf(this)
+            ui.launch { IpInfo.refresh(this@tapWidget, route, key) }
+        }
+        "read" -> ReadJump.toggle(this)
+        "scroll" -> AutoScroll.toggle(this, w)
+        "blocked" -> model.focusedTab.let { if (it.showHome) showWidgetOptions(w.id) else openSiteSheet(it, model.focusedPane) }
+        "playing" -> {
+            val tab = MediaCenter.tab
+            when {
+                tab == null -> showWidgetOptions(w.id)
+                // The floating one has its own play button, so its title goes to the tab.
+                w.place == "float" -> model.selectTab(tab, model.paneOfTab(tab) ?: model.focusedPane)
+                else -> MediaCenter.command("toggle")
+            }
+        }
+        "timer" -> WidgetTimers.tap(this, w)
+        "weather" -> if (w.config["lat"] == null) pickWeatherPlace(w.id) else ui.launch { WebFacts.refresh(this@tapWidget, weatherUrl(w)) }
+        "rates" -> changeToolWidget(w.id) { it.with("from", it.text("to", "EUR")).with("to", it.text("from", "USD")) }
+        "note" -> editWidgetNote(w.id)
+        else -> showWidgetOptions(w.id)
+    }
 }
 
 /**
@@ -533,7 +617,9 @@ fun FloatingWidgetLayer() {
 fun AppState.showWidgetOptions(id: String) = ui.launch {
     ui.sheet<Unit> {
         val app = LocalApp.current
-        val w = app.toolWidgets.firstOrNull { it.id == id }
+        // A colour being mixed shows in the preview at once, and is saved when the finger lifts.
+        var trying by remember { mutableStateOf<Map<String, Any>?>(null) }
+        val w = app.toolWidgets.firstOrNull { it.id == id }?.let { saved -> trying?.let(saved::withColors) ?: saved }
         if (w == null) {
             LaunchedEffect(Unit) { close() }
             return@sheet
@@ -563,24 +649,61 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
                     background = false,
                 ) { c -> app.changeToolWidget(id) { it.with("slides", c.toJson()) } }
             }
+            when (w.type) {
+                "weather" -> SettingsGroup("Place") {
+                    SettingRow(
+                        Icons.Rounded.Place, "Place", value = w.text("place", "").ifEmpty { "Choose" }, onTap = { app.pickWeatherPlace(id) },
+                        help = "The weather comes from Open-Meteo, on the same route as your normal tabs. It only gets this place, not where you are.",
+                    )
+                }
+                "note" -> SettingsGroup("Note") {
+                    SettingRow(Icons.AutoMirrored.Rounded.StickyNote2, "Write", onTap = { app.editWidgetNote(id) }, help = "Kept with your settings, and in your backup if you make one")
+                }
+                "timer" -> SettingsGroup("Timer") {
+                    SettingRow(Icons.Rounded.Replay, "Start over", onTap = { WidgetTimers.reset(id) }, help = "Stops it and goes back to the beginning")
+                }
+            }
             SettingsGroup("Show") {
                 for (o in kind.options + ToolWidgetKinds.common) {
                     if (o.key == "opacity" && w.place != "float") continue
+                    if (w.type == "timer" && w.text("mode", "down") == "up" && (o.key == "minutes" || o.key == "sound")) continue
                     when (o) {
                         is WidgetOption.Toggle -> SwitchRow(null, o.label, o.about, w.flag(o.key, o.default)) { v ->
                             app.changeToolWidget(id) { it.with(o.key, v) }
                         }
                         is WidgetOption.Choice -> SettingRow(null, o.label, below = {
                             Spacer(Modifier.height(8.dp))
-                            Segments(o.choices, w.text(o.key, o.default)) { v -> app.changeToolWidget(id) { it.with(o.key, v) } }
+                            Segments(o.choices, w.text(o.key, o.default)) { v ->
+                                app.changeToolWidget(id) { it.with(o.key, v) }
+                                // Another length or kind of timer starts from the beginning.
+                                if (o.key == "mode" || o.key == "minutes") WidgetTimers.reset(id)
+                            }
                         })
+                        is WidgetOption.Pick -> {
+                            val now = w.text(o.key, o.default)
+                            SettingRow(null, o.label, value = o.choices.firstOrNull { it.first == now }?.second ?: now, onTap = {
+                                app.ui.launch {
+                                    val list = o.choices.map { (key, name) ->
+                                        Choice(key, name, key.takeIf { w.type == "rates" }) { SettingIcon(toolIcon(w.type)) }
+                                    }
+                                    app.ui.pick(o.label, toolIcon(w.type), list, now)?.let { v -> app.changeToolWidget(id) { it.with(o.key, v) } }
+                                }
+                            })
+                        }
                     }
                 }
             }
+            // A slideshow covers its whole widget, so there's nothing to colour.
+            if (w.type != "media") WidgetColors(
+                w, set = { trying = it.colors },
+                commit = { trying?.let { c -> app.changeToolWidget(id) { it.withColors(c) } }; trying = null },
+            )
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({
                     val before = app.toolWidgets
                     app.saveToolWidgets(before.filter { it.id != id })
+                    WidgetTimers.reset(id)
+                    AutoScroll.stop()
                     close()
                     app.ui.snack("Removed ${kind.label}", "Undo") { app.saveToolWidgets(before) }
                 }) {
@@ -594,15 +717,71 @@ fun AppState.showWidgetOptions(id: String) = ui.launch {
     }
 }
 
+/** A widget's own colours, picked the same way as in the theme studio. */
+@Composable
+private fun WidgetColors(w: ToolWidget, set: (ToolWidget) -> Unit, commit: () -> Unit) {
+    val app = LocalApp.current
+    val cs = MaterialTheme.colorScheme
+    var mixing by remember(w.id) { mutableStateOf<String?>(null) }
+    val back = w.color(ToolWidget.BACK) ?: App.colors.sheet.toArgb()
+    val accents = Accents.all.map { it.primary.toArgb() }
+
+    @Composable
+    fun Part(title: String, key: String, colors: List<Int>, now: Color, help: String? = null) = SettingRow(null, title, help = help, below = {
+        val own = w.color(key)
+        Spacer(Modifier.height(10.dp))
+        Swatches(
+            colors, own, auto = own == null, mixing = mixing == key,
+            onAuto = { set(w.withColor(key, null)); mixing = null; commit() },
+            onMix = { mixing = if (mixing == key) null else key },
+        ) { set(w.withColor(key, it)); commit() }
+        Mixer(mixing == key, own ?: now.toArgb(), { set(w.withColor(key, it)) }, commit)
+        if (key == ToolWidget.INK && own != null && Ink.contrast(own, back) < 3.0) Text(
+            "Hard to read on this background", Modifier.padding(top = 10.dp),
+            style = MaterialTheme.typography.labelLarge, color = cs.error,
+        )
+    })
+    val auto = "The first choice follows your theme, and changes with it"
+    SettingsGroup("Colours") {
+        Part("Background", ToolWidget.BACK, Bases, App.colors.sheet, auto)
+        Part("Text", ToolWidget.INK, Inks, cs.onSurface, auto)
+        if (w.type == "speed") {
+            val show = w.text("show", "both")
+            if (show != "up") Part("Download graph and arrow", ToolWidget.ACCENT, accents, cs.primary, auto)
+            if (show != "down") Part("Upload graph and arrow", ToolWidget.SECOND, accents, App.colors.secondary, auto)
+        } else if (w.type != "ip") Part("Icon", ToolWidget.ACCENT, accents, cs.primary, auto)
+    }
+    val others = app.toolWidgets.any { it.id != w.id && it.type != "media" && it.colors != w.colors }
+    if (w.colors.isNotEmpty() || others) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton({ set(w.withColors(emptyMap())); mixing = null; commit() }, enabled = w.colors.isNotEmpty()) { Text("Follow theme") }
+        if (others) TextButton({
+            val before = app.toolWidgets
+            app.saveToolWidgets(before.map { if (it.type == "media") it else it.withColors(w.colors) })
+            app.ui.snack("All widgets match", "Undo") { app.saveToolWidgets(before) }
+        }) { Text("Use on all widgets") }
+    }
+}
+
 private fun toolIcon(type: String): ImageVector = when (type) {
     "speed" -> Icons.Rounded.Speed
     "media" -> Icons.Outlined.PhotoLibrary
+    "read" -> Icons.AutoMirrored.Rounded.MenuBook
+    "scroll" -> Icons.Rounded.SwipeVertical
+    "blocked" -> Icons.Rounded.Shield
+    "playing" -> Icons.Rounded.MusicNote
+    "timer" -> Icons.Rounded.Timer
+    "clock" -> Icons.Rounded.Schedule
+    "weather" -> Icons.Rounded.WbSunny
+    "rates" -> Icons.Rounded.CurrencyExchange
+    "data" -> Icons.Rounded.DataUsage
+    "battery" -> Icons.Rounded.BatteryFull
+    "note" -> Icons.AutoMirrored.Rounded.StickyNote2
     else -> Icons.Rounded.Language
 }
 
 /** Picks a kind of widget to add, then opens its options. */
 fun AppState.addToolWidget(place: String? = null) = ui.launch {
-    val kinds = ToolWidgetKinds.list.map { k -> Choice(k.type, k.label) { SettingIcon(toolIcon(k.type)) } }
+    val kinds = ToolWidgetKinds.list.map { k -> Choice(k.type, k.label, k.about) { SettingIcon(toolIcon(k.type)) } }
     val type = ui.pick("Add a widget", Icons.Rounded.Widgets, kinds) ?: return@launch
     val w = ToolWidgetKinds.make(type, place ?: if (isTabletNow()) "bar" else "float")
     saveToolWidgets(toolWidgets + w)
