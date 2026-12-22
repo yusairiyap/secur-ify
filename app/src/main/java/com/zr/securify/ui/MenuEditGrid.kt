@@ -168,7 +168,7 @@ fun MenuEditGrid(floating: Boolean = false, onDone: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = {
                     settings.setMenuOrder(floating, emptyList())
-                    settings.setMenuHidden(floating, emptySet())
+                    settings.setMenuHidden(floating, com.zr.securify.data.MenuHiding.OFF)
                     settings.setMenuLabels(floating, emptyMap())
                 }) { Text("Reset") }
                 Spacer(Modifier.weight(1f))

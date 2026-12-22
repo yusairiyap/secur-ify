@@ -97,6 +97,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.zr.securify.browser.BrowserModel
@@ -160,7 +161,7 @@ fun OverlayScope.TabBoard(paneId: String) {
             Row(Modifier.weight(1f).fillMaxWidth().imePadding()) {
                 if (wide) SideList(look, Modifier.width(236.dp).fillMaxHeight()) { look = it; query = "" }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (query.isNotBlank()) Found(query, found, at, ::open)
+                    if (query.isNotBlank()) Found(query, found, at, app.settings.switcherList)
                     else AnimatedContent(look, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "look") { l ->
                         when (l) {
                             BoardView.Panes -> Boards(paneId, drag)
@@ -198,7 +199,7 @@ fun OverlayScope.TabBoard(paneId: String) {
 }
 
 @Composable
-private fun SearchPill(query: String, onQuery: (String) -> Unit, onMove: (Int) -> Unit, onGo: () -> Unit) {
+internal fun SearchPill(query: String, onQuery: (String) -> Unit, onMove: (Int) -> Unit, onGo: () -> Unit) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -396,24 +397,24 @@ private fun OverlayScope.TabLine(tab: BrowserTab, pane: String, picked: Boolean,
 
 /** What a search found: tabs first, then ones closed lately. */
 @Composable
-private fun OverlayScope.Found(query: String, found: List<BrowserTab>, at: Int, onOpen: (BrowserTab) -> Unit) {
+internal fun OverlayScope.Found(query: String, found: List<BrowserTab>, at: Int, list: Boolean, cell: Dp = 190.dp) {
     val model = LocalApp.current.model
     val closed = TabSearch.find(query, model.closedTabs.toList()) { TabSearch.score(query, it.title, it.url) }
     if (found.isEmpty() && closed.isEmpty()) return EmptyState(Icons.Rounded.SearchOff, "No tabs match")
-    Flat(found, at, closed)
+    Flat(found, at, closed, list, cell)
 }
 
 /** Tabs from anywhere in one grid. Tapping one shows it in the pane it belongs to. */
 @Composable
-private fun OverlayScope.Flat(tabs: List<BrowserTab>, at: Int, closed: List<BrowserModel.ClosedTab> = emptyList()) {
+private fun OverlayScope.Flat(tabs: List<BrowserTab>, at: Int, closed: List<BrowserModel.ClosedTab> = emptyList(), list: Boolean = LocalApp.current.settings.switcherList, cell: Dp = 190.dp) {
     val app = LocalApp.current
     val model = app.model
-    val list = app.settings.switcherList
     val names = if (model.multiPane) Layouts.positionNames(model.root) else emptyMap()
     val state = rememberLazyGridState()
-    LaunchedEffect(at) { if (at in tabs.indices) state.animateScrollToItem(at) }
+    // Also when what was found changes: the grid holds on to the card that was first, wherever it moves to.
+    LaunchedEffect(at, tabs) { if (at in tabs.indices) state.animateScrollToItem(at) }
     LazyVerticalGrid(
-        if (list) GridCells.Fixed(1) else GridCells.Adaptive(190.dp), Modifier.fillMaxSize(), state,
+        if (list) GridCells.Fixed(1) else GridCells.Adaptive(cell), Modifier.fillMaxSize(), state,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (list) 0.dp else 12.dp),
     ) {

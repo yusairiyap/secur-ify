@@ -11,6 +11,18 @@ import com.zr.securify.core.SearchEngines
 import org.json.JSONObject
 
 /**
+ * Which menu items are hidden, as saved. Items in [OFF] start hidden, also for someone whose menu was
+ * saved before they existed, so it's showing one of those that gets saved, with a + before its name.
+ */
+object MenuHiding {
+    val OFF = setOf("shortcuts")
+
+    fun read(saved: Set<String>): Set<String> = saved.filterNot { it.startsWith("+") }.toSet() + OFF.filter { "+$it" !in saved }
+
+    fun write(hidden: Set<String>): Set<String> = (hidden - OFF) + OFF.filter { it !in hidden }.map { "+$it" }
+}
+
+/**
  * Every setting, saved where the Flutter version kept them (same keys), so an
  * update keeps them. Values the native browser needs go to it through
  * [prefsMap] and [networkMap]. Each field is Compose state, so screens redraw
@@ -246,11 +258,11 @@ class Settings(private val sp: SavedPrefs) {
 
     /** The page menu's order, hidden items and names: the floating menu's or the panel's. */
     fun menuOrderOf(floating: Boolean) = if (floating) floatMenuOrder else menuOrder
-    fun menuHiddenOf(floating: Boolean) = if (floating) floatMenuHidden else menuHidden
+    fun menuHiddenOf(floating: Boolean) = MenuHiding.read(if (floating) floatMenuHidden else menuHidden)
     fun menuLabelsOf(floating: Boolean) = if (floating) floatMenuLabels else menuLabels
 
     fun setMenuOrder(floating: Boolean, v: List<String>) = update { if (floating) floatMenuOrder = v else menuOrder = v }
-    fun setMenuHidden(floating: Boolean, v: Set<String>) = update { if (floating) floatMenuHidden = v else menuHidden = v }
+    fun setMenuHidden(floating: Boolean, v: Set<String>) = MenuHiding.write(v).let { update { if (floating) floatMenuHidden = it else menuHidden = it } }
     fun setMenuLabels(floating: Boolean, v: Map<String, String>) = update { if (floating) floatMenuLabels = v else menuLabels = v }
 
     /** The network for normal or secure tabs: "direct", "tor", "socks" or "http". */

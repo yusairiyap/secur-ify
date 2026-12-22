@@ -10,6 +10,18 @@ import org.junit.Test
 
 class KeysTest {
     @Test
+    fun shortcutsStartHiddenInTheMenu() {
+        val h = com.zr.securify.data.MenuHiding
+        // Nothing saved, or a menu saved before the item existed.
+        assertEquals(setOf("shortcuts"), h.read(emptySet()))
+        assertEquals(setOf("print", "shortcuts"), h.read(setOf("print")))
+        // Shown stays shown, hidden stays hidden, and a reset hides it again without saving anything.
+        assertEquals(setOf("print"), h.read(h.write(setOf("print"))))
+        assertEquals(setOf("print", "shortcuts"), h.read(h.write(setOf("print", "shortcuts"))))
+        assertEquals(emptySet<String>(), h.write(h.OFF))
+    }
+
+    @Test
     fun newMenuItemsKeepTheirPlace() {
         val all = com.zr.securify.ui.MenuItems.all.map { it.id }
         // An order saved before dark mode was added, with Exit moved to the top.

@@ -17,6 +17,42 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FitScreen
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.HourglassBottom
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.MotionPhotosOff
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.InvertColorsOff
+import androidx.compose.material.icons.rounded.FilterBAndW
+import androidx.compose.material.icons.rounded.BorderAll
+import androidx.compose.material.icons.rounded.FormatPaint
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.LayersClear
+import androidx.compose.material.icons.rounded.CodeOff
+import androidx.compose.material.icons.rounded.DevicesFold
+import androidx.compose.material.icons.rounded.TabletMac
+import androidx.compose.material.icons.rounded.TabletAndroid
+import androidx.compose.material.icons.rounded.LaptopMac
+import androidx.compose.material.icons.rounded.PhoneIphone
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.LaptopWindows
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.SignalCellularAlt2Bar
+import androidx.compose.material.icons.rounded.SignalCellularAlt1Bar
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.zr.securify.dev.DeviceSize
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -89,8 +125,8 @@ fun DevDevice(tab: BrowserTab, s: DevSession) {
                 IconButton({ apply() }) { Icon(Icons.Rounded.Check, "Use this size") }
             }
             Chips {
-                SmallChip("Fill the pane", now == null) { set(null) }
-                for (d in DEVICES) SmallChip("${d.name}  ${d.width} × ${d.height}", now?.name == d.name) { set(TestSize(d.name, d.width, d.height)) }
+                SmallChip("Fill the pane", now == null, icon = Icons.Rounded.FitScreen) { set(null) }
+                for (d in DEVICES) SmallChip("${d.name}  ${d.width} × ${d.height}", now?.name == d.name, icon = d.icon) { set(TestSize(d.name, d.width, d.height)) }
             }
             Text(
                 "The page is really laid out at this size, then shrunk to fit",
@@ -98,40 +134,76 @@ fun DevDevice(tab: BrowserTab, s: DevSession) {
             )
         }
         Fold("What sites think you use") {
-            Chips { for (a in Agent.entries) SmallChip(a.label, s.agent == a) { s.conditions(agent = a); s.reload(false) } }
+            Chips { for (a in Agent.entries) SmallChip(a.label, s.agent == a, icon = a.icon) { s.conditions(agent = a); s.reload(false) } }
         }
         Fold("Speed") {
-            Chips { for (t in Throttle.entries) SmallChip(t.label, s.throttle == t) { s.conditions(throttle = t) } }
-            Chips { for (n in listOf(1, 2, 4, 6, 20)) SmallChip(if (n == 1) "Full power" else "$n times slower", s.slow == n) { s.conditions(slow = n) } }
+            Chips { for (t in Throttle.entries) SmallChip(t.label, s.throttle == t, icon = t.icon) { s.conditions(throttle = t) } }
+            Chips { for (n in listOf(1, 2, 4, 6, 20)) SmallChip(if (n == 1) "Full power" else "$n times slower", s.slow == n, icon = if (n == 1) Icons.Rounded.Bolt else Icons.Rounded.HourglassBottom) { s.conditions(slow = n) } }
         }
         Fold("How it looks") {
             Chips {
-                for ((k, label) in listOf("" to "Own theme", "light" to "Light", "dark" to "Dark")) SmallChip(label, s.scheme == k) { s.conditions(scheme = k) }
-                SmallChip("Less movement", s.calm) { s.conditions(calm = !s.calm) }
-                SmallChip("As printed", s.print) { s.conditions(print = !s.print) }
+                for ((k, label, icon) in listOf(
+                    Triple("", "Own theme", Icons.Rounded.BrightnessAuto), Triple("light", "Light", Icons.Rounded.LightMode), Triple("dark", "Dark", Icons.Rounded.DarkMode),
+                )) SmallChip(label, s.scheme == k, icon = icon) { s.conditions(scheme = k) }
+                SmallChip("Less movement", s.calm, icon = Icons.Rounded.MotionPhotosOff) { s.conditions(calm = !s.calm) }
+                SmallChip("As printed", s.print, icon = Icons.Rounded.Print) { s.conditions(print = !s.print) }
             }
             Chips {
-                for ((k, label) in listOf("none" to "Full colour", "blurredVision" to "Blurred", "protanopia" to "No red", "deuteranopia" to "No green", "tritanopia" to "No blue", "achromatopsia" to "No colour"))
-                    SmallChip(label, s.vision == k) { s.conditions(vision = k) }
+                // The missing colour is shown on its own icon, in shades that read on light and dark chips.
+                for ((k, label, icon) in listOf(
+                    Triple("none", "Full colour", Icons.Rounded.Palette to null), Triple("blurredVision", "Blurred", Icons.Rounded.BlurOn to null),
+                    Triple("protanopia", "No red", Icons.Rounded.InvertColorsOff to Color(0xFFE5484D)), Triple("deuteranopia", "No green", Icons.Rounded.InvertColorsOff to Color(0xFF30A46C)),
+                    Triple("tritanopia", "No blue", Icons.Rounded.InvertColorsOff to Color(0xFF3E7BFA)), Triple("achromatopsia", "No colour", Icons.Rounded.FilterBAndW to null),
+                ))
+                    SmallChip(label, s.vision == k, icon = icon.first, iconTint = icon.second) { s.conditions(vision = k) }
             }
         }
         Fold("Show on the page") {
             Chips {
-                SmallChip("Every box", s.outline) { s.showOutline(!s.outline) }
-                SmallChip("What gets redrawn", s.paint) { s.showPaint(!s.paint) }
-                SmallChip("What jumps around", s.shifts) { s.showShifts(!s.shifts) }
+                SmallChip("Every box", s.outline, icon = Icons.Rounded.BorderAll) { s.showOutline(!s.outline) }
+                SmallChip("What gets redrawn", s.paint, icon = Icons.Rounded.FormatPaint) { s.showPaint(!s.paint) }
+                SmallChip("What jumps around", s.shifts, icon = Icons.Rounded.OpenWith) { s.showShifts(!s.shifts) }
             }
         }
         Fold("Try things") {
             Chips {
-                SmallChip("Type on the page", s.typing) { s.editText(!s.typing) }
-                SmallChip("No cache", s.noCache) { s.conditions(noCache = !s.noCache) }
-                SmallChip("No scripts", s.noScripts) { s.conditions(noScripts = !s.noScripts); s.reload(false) }
+                SmallChip("Type on the page", s.typing, icon = Icons.Rounded.Keyboard) { s.editText(!s.typing) }
+                SmallChip("No cache", s.noCache, icon = Icons.Rounded.LayersClear) { s.conditions(noCache = !s.noCache) }
+                SmallChip("No scripts", s.noScripts, icon = Icons.Rounded.CodeOff) { s.conditions(noScripts = !s.noScripts); s.reload(false) }
             }
         }
         if (s.changed) Box(Modifier.padding(14.dp)) { SmallChip("Put everything back", false, icon = Icons.Rounded.RestartAlt) { s.resetConditions(); s.reload(false) } }
     }
 }
+
+private val DeviceSize.icon: ImageVector
+    get() = when {
+        "Fold" in name -> Icons.Rounded.DevicesFold
+        "iPad" in name -> Icons.Rounded.TabletMac
+        "Tab" in name -> Icons.Rounded.TabletAndroid
+        "aptop" in name -> Icons.Rounded.LaptopMac
+        "iPhone" in name -> Icons.Rounded.PhoneIphone
+        else -> Icons.Rounded.PhoneAndroid
+    }
+
+private val Agent.icon: ImageVector
+    get() = when (this) {
+        Agent.OWN -> Icons.Rounded.Verified
+        Agent.CHROME_DESKTOP -> Icons.Rounded.DesktopWindows
+        Agent.SAFARI_MAC -> Icons.Rounded.LaptopMac
+        Agent.IPHONE -> Icons.Rounded.PhoneIphone
+        Agent.FIREFOX -> Icons.Rounded.LaptopWindows
+        Agent.GOOGLEBOT -> Icons.Rounded.SmartToy
+    }
+
+private val Throttle.icon: ImageVector
+    get() = when (this) {
+        Throttle.NONE -> Icons.Rounded.Speed
+        Throttle.FAST_4G -> Icons.Rounded.SignalCellularAlt
+        Throttle.SLOW_4G -> Icons.Rounded.SignalCellularAlt2Bar
+        Throttle.SLOW_3G -> Icons.Rounded.SignalCellularAlt1Bar
+        Throttle.OFFLINE -> Icons.Rounded.WifiOff
+    }
 
 /** The files the page is made of. */
 @Composable

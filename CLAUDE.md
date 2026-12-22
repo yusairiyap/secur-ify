@@ -52,6 +52,7 @@ Good to know:
 - Single-action notices: tapping the whole card runs its first action.
 - Secure tabs never keep history or open-tab state; anything leaving the phone goes through `LocalProxy` on the tab's route.
 - New shortcut: add it to `enum Shortcut` and handle it in `KeyDesk`; the help list fills itself. Anything with a long-press menu also opens it on right click: use `Modifier.tapMenu` or `otherClicks` (Mouse.kt).
+- New menu item: add it to `MenuItems.all` where it belongs and in `build`. To start it hidden, add its id to `MenuHiding.OFF` (Settings.kt).
 - Watch for spring overshoot making padding or sizes negative (crashes); clamp with `coerceIn`.
 - Battery: avoid polling loops; start timers only while something on screen needs them (see `NetMeter.acquire/release`).
 

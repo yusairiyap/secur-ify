@@ -111,6 +111,8 @@ class ScreensTestTools : ScreensBase() {
         fill(s); shot("$name-open")
         app.dev.close(t.id); shot("$name-out", 100); shot("$name-gone", 1500)
         app.openMenu(m.focusedPane); idle(1500); shot("$name-dark-off"); app.ui.closeAll(); idle()
+        fun hasKeys() = MenuItems.forTab(app, m.focusedPane, t) { it() }.any { it.def.id == "shortcuts" }
+        check(!hasKeys()); app.settings.setMenuHidden(false, emptySet()); check(hasKeys())
         val item = MenuItems.forTab(app, m.focusedPane, t) { it() }.first { it.def.id == "dark" }
         check(!item.active); item.onTap(); shot("$name-dark-toast"); check(app.settings.themeMode == 2)
         idle(3000); app.openMenu(m.focusedPane); idle(1500); shot("$name-dark-on"); app.ui.closeAll(); idle()
@@ -154,6 +156,15 @@ class ScreensTestTabs : ScreensBase() {
         val now = android.os.SystemClock.uptimeMillis()
         for (c in listOf(KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S)) for (a in listOf(0, 1)) act.dispatchKeyEvent(KeyEvent(now, now, a, c, 0, 0))
         idle(1500); shot("typing")
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi-keysexposed-qwerty")
+    fun phoneSearch() {
+        start(false); tabs(); app.model.closeTab(app.model.tabs[1].id); idle()
+        app.openTabs(app.model.focusedPane); idle(2500); shot("phone-tabs")
+        for (c in listOf(KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_S)) key(c)
+        shot("phone-search"); key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_ENTER); idle(1000)
+        check(app.ui.overlays.isEmpty()) { "Enter should open the tab" }
     }
 
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")

@@ -154,7 +154,7 @@ fun SmallField(
 
 /** A small word that's picked or not. */
 @Composable
-fun SmallChip(label: String, on: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, tint: Color? = null, onTap: () -> Unit) {
+fun SmallChip(label: String, on: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, tint: Color? = null, iconTint: Color? = null, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ink = if (on) cs.onPrimary else tint ?: cs.onSurfaceVariant
     Row(
@@ -164,7 +164,7 @@ fun SmallChip(label: String, on: Boolean, modifier: Modifier = Modifier, icon: I
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, Modifier.size(16.dp), tint = ink)
+            Icon(icon, null, Modifier.size(16.dp), tint = if (on) ink else iconTint ?: ink)
             Spacer(Modifier.width(6.dp))
         }
         Text(label, style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1)

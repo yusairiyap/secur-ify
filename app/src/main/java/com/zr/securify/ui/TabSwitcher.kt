@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -183,6 +184,9 @@ fun OverlayScope.TabSwitcher(paneId: String) {
     val tabs = if (view == null) model.tabs else model.tabsIn(view!!)
     var menuOpen by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
+    var query by remember { mutableStateOf("") }
+    var at by remember(query) { androidx.compose.runtime.mutableIntStateOf(0) }
+    val found = if (query.isBlank()) emptyList() else TabSearch.find(query, model.tabs.toList()) { TabSearch.score(query, it.label, it.url, model.groupById(it.groupId)?.name) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -192,7 +196,7 @@ fun OverlayScope.TabSwitcher(paneId: String) {
             ) {
                 IconButton({ close() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 Text(
-                    "${tabs.size} ${if (tabs.size == 1) "tab" else "tabs"}",
+                    if (query.isNotBlank()) "${found.size} found" else "${tabs.size} ${if (tabs.size == 1) "tab" else "tabs"}",
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge,
                 )
@@ -208,8 +212,15 @@ fun OverlayScope.TabSwitcher(paneId: String) {
                     }
                 }
             }
-            if (model.multiPane) PaneChips(view, paneId) { view = it }
-            AnimatedContent(
+            Box(Modifier.fillMaxWidth().padding(start = Side, end = Side, bottom = 8.dp), contentAlignment = Alignment.Center) {
+                SearchPill(query, { query = it }, onMove = { by -> at = (at + by).coerceIn(0, (found.size - 1).coerceAtLeast(0)) }) {
+                    found.getOrNull(at)?.let { model.showTab(it.id, model.ownerOf(it)); close() }
+                }
+            }
+            // A search looks through every pane, so the panes make way for what it found.
+            if (query.isNotBlank()) Box(Modifier.weight(1f).fillMaxWidth().imePadding()) { Found(query, found, at, list = false, cell = 150.dp) }
+            if (model.multiPane && query.isBlank()) PaneChips(view, paneId) { view = it }
+            if (query.isBlank()) AnimatedContent(
                 view,
                 transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
                 label = "paneTabs",
@@ -217,7 +228,7 @@ fun OverlayScope.TabSwitcher(paneId: String) {
             ) { v -> TabGrid(v ?: paneId, v, drag, Modifier.fillMaxSize()) }
         }
 
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        if (query.isBlank()) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             AnimatedContent(
                 drag.id,
                 transitionSpec = {
