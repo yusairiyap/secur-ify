@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.core.animateFloat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -68,6 +69,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.window.Dialog
@@ -82,8 +84,11 @@ import kotlinx.coroutines.launch
 
 enum class OverlayKind { SCREEN, SHEET, DIALOG, POPUP }
 
-/** How a full screen slides in: from the side (pages), or from the top or bottom (the tab overview). */
-enum class Enter { SIDE, TOP, BOTTOM, FADE }
+/** How a full screen slides in: from the side (pages), from the top or bottom (the tab overview), or growing by itself with [LocalGrown]. */
+enum class Enter { SIDE, TOP, BOTTOM, FADE, GROW }
+
+/** How far a screen that opens with [Enter.GROW] is, from 0 to 1. Read it while drawing, so nothing is built again on the way. */
+val LocalGrown = androidx.compose.runtime.staticCompositionLocalOf<() -> Float> { { 1f } }
 
 /** One screen, sheet or dialog on top of the browser. */
 @Stable
@@ -117,6 +122,11 @@ class Overlay internal constructor(
     /** Out of sight but still open, while something picked up from it is dragged over the page. */
     var ghost by mutableStateOf(false)
         internal set
+    internal val openedAt = android.os.SystemClock.uptimeMillis()
+    /** When it first was on screen, or 0 before that. */
+    internal var drawnAt = 0L
+    /** A full screen that has finished opening and hides everything under it. */
+    internal var solid by mutableStateOf(false)
     internal val visible = MutableTransitionState(false).apply { targetState = true }
 }
 
@@ -187,8 +197,24 @@ class Ui(val scope: CoroutineScope) {
         o.result.await()
     }
 
+    /**
+     * Whether a full screen hides what's under [o], or the browser itself. Android would still draw it for
+     * every frame, web page and all, which cost power and made scrolling in the full screen stutter.
+     */
+    fun hidden(o: Overlay? = null) = overlays.any { it.solid && !it.closing && it !== o && (o == null || overlays.indexOf(it) > overlays.indexOf(o)) }
+
     /** Nothing is on top of the browser, apart from a card that leaves it usable. */
     val clear get() = overlays.none { !it.live }
+
+    /**
+     * Whether a finger that came down at [time] was meant for what's now covered. Building a big screen
+     * takes a moment, and a second tap in that moment used to open it twice.
+     * A little longer still, so the second half of a double tap doesn't close what the first one opened.
+     */
+    fun early(time: Long): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        return overlays.any { !it.live && !it.closing && now - it.openedAt < 1500 && (it.drawnAt == 0L || time in it.openedAt until it.drawnAt + 250) }
+    }
 
     /** Closes the floating menus, but not a card that stays beside the page. */
     fun closePopups() = overlays.filter { it.kind == OverlayKind.POPUP && !it.live }.forEach { close(it, null) }
@@ -298,9 +324,16 @@ val LocalUi = staticCompositionLocalOf<Ui> { error("No Ui") }
 /** Draws every open screen, sheet and dialog, oldest at the bottom. */
 @Composable
 fun OverlayHost(ui: Ui) {
-    for (o in ui.overlays) {
+    // Sheets and dialogs are windows of their own, so one that opens now would land on top of the lock.
+    val locked = com.zr.securify.core.AppLock.app
+    val before = remember(locked) { ui.overlays.toSet() }
+    // Picked out here, never with a continue in the loop: Compose then stops telling the rest apart by
+    // their key, so closing one builds those above it again and their opening plays twice.
+    val drawn = if (locked) ui.overlays.filter { it in before } else ui.overlays
+    for (o in drawn) {
         key(o) {
             val scope = remember(o) { OverlayScope(ui, o) }
+            LaunchedEffect(o) { androidx.compose.runtime.withFrameNanos { }; o.drawnAt = android.os.SystemClock.uptimeMillis() }
             when (o.kind) {
                 OverlayKind.SCREEN -> if (o.area == null) ScreenOverlay(ui, o, scope) else ThemedArea(o.area) { ScreenOverlay(ui, o, scope) }
                 OverlayKind.SHEET -> {
@@ -327,6 +360,21 @@ fun OverlayHost(ui: Ui) {
     }
 }
 
+/** Leaves this out of the drawing while [hidden]. It stays where it is and comes back within the same frame. */
+internal fun Modifier.hiddenWhen(hidden: () -> Boolean) = graphicsLayer().drawWithContent { if (!hidden()) drawContent() }
+
+/** On its way out it no longer answers, so a double tap on a line in it counts once. */
+internal fun Modifier.deafOnceClosed(o: Overlay) = pointerInput(o) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (o.closing) e.changes.forEach { it.consume() }
+        }
+    }
+}
+
+private val GrowEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
 @Composable
 private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     var back by remember { mutableFloatStateOf(0f) }
@@ -350,20 +398,37 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         Enter.BOTTOM -> slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 12 } +
             scaleIn(tween(240), initialScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeIn(tween(200))
         Enter.FADE -> fadeIn(tween(180))
+        Enter.GROW -> androidx.compose.animation.EnterTransition.None
     }
     val exitAnim = when (o.enter) {
         Enter.SIDE -> slideOutHorizontally(tween(200)) { it / 5 } + fadeOut(tween(180))
         Enter.TOP -> slideOutVertically(tween(190)) { -it / 12 } + fadeOut(tween(170))
         Enter.BOTTOM -> slideOutVertically(tween(190)) { it / 12 } + fadeOut(tween(170))
         Enter.FADE -> fadeOut(tween(160))
+        Enter.GROW -> androidx.compose.animation.ExitTransition.None
     }
     LaunchedEffect(o.visible.isIdle, o.visible.currentState) {
         if (o.visible.isIdle && !o.visible.currentState && o.closing) ui.remove(o)
     }
-    AnimatedVisibility(visibleState = o.visible, enter = enterAnim, exit = exitAnim) {
-        Box(
+    val there = o.visible.isIdle && o.visible.currentState && back == 0f && !o.transparent
+    androidx.compose.runtime.SideEffect { o.solid = there }
+    AnimatedVisibility(visibleState = o.visible, modifier = Modifier.hiddenWhen { ui.hidden(o) }, enter = enterAnim, exit = exitAnim) {
+        val ground = if (o.transparent) Modifier else if (o.area != null) Modifier.areaBackground(o.area) else Modifier.background(App.colors.surface)
+        if (o.enter == Enter.GROW) {
+            // The screen stays until this is back at 0.
+            val far = transition.animateFloat(
+                { if (targetState == androidx.compose.animation.EnterExitState.Visible) tween(340, easing = GrowEasing) else tween(260, easing = FastOutSlowInEasing) }, label = "grown",
+            ) { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+            // Swiping back already takes it part of the way.
+            val grown = remember { { (far.value * (1f - 0.35f * back)).coerceIn(0f, 1f) } }
+            Box(Modifier.fillMaxSize().deafOnceClosed(o)) {
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = grown() }.then(ground))
+                CompositionLocalProvider(LocalGrown provides grown) { o.content(scope) }
+            }
+        } else Box(
             Modifier
                 .fillMaxSize()
+                .deafOnceClosed(o)
                 .graphicsLayer {
                     // Predictive back: the screen shrinks toward the edge you swipe from.
                     val s = 1f - 0.1f * back
@@ -373,7 +438,7 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                     shape = androidx.compose.foundation.shape.RoundedCornerShape((28 * back).coerceAtLeast(0f).let { androidx.compose.ui.unit.Dp(it) })
                     clip = back > 0f
                 }
-                .then(if (o.transparent) Modifier else if (o.area != null) Modifier.areaBackground(o.area) else Modifier.background(App.colors.surface)),
+                .then(ground),
         ) { o.content(scope) }
     }
 }
@@ -411,7 +476,7 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         }
         androidx.activity.compose.BackHandler(enabled = !o.closing) { scope.close(null) }
         // The sheet is its own window, so Escape comes here and not to the browser.
-        Box(Modifier.onKeyEvent { e ->
+        Box(Modifier.deafOnceClosed(o).onKeyEvent { e ->
             if (e.key != androidx.compose.ui.input.key.Key.Escape) return@onKeyEvent false
             if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) scope.close(null)
             true
@@ -478,7 +543,7 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             throw c
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().deafOnceClosed(o)) {
         val most = (maxWidth * 0.7f).coerceAtLeast(SideMin)
         var width by remember { mutableStateOf(settings.sidePanelWidth.dp) }
         val wide = width.coerceIn(SideMin, most)

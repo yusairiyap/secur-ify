@@ -133,3 +133,30 @@ data class DataTally(val day: String = "", val today: Long = 0, val month: Long 
         (if (now.take(7) == day.take(7)) month else 0) + bytes,
     )
 }
+
+/**
+ * What a phone says about its battery's current, made the same for all. Android asks makers for millionths of
+ * an amp, less than zero when it's being used up, but some give thousandths and some turn the sign around.
+ * What can be told apart for certain is remembered: [micro] once a reading is too big to be thousandths, and
+ * [flipped] from how it reads with no charger in.
+ */
+data class PowerSense(val micro: Boolean = false, val flipped: Boolean = false) {
+    fun learn(raw: Long, plugged: Boolean) = PowerSense(
+        micro || abs(raw) >= 20_000,
+        if (plugged || raw == 0L) flipped else raw > 0,
+    )
+
+    /** In milliamps: above zero while charging. Null where the phone doesn't say. */
+    fun milliamps(raw: Long): Int? {
+        if (raw == 0L || raw == Long.MIN_VALUE || raw == Int.MIN_VALUE.toLong()) return null
+        return ((if (micro) raw / 1000.0 else raw.toDouble()) * if (flipped) -1 else 1).roundToInt()
+    }
+
+    companion object {
+        /** "−620 mA", or in watts with the battery's [volts] "−2.4 W". */
+        fun words(milliamps: Int, volts: Float, watts: Boolean): String {
+            val sign = if (milliamps < 0) "\u2212" else if (milliamps > 0) "+" else ""
+            return sign + if (watts && volts > 0f) String.format(Locale.US, "%.1f W", abs(milliamps) / 1000f * volts) else "${abs(milliamps)} mA"
+        }
+    }
+}

@@ -38,6 +38,8 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var revealing by mutableStateOf(false)
     /** Stepping back in history: a cover shows the earlier page loading, like Chrome. */
     var backTo by mutableStateOf<Pair<String, String>?>(null)
+    /** What that page looked like, when a picture was taken as it was left. */
+    var backShot by mutableStateOf<ImageBitmap?>(null)
 
     var url by mutableStateOf("")
     var title by mutableStateOf("")
@@ -68,8 +70,17 @@ class BrowserTab(val id: String, secure: Boolean = false) {
 
     val loading get() = progress < 100
 
+    /** A locked secure tab: its page is covered, and nothing may say what it is. */
+    val veiled: Boolean get() = secure && com.zr.securify.core.AppLock.secure
+
+    // What lists and strips of tabs may show of it.
+    val shownUrl: String get() = if (veiled) "" else url
+    val shownTitle: String get() = if (veiled) "" else title
+    val shownIcon: ImageBitmap? get() = if (veiled) null else favicon
+    val shownThumb: ImageBitmap? get() = if (veiled) null else thumbnail
+
     val label: String
-        get() = if (showHome || url.isEmpty()) {
+        get() = if (veiled || showHome || url.isEmpty()) {
             if (secure) "Secure tab" else "New tab"
         } else {
             title.ifEmpty { url }

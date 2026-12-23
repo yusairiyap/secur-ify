@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -86,6 +87,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.zr.securify.data.DataTally
 import com.zr.securify.data.ToolWidget
+import com.zr.securify.data.PowerSense
 import com.zr.securify.data.WidgetMath
 import com.zr.securify.net.AdFilter
 import com.zr.securify.net.Blocklist
@@ -722,6 +724,87 @@ internal fun BatteryFace(w: ToolWidget, floating: Boolean, scale: Float) {
             if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         )
     }
+}
+
+/** One look at the battery. */
+internal class PowerReading(val milliamps: Int?, val volts: Float, val heat: Int, val plugged: Boolean)
+
+/** What the battery gives or takes, asked only while a widget shows it. */
+internal object PowerMeter {
+    /** The last readings of each widget, for its graph. */
+    val past = mutableStateMapOf<String, List<Float>>()
+    const val KEEP = 30
+    private var sense: PowerSense? = null
+
+    suspend fun read(context: Context): PowerReading = withContext(Dispatchers.Default) {
+        val news = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val plugged = (news?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        val raw = context.getSystemService(BatteryManager::class.java).getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        val sp = context.getSharedPreferences("power_meter", Context.MODE_PRIVATE)
+        val before = sense ?: PowerSense(sp.getBoolean("micro", false), sp.getBoolean("flipped", false))
+        val now = if (raw == Long.MIN_VALUE || raw == Int.MIN_VALUE.toLong()) before else before.learn(raw, plugged)
+        if (now != before) sp.edit().putBoolean("micro", now.micro).putBoolean("flipped", now.flipped).apply()
+        sense = now
+        // Nearly every phone gives thousandths of a volt; a few give whole volts.
+        val volts = (news?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0).let { if (it > 100) it / 1000f else it.toFloat() }
+        PowerReading(now.milliamps(raw), volts, news?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0, plugged)
+    }
+}
+
+@Composable
+internal fun PowerFace(w: ToolWidget, floating: Boolean, scale: Float) {
+    val context = LocalContext.current.applicationContext
+    val owner = LocalLifecycleOwner.current
+    val cs = MaterialTheme.colorScheme
+    var now by remember { mutableStateOf<PowerReading?>(null) }
+    val every = (w.text("every", "3").toLongOrNull() ?: 3L).coerceIn(1, 60)
+    LaunchedEffect(every, w.id) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val r = PowerMeter.read(context)
+                now = r
+                r.milliamps?.let { PowerMeter.past[w.id] = (PowerMeter.past[w.id].orEmpty() + it.toFloat()).takeLast(PowerMeter.KEEP) }
+                delay(every * 1000)
+            }
+        }
+    }
+    val r = now
+    val amps = r?.milliamps
+    val watts = w.text("unit", "amps") == "watts"
+    val top = if (amps == null) "–" else PowerSense.words(amps, r.volts, watts)
+    val into = amps != null && amps > 0
+    val bottom = listOfNotNull(
+        when { !w.flag("words", true) || r == null -> null; amps == null -> "Not told"; into -> "Charging"; else -> "Using" },
+        r?.volts?.takeIf { it > 0f && w.flag("volts", false) }?.let { String.format(Locale.US, "%.2f V", it) },
+        r?.heat?.takeIf { it > 0 && w.flag("heat", false) }?.let { "${(it / 10f).roundToInt()}°C" },
+    ).joinToString(" · ")
+    Box {
+        if (w.flag("graph", true) && !LocalFaceRoom.current.isFinite) PowerGraph(PowerMeter.past[w.id].orEmpty(), w.text("style", "fill"), cs.primary, Modifier.matchParentSize())
+        LineFace(floating, scale, top, bottom, least = 58, short = top.substringBefore(' '), shortBottom = top.substringAfter(' ', "")) {
+            FaceIcon(if (into) Icons.Rounded.BatteryChargingFull else Icons.Rounded.Bolt, scale)
+        }
+    }
+}
+
+/** How much was used or taken in lately, the newest on the right. */
+@Composable
+private fun PowerGraph(past: List<Float>, style: String, color: Color, modifier: Modifier) = androidx.compose.foundation.Canvas(modifier) {
+    val values = past.map { kotlin.math.abs(it) }
+    val top = (values.maxOrNull() ?: 0f).coerceAtLeast(100f)
+    fun y(v: Float) = size.height * (1f - v / top * 0.8f)
+    if (style == "bars") {
+        val step = size.width / PowerMeter.KEEP
+        val start = size.width - step * values.size
+        values.forEachIndexed { i, v -> drawRect(color.copy(alpha = 0.24f), androidx.compose.ui.geometry.Offset(start + i * step, y(v)), androidx.compose.ui.geometry.Size(step * 0.7f, size.height - y(v))) }
+        return@Canvas
+    }
+    if (values.size < 2) return@Canvas
+    val step = size.width / (PowerMeter.KEEP - 1)
+    val start = size.width - step * (values.size - 1)
+    val line = androidx.compose.ui.graphics.Path()
+    values.forEachIndexed { i, v -> if (i == 0) line.moveTo(start, y(v)) else line.lineTo(start + i * step, y(v)) }
+    if (style == "fill") drawPath(androidx.compose.ui.graphics.Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(start, size.height); close() }, color.copy(alpha = 0.16f))
+    drawPath(line, color.copy(alpha = 0.55f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
 }
 
 // ---- Note ----

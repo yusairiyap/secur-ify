@@ -31,6 +31,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.zr.securify.core.Steps
 import com.zr.securify.net.Blocklist
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -415,6 +416,11 @@ class TabHolder(
         // instead of loading it again. Normal tabs only: secure tabs keep nothing.
         if (!secure && WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)) {
             runCatching { WebSettingsCompat.setBackForwardCacheEnabled(wv.settings, true) }
+            // A few pages, for ten minutes, where the page engine lets the app choose. Each is a whole live page in memory.
+            @Suppress("OPT_IN_USAGE", "RestrictedApi")
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE_SETTINGS_EXPERIMENTAL_V3)) runCatching {
+                WebSettingsCompat.getBackForwardCacheSettings(wv.settings).apply { maxPagesInCache = 3; timeoutSeconds = 600 }
+            }
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !(shielded || Prefs.blockThirdPartyCookies))
 
@@ -467,6 +473,10 @@ class TabHolder(
             }
         }
 
+        webView = wv
+        host.ext.prepare(this, fresh = true)
+        addRecentFixes(wv)
+        used = false
         wv.webViewClient = Client()
         wv.webChromeClient = Chrome()
         wv.setFindListener { active, count, done ->
@@ -650,6 +660,9 @@ class TabHolder(
         null
     }
 
+    /** Where this tab's cookies live. */
+    fun cookieJar(): CookieManager = (if (profileName != DEFAULT_PROFILE && Features.multiProfile) ProfileStore.getInstance().getProfile(profileName)?.cookieManager else null) ?: CookieManager.getInstance()
+
     /** Settings that change open tabs at once: pull to refresh and its colour. */
     fun applyLivePrefs() {
         webView?.settings?.textZoom = zoomPercent
@@ -688,7 +701,97 @@ class TabHolder(
     /** Something else is being opened, so an earlier failure no longer counts. */
     fun fresh() { failure = null }
 
+    // ---- Pictures of earlier pages ----
+
+    /** Normal tabs only, in memory only. */
+    fun forgetShots() = host.pastShots.forget(id)
+
+    /**
+     * Takes a picture of the page about to be left. From the screen when [quick], which costs nothing
+     * while the page waits for the next one; by drawing it again when something may lie over it.
+     */
+    private fun pictureOfThis(quick: Boolean) {
+        val wv = webView ?: return
+        if (secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown) return
+        val list = wv.copyBackForwardList()
+        val at = list.currentIndex
+        val url = list.currentItem?.url ?: return
+        if (!quick || host.covered?.let { c -> val w = IntArray(2); wv.getLocationInWindow(w); c(w[0] + wv.width / 2f, w[1] + wv.height / 2f, false) } == true) {
+            snapshot(half = true)?.let { host.pastShots.put(id, at, url, it) }
+            return
+        }
+        val spot = IntArray(2).also { wv.getLocationInWindow(it) }
+        val bmp = Bitmap.createBitmap((wv.width / 2).coerceAtLeast(1), (wv.height / 2).coerceAtLeast(1), Bitmap.Config.RGB_565)
+        runCatching {
+            android.view.PixelCopy.request(host.activity.window, android.graphics.Rect(spot[0], spot[1], spot[0] + wv.width, spot[1] + wv.height), bmp, { r ->
+                if (r == android.view.PixelCopy.SUCCESS && webView === wv && !secure) host.pastShots.put(id, at, url, bmp)
+            }, main)
+        }
+    }
+
+    /** The page Back goes to: its picture, if there is one. */
+    fun backShot(): Bitmap? {
+        val l = webView?.copyBackForwardList() ?: return null
+        return host.pastShots.get(id, l.currentIndex - 1, l.getItemAtIndex(l.currentIndex - 1)?.url)
+    }
+
+    /** Going back, until the earlier page is there. */
+    private var backing = false
+    private var backedAt = 0L
+
+    fun goForward() {
+        fresh()
+        pictureOfThis(quick = true)
+        webView?.goForward()
+    }
+
+    fun goBack() {
+        val wv = webView ?: return
+        fresh()
+        if (!wv.canGoBack()) return
+        val shot = backShot()
+        val to = wv.copyBackForwardList().let { it.getItemAtIndex(it.currentIndex - 1) }
+        backing = true
+        backedAt = System.currentTimeMillis()
+        if (shot != null) host.emit(id, "goingBack", mapOf("title" to to?.title, "url" to to?.url, "shot" to shot))
+        wv.goBack()
+    }
+
+    /** Notes for the diagnostics why the engine loaded a page again instead of bringing it back from memory. Reasons only, no addresses. */
+    private fun whyLoaded(view: WebView) {
+        if (!backing) return
+        backing = false
+        if (secure) return
+        view.evaluateJavascript("($WHY_LOADED)($backedAt)") { raw ->
+            val why = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull() ?: return@evaluateJavascript
+            com.zr.securify.Diag.log("info", "page", if (why == "memory") "Back brought the page from memory" else "Back loaded the page again: ${why.take(300)}")
+        }
+    }
+
+    /** A page was opened in this page view. */
+    private var used = false
+
+    /**
+     * A new page view for this tab, for extensions that can't be put into one with a page in it. Its
+     * back and forward pages come along. Opens [url], or the same page again.
+     */
+    private fun refit(url: String?) {
+        val was = webView ?: return
+        Steps.add("a tab gets a fresh page view for ${ host.ext.names(id).ifEmpty { "new extensions" }.takeIf { !secure } ?: "extensions" }")
+        val here = currentUrl
+        val past = android.os.Bundle()
+        val kept = runCatching { was.saveState(past) }.getOrNull() != null
+        destroyWebView()
+        create()
+        used = true
+        if (kept) runCatching { webView?.restoreState(past) }
+        val to = url ?: here ?: return
+        // Bringing the past back opens the page it was on by itself.
+        if (url != null || !kept) load(to, refit = false)
+    }
+
     fun reload() {
+        if (used && failure == null && host.ext.prepare(this)) return refit(null)
         val wv = webView ?: return
         val missed = failure?.url
         fresh()
@@ -709,7 +812,10 @@ class TabHolder(
         host.emit(id, "failed", mapOf("problem" to problem))
     }
 
-    fun load(url: String, cached: Boolean = false) {
+    fun load(url: String, cached: Boolean = false, refit: Boolean = true) {
+        if (used) pictureOfThis(quick = false)
+        if (refit && used && host.ext.prepare(this)) return refit(url)
+        used = true
         val clean = if (Prefs.stripTrackingParams) Prefs.stripTracking(url) else url
         lastUrl = clean
         asked = clean
@@ -727,6 +833,7 @@ class TabHolder(
         val url = currentUrl
         val old = profileName
         val wasSecure = secure
+        forgetShots()
         destroyWebView()
         if (wasSecure) wipeProfile(old)
         secure = value
@@ -819,12 +926,15 @@ class TabHolder(
 
     /** Captures a small JPEG of what the tab shows, for the tab switcher. */
     /** The page as it looks right now, full size, to cover the pane for a moment after the tab closes. */
-    fun snapshot(): Bitmap? {
+    fun snapshot(half: Boolean = false): Bitmap? {
         val wv = webView ?: return null
         if (wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow) return null
         return try {
-            val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.RGB_565)
+            // Drawn small from the start: a quarter of the dots to fill, while someone waits for the next page.
+            val part = if (half) 2 else 1
+            val bmp = Bitmap.createBitmap((wv.width / part).coerceAtLeast(1), (wv.height / part).coerceAtLeast(1), Bitmap.Config.RGB_565)
             val canvas = Canvas(bmp)
+            if (half) canvas.scale(0.5f, 0.5f)
             canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
             wv.draw(canvas)
             bmp
@@ -859,6 +969,7 @@ class TabHolder(
      * data. Then reload the page if asked.
      */
     fun reset(reload: Boolean, done: () -> Unit) {
+        forgetShots()
         val url = currentUrl
         if (secure) {
             val old = profileName
@@ -879,6 +990,7 @@ class TabHolder(
     }
 
     fun clearSite(url: String?, done: () -> Unit) {
+        forgetShots()
         if (url == null || !url.startsWith("http")) return done()
         val storage = storage()
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
@@ -932,10 +1044,46 @@ class TabHolder(
         return true
     }
 
+    /**
+     * A second page view for this tab, like reader mode's: the same cookies, route and name to sites,
+     * and nothing from the page's own scripts. [onLink] gets links tapped in it.
+     */
+    fun sideView(onLink: (String) -> Unit): WebView {
+        val wv = WebView(host.activity)
+        if (profileName != DEFAULT_PROFILE) WebViewCompat.setProfile(wv, profileName)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            setGeolocationEnabled(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+        applyUserAgent(wv)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet())
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
+        wv.webViewClient = object : WebViewClient() {
+            override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, authHost: String?, realm: String?) {
+                if (!answerProxyLogin(handler, authHost, realm)) handler.cancel()
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val u = request.url.toString()
+                if (request.hasGesture() && u.startsWith("http")) onLink(u)
+                return true
+            }
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (Blocklist.isBlocked(request.url.host)) WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0))) else null
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = true
+        }
+        return wv
+    }
+
     /** The site's icon, for the media notification. */
     var icon: Bitmap? = null
 
     fun close() {
+        forgetShots()
         MediaCenter.tabGone(id)
         host.unpark(frame)
         val old = profileName
@@ -947,6 +1095,7 @@ class TabHolder(
         // The site scripts belonged to that page view.
         siteScripts.clear()
         siteScriptsVersion = -1
+        host.ext.detach(id)
         webView?.let {
             it.stopLoading()
             refresh.removeView(it)
@@ -1053,6 +1202,8 @@ class TabHolder(
      */
     private fun prepareSite(url: String?) {
         val wv = webView ?: return
+        Steps.add("a page starts in a ${if (secure) "secure tab" else "tab"}")
+        host.ext.prepare(this)
         if (!Features.documentStart) return
         val v = com.zr.securify.net.AdFilter.version
         if (v != siteScriptsVersion) {
@@ -1068,14 +1219,27 @@ class TabHolder(
         val site = com.zr.securify.net.AdFilter.site(h)
         if (siteScripts.containsKey(site)) { siteScripts[site]; return }
         val js = runCatching { com.zr.securify.net.AdFilter.siteScript(site) }.getOrNull()
-        val handler = js?.let {
-            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, it, setOf("https://$site", "https://*.$site", "http://$site", "http://*.$site")) }.getOrNull()
-        }
-        siteScripts[site] = handler
-        while (siteScripts.size > 16) {
+        if (!secure && js != null) RecentFixes.add(v, site, js)
+        siteScripts[site] = js?.let { addFixes(wv, site, it) }
+        // Kept for many sites: adding or taking out a script may cost the pages kept in memory for going back.
+        while (siteScripts.size > 40) {
             val first = siteScripts.keys.first()
             siteScripts.remove(first)?.let { runCatching { it.remove() } }
         }
+    }
+
+    private fun addFixes(wv: WebView, site: String, js: String) =
+        runCatching { WebViewCompat.addDocumentStartJavaScript(wv, js, setOf("https://$site", "https://*.$site", "http://$site", "http://*.$site")) }.getOrNull()
+
+    /**
+     * The fixes for sites used lately, put in before this page view has any page. Adding a script later
+     * makes WebView drop every page it keeps for going back, so the fewer sites are new to a tab the better.
+     */
+    private fun addRecentFixes(wv: WebView) {
+        if (secure || !Features.documentStart || !Blocklist.enabled) return
+        val v = com.zr.securify.net.AdFilter.version
+        siteScriptsVersion = v
+        for ((site, js) in RecentFixes.all(v)) if (!excluded(site)) siteScripts[site] = addFixes(wv, site, js)
     }
 
     private var readSent = 0
@@ -1246,6 +1410,10 @@ class TabHolder(
         }
     }
 
+    private var offered = ""
+    private var offeredAt = 0L
+    private var stoppedAt = 0L
+
     private inner class Client : WebViewClient() {
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, authHost: String?, realm: String?) {
             if (!answerProxyLogin(handler, authHost, realm)) super.onReceivedHttpAuthRequest(view, handler, authHost, realm)
@@ -1260,6 +1428,20 @@ class TabHolder(
                 return true
             }
             if (!request.isForMainFrame) return false
+            // A userscript is offered to be added, rather than shown as text. Sites often send you to it
+            // themselves a moment after the tap; one that keeps doing so gets the text and a button instead.
+            if (com.zr.securify.ext.ScriptMeta.isLink(url) && (request.hasGesture() || url != offered || System.currentTimeMillis() - offeredAt > 30_000)) {
+                offered = url
+                offeredAt = System.currentTimeMillis()
+                host.emit(id, "userScript", mapOf("url" to url))
+                return true
+            }
+            pictureOfThis(quick = true)
+            // Not from in here: WebView is in the middle of asking about this very link.
+            if (!request.isRedirect && host.ext.prepare(this@TabHolder)) {
+                main.post { if (webView === view) refit(url) }
+                return true
+            }
             asked = url
             prepareSite(url)
             if (shielded && Prefs.httpsOnlySecure && scheme == "http") {
@@ -1313,6 +1495,7 @@ class TabHolder(
             MediaCenter.tabGone(id)
             setPage(url)
             host.emit(id, "pageStarted", mapOf("url" to url))
+            host.ext.tabEvent(id, "started", url)
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
@@ -1327,7 +1510,9 @@ class TabHolder(
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
             host.emit(id, "pageFinished", navState())
+            host.ext.tabEvent(id, "finished", url)
             if (failure == null) countMedia(view, url)
+            whyLoaded(view)
         }
 
         /** Counts pictures and videos a little after the page settles, and again later for late loaders. */
@@ -1344,8 +1529,18 @@ class TabHolder(
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             if (failure != null && failure?.url != url && url.startsWith("http") && System.currentTimeMillis() - failedAt > 1000) fresh()
+            val moved = !isReload && url != lastUrl
             lastUrl = url
             host.emit(id, "nav", navState())
+            // A page from memory is there at once, and may not say so in any other way.
+            if (backing) view.postVisualStateCallback(System.nanoTime(), object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    if (webView !== view || view.progress < 100) return
+                    host.emit(id, "visible", mapOf("url" to url))
+                    whyLoaded(view)
+                }
+            })
+            if (moved) host.ext.tabEvent(id, "moved", url)
         }
 
         /** What a request is for, told from what it accepts and its file type, for the ad filter rules. */
@@ -1372,9 +1567,10 @@ class TabHolder(
             }
             if (request.isForMainFrame) {
                 asked = request.url.toString()
-                return null
+                return if (com.zr.securify.ext.ExtFiles.owner(request.url.host) != null) com.zr.securify.ext.ExtFiles.none() else null
             }
             val kind = kindOf(request)
+            host.ext.intercept(this@TabHolder, request, pageHost, kind)?.let { return it }
             val verdict = when {
                 !siteExcluded && Blocklist.isBlocked(request.url.host) -> ""
                 Blocklist.enabled && !pageAllowed -> com.zr.securify.net.AdFilter.check(request.url.toString(), pageHost, kind)
@@ -1399,7 +1595,12 @@ class TabHolder(
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             // The page's process died (often memory). Rebuild the tab instead of crashing the app.
             val url = currentUrl
-            com.zr.securify.Diag.log("warning", "page", "A page's process stopped (crashed: ${detail.didCrash()}), so the tab was rebuilt")
+            val with = host.ext.names(id)
+            com.zr.securify.Diag.log("warning", "page", "A page's process stopped (crashed: ${detail.didCrash()}), so the tab was rebuilt", with.ifEmpty { null }?.let { "Running in it: $it" })
+            // Stopping again so soon would go on forever, so this tab tries without extensions.
+            val again = System.currentTimeMillis() - stoppedAt < 60_000 && host.ext.rest(id)
+            stoppedAt = System.currentTimeMillis()
+            if (again) host.emit(id, "addonsRest", mapOf("names" to with))
             destroyWebView()
             create()
             if (url != null) load(url)
@@ -1416,6 +1617,7 @@ class TabHolder(
 
         override fun onReceivedTitle(view: WebView, title: String?) {
             if (failure == null) host.emit(id, "title", mapOf("title" to title))
+            host.ext.tabEvent(id, "title")
         }
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
@@ -1435,11 +1637,19 @@ class TabHolder(
                 WebViewCompat.setProfile(temp, profileName)
             }
             temp.webViewClient = object : WebViewClient() {
+                // All pages share a process. Without this answer from every view, even one waiting for
+                // its first address, Android closes the whole app when that process stops.
+                override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean { if (!sent) { sent = true; v.destroy() }; return true }
+
                 var sent = false
                 fun send(url: String) {
                     if (sent) return
                     sent = true
                     main.post { temp.destroy() }
+                    if (com.zr.securify.ext.ScriptMeta.isLink(url)) {
+                        host.emit(id, "userScript", mapOf("url" to url))
+                        return
+                    }
                     if (Prefs.blockPopups && popupLooksLikeAd(url)) {
                         host.emit(id, "popupBlocked", mapOf("url" to url))
                         return
@@ -1507,6 +1717,9 @@ class TabHolder(
         const val SECURE_PREFIX = "sec_"
         const val SHARED_KEY = "shared"
         const val PROXY_REALM = "secur-ify"
+        private const val WHY_LOADED = "function(since){try{if(performance.timeOrigin<since)return 'memory';var n=performance.getEntriesByType('navigation')[0]||{};" +
+            "var o=[],walk=function(r){if(!r)return;(r.reasons||[]).forEach(function(x){o.push(x.reason||String(x))});(r.children||[]).forEach(walk)};" +
+            "walk(n.notRestoredReasons);return o.length?o.join(', '):'no reason given'}catch(e){return 'no reason given'}}"
         private val VIDEO_FILE = Regex("\\.(mp4|webm|m4v|mov|mkv)$")
         private val STREAM_PART = Regex("(seg|chunk|frag|fragment|part)[-_]?\\d+|init[-_.]|/range/|bytes=", RegexOption.IGNORE_CASE)
         val ZOOM_STEPS = listOf(50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)

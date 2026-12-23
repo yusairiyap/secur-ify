@@ -88,10 +88,10 @@ import kotlinx.coroutines.withContext
 val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
 
 /** The colours code is written in, for light and dark. */
-class CodeColors(val tag: Color, val name: Color, val text: Color, val number: Color, val note: Color)
+class CodeColors(val tag: Color, val name: Color, val text: Color, val number: Color, val note: Color, val call: Color)
 
-private val CodeLight = CodeColors(Color(0xFF8A1A6B), Color(0xFF8F4A00), Color(0xFF1A4FB4), Color(0xFF1C6B3A), Color(0xFF6B7280))
-private val CodeDark = CodeColors(Color(0xFFF29BD0), Color(0xFFFFC27A), Color(0xFF9CC4FF), Color(0xFF8EDBA8), Color(0xFF9CA3AF))
+private val CodeLight = CodeColors(Color(0xFF8A1A6B), Color(0xFF8F4A00), Color(0xFF1A4FB4), Color(0xFF1C6B3A), Color(0xFF6B7280), Color(0xFF6A3FC0))
+private val CodeDark = CodeColors(Color(0xFFF29BD0), Color(0xFFFFC27A), Color(0xFF9CC4FF), Color(0xFF8EDBA8), Color(0xFF9CA3AF), Color(0xFFC9A8FF))
 
 @Composable
 fun codeColors(): CodeColors = if (App.colors.isDark) CodeDark else CodeLight
@@ -253,13 +253,7 @@ fun painted(line: String, kind: String): AnnotatedString {
             append(line)
             for ((from, to, ink) in CodeFormat.paint(line, kind)) addStyle(
                 SpanStyle(
-                    color = when (ink) {
-                        CodeFormat.Ink.WORD -> c.tag
-                        CodeFormat.Ink.TEXT -> c.text
-                        CodeFormat.Ink.NUMBER -> c.number
-                        CodeFormat.Ink.NOTE -> c.note
-                        CodeFormat.Ink.PLAIN -> Color.Unspecified
-                    },
+                    color = c.of(ink),
                 ),
                 from, to,
             )

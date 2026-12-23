@@ -64,9 +64,11 @@ class MainActivity : ComponentActivity() {
             val t = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
             window.insetsController?.setSystemBarsAppearance(if (settings.captionTabs) t else 0, t)
         }
+        com.zr.securify.core.AppLock.start(this, settings)
         val library = Library(prefs).apply { load() }
         Diagnostics.load(this, prefs)
         Diag.enabled = Diagnostics.enabled
+        com.zr.securify.core.LastExit.look(this)
         IconCache.init(this)
         com.zr.securify.data.PageShots.init(this)
 
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
         val ui = Ui(lifecycleScope)
         val state = AppState(this, prefs, settings, library, h, model, ui)
         app = state
+        runCatching { state.addons.load() }.onFailure { Diag.error("extensions", "Couldn't load the extensions", it) }
 
         lifecycleScope.launch {
             model.init()
@@ -100,6 +103,14 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(night) { state.model.applyPrefs() }
             LaunchedEffect(Unit) {
                 snapshotFlow { settings.highRefresh }.collect { setHighRefresh(it) }
+            }
+            LaunchedEffect(Unit) {
+                snapshotFlow {
+                    com.zr.securify.core.LockRules.hides(settings.hideScreen, model.panes.any { p -> model.paneTabs[p]?.let { model.tabById(it) }?.secure == true })
+                }.collect { hide ->
+                    val f = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                    if (hide) window.addFlags(f) else window.clearFlags(f)
+                }
             }
             LaunchedEffect(Unit) {
                 // Drawn once: this start worked, so the next one needn't be careful.
@@ -145,13 +156,28 @@ class MainActivity : ComponentActivity() {
 
     /** Keyboard shortcuts come before the page. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Behind the lock no key may reach the page or a shortcut.
+        if (com.zr.securify.core.AppLock.app) {
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_UP) {
+                lifecycleScope.launch { com.zr.securify.core.AppLock.openApp(this@MainActivity) }
+            }
+            return event.keyCode != android.view.KeyEvent.KEYCODE_BACK || super.dispatchKeyEvent(event)
+        }
         if (app?.keys?.onKey(event) == true) return true
         // Left alone, Android can turn an unused Escape into Back, which would leave the page.
         return super.dispatchKeyEvent(event) || event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
     }
 
+    private var dropping = false
+
+    /** A second tap while a screen is still opening isn't for what's under it. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) dropping = app?.ui?.early(ev.eventTime) == true
+        return dropping || super.dispatchTouchEvent(ev)
+    }
+
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
-        app?.keys?.onWheel(ev) == true || super.dispatchGenericMotionEvent(ev)
+        com.zr.securify.core.AppLock.app || app?.keys?.onWheel(ev) == true || super.dispatchGenericMotionEvent(ev)
 
     /** The list Android shows for its own shortcut key. */
     override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {
@@ -187,17 +213,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app?.let { com.zr.securify.core.AppLock.shown(this, it.settings) }
         host?.resumeAll()
+    }
+
+    /** In the background with memory getting short: what's only for looks goes first. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) host?.pastShots?.clear()
     }
 
     override fun onStop() {
         super.onStop()
+        com.zr.securify.core.AppLock.hidden()
         host?.pauseAll()
         // The app can be swiped away from here, so the pane layout is saved now.
         app?.model?.saveLayoutNow()
     }
 
         override fun onDestroy() {
+        app?.reader?.voice?.close()
         app?.model?.dispose()
         host?.dispose()
         host = null

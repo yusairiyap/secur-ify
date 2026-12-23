@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Videocam
@@ -66,6 +68,7 @@ fun BrowserScreen() {
     }
     TorWatcher()
     OnlineWatcher()
+    AddonWatcher()
     // The developer tools of a closed tab go with it.
     LaunchedEffect(Unit) { snapshotFlow { model.tabs.map { it.id }.toSet() }.collect { app.dev.prune(it) } }
     // New here: the setup guide comes first, unless a link opened the app. Then it waits for the next start.
@@ -104,9 +107,21 @@ fun BrowserScreen() {
             }
         }
         app.backPeek.earlier = prev
+        app.backPeek.shot = if (peek && kind == "history") app.host.tabs[tab.id]?.backShot()?.asImageBitmap() else null
         try {
             progress.collect { e ->
                 if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT, home)
+            }
+            val shot = app.backPeek.shot
+            if (shot != null) {
+                backScope.launch {
+                    app.backPeek.leave()
+                    tab.backShot = shot
+                    tab.backTo = prev ?: ("" to "")
+                    model.handleBack()
+                    app.backPeek.rest()
+                }
+                return@PredictiveBackHandler
             }
             if (peek && kind == "history") tab.backTo = prev ?: ("" to "")
             if (!model.handleBack()) app.activity.moveTaskToBack(true)
@@ -145,7 +160,7 @@ fun BrowserScreen() {
             app.activity.window.insetsController?.setSystemBarsAppearance(if (darkTop) 0 else light, light)
         }
     }
-    Box(Modifier.fillMaxSize().background(base.backOf(if (strip) ThemeArea.TABS else ThemeArea.ADDRESS))) {
+    Box(Modifier.fillMaxSize().hiddenWhen { ui.hidden() }.background(base.backOf(if (strip) ThemeArea.TABS else ThemeArea.ADDRESS))) {
     if (captionTabs) ThemedArea(ThemeArea.TABS) { TabStrip(model.focusedPane, captionArea()) }
     Box(
         Modifier
@@ -186,6 +201,7 @@ fun BrowserScreen() {
     OverlayHost(ui)
     TabFlightLayer(app.flights)
     NoticeHost(ui)
+    AppLockLayer()
 }
 
 /** Keeps the page clear of the gesture or button bar at the bottom. */
@@ -231,6 +247,8 @@ private fun KeyboardInset(modifier: Modifier, content: @Composable (coming: Bool
 private fun AppState.onPageEvent(e: Map<String, Any?>) {
     when (e["type"]) {
         "permission" -> permission(e)
+        "userScript" -> addons.addScript(e["url"] as? String ?: "", model.tabById(e["tab"] as? String))
+        "addonsRest" -> ui.notify("This page kept stopping", androidx.compose.material.icons.Icons.Rounded.Extension, listOf("Extensions" to { openExtensions() }), tone = NoticeTone.BAD, detail = "Its tab goes on without extensions")
         "external" -> external(e["url"] as? String ?: "")
         "contextMenu" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab

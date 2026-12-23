@@ -3,10 +3,9 @@ package com.zr.securify.ui
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.zr.securify.core.App
 import com.zr.securify.core.Archives
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -79,20 +79,22 @@ internal fun archiveTemp(context: android.content.Context) = File(context.cacheD
  * Files taken out to open are deleted when you leave it.
  */
 @Composable
-internal fun ArchivePanel(id: String, title: String, path: String, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ArchivePanel(id: String, title: String, path: String, onClose: () -> Unit, modifier: Modifier = Modifier, here: Boolean = true) {
     val app = LocalApp.current
     val root = remember { archiveTemp(app.activity) }
     val temp = remember(id) { File(root, id.hashCode().toUInt().toString(36)) }
     DisposableEffect(id) {
-        onDispose { Thread { root.deleteRecursively() }.start() }
+        onDispose { Thread { temp.deleteRecursively() }.start() }
     }
-    ArchiveScreen(title, File(path), temp, onClose, modifier)
+    ArchiveScreen(title, File(path), temp, onClose, modifier, here)
 }
+
+private enum class Stage { READING, PROBLEM, LIST }
 
 private class Node(val name: String, val path: String, val dir: Boolean, val size: Long, val locked: Boolean, val count: Int)
 
 @Composable
-private fun ArchiveScreen(title: String, file: File, temp: File, close: () -> Unit, modifier: Modifier) {
+private fun ArchiveScreen(title: String, file: File, temp: File, close: () -> Unit, modifier: Modifier, here: Boolean) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -111,7 +113,7 @@ private fun ArchiveScreen(title: String, file: File, temp: File, close: () -> Un
         }
     }
     // Back goes up a folder first, then back to the downloads list.
-    BackHandler { if (folder.isEmpty()) close() else folder = folder.substringBeforeLast('/', "") }
+    BackHandler(here) { if (folder.isEmpty()) close() else folder = folder.substringBeforeLast('/', "") }
 
     fun open(n: Node, choose: Boolean) {
         if (opening != null) return
@@ -160,24 +162,26 @@ private fun ArchiveScreen(title: String, file: File, temp: File, close: () -> Un
                 Crumb(p, i == parts.size - 1) { folder = parts.take(i + 1).joinToString("/") }
             }
         }
-        val list = entries
-        when {
-            problem != null -> Row(Modifier.fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.Top) {
+        val stage = if (problem != null) Stage.PROBLEM else if (entries == null) Stage.READING else Stage.LIST
+        AnimatedContent(stage, Modifier.fillMaxWidth(), transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(120)) }, label = "stage") { now -> when (now) {
+            Stage.PROBLEM -> Row(Modifier.fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Rounded.FolderZip, null, tint = cs.onSurfaceVariant)
                 Spacer(Modifier.width(14.dp))
-                Text(problem!!, style = MaterialTheme.typography.bodyMedium)
+                Text(problem.orEmpty(), style = MaterialTheme.typography.bodyMedium)
             }
-            list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else -> AnimatedContent(
+            Stage.READING -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                // Most files are read before this shows, so it doesn't flash by.
+                var slow by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { delay(300); slow = true }
+                if (slow) CircularProgressIndicator()
+            }
+            Stage.LIST -> AnimatedContent(
                 folder,
-                transitionSpec = {
-                    val deeper = targetState.length > initialState.length
-                    (slideInHorizontally { if (deeper) it / 5 else -it / 5 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { if (deeper) -it / 5 else it / 5 } + fadeOut())
-                },
+                transitionSpec = { Motion.step(deeper = targetState.length > initialState.length) },
                 label = "folder",
-            ) { here ->
-                val nodes = remember(list, here) { childrenOf(list, here) }
+            ) { at ->
+                val list = entries.orEmpty()
+                val nodes = remember(list, at) { childrenOf(list, at) }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
                     if (nodes.isEmpty()) item {
                         Text("This folder is empty", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
@@ -188,7 +192,7 @@ private fun ArchiveScreen(title: String, file: File, temp: File, close: () -> Un
                     item { Spacer(Modifier.navigationBarsPadding()) }
                 }
             }
-        }
+        } }
     }
 }
 

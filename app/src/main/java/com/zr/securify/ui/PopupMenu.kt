@@ -83,6 +83,7 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     Box(
         Modifier
             .fillMaxSize()
+            .then(if (o.live) Modifier else Modifier.deafOnceClosed(o))
             .graphicsLayer { alpha = (shown.value * seen).coerceIn(0f, 1f) }
             .then(
                 if (o.live) Modifier

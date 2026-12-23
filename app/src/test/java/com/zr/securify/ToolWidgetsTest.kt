@@ -134,4 +134,19 @@ class ToolWidgetsTest {
         assertEquals(DataTally("2026-01-31", 10, 160), t)
         assertEquals(DataTally("2026-02-01", 5, 5), t.add(5, "2026-02-01"))
     }
+
+    @Test
+    fun `current reads the same on every maker's phone`() {
+        // As Android asks: millionths, below zero while used up.
+        assertEquals(-620, com.zr.securify.data.PowerSense().learn(-620_000, false).milliamps(-620_000))
+        // Thousandths, and the other way around.
+        assertEquals(-620, com.zr.securify.data.PowerSense().learn(620, false).milliamps(620))
+        // Learned without a charger, it still holds with one in, also when a weak charger can't keep up.
+        val s = com.zr.securify.data.PowerSense().learn(620_000, false)
+        assertEquals(1500, s.learn(-1_500_000, true).milliamps(-1_500_000))
+        assertEquals(-90, s.learn(90_000, true).milliamps(90_000))
+        assertEquals(null, s.milliamps(Int.MIN_VALUE.toLong()))
+        assertEquals("\u2212620 mA", com.zr.securify.data.PowerSense.words(-620, 3.9f, false))
+        assertEquals("+5.9 W", com.zr.securify.data.PowerSense.words(1500, 3.9f, true))
+    }
 }

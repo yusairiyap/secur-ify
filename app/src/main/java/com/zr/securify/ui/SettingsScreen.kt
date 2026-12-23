@@ -71,6 +71,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Bookmarks
@@ -138,6 +139,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -155,6 +157,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zr.securify.core.Omni
+import androidx.compose.material.icons.rounded.SwapVert
 import com.zr.securify.core.Accents
 import com.zr.securify.core.App
 import com.zr.securify.core.Diagnostics
@@ -168,9 +172,9 @@ import com.zr.securify.data.Settings
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class SettingsPage { LOOK, LAYOUT, WIDGETS, TABS, PAGES, TRANSLATE, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
+enum class SettingsPage { LOOK, LAYOUT, WIDGETS, EXTENSIONS, TABS, PAGES, TRANSLATE, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
 
-private class Look(val title: String, val icon: ImageVector, val color: Color)
+private class Look(val title: String, val icon: ImageVector, val color: Color, val beta: Boolean = false)
 
 @Composable
 private fun lookOf(p: SettingsPage): Look {
@@ -182,6 +186,7 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.LOOK -> Look("Appearance", Icons.Rounded.Palette, c.tone(2))
         SettingsPage.LAYOUT -> Look("Layout", Icons.Rounded.SpaceDashboard, c.tone(3))
         SettingsPage.WIDGETS -> Look("Widgets", Icons.Rounded.Widgets, c.tone(9))
+        SettingsPage.EXTENSIONS -> Look("Extensions", Icons.Rounded.Extension, c.tone(11), beta = true)
         SettingsPage.TRANSLATE -> Look("Translate", Icons.Rounded.Translate, c.tone(10))
         SettingsPage.SPEED -> Look("Performance", Icons.Rounded.Speed, c.tone(4))
         SettingsPage.TABS -> Look("Tabs", Icons.Rounded.Tab, c.tone(5))
@@ -203,6 +208,7 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String = when 
     SettingsPage.LOOK -> themeName(s) ?: "Your own theme"
     SettingsPage.LAYOUT -> if (s.bottomBar && !app.wideScreen()) "Bottom bar" else "Top bar"
     SettingsPage.WIDGETS -> when (val n = app.toolWidgets.size) { 0 -> "None yet"; 1 -> "1 in use"; else -> "$n in use" }
+    SettingsPage.EXTENSIONS -> { val n = com.zr.securify.ext.ExtShelf.exts.size + com.zr.securify.ext.ExtShelf.scripts.size; if (n == 0) "None yet" else "$n added" }
     SettingsPage.TRANSLATE -> if (s.translateOn) "To ${Languages.name(s.translateTarget)}" else "Off"
     SettingsPage.SPEED -> if (s.highRefresh) "Always fastest" else "Automatic"
     SettingsPage.TABS -> if (s.restoreTabs) "Reopen on start" else "Fresh start"
@@ -235,7 +241,7 @@ private fun PageFor(target: Any, onBack: (() -> Unit)?) {
 
 /** A plain top bar: back arrow (when there is somewhere to go back to) and a title. */
 @Composable
-fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) {
+fun ScreenTopBar(title: String, onBack: (() -> Unit)?, beta: Boolean = false, actions: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(64.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -243,10 +249,10 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -
         if (onBack != null) {
             IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
         } else Spacer(Modifier.width(16.dp))
-        Text(
-            title, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Row(Modifier.weight(1f).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (beta) BetaTag(Modifier.padding(start = 10.dp))
+        }
         actions()
     }
 }
@@ -362,7 +368,10 @@ private fun CategoryCard(look: Look, summary: String, modifier: Modifier, badge:
             Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) { badge() }
         }
         Spacer(Modifier.height(18.dp))
-        Text(look.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(look.title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (look.beta) BetaTag(Modifier.padding(start = 6.dp))
+        }
         Text(
             summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -410,10 +419,10 @@ private fun CategoryRow(look: Look, selected: Boolean, badge: @Composable () -> 
     ) {
         CategoryIcon(look, 40.dp)
         Spacer(Modifier.width(14.dp))
-        Text(
-            look.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium, color = ink,
-        )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(look.title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (look.beta) BetaTag(Modifier.padding(start = 8.dp))
+        }
         badge()
         Spacer(Modifier.width(6.dp))
     }
@@ -423,7 +432,7 @@ private fun CategoryRow(look: Look, selected: Boolean, badge: @Composable () -> 
 @Composable
 fun SettingsPageScreen(page: SettingsPage, onBack: (() -> Unit)?) {
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(lookOf(page).title, onBack)
+        lookOf(page).let { ScreenTopBar(it.title, onBack, it.beta) }
         // Room for the keyboard, so the proxy's boxes and its Save button can be scrolled above it.
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             PageGroups(page)
@@ -552,6 +561,7 @@ private fun PageGroups(page: SettingsPage) {
                     prefs { fingerprintAllTabs = v }
                 }
             }
+            LockGroup()
             SettingsGroup("Secure tabs") {
                 SwitchRow(Icons.Outlined.Shield, "Start new tabs secure", "New tabs forget all when closed", s.newTabsSecure) { v -> s.update { newTabsSecure = v } }
                 SwitchRow(
@@ -584,6 +594,21 @@ private fun PageGroups(page: SettingsPage) {
                     Icons.Rounded.AutoAwesome, "Suggestions as you type",
                     "Never in secure tabs", s.searchSuggestions,
                 ) { v -> s.update { searchSuggestions = v } }
+                SettingRow(
+                    Icons.Rounded.SwapVert, "Show first",
+                    help = "At the top while you type",
+                    below = {
+                        Spacer(Modifier.height(10.dp))
+                        Segments(
+                            listOf(Omni.SEARCH to "Searches", Omni.MINE to "Your sites"), s.suggestFirst,
+                            mapOf(Omni.SEARCH to Icons.Rounded.Search, Omni.MINE to Icons.Rounded.Bookmarks),
+                        ) { v -> s.update { suggestFirst = v } }
+                    },
+                )
+                if (isTablet()) SwitchRow(
+                    Icons.Rounded.VerticalSplit, "Side by side",
+                    "Searches and your sites", s.suggestPanes,
+                ) { v -> s.update { suggestPanes = v } }
             }
             SettingsGroup("Pages") {
                 SwitchRow(Icons.Rounded.Refresh, "Pull down to refresh", "Pull a page down to reload it", s.pullToRefresh) { v ->
@@ -818,9 +843,13 @@ private fun PageGroups(page: SettingsPage) {
                         Segments(listOf(1 to "1", 2 to "2", 4 to "4", 8 to "8"), s.downloadThreads) { v -> prefs { downloadThreads = v } }
                     },
                 )
+                var place by remember { mutableStateOf("") }
+                suspend fun look() { place = (app.model.native.call("downloadPlace") as? Map<*, *>)?.get("label") as? String ?: "" }
+                LaunchedEffect(Unit) { look() }
                 SettingRow(
-                    Icons.Rounded.DownloadDone, "Saved in", value = "Download/secur-ify",
+                    Icons.Rounded.DownloadDone, "Saved in", value = place.substringAfterLast('/'),
                     help = "Other apps see these",
+                    onTap = { ui.launch { if (app.changeDownloadPlace()) look() } },
                 )
             }
             SettingsGroup("Videos") {
@@ -867,6 +896,7 @@ private fun PageGroups(page: SettingsPage) {
         }
         SettingsPage.BACKUP -> BackupGroups()
         SettingsPage.WIDGETS -> WidgetGroups()
+        SettingsPage.EXTENSIONS -> ExtensionGroups()
         SettingsPage.TRANSLATE -> TranslateGroups()
         SettingsPage.DIAGNOSTICS -> Unit
     }

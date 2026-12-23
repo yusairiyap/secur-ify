@@ -335,27 +335,6 @@ class Library(private val sp: SavedPrefs) {
         sp.edit { putStringList("openTabs", urls) }
     }
 
-    /**
-     * Bookmarks first, then history, that match what you typed. Secure tabs
-     * get bookmarks only: they never read history.
-     */
-    fun suggest(text: String, max: Int = 8, bookmarksOnly: Boolean = false): List<SiteLink> {
-        val q = text.trim().lowercase()
-        if (q.isEmpty()) return bookmarks.take(max)
-        val seen = HashSet<String>()
-        val out = ArrayList<SiteLink>()
-        val pool = if (bookmarksOnly) bookmarks.toList() else bookmarks + history
-        for (link in pool) {
-            if (out.size >= max) break
-            if (link.url in seen) continue
-            if (link.url.lowercase().contains(q) || link.title.lowercase().contains(q)) {
-                seen += link.url
-                out += link
-            }
-        }
-        return out
-    }
-
     companion object {
         val defaults = listOf(
             SiteLink("DuckDuckGo", "https://duckduckgo.com"),

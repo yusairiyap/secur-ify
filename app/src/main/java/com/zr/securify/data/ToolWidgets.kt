@@ -123,6 +123,10 @@ object ToolWidgetKinds {
             ),
         ),
         ToolWidgetKind(
+            "extensions", "Extensions", "Tap an icon for its popup",
+            listOf(WidgetOption.Toggle("badge", "Numbers", "Like how many ads were blocked", true)),
+        ),
+        ToolWidgetKind(
             "media", "Slideshow", "Your own photos and videos",
             listOf(
                 WidgetOption.Choice("shape", "Shape", listOf("wide" to "Wide", "square" to "Square", "tall" to "Tall"), "wide"),
@@ -195,6 +199,18 @@ object ToolWidgetKinds {
         ToolWidgetKind(
             "battery", "Battery", "For when the status bar is hidden",
             listOf(WidgetOption.Toggle("heat", "Temperature", "How warm the battery is", false)),
+        ),
+        ToolWidgetKind(
+            "power", "Power use", "What the battery gives or takes",
+            listOf(
+                WidgetOption.Choice("unit", "Units", listOf("amps" to "mA", "watts" to "Watts"), "amps"),
+                WidgetOption.Toggle("graph", "Small graph", "The last 30 readings", true),
+                WidgetOption.Choice("style", "Graph style", listOf("fill" to "Filled", "line" to "Line", "bars" to "Bars"), "fill"),
+                WidgetOption.Toggle("words", "Using or charging", "Which way the power goes", true),
+                WidgetOption.Toggle("volts", "Volts", null, false),
+                WidgetOption.Toggle("heat", "Temperature", "How warm the battery is", false),
+                WidgetOption.Choice("every", "Read", listOf("1" to "Every second", "3" to "Every 3 s", "10" to "Every 10 s"), "3"),
+            ),
         ),
         ToolWidgetKind(
             "note", "Quick note", "Tap to write",

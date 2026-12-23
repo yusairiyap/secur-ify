@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.AnimatedContent
 import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Language
@@ -99,6 +100,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zr.securify.data.FolderPath
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.material.icons.rounded.ReportProblem
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import com.zr.securify.browser.NativeBrowser
 import java.util.Calendar
 
@@ -118,41 +126,10 @@ private val Dl.time get() = (this["time"] as? Number)?.toLong() ?: 0L
 /** Pictures and videos open in the app's own viewer. */
 private val Dl.isViewable get() = mime.startsWith("image/") || mime.startsWith("video/")
 /** Zip and RAR files open in the app's own archive viewer. */
-private val Dl.isArchive get() = this["path"] != null && isArchiveName(name, mime)
-
-/**
- * Hold a file, then move your finger: the file is picked up for dropping
- * somewhere else. A quick move is a scroll, and holding without moving is
- * left to the file's own hold action.
- */
-private fun Modifier.dragOut(enabled: Boolean, start: () -> Unit): Modifier = if (!enabled) this else pointerInput(Unit) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-        var ended = false
-        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-            while (true) {
-                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                val c = ev.changes.firstOrNull { it.id == down.id }
-                if (c == null || !c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop || ev.changes.size > 1) {
-                    ended = true
-                    break
-                }
-            }
-        }
-        if (ended) return@awaitEachGesture
-        val far = 20.dp.toPx()
-        while (true) {
-            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-            if (!c.pressed) break
-            if ((c.position - down.position).getDistance() > far) {
-                c.consume()
-                start()
-                break
-            }
-        }
-    }
-}
+private val Dl.isArchive get() = (this["path"] != null || this["uri"] != null) && isArchiveName(name, mime)
+private val Dl.folder get() = this["folder"] as? String ?: ""
+/** Its file can be read: the app's own, or one that's only in the phone's folder. */
+private val Dl.isThere get() = this["path"] != null || this["uri"] != null
 
 /**
  * Starts a system drag of a finished download, with a card of its picture (or
@@ -226,6 +203,7 @@ private object DownloadsSpot {
     var index = 0
     var offset = 0
     var kind = Kind.ALL
+    var folder = ""
 }
 
 private fun kindOf(d: Dl): Kind {
@@ -297,23 +275,6 @@ private fun groupOf(ms: Long): String {
     }
 }
 
-/** Asks whether to delete [count] downloads, and whether their copies on the phone go too. */
-@Composable
-private fun OverlayScope.DeleteDialog(count: Int, phoneBefore: Boolean) {
-    var phone by remember { mutableStateOf(phoneBefore) }
-    val what = if (count == 1) "this download" else "$count downloads"
-    AskCard(Icons.Outlined.DeleteOutline, "Delete $what?", yes = "Delete", onYes = { close(phone) }, onNo = { close() }, danger = true) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { phone = !phone }).padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            androidx.compose.material3.Checkbox(phone, { phone = it })
-            Spacer(Modifier.width(4.dp))
-            Text("Also from the phone's Downloads folder")
-        }
-    }
-}
-
 private fun ext(name: String): String {
     val dot = name.lastIndexOf('.')
     if (dot < 0 || dot == name.length - 1) return "FILE"
@@ -356,13 +317,28 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     var ready by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<String>() }
     val folded = remember { mutableStateMapOf<String, Boolean>() }
+    // The folder that's open, every folder there is, and what the one around them is called.
+    var folder by remember { mutableStateOf(if (restore) DownloadsSpot.folder else "") }
+    val folders = remember { mutableStateListOf<String>() }
+    var root by remember { mutableStateOf(com.zr.securify.web.PhoneFolder.USUAL) }
+    val carry = remember { Carry() }
     val selecting = picked.isNotEmpty()
     var deleting by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
+    suspend fun load() {
+        val list = model.native.call("downloads") as? List<*> ?: return
+        val dirs = (model.native.call("downloadFolders") as? List<*>).orEmpty().filterIsInstance<String>()
+        (model.native.call("downloadPlace") as? Map<*, *>)?.get("label")?.let { root = it as String }
+        val now = list.mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { e -> e.key.toString() to e.value } }
+        val had = model.downloadUpdates.keys.filter { id -> now.none { it.id == id } && model.downloadUpdates[id]?.status != "running" }
+        // What moved goes by another id now, so news about the old one is over.
+        had.forEach { model.downloadUpdates.remove(it) }
+        items.clear(); items.addAll(now)
+        folders.clear(); folders.addAll(dirs)
+        while (folder.isNotEmpty() && folder !in folders) folder = FolderPath.parent(folder)
+    }
     LaunchedEffect(Unit) {
-        val list = runCatching { model.native.call("downloads") as? List<*> }.getOrNull()
-        items.clear()
-        list?.forEach { m -> (m as? Map<*, *>)?.let { items.add(it.entries.associate { e -> e.key.toString() to e.value }) } }
+        load()
         ready = true
         // Keep up with downloads that change while the sheet is open.
         snapshotFlow { model.downloadUpdates.toMap() }.collect { all ->
@@ -385,13 +361,12 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
 
     fun askDelete(ids: List<String>) = app.ui.launch {
         if (ids.isEmpty()) return@launch
-        val phone = app.ui.dialog<Boolean> { DeleteDialog(ids.size, s.downloadDeletePhone) } ?: return@launch
-        s.update { downloadDeletePhone = phone }
+        if (!app.ui.confirm(if (ids.size == 1) "Delete this file?" else "Delete ${ids.size} files?", "Also gone from $root", "Delete", danger = true)) return@launch
         picked.clear()
         // Each file leaves the list as it goes, with a bar showing how far along it is.
         deleting = 0 to ids.size
         ids.forEachIndexed { i, id ->
-            act("downloadDelete", id, mapOf("phone" to phone))
+            act("downloadDelete", id)
             deleting = (i + 1) to ids.size
         }
         kotlinx.coroutines.delay(250)
@@ -401,8 +376,47 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
 
     fun toggle(id: String) { if (id in picked) picked.remove(id) else picked.add(id) }
 
+    fun failed(what: String) = app.ui.notify(what, Icons.Rounded.ReportProblem, tone = NoticeTone.BAD)
+
+    fun moveTo(ids: List<String>, to: String) = app.ui.launch {
+        var missed = 0
+        for (id in ids) { if (model.native.call("downloadMove", mapOf("id" to id, "folder" to to)) == true) FileThumbs.forget(id) else missed++ }
+        picked.clear()
+        load()
+        if (missed > 0) failed(if (missed == 1) "A file couldn't be moved" else "$missed files couldn't be moved")
+        else app.ui.notify("Moved to ${FolderPath.name(to).ifEmpty { root }}", Icons.AutoMirrored.Rounded.DriveFileMove, tone = NoticeTone.GOOD)
+    }
+    fun moveToNew(ids: List<String>) = app.ui.launch { app.newDownloadFolder(folder, folders)?.let { moveTo(ids, it) } }
+    fun askMove(ids: List<String>) = app.ui.launch { app.pickDownloadFolder(root, folders, folder)?.let { if (it != folder) moveTo(ids, it) } }
+
+    fun rename(d: Dl) = app.ui.launch {
+        val typed = app.ui.prompt("Rename", d.name, icon = Icons.Rounded.DriveFileRenameOutline, blankOk = false)?.let(FolderPath::clean) ?: return@launch
+        // Left out by accident, the ending comes back: without it no app would know the file.
+        val end = d.name.substringAfterLast('.', "")
+        val name = if (end.isEmpty() || typed.contains('.')) typed else "$typed.$end"
+        if (model.native.call("downloadMove", mapOf("id" to d.id, "folder" to d.folder, "name" to name)) == true) { FileThumbs.forget(d.id); load() } else failed("Couldn't rename this file")
+    }
+    fun newFolder() = app.ui.launch { if (app.newDownloadFolder(folder, folders) != null) load() }
+    fun shiftFolder(from: String, to: String) = app.ui.launch {
+        if (from == to) return@launch
+        if (folders.any { it != from && it.equals(to, true) }) return@launch failed("There's a folder with that name already")
+        val ok = model.native.call("folderMove", mapOf("folder" to from, "to" to to)) == true
+        load()
+        if (!ok) failed("Couldn't move everything in this folder")
+    }
+    fun renameFolder(f: String) = app.ui.launch {
+        askName(app, "Rename folder", FolderPath.name(f), "Save")?.let(FolderPath::clean)?.let { shiftFolder(f, FolderPath.join(FolderPath.parent(f), it)) }
+    }
+    fun askMoveFolder(f: String) = app.ui.launch { app.pickDownloadFolder(root, folders, FolderPath.parent(f), except = f)?.let { shiftFolder(f, FolderPath.join(it, FolderPath.name(f))) } }
+    fun deleteFolder(f: String) = app.ui.launch {
+        val n = items.count { FolderPath.isInside(it.folder, f) }
+        if (!app.ui.confirm("Delete ${FolderPath.name(f)}?", if (n == 0) "It's empty" else "With ${if (n == 1) "1 file" else "$n files"} in it", "Delete", danger = true)) return@launch
+        model.native.call("folderDelete", mapOf("folder" to f))
+        load()
+    }
+
     fun open(d: Dl, shown: List<Dl>) {
-        val media = shown.filter { it.status == "done" && it.isViewable && it["path"] != null }
+        val media = shown.filter { it.status == "done" && it.isViewable && it.isThere }
         val i = media.indexOfFirst { it.id == d.id }
         when {
             // The viewer takes the screen; closing it brings the panel back where it was.
@@ -414,7 +428,9 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                 }
             }
             // Archives open right here in the panel.
-            d.isArchive -> archive = Triple(d.id, d.name, d["path"] as? String ?: "")
+            d.isArchive -> app.ui.launch {
+                (model.native.call("downloadFile", mapOf("id" to d.id)) as? String)?.let { archive = Triple(d.id, d.name, it) } ?: failed("Couldn't open this file")
+            }
             else -> {
                 close()
                 app.openDownload(d.id, d.name, d.mime)
@@ -433,9 +449,12 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     val finished = items.filter { it.status != "running" && it.status != "paused" }
     val sort = if (sorts.containsKey(s.downloadSort)) s.downloadSort else "newest"
     val grid = s.downloadGrid
-    val shown = sorted(if (kind == Kind.ALL) finished else finished.filter { kindOf(it) == kind }, sort)
+    // A kind of file is looked for in the folders inside this one too.
+    val here = finished.filter { FolderPath.isInside(it.folder, folder) }
+    val shown = sorted(if (kind == Kind.ALL) here.filter { it.folder == folder } else here.filter { kindOf(it) == kind }, sort)
+    val dirs = if (kind == Kind.ALL) FolderPath.inside(folder, folders) else emptyList()
     val totalBytes = finished.filter { it.status == "done" }.sumOf { it.total }
-    val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) finished.size else finished.count { kindOf(it) == k } }
+    val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) here.size else here.count { kindOf(it) == k } }
 
     // Remember where the list was, so coming back from the viewer lands at the same spot.
     LaunchedEffect(ready) {
@@ -446,144 +465,198 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
             DownloadsSpot.offset = o
         }
     }
-    LaunchedEffect(kind) { DownloadsSpot.kind = kind }
-
-    archive?.let { (id, name, path) ->
-        ArchivePanel(id, name, path, onClose = { archive = null }, Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)))
-        return
-    }
+    LaunchedEffect(kind, folder) { DownloadsSpot.kind = kind; DownloadsSpot.folder = folder }
+    androidx.activity.compose.BackHandler(archive == null && (selecting || folder.isNotEmpty())) { if (selecting) picked.clear() else folder = FolderPath.parent(folder) }
 
     val pinch = rememberPinchGrid("downloads", !grid, 150.dp, onList = { l -> s.update { downloadGrid = !l } })
     val dragView = androidx.compose.ui.platform.LocalView.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    LazyVerticalGrid(
-        pinch.cells(150.dp),
-        Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)).pinchGrid(pinch),
-        state = gridState,
-        userScrollEnabled = !pinch.pinching,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 4.dp),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            PanelHeader(
-                if (selecting) Icons.Rounded.Check else Icons.Rounded.Download,
-                if (selecting) "${picked.size} picked" else "Downloads",
-                if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total })
-                else if (finished.isEmpty()) null
-                else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
-                Modifier.padding(start = 4.dp),
-            ) {
-                if (selecting) {
-                    IconButton({
-                        val all = shown.map { it.id }
-                        if (picked.containsAll(all)) picked.clear() else { picked.clear(); picked.addAll(all) }
-                    }) { Icon(Icons.Rounded.SelectAll, "Pick all") }
-                    IconButton({ askDelete(picked.toList()) }, enabled = deleting == null) { Icon(Icons.Outlined.DeleteOutline, "Delete picked", tint = cs.error) }
-                    IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
-                } else if (finished.isNotEmpty()) {
-                    IconButton({ askDelete(finished.map { it.id }) }, enabled = deleting == null) { Icon(Icons.Rounded.DeleteSweep, "Delete all") }
-                    SortButton(sort) { s.update { downloadSort = it } }
-                    IconButton({ s.update { downloadGrid = !downloadGrid } }) {
-                        Icon(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Show as list" else "Show as grid")
-                    }
-                }
-            }
+    // A zip slides in over the list, and the list comes back from the other side.
+    AnimatedContent(
+        archive, Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)), transitionSpec = { Motion.step(deeper = targetState != null) },
+        contentKey = { it?.first }, label = "archive",
+    ) { inside ->
+        if (inside != null) {
+            val (id, name, path) = inside
+            ArchivePanel(id, name, path, onClose = { archive = null }, Modifier.fillMaxSize(), here = archive?.first == id)
+            return@AnimatedContent
         }
-        deleting?.let { (done, all) ->
-            item(key = "deleting", span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.animateItem().fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-                    Text("Deleting $done of $all", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    Spacer(Modifier.height(4.dp))
-                    WavyProgress(if (all > 0) done / all.toFloat() else 1f, moving = done < all, color = cs.error, track = cs.error.copy(alpha = 0.18f))
-                }
-            }
-        }
-        items(running, key = { "r" + it.id }, span = { GridItemSpan(maxLineSpan) }) { d ->
-            Box(Modifier.animateItem(fadeInSpec = tween(300), placementSpec = Motion.move())) {
-                RunningCard(
-                    d,
-                    onPause = { actLater("downloadPause", d.id) },
-                    onResume = { actLater("downloadResume", d.id) },
-                    onCancel = { actLater("downloadCancel", d.id) },
-                    onSource = if ((d["source"] as? String).isNullOrBlank()) null else ({ source(d) }),
-                )
-            }
-        }
-        // One kind of file needs no filter.
-        if (counts.count { it.key != Kind.ALL && it.value > 0 } > 1) {
-            item(key = "kinds", span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
-                    for (k in Kind.entries) {
-                        if (k == Kind.ALL || counts[k]!! > 0) item(key = k.name) { FilterPill(k.icon, k.label, counts[k], kind == k) { kind = k } }
-                    }
-                }
-            }
-        }
-        if (items.isEmpty()) {
+        Box(Modifier.fillMaxSize().onGloballyPositioned { carry.pane = it.boundsInRoot() }) {
+        LazyVerticalGrid(
+            pinch.cells(150.dp),
+            Modifier.fillMaxSize().pinchGrid(pinch),
+            state = gridState,
+            userScrollEnabled = !pinch.pinching && !carry.on,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 4.dp),
+        ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                if (ready) EmptyState(Icons.Outlined.DownloadForOffline, "No downloads yet")
-            }
-        } else {
-            val groups = shown.groupBy { groupOf(it.time) }
-            val order = if (sort == "oldest") groupNames.reversed() else groupNames
-            for (g in order) {
-                val list = groups[g] ?: continue
-                val shut = folded[g] == true
-                item(key = "group-$g", span = { GridItemSpan(maxLineSpan) }) {
-                    val turn by animateFloatAsState(if (shut) -90f else 0f, tween(200), label = "fold")
-                    Row(
-                        Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .combinedClickable(onClick = { folded[g] = !shut })
-                            .padding(start = 4.dp, top = 8.dp, bottom = 4.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(g, style = MaterialTheme.typography.titleSmall, color = cs.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Text("${list.size}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        Spacer(Modifier.weight(1f))
-                        Icon(Icons.Rounded.ExpandMore, if (shut) "Show $g" else "Hide $g", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
-                    }
-                }
-                if (!shut) items(list, key = { it.id }) { d ->
-                    val onAction: (String, String) -> Unit = { m, id ->
-                        when (m) {
-                            "openWith" -> app.openDownload(id, d.name, d.mime, choose = true)
-                            "source" -> source(d)
-                            "pick" -> toggle(id)
-                            "downloadDelete" -> askDelete(listOf(id))
-                            else -> actLater(m, id)
+                PanelHeader(
+                    if (selecting) Icons.Rounded.Check else Icons.Rounded.Download,
+                    if (selecting) "${picked.size} picked" else "Downloads",
+                    if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total })
+                    else if (finished.isEmpty()) null
+                    else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
+                    Modifier.padding(start = 4.dp),
+                ) {
+                    if (selecting) {
+                        IconButton({
+                            val all = shown.map { it.id }
+                            if (picked.containsAll(all)) picked.clear() else { picked.clear(); picked.addAll(all) }
+                        }) { Icon(Icons.Rounded.SelectAll, "Pick all") }
+                        IconButton({ askMove(picked.toList()) }) { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, "Move picked") }
+                        IconButton({ askDelete(picked.toList()) }, enabled = deleting == null) { Icon(Icons.Outlined.DeleteOutline, "Delete picked", tint = cs.error) }
+                        IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
+                    } else {
+                        IconButton({ newFolder() }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
+                        if (shown.isNotEmpty()) IconButton({ askDelete(shown.map { it.id }) }, enabled = deleting == null) { Icon(Icons.Rounded.DeleteSweep, "Delete all here") }
+                        if (finished.isNotEmpty()) SortButton(sort) { s.update { downloadSort = it } }
+                        if (finished.isNotEmpty() || folders.isNotEmpty()) IconButton({ s.update { downloadGrid = !downloadGrid } }) {
+                            Icon(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Show as list" else "Show as grid")
                         }
-                    }
-                    val isPicked = d.id in picked
-                    val tap: () -> Unit = { 
-                        when {
-                            selecting -> toggle(d.id)
-                            d.status == "done" -> open(d, shown)
-                            d.status == "failed" -> actLater(retryOf(d), d.id)
-                        }
-                    }
-                    // Hold to pick. Holding a picked file drags it into another app.
-                    val hold: () -> Unit = { toggle(d.id) }
-                    // A finished download fades in and the others slide aside for it.
-                    Box(
-                        Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))
-                            .dragOut(d.status == "done") {
-                                // Picked up from this panel's own window, which has the touch; then the panel
-                                // slides away so the file can be dropped on the page behind it.
-                                if (startFileDrag(dragView, app, d)) {
-                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                    app.ui.launch { kotlinx.coroutines.delay(150); close() }
-                                } else {
-                                    app.ui.notify("Couldn't pick up this file", tone = NoticeTone.BAD)
-                                }
-                            },
-                    ) {
-                        if (grid) FileCard(d, model.native, isPicked, tap, hold, onAction)
-                        else FileRow(d, model.native, isPicked, tap, hold, onAction)
                     }
                 }
             }
+            item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {
+                FolderCrumbs(root, folder, { folder = it }) { app.ui.launch { if (app.changeDownloadPlace()) load() } }
+            }
+            deleting?.let { (done, all) ->
+                item(key = "deleting", span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.animateItem().fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+                        Text("Deleting $done of $all", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        WavyProgress(if (all > 0) done / all.toFloat() else 1f, moving = done < all, color = cs.error, track = cs.error.copy(alpha = 0.18f))
+                    }
+                }
+            }
+            items(running, key = { "r" + it.id }, span = { GridItemSpan(maxLineSpan) }) { d ->
+                Box(Modifier.animateItem(fadeInSpec = tween(300), placementSpec = Motion.move())) {
+                    RunningCard(
+                        d,
+                        onPause = { actLater("downloadPause", d.id) },
+                        onResume = { actLater("downloadResume", d.id) },
+                        onCancel = { actLater("downloadCancel", d.id) },
+                        onSource = if ((d["source"] as? String).isNullOrBlank()) null else ({ source(d) }),
+                    )
+                }
+            }
+            // One kind of file needs no filter.
+            if (counts.count { it.key != Kind.ALL && it.value > 0 } > 1) {
+                item(key = "kinds", span = { GridItemSpan(maxLineSpan) }) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+                        for (k in Kind.entries) {
+                            if (k == Kind.ALL || counts[k]!! > 0) item(key = k.name) { FilterPill(k.icon, k.label, counts[k], kind == k) { kind = k } }
+                        }
+                    }
+                }
+            }
+            // In a list each takes the whole width, like the files do.
+            items(dirs, key = { "folder-$it" }) { f ->
+                val within = finished.filter { FolderPath.isInside(it.folder, f) }
+                androidx.compose.runtime.DisposableEffect(f) { onDispose { carry.place(f, null, false) } }
+                Box(Modifier.animateItem()) {
+                    FolderTile(
+                        FolderPath.name(f), if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}", grid, carry.on && carry.over == f,
+                        onOpen = { picked.clear(); folder = f }, onWhere = { carry.place(f, it, false) },
+                        onRename = { renameFolder(f) }, onMove = { askMoveFolder(f) }, onDelete = { deleteFolder(f) },
+                    )
+                }
+            }
+            if (shown.isEmpty() && dirs.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    if (ready && running.isEmpty()) EmptyState(if (folder.isEmpty()) Icons.Outlined.DownloadForOffline else Icons.Rounded.FolderOpen, if (folder.isEmpty()) "No downloads yet" else "Nothing in here yet")
+                }
+            } else {
+                val groups = shown.groupBy { groupOf(it.time) }
+                val order = if (sort == "oldest") groupNames.reversed() else groupNames
+                for (g in order) {
+                    val list = groups[g] ?: continue
+                    val shut = folded[g] == true
+                    item(key = "group-$g", span = { GridItemSpan(maxLineSpan) }) {
+                        val turn by animateFloatAsState(if (shut) -90f else 0f, tween(200), label = "fold")
+                        Row(
+                            Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .combinedClickable(onClick = { folded[g] = !shut })
+                                .padding(start = 4.dp, top = 8.dp, bottom = 4.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(g, style = MaterialTheme.typography.titleSmall, color = cs.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text("${list.size}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Spacer(Modifier.weight(1f))
+                            Icon(Icons.Rounded.ExpandMore, if (shut) "Show $g" else "Hide $g", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
+                        }
+                    }
+                    if (!shut) items(list, key = { it.id }) { d ->
+                        val onAction: (String, String) -> Unit = { m, id ->
+                            when (m) {
+                                "openWith" -> app.openDownload(id, d.name, d.mime, choose = true)
+                                "source" -> source(d)
+                                "pick" -> toggle(id)
+                                "downloadDelete" -> askDelete(listOf(id))
+                                "rename" -> rename(d)
+                                "move" -> askMove(listOf(id))
+                                else -> actLater(m, id)
+                            }
+                        }
+                        val isPicked = d.id in picked
+                        val tap: () -> Unit = { 
+                            when {
+                                selecting -> toggle(d.id)
+                                d.status == "done" -> open(d, shown)
+                                d.status == "failed" -> actLater(retryOf(d), d.id)
+                            }
+                        }
+                        // Hold to pick. Holding a picked file drags it into another app.
+                        val hold: () -> Unit = { toggle(d.id) }
+                        // A finished download fades in and the others slide aside for it.
+                        Box(
+                            Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))
+                                .graphicsLayer { alpha = if (d.id in carry.ids) 0.4f else 1f }
+                                .pickUp(
+                                    d.status == "done",
+                                    start = {
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        carry.ids = if (d.id in picked) picked.toList() else listOf(d.id)
+                                    },
+                                    move = { at ->
+                                        if (carry.pane.contains(at)) {
+                                            if (carry.move(at)) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                            true
+                                        } else {
+                                            // Out of the panel, it's for a page or another app. Picked up from this panel's own window,
+                                            // which has the touch; then the panel slides away from what's behind it.
+                                            carry.end()
+                                            if (startFileDrag(dragView, app, d)) app.ui.launch { kotlinx.coroutines.delay(150); close() }
+                                            else failed("Couldn't pick up this file")
+                                            false
+                                        }
+                                    },
+                                    end = { dropped ->
+                                        val to = carry.over
+                                        val ids = carry.ids
+                                        carry.end()
+                                        if (dropped && to == Carry.NEW) moveToNew(ids) else if (dropped && to != null && to != folder) moveTo(ids, to)
+                                    },
+                                ),
+                        ) {
+                            if (grid) FileCard(d, model.native, isPicked, tap, hold, onAction)
+                            else FileRow(d, model.native, isPicked, tap, hold, onAction)
+                        }
+                    }
+                }
+            }
+        }
+        DropTray(carry, folder, root, dirs, Modifier.align(Alignment.BottomCenter))
+        items.firstOrNull { it.id == carry.ids.firstOrNull() }?.let { d ->
+            Box(Modifier.graphicsLayer { translationX = carry.at.x - carry.pane.left - size.width / 2; translationY = carry.at.y - carry.pane.top - size.height * 0.8f }.size(76.dp)) {
+                Surface(Modifier.padding(6.dp).fillMaxSize(), shape = RoundedCornerShape(18.dp), shadowElevation = 10.dp) { FileThumb(model.native, d) }
+                if (carry.ids.size > 1) Box(Modifier.align(Alignment.TopEnd).size(26.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
+                    Text("${carry.ids.size}", style = MaterialTheme.typography.labelMedium, color = cs.onPrimary)
+                }
+            }
+        }
         }
     }
 }
@@ -625,6 +698,8 @@ private fun FileMenu(d: Dl, onAction: (String, String) -> Unit, icon: @Composabl
             if (done) row("Share", Icons.Rounded.Share, "downloadShare")
             if (d.status == "failed") row(if (d["resumable"] == true) "Carry on" else "Try again", Icons.Rounded.Refresh, retryOf(d))
             if (!(d["source"] as? String).isNullOrBlank()) row("Go to its page", Icons.Rounded.Language, "source")
+            if (done) row("Rename", Icons.Rounded.DriveFileRenameOutline, "rename")
+            if (done) row("Move", Icons.AutoMirrored.Rounded.DriveFileMove, "move")
             row("Pick", Icons.Rounded.CheckCircleOutline, "pick")
             row("Delete", Icons.Outlined.DeleteOutline, "downloadDelete")
         }
@@ -917,7 +992,15 @@ suspend fun AppState.showDownloadViewer(list: List<Map<String, Any?>>, index: In
     showViewer(
         list.map { d ->
             val mime = d.mime
-            ViewerItem(d.id, d.name, d["path"] as? String, video = mime.startsWith("video/"))
+            val uri = d["uri"] as? String
+            ViewerItem(
+                d.id, d.name, d["path"] as? String, video = mime.startsWith("video/"), media = uri,
+                // A file that's only in the phone's folder has an address and no path.
+                load = if (uri == null) null else ({
+                    if (mime.startsWith("video/")) model.native.call("downloadThumb", mapOf("id" to d.id, "size" to 1024)) as? ByteArray
+                    else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { activity.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { it.readBytes() } }.getOrNull() }
+                }),
+            )
         },
         index,
         onShare = { id -> model.native.send("downloadShare", mapOf("id" to id)) },

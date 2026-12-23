@@ -105,6 +105,13 @@ fun Panel(
     }
 }
 
+/** Marks something that's still being worked on. */
+@Composable
+fun BetaTag(modifier: Modifier = Modifier) = Text(
+    "Beta", modifier.clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 8.dp, vertical = 2.dp),
+    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer, maxLines = 1,
+)
+
 /** Material 3 Expressive's soft cookie: a circle with rounded bumps. */
 val CookieShape = GenericShape { size, _ ->
     val r = size.minDimension / 2

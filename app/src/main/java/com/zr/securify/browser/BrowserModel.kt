@@ -970,6 +970,10 @@ class BrowserModel(
                 backTo = null
             }
             "progress" -> tab?.apply { progress = (e["value"] as? Number)?.toInt() ?: 100 }
+            "goingBack" -> tab?.apply {
+                backShot = (e["shot"] as? android.graphics.Bitmap)?.asImageBitmap()
+                backTo = (e["title"] as? String).orEmpty() to (e["url"] as? String).orEmpty()
+            }
             "visible" -> tab?.apply { revealing = false; backTo = null; opened() }
             "title" -> tab?.apply { title = e["title"] as? String ?: "" }
             "favicon" -> tab?.apply { favicon = (e["bytes"] as? ByteArray)?.let { decode(it) } }

@@ -14,7 +14,7 @@ Browser can do are not possible here. This table is honest about both sides.
 | **WebRTC** | Secure tabs block WebRTC so your real IP can't leak around the proxy. | Video calls won't work in secure tabs. Turn this off in settings if you need them. |
 | **HTTPS only** | Secure tabs upgrade http links to https. | A site with no https version won't load in a secure tab. |
 | **Ad and tracker blocking** | Blocks requests the filter lists name (EasyList, EasyPrivacy, uBlock Origin, AdGuard and more), hides what's left, and runs the lists' small script fixes before each page's own scripts. | Header and HTML rewriting rules are skipped, and general script fixes meant for every site are left out to keep pages fast. Downloading the lists goes direct, not through Tor. |
-| **No traces** | Secure tabs leave no history, no suggestions and no saved open tabs. Permission prompts are denied. | Screenshots aren't blocked, and downloads are kept until you delete them. |
+| **No traces** | Secure tabs leave no history, no suggestions and no saved open tabs. Permission prompts are denied. | Downloads, and pages you choose to save, are kept until you delete them. Screenshots are blocked while a secure tab shows, unless you change that in Settings > Security > Lock. |
 
 Other limits: `blob:` downloads aren't supported yet, and dropping files straight
 into a page depends on the WebView version (dropping links always works).

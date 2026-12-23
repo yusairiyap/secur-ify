@@ -111,7 +111,7 @@ fun OverlayScope.LibraryScreen(page: Int) {
             if (tab == 0) BookmarkActions(folder)
             if (tab == 1 && all.isNotEmpty()) IconButton({
                 app.ui.launch {
-                    if (app.ui.confirm("Clear all history?", "Bookmarks stay.", yes = "Clear")) { library.clearHistory(); app.model.closedTabs.clear() }
+                    if (app.ui.confirm("Clear all history?", "Bookmarks stay.", yes = "Clear")) { library.clearHistory(); app.host.tabs.values.forEach { it.forgetShots() }; com.zr.securify.web.RecentFixes.clear(); app.model.closedTabs.clear() }
                 }
             }) { Icon(Icons.Outlined.DeleteSweep, "Clear history") }
         }

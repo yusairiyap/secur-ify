@@ -44,6 +44,11 @@ class BrowserHost(val activity: Activity) {
     private val io = Executors.newSingleThreadExecutor()
     val tabs = HashMap<String, TabHolder>()
     val downloads = Downloads(this)
+    /** Pictures of earlier pages, shared by all tabs. */
+    val pastShots = PastShots<android.graphics.Bitmap>(12)
+
+    /** Extensions and userscripts. */
+    val ext = com.zr.securify.ext.ExtHost(this)
     private val media = MediaLibrary(activity)
     private var chooserIntent: Intent? = null
 
@@ -229,8 +234,8 @@ class BrowserHost(val activity: Activity) {
                 result.success(null)
             }
             "load" -> { tab(call)?.load(call.argument<String>("url")!!); result.success(null) }
-            "back" -> { tab(call)?.let { it.fresh(); it.webView?.goBack() }; result.success(null) }
-            "forward" -> { tab(call)?.let { it.fresh(); it.webView?.goForward() }; result.success(null) }
+            "back" -> { tab(call)?.goBack(); result.success(null) }
+            "forward" -> { tab(call)?.goForward(); result.success(null) }
             "hardReload" -> { tab(call)?.hardReload(); result.success(null) }
             "focus" -> { tab(call)?.webView?.let { if (it.isAttachedToWindow) it.requestFocus() }; result.success(null) }
             "translateLink" -> { tab(call)?.translateLink(); result.success(null) }
@@ -359,7 +364,16 @@ class BrowserHost(val activity: Activity) {
                     t?.cookieFor(url))
                 result.success(null)
             }
-            "downloads" -> result.success(downloads.list())
+            // The phone's folder is slow to read, so all of these run off the main thread.
+            "downloads" -> aside(result, emptyList<Any>()) { downloads.list() }
+            "downloadFolders" -> aside(result, emptyList<String>()) { downloads.folders() }
+            "downloadPlace" -> aside(result, null) { downloads.place() }
+            "downloadPlaceSet" -> { val to = call.argument<String>("tree")?.let(Uri::parse); val bring = call.argument<Boolean>("bring") == true; aside(result, null) { downloads.changePlace(to, bring) } }
+            "downloadFile" -> { val id = call.argument<String>("id")!!; aside(result, null) { downloads.fileOf(id) } }
+            "downloadMove" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; val name = call.argument<String>("name"); aside(result, false) { downloads.move(id, to, name) } }
+            "folderMake" -> { val f = call.argument<String>("folder")!!; aside(result, false) { downloads.makeFolder(f) } }
+            "folderMove" -> { val f = call.argument<String>("folder")!!; val to = call.argument<String>("to")!!; aside(result, false) { downloads.moveFolder(f, to) } }
+            "folderDelete" -> { val f = call.argument<String>("folder")!!; aside(result, null) { downloads.deleteFolder(f) } }
             "downloadThumb" -> downloads.thumbnail(call.argument<String>("id")!!, call.argument<Int>("size") ?: 256) {
                 result.success(it)
             }
@@ -389,12 +403,7 @@ class BrowserHost(val activity: Activity) {
             "downloadShare" -> { downloads.share(call.argument<String>("id")!!); result.success(null) }
             "downloadDelete" -> {
                 val id = call.argument<String>("id")!!
-                val phone = call.argument<Boolean>("phone") == true
-                // Files and the phone's Downloads folder are slow to touch, so this runs off the main thread.
-                io.execute {
-                    runCatching { downloads.delete(id, phone) }
-                    main.post { result.success(null) }
-                }
+                aside(result, null) { downloads.delete(id) }
             }
             "downloadCancel" -> { downloads.cancel(call.argument<String>("id")!!); result.success(null) }
             "downloadPause" -> { downloads.pause(call.argument<String>("id")!!); result.success(null) }
@@ -804,6 +813,12 @@ class BrowserHost(val activity: Activity) {
      */
     var linkDrag: ((event: android.view.DragEvent, x: Float, y: Float, inPage: Boolean) -> Boolean)? = null
 
+    /** Works something out off the main thread, and answers with [none] when it goes wrong. */
+    private fun aside(result: Result, none: Any?, work: () -> Any?) = io.execute {
+        val answer = runCatching(work).getOrElse { com.zr.securify.Diag.error("download", "Something in the downloads folder failed", it); none }
+        main.post { result.success(answer) }
+    }
+
     /**
      * Whether something of the app's lies over the page at window pixels (x, y) for a mouse button,
      * the right one or another. Android hands mouse buttons to the page even then. Set by the activity.
@@ -816,6 +831,7 @@ class BrowserHost(val activity: Activity) {
      */
     fun pauseAll() {
         away = true
+        ext.pause()
         // Media that's playing carries on (its tab keeps running), with its notification.
         tabs.values.filter { !MediaCenter.holds(it.id) }.forEach { it.webView?.onPause() }
         if (MediaCenter.tab == null) tabs.values.firstNotNullOfOrNull { it.webView }?.pauseTimers()
@@ -824,11 +840,13 @@ class BrowserHost(val activity: Activity) {
     /** Back on screen: the pages showing in a pane run again. */
     fun resumeAll() {
         away = false
+        ext.resume()
         tabs.values.firstNotNullOfOrNull { it.webView }?.resumeTimers()
         tabs.values.filter { it.owner != null }.forEach { it.webView?.onResume() }
     }
 
     fun dispose() {
+        ext.dispose()
         MediaCenter.stop()
         // A new window may already have put its own here.
         if (MediaCenter.onLetGo === letGo) MediaCenter.onLetGo = null

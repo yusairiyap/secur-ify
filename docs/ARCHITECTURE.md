@@ -22,6 +22,7 @@ app/src/main/java/com/zr/securify/
   ui/                       Every screen in Compose: browser, panes, tab switcher,
                             menu, home page and widgets, settings, library,
                             downloads, picture viewer, photo picker, site sheet
+  ext/                      Extensions and userscripts: store packages, the chrome.* calls
   dev/                      Developer tools: talks to the page's own debugger
   web/
     BrowserHost.kt          Tabs, prompts, downloads, network, media

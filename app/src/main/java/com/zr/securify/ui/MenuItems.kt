@@ -5,6 +5,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.automirrored.rounded.ChromeReaderMode
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.CloseFullscreen
@@ -22,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Keyboard
@@ -49,6 +54,9 @@ object MenuItems {
         MenuDef("pageMedia", Icons.Rounded.Download, "Save from page", "Pictures and videos on this page"),
         MenuDef("downloads", DownloadListIcon, "Downloads"),
         MenuDef("find", Icons.Outlined.FindInPage, "Find in page", "When a page is open"),
+        MenuDef("reader", Icons.AutoMirrored.Rounded.ChromeReaderMode, "Reader mode", "When a page is open"),
+        MenuDef("savePage", Icons.Rounded.DownloadForOffline, "Save for offline", "When a page is open"),
+        MenuDef("savedPages", Icons.Rounded.OfflinePin, "Saved pages"),
         MenuDef("translate", Icons.Rounded.Translate, "Translate", "Type or paste something to translate"),
         MenuDef("share", Icons.Outlined.Share, "Share", "When a page is open"),
         MenuDef("desktop", Icons.Outlined.DesktopWindows, "Desktop site"),
@@ -56,10 +64,12 @@ object MenuItems {
         MenuDef("zoom", Icons.Rounded.ZoomIn, "Zoom", "When a page is open"),
         MenuDef("identity", Icons.Rounded.CleaningServices, "Clear site data", "New identity in secure tabs"),
         MenuDef("adblock", Icons.Rounded.GppGood, "Ad blocker", "On or off for this site"),
+        MenuDef("extensions", Icons.Rounded.Extension, "Extensions"),
         MenuDef("addHome", Icons.Rounded.AddToHomeScreen, "Add to home", "When a page is open"),
         MenuDef("print", Icons.Outlined.Print, "Print or PDF", "When a page is open"),
         MenuDef("layouts", Icons.Outlined.DashboardCustomize, "Pane layouts"),
         MenuDef("closePane", Icons.Outlined.CloseFullscreen, "Close pane", "With more than one pane"),
+        MenuDef("lockSecure", Icons.Rounded.Lock, "Lock secure tabs", "When their lock is on in Settings"),
         MenuDef("torCircuits", Icons.AutoMirrored.Outlined.AltRoute, "New Tor circuits", "When Tor is on"),
         MenuDef("devTools", Icons.Rounded.Code, "Developer tools", "When turned on in Settings"),
         MenuDef("shortcuts", Icons.Rounded.Keyboard, "Keyboard shortcuts"),
@@ -88,7 +98,7 @@ object MenuItems {
     ): List<MenuEntry> {
         val model = app.model
         val settings = app.settings
-        val hasPage = tab.created && !tab.showHome && tab.url.startsWith("http")
+        val hasPage = tab.created && !tab.showHome && !tab.veiled && tab.url.startsWith("http")
 
         fun build(d: MenuDef): MenuEntry? {
             fun e(icon: ImageVector? = null, label: String? = null, active: Boolean = false, action: () -> Unit) =
@@ -104,6 +114,10 @@ object MenuItems {
                 "layouts" -> e { app.showLayoutSheet() }
                 "closePane" -> if (model.multiPane) e { model.closePane(paneId) } else off()
                 "find" -> if (hasPage) e { model.openFind(tab) } else off()
+                "reader" -> if (hasPage) e(active = app.reader.of(tab) != null) { app.toggleReader(tab) } else off()
+                "savePage" -> if (hasPage) e { app.savePage(tab) } else off()
+                "savedPages" -> e { app.openSavedPages(tab) }
+                "lockSecure" -> if (!settings.lockSecure) null else e(active = com.zr.securify.core.AppLock.secure) { com.zr.securify.core.AppLock.lockSecure(app.activity) }
                 "translate" -> e { app.openTranslator(tab) }
                 "desktop" -> e(active = tab.desktop) { model.setDesktop(tab, !tab.desktop) }
                 "dark" -> settings.darkNow.let { dark ->
@@ -136,6 +150,7 @@ object MenuItems {
                     app.adBlockedOn(tab.url) -> e(label = "Ad blocker on", active = true) { app.toggleAdBlock(tab) }
                     else -> e(icon = Icons.Outlined.GppBad, label = "Ad blocker off") { app.toggleAdBlock(tab) }
                 }
+                "extensions" -> e { app.showAddonMenu(null, menu = true) }
                 "bookmarks" -> e { app.openLibrary(tab, 0) }
                 "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
                 "downloads" -> e { app.openDownloads() }
