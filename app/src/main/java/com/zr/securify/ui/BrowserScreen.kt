@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Mic
@@ -106,9 +107,21 @@ fun BrowserScreen() {
             }
         }
         app.backPeek.earlier = prev
+        app.backPeek.shot = if (peek && kind == "history") app.host.tabs[tab.id]?.backShot()?.asImageBitmap() else null
         try {
             progress.collect { e ->
                 if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT, home)
+            }
+            val shot = app.backPeek.shot
+            if (shot != null) {
+                backScope.launch {
+                    app.backPeek.leave()
+                    tab.backShot = shot
+                    tab.backTo = prev ?: ("" to "")
+                    model.handleBack()
+                    app.backPeek.rest()
+                }
+                return@PredictiveBackHandler
             }
             if (peek && kind == "history") tab.backTo = prev ?: ("" to "")
             if (!model.handleBack()) app.activity.moveTaskToBack(true)

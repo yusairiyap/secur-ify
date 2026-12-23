@@ -67,6 +67,8 @@ Good to know:
 - Settings tiles: a new `SettingsPage` needs a `summary` and a small live picture in `CategoryBadge` (SettingsBadges.kt).
 - New menu item: add it to `MenuItems.all` where it belongs and in `build`. To start it hidden, add its id to `MenuHiding.OFF` (Settings.kt).
 - `Ui.early` and `deafOnceClosed` drop the second half of a double tap while a screen opens; `doubleTap` in ScreensTest checks it. Something opened from a closing side panel takes its place without sliding (`Overlay.follows`/`gaveWay`); `panelsComeInOnce` checks that.
+- Phone sheets take turns (`SheetOverlay`): one opened from another comes up over it, and only then does the old one go. `sheetsOneAtATime` checks that.
+- Going back: `TabHolder.pictureOfThis` keeps small pictures of the last pages in memory (normal tabs only), shown by `BackPeek` during the swipe and `BackCover` until the page is there. WebView keeps the pages themselves too, but adding a page-start script or listener, or changing a setting, empties that (`AwContents::AddPersistentJavaScript`), so do it in `create`, never on every page. `RecentFixes` is why a new tab starts with the ad fixes of recent sites. Diagnostics logs whether Back came from memory, and the engine's reason when it didn't.
 - Watch for spring overshoot making padding or sizes negative (crashes); clamp with `coerceIn`.
 - Battery: avoid polling loops; start timers only while something on screen needs them (see `NetMeter.acquire/release`). Anything that asks the web by itself waits for `Online.state` to be `ON`, backs off after failures (`WidgetMath.backOff`) and shows no endless spinner.
 

@@ -823,6 +823,56 @@ class ScreensTestAddons : ScreensBase() {
         }
     }
 
+    /** The whole screen with its sheets, which are windows of their own. */
+    private fun sheetShot(name: String) {
+        val b = Bitmap.createBitmap(act.window.decorView.width, act.window.decorView.height, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val shades = android.view.inspector.WindowInspector.getGlobalWindowViews()
+        for (v in shades) v.draw(c)
+        File(System.getProperty("shots"), "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    /** On a phone the next sheet comes up over the menu's, and the menu only goes once that's in. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun sheetsOneAtATime() {
+        begin(false)
+        fun frame() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16) }
+        for (what in listOf("Bookmarks", "Downloads")) {
+            app.openMenu(app.model.focusedPane); idle(1500)
+            fun top(o: Int) = rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().size
+            fun menuY() = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Reload")).fetchSemanticsNodes().lastOrNull()?.positionInRoot?.y?.toInt()
+            val at = rule.onAllNodes(androidx.compose.ui.test.hasText(what)).fetchSemanticsNodes().firstOrNull()
+            if (at == null) { println("SHEET no $what"); app.ui.closeAll(); idle(1500); continue }
+            val was = menuY()
+            rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(what)).fetchSemanticsNodes().first().let { n -> var x: androidx.compose.ui.semantics.SemanticsNode? = n; while (x != null && androidx.compose.ui.semantics.SemanticsActions.OnClick !in x.config) x = x.parent; x!!.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!() } }
+            val seen = ArrayList<String>()
+            for (i in 0..55) { frame(); seen += "${app.ui.overlays.size}:${menuY()}"; if (i == 8 || i == 20) sheetShot("sheet-$what-$i") }
+            println("SHEET $what from $was: ${seen.joinToString(" ")}"); idle(900); sheetShot("sheet-$what")
+            app.ui.closeAll(); idle(1500)
+            // The menu stays put while the next one comes up, and has gone by the end.
+            check(seen.take(20).all { it == "2:$was" }) { "$what: the menu moved too early" }
+            check(seen.last().startsWith("1:")) { "$what: the menu is still there" }
+        }
+        app.openMenu(app.model.focusedPane); idle(1500); app.ui.closeAll(); app.showAddonMenu(null, menu = true); idle(1500)
+        check(app.ui.overlays.size == 1 && app.ui.overlays[0].kind == com.zr.securify.ui.OverlayKind.SHEET)
+        sheetShot("extensions-phone"); app.ui.closeAll(); idle(1500)
+    }
+
+    /** Swiping back shows the earlier page as it was left, and it stays until the page itself is there. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun backPicture() {
+        begin(false)
+        val t = app.model.focusedTab
+        val b = Bitmap.createBitmap(205, 360, Bitmap.Config.RGB_565); val c = Canvas(b); c.drawColor(-1)
+        val p = android.graphics.Paint().apply { isAntiAlias = true; color = 0xFF2F6FDE.toInt() }; c.drawRect(0f, 0f, 205f, 60f, p)
+        p.color = 0xFF222222.toInt(); p.textSize = 16f; c.drawText("All recipes", 12f, 90f, p); p.color = 0xFFDDDDDD.toInt(); for (i in 0..5) c.drawRect(12f, 110f + i * 40, 193f, 138f + i * 40, p)
+        app.backPeek.shot = b.asImageBitmap(); app.backPeek.earlier = "All recipes" to "https://www.food.test/"
+        app.ui.launch { app.backPeek.follow(app.model.focusedPane, 0.9f, true) }; shot("back-swipe", 500)
+        app.ui.launch {
+            app.backPeek.leave(); t.backShot = b.asImageBitmap(); t.backTo = "All recipes" to "https://www.food.test/"; app.backPeek.rest()
+        }
+        shot("back-cover", 900); check(t.backTo != null && app.backPeek.pane == null && app.backPeek.away.value == 0f)
+        app.model.native.let { t.backTo = null }; idle(900); check(t.backShot == null) { "the picture should be gone" }
+    }
+
     /** Two quick taps on a line in the menu open its screen once. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun doubleTap() {
         begin(false)

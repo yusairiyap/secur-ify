@@ -346,7 +346,7 @@ fun StoreButton(tab: BrowserTab, modifier: Modifier) {
 }
 
 /** Everything that can be tapped here: extensions as big icons, then this page's scripts and their commands. */
-fun AppState.showAddonMenu(at: Rect?) {
+fun AppState.showAddonMenu(at: Rect?, menu: Boolean = false) {
     addons.shut?.invoke()
     ui.closePopups()
     val tablet = minOf(activity.resources.configuration.screenWidthDp, activity.resources.configuration.screenHeightDp) >= 600
@@ -355,7 +355,10 @@ fun AppState.showAddonMenu(at: Rect?) {
             Surface(Modifier.width(300.dp), shape = RoundedCornerShape(22.dp), color = App.colors.sheet, shadowElevation = 14.dp) {
                 Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(vertical = 10.dp)) { AddonMenu(at) }
             }
-        } else ui.screen<Unit>(Enter.FADE, transparent = true) {
+        }
+        // From the menu it takes the menu's place at the bottom, like Bookmarks and Downloads do.
+        else if (menu) ui.sheet<Unit> { Panel(Icons.Rounded.Extension, "Extensions") { AddonMenu(null) } }
+        else ui.screen<Unit>(Enter.FADE, transparent = true) {
             val rows = (ExtShelf.exts.size + 3) / 4
             val scripts = ExtShelf.scripts.count { app(this@showAddonMenu, it) } + host.ext.menus[model.focusedTab.id].orEmpty().size
             SlideDown({ SettingIcon(Icons.Rounded.Extension, on = true, size = 32.dp) }, "Extensions", body = (if (ExtShelf.empty) 330 else 64 + rows.coerceAtLeast(if (scripts == 0) 1 else 0) * 100 + scripts * 60).dp) {

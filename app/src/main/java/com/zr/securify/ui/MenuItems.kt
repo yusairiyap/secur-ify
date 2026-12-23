@@ -150,7 +150,7 @@ object MenuItems {
                     app.adBlockedOn(tab.url) -> e(label = "Ad blocker on", active = true) { app.toggleAdBlock(tab) }
                     else -> e(icon = Icons.Outlined.GppBad, label = "Ad blocker off") { app.toggleAdBlock(tab) }
                 }
-                "extensions" -> e { app.showAddonMenu(null) }
+                "extensions" -> e { app.showAddonMenu(null, menu = true) }
                 "bookmarks" -> e { app.openLibrary(tab, 0) }
                 "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
                 "downloads" -> e { app.openDownloads() }

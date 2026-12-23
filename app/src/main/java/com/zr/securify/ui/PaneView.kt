@@ -286,23 +286,26 @@ private fun BackCover(tab: BrowserTab) {
     var shown by remember { mutableStateOf(false) }
     val last = remember { arrayOfNulls<Pair<String, String>>(1) }
     if (cover != null) last[0] = cover
+    // With a picture it covers at once, so what the swipe showed is what stays.
+    val shot = tab.backShot
     LaunchedEffect(cover) {
         shown = false
         if (cover != null) {
-            kotlinx.coroutines.delay(150)
+            if (shot == null) kotlinx.coroutines.delay(150)
             shown = true
             kotlinx.coroutines.delay(8000)
             tab.backTo = null
-        }
+        } else { kotlinx.coroutines.delay(300); tab.backShot = null }
     }
     val cs = MaterialTheme.colorScheme
     androidx.compose.animation.AnimatedVisibility(
-        shown && cover != null,
-        enter = androidx.compose.animation.fadeIn(tween(180)),
+        (shown || shot != null) && cover != null,
+        enter = if (shot != null) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(tween(180)),
         exit = androidx.compose.animation.fadeOut(tween(220)),
     ) {
         val (title, url) = last[0] ?: ("" to "")
-        Box(Modifier.fillMaxSize().background(cs.surface), contentAlignment = Alignment.Center) {
+        if (shot != null) PagePicture(shot)
+        else Box(Modifier.fillMaxSize().background(cs.surface), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
                 if (url.isNotEmpty()) SiteIcon(url, 48.dp, title = title)
                 Spacer(Modifier.height(16.dp))
@@ -576,6 +579,8 @@ class BackPeek {
     /** True when this back leaves the page for the home page, which shows behind it. */
     var toHome by mutableStateOf(false)
         private set
+    /** What that page looked like, shown instead of its name. */
+    var shot by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     val progress = androidx.compose.animation.core.Animatable(0f)
 
     suspend fun follow(paneId: String, p: Float, left: Boolean, home: Boolean = false) {
@@ -583,6 +588,20 @@ class BackPeek {
         fromLeft = left
         toHome = home
         progress.snapTo(p)
+    }
+
+    /** How far the page has slid off once the swipe is let go, over the picture of the earlier one. */
+    val away = androidx.compose.animation.core.Animatable(0f)
+
+    /** Slides the page off, so the earlier one is all that shows. Another swipe may cut it short. */
+    suspend fun leave() = runCatching { away.animateTo(1f, tween(180, easing = FastOutSlowInEasing)) }.let { }
+
+    /** The earlier page's cover is in place: back to rest, at once. */
+    suspend fun rest() {
+        away.snapTo(0f)
+        progress.snapTo(0f)
+        pane = null
+        shot = null
     }
 
     /** Eases the page back into place once the swipe ends either way. */
@@ -600,6 +619,13 @@ class BackPeek {
     }
 }
 
+/** An earlier page as it was left. */
+@Composable
+private fun PagePicture(shot: androidx.compose.ui.graphics.ImageBitmap) = androidx.compose.foundation.Image(
+    shot, null, Modifier.fillMaxSize().background(Color.White),
+    contentScale = androidx.compose.ui.layout.ContentScale.FillWidth, alignment = Alignment.TopCenter,
+)
+
 /** The page shrinks and moves aside while a back swipe is held, with a back arrow behind it. */
 @Composable
 private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable () -> Unit) {
@@ -616,8 +642,14 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
         } else if (mine) {
             Box(Modifier.fillMaxSize().background(cs.surfaceContainer)) {
                 val p = peek.progress.value
+                val shot = peek.shot
+                if (shot != null) {
+                    PagePicture(shot)
+                    // In the shade of the page over it, which lifts as that moves away.
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((0.35f - 0.25f * p) * (1f - peek.away.value)).coerceIn(0f, 1f) }.background(Color.Black))
+                }
                 // Where the swipe goes back to.
-                peek.earlier?.let { (title, url) ->
+                else peek.earlier?.let { (title, url) ->
                     if (url.isNotEmpty()) Column(
                         Modifier.align(Alignment.Center).padding(32.dp).graphicsLayer { alpha = (p * 2f).coerceAtMost(1f) },
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -654,7 +686,7 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
                     val k = 1f - 0.08f * p
                     scaleX = k
                     scaleY = k
-                    translationX = (if (peek.fromLeft) 1f else -1f) * size.width * 0.05f * p
+                    translationX = (if (peek.fromLeft) 1f else -1f) * size.width * (0.05f * p + peek.away.value)
                     shape = RoundedCornerShape((28 * p).dp)
                     clip = true
                     shadowElevation = 12f * p

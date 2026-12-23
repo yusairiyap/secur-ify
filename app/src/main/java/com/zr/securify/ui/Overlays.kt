@@ -119,8 +119,12 @@ class Overlay internal constructor(
         internal set
     /** It opened as a side panel closed, so it takes that one's place instead of sliding in beside it. */
     internal var follows = false
+    /** It opened from a panel that closed for it, so it only fades in: one thing moves at a time. */
+    internal var after = false
     /** Something else opened as this closed: it stays put under that, or fades where it is. */
     internal var gaveWay by mutableStateOf<Overlay?>(null)
+    /** Its shade is on the way out, so the next one brings its own. */
+    internal var shadeOff by mutableStateOf(false)
     internal val openedAt = android.os.SystemClock.uptimeMillis()
     /** When it first was on screen, or 0 before that. */
     internal var drawnAt = 0L
@@ -168,6 +172,7 @@ class Ui(val scope: CoroutineScope) {
         val before = overlays.lastOrNull()?.takeIf { it.kind == OverlayKind.SHEET && it.closing && it.gaveWay == null }
         if (before != null) {
             before.gaveWay = o
+            o.after = true
             o.follows = o.kind == OverlayKind.SHEET && o.fromLeft == before.fromLeft
         }
         overlays.add(o)
@@ -386,7 +391,7 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             throw c
         }
     }
-    val enterAnim = when (o.enter) {
+    val enterAnim = if (o.after) fadeIn(tween(200)) else when (o.enter) {
         Enter.SIDE -> slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(200))
         Enter.TOP -> slideInVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 12 } +
             scaleIn(tween(240), initialScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeIn(tween(200))
@@ -425,8 +430,14 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
 @Composable
 private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = o.skipPartial)
+    // One sheet after another: the new one comes up over the old, which then slips away behind it.
+    // Both moving at once, one down and one up, looked like the same sheet opening twice.
+    val under = remember(o) { ui.overlays.firstOrNull { it.gaveWay === o } }
+    val alone = under == null || under !in ui.overlays || under.shadeOff
+    val shade by androidx.compose.animation.core.animateFloatAsState(if (alone) 1f else 0f, tween(220), label = "shade")
     LaunchedEffect(o.closing) {
         if (o.closing) {
+            if (o.gaveWay?.kind == OverlayKind.SHEET) { kotlinx.coroutines.delay(380); o.shadeOff = true }
             runCatching { state.hide() }
             ui.remove(o)
         }
@@ -441,6 +452,7 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         contentColor = MaterialTheme.colorScheme.onSurface,
         // The handle is drawn below, over the panel's own background.
         dragHandle = null,
+        scrimColor = androidx.compose.material3.BottomSheetDefaults.ScrimColor.let { it.copy(alpha = it.alpha * shade) },
         contentWindowInsets = { WindowInsets(0) },
         // Back is handled inside the sheet, so something open in it (like a zip file in
         // Downloads) can go back to the sheet first; back on the sheet itself closes it.

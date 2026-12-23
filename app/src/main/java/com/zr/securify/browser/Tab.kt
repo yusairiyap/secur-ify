@@ -38,6 +38,8 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var revealing by mutableStateOf(false)
     /** Stepping back in history: a cover shows the earlier page loading, like Chrome. */
     var backTo by mutableStateOf<Pair<String, String>?>(null)
+    /** What that page looked like, when a picture was taken as it was left. */
+    var backShot by mutableStateOf<ImageBitmap?>(null)
 
     var url by mutableStateOf("")
     var title by mutableStateOf("")
