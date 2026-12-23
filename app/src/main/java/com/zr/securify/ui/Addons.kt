@@ -164,6 +164,7 @@ class Addons(private val app: AppState) : ExtWorld {
         val old = ExtShelf.scripts.firstOrNull { it.meta.id == meta.id }
         if (!app.askToAdd(code, meta, old)) return
         val got = parts(meta, old, from, url)
+        com.zr.securify.core.Steps.add("a script is added: ${if (from?.secure == true) "from a secure tab" else meta.name}")
         val s = ExtShelf.put(code, url, got.first, old)
         if (got.second.isNotEmpty()) {
             for (u in got.second) s.note("Didn't download: $u")

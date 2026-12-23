@@ -117,6 +117,10 @@ class Overlay internal constructor(
     /** Out of sight but still open, while something picked up from it is dragged over the page. */
     var ghost by mutableStateOf(false)
         internal set
+    /** It opened as a side panel closed, so it takes that one's place instead of sliding in beside it. */
+    internal var follows = false
+    /** Something else opened as this closed: it stays put under that, or fades where it is. */
+    internal var gaveWay by mutableStateOf<Overlay?>(null)
     internal val openedAt = android.os.SystemClock.uptimeMillis()
     /** When it first was on screen, or 0 before that. */
     internal var drawnAt = 0L
@@ -153,9 +157,20 @@ class Ui(val scope: CoroutineScope) {
         content: @Composable OverlayScope.() -> Unit,
     ): T? {
         val o = Overlay(kind, enter, skipPartial, transparent, content, area = area, fromLeft = fromLeft, tapOutside = tapOutside)
-        overlays.add(o)
+        add(o)
         @Suppress("UNCHECKED_CAST")
         return o.result.await() as T?
+    }
+
+    private fun add(o: Overlay) {
+        // Picking from the menu closes it and opens the next thing at once. Sliding one pane out while
+        // another slides in at the same edge looked like the same pane opening twice.
+        val before = overlays.lastOrNull()?.takeIf { it.kind == OverlayKind.SHEET && it.closing && it.gaveWay == null }
+        if (before != null) {
+            before.gaveWay = o
+            o.follows = o.kind == OverlayKind.SHEET && o.fromLeft == before.fromLeft
+        }
+        overlays.add(o)
     }
 
     suspend fun <T> screen(
@@ -176,7 +191,7 @@ class Ui(val scope: CoroutineScope) {
      */
     suspend fun <T> popup(at: androidx.compose.ui.geometry.Offset, gentle: Boolean = false, content: @Composable OverlayScope.() -> Unit): T? {
         val o = Overlay(OverlayKind.POPUP, Enter.FADE, true, true, content, at, gentle = gentle)
-        overlays.add(o)
+        add(o)
         @Suppress("UNCHECKED_CAST")
         return o.result.await() as T?
     }
@@ -490,13 +505,20 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     val density = LocalDensity.current
     val run = rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val shown = remember(o) { Animatable(0f) }
+    val shown = remember(o) { Animatable(if (o.follows) 1f else 0f) }
+    // Fades it in or out without moving it.
+    val seen = remember(o) { Animatable(if (o.follows) 0f else 1f) }
     val pull = remember(o) { Animatable(0f) }
     LaunchedEffect(o.closing) {
         if (o.closing) {
-            shown.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+            val next = o.gaveWay
+            if (next == null) shown.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+            // Covered by the next one, so it waits underneath until that's in.
+            else if (next.follows || next.kind == OverlayKind.SCREEN && !next.transparent) kotlinx.coroutines.delay(280)
+            else seen.animateTo(0f, tween(140))
             ui.remove(o)
-        } else shown.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 360f))
+        } else if (o.follows) seen.animateTo(1f, tween(170))
+        else shown.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 360f))
     }
     PredictiveBackHandler(enabled = !o.closing && ui.overlays.lastOrNull() === o) { progress ->
         try {
@@ -514,7 +536,8 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         var sizing by remember { mutableStateOf(false) }
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) }
+                // The next one brings its own shade, and two would darken the page twice.
+                .graphicsLayer { alpha = if (o.gaveWay?.follows == true) 0f else if (o.follows) shown.value.coerceIn(0f, 1f) else (shown.value * seen.value).coerceIn(0f, 1f) }
                 .background(Color.Black.copy(alpha = 0.26f))
                 .pointerInput(o) { detectTapGestures { scope.close(null) } },
         )
@@ -523,7 +546,7 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(vertical = 8.dp)
                 .width(wide + 28.dp)
-                .graphicsLayer { translationX = out * ((1f - shown.value).coerceAtLeast(0f) * (size.width + 24.dp.toPx()) + pull.value) }
+                .graphicsLayer { translationX = out * ((1f - shown.value).coerceAtLeast(0f) * (size.width + 24.dp.toPx()) + pull.value); alpha = seen.value.coerceIn(0f, 1f) }
                 .pointerInput(o) {
                     detectHorizontalDragGestures(
                         onDragEnd = {

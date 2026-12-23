@@ -115,8 +115,16 @@ class AddonsTest {
     @Test fun exitReports() {
         val anr = "\"other\" x\n  at a.b(C)\n\"main\" prio=5\n  | group\n  at com.zr.X.y(X.kt:1)\n  at android.os.Looper.loop(L)\n"
         assertTrue(com.zr.securify.core.LastExit.gist(anr.toByteArray(), true).startsWith("at com.zr.X.y"))
-        val fault = "\u0001\u0002SIGSEGV\u0000my secret words here\u0000/system/lib64/libwebviewchromium.so\u0003"
-        assertEquals("SIGSEGV\n/system/lib64/libwebviewchromium.so", com.zr.securify.core.LastExit.gist(fault.toByteArray(), false))
+        // Built like Android builds it: tag, length, content.
+        fun num(n: Int, v: Int): ByteArray { var x = v; val o = ArrayList<Byte>(); o += (n shl 3 and 127 or if (n > 15) 128 else 0).toByte(); if (n > 15) o += (n shr 4).toByte(); while (x > 127) { o += (x and 127 or 128).toByte(); x = x shr 7 }; o += x.toByte(); return o.toByteArray() }
+        fun put(n: Int, b: ByteArray): ByteArray { val head = num(n, b.size); head[0] = (head[0].toInt() or 2).toByte(); return head + b }
+        fun put(n: Int, s: String) = put(n, s.toByteArray())
+        fun frame(f: String, file: String) = put(4, num(1, 300) + put(4, f) + put(6, file))
+        fun thread(id: Int, name: String, frames: ByteArray) = put(16, num(1, id) + put(2, num(1, id) + put(2, name) + put(5, "my secret memory") + frames))
+        val fault = num(5, 700) + num(6, 700) + put(10, num(1, 11) + put(2, "SIGSEGV") + put(4, "SEGV_MAPERR") + num(8, 1) + num(9, 16)) +
+            thread(701, "other", frame("sleep", "/x/libc.so")) + thread(700, "zr.securify", frame("", "/y/libwebviewchromium.so") + frame("run", "/x/libart.so"))
+        assertEquals("SIGSEGV SEGV_MAPERR at 0x10\nThread: zr.securify (main)\n#0 libwebviewchromium.so +0x12c\n#1 libart.so run", com.zr.securify.core.LastExit.gist(fault, false))
+        assertTrue(com.zr.securify.core.LastExit.gist(byteArrayOf(82, 127), false).startsWith("The report couldn't be read"))
     }
 
     @Test fun storeAnswers() {

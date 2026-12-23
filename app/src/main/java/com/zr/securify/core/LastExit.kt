@@ -16,16 +16,18 @@ object LastExit {
     fun look(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val app = context.applicationContext
+        val steps = Steps.start(app)
         thread(name = "last-exit") {
             runCatching {
                 val mark = File(app.filesDir, "last-exit")
                 val seen = runCatching { mark.readText().toLong() }.getOrDefault(0L)
                 val all = app.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(app.packageName, 0, 8)
+                val newest = all.maxOfOrNull { it.timestamp }
                 for (e in all.filter { it.timestamp > seen }.sortedBy { it.timestamp }) {
                     val why = words(e.reason) ?: continue
                     val trace = if (e.reason == ApplicationExitInfo.REASON_ANR || e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) runCatching { e.traceInputStream?.use { it.readBytes() } }.getOrNull() else null
                     val about = "${e.processName}, ${e.pss / 1024} MB, ${java.util.Date(e.timestamp)}. ${e.description.orEmpty()}"
-                    Diag.error("crash", "$why\n$about" + (trace?.let { "\n" + gist(it, e.reason == ApplicationExitInfo.REASON_ANR) } ?: ""))
+                    Diag.error("crash", "$why\n$about" + (trace?.let { "\n" + gist(it, e.reason == ApplicationExitInfo.REASON_ANR) } ?: "") + "\nPage engine: ${engine()}" + if (e.timestamp == newest && steps.isNotEmpty()) "\nJust before:\n$steps" else "")
                 }
                 all.maxOfOrNull { it.timestamp }?.let { mark.writeText("$it") }
             }
@@ -42,16 +44,85 @@ object LastExit {
         else -> null
     }
 
-    /**
-     * The useful lines of a long report. For a freeze, what the main thread was doing. A fault's report
-     * isn't text and holds pieces of memory, so only names of code and the reason are taken from it.
-     */
+    private fun engine() = runCatching { android.webkit.WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" } }.getOrNull() ?: "unknown"
+
+    /** The useful lines of a long report: for a freeze, what the main thread was doing; for a fault, where it was. */
     fun gist(report: ByteArray, frozen: Boolean): String {
-        val text = String(report, Charsets.ISO_8859_1)
-        if (frozen) return text.substringAfter("\"main\"", "").lineSequence().map { it.trim() }.filter { it.startsWith("at ") || it.startsWith("native: ") }.take(30).joinToString("\n")
-        return Regex("[\\x20-\\x7e]{6,300}").findAll(text).map { it.value }
-            .filter { CODE.containsMatchIn(it) }.distinct().take(40).joinToString("\n")
+        if (!frozen) return runCatching { Tombstone.read(report) }.getOrElse { "The report couldn't be read: $it" }
+        return String(report, Charsets.ISO_8859_1).substringAfter("\"main\"", "").lineSequence().map { it.trim() }.filter { it.startsWith("at ") || it.startsWith("native: ") }.take(30).joinToString("\n")
+    }
+}
+
+/**
+ * Android's report of a fault, which is a protocol buffer (tombstone.proto in Android's source). It holds
+ * every thread and pieces of memory; only the reason and the steps of the thread that failed are taken.
+ */
+object Tombstone {
+    private class Field(val number: Int, val value: Long, val bytes: ByteArray?) { val text get() = String(bytes ?: ByteArray(0)) }
+
+    private fun fields(b: ByteArray): List<Field> {
+        val out = ArrayList<Field>()
+        var i = 0
+        fun number(): Long { var v = 0L; var s = 0; while (true) { val x = b[i++].toInt(); v = v or ((x and 127).toLong() shl s); if (x >= 0) return v; s += 7 } }
+        while (i < b.size) {
+            val tag = number()
+            val n = (tag ushr 3).toInt()
+            when ((tag and 7).toInt()) {
+                0 -> out += Field(n, number(), null)
+                1 -> { i += 8; out += Field(n, 0, null) }
+                2 -> { val size = number().toInt(); require(size >= 0 && size <= b.size - i); out += Field(n, 0, b.copyOfRange(i, i + size)); i += size }
+                5 -> { i += 4; out += Field(n, 0, null) }
+                else -> error("odd field")
+            }
+        }
+        return out
     }
 
-    private val CODE = Regex("^SIG[A-Z]+$|Check failed|FATAL|\\.so$|^_Z|^Java_|^art_|^(?:android|androidx|org\\.chromium|com\\.zr)\\.[\\w.$]+$|::\\w+")
+    fun read(report: ByteArray): String {
+        val all = fields(report)
+        fun one(l: List<Field>, n: Int) = l.firstOrNull { it.number == n }
+        val out = ArrayList<String>()
+        one(all, 10)?.bytes?.let { fields(it) }?.let { s ->
+            out += "${one(s, 2)?.text ?: "Signal ${one(s, 1)?.value}"} ${one(s, 4)?.text.orEmpty()}" + if (one(s, 8)?.value == 1L) " at 0x" + java.lang.Long.toHexString(one(s, 9)?.value ?: 0) else ""
+        }
+        one(all, 14)?.text?.takeIf { it.isNotBlank() }?.let { out += "Said: " + it.take(300) }
+        for (c in all.filter { it.number == 15 }) c.bytes?.let { fields(it) }?.let { one(it, 1) }?.let { out += "Likely: " + it.text.take(300) }
+        val failed = one(all, 6)?.value
+        for (t in all.filter { it.number == 16 }) {
+            val pair = fields(t.bytes ?: continue)
+            if (one(pair, 1)?.value != failed) continue
+            val thread = fields(one(pair, 2)?.bytes ?: continue)
+            out += "Thread: ${one(thread, 2)?.text}" + if (failed == one(all, 5)?.value) " (main)" else ""
+            for ((i, f) in thread.filter { it.number == 4 }.take(40).withIndex()) {
+                val s = fields(f.bytes ?: continue)
+                out += "#$i ${one(s, 6)?.text.orEmpty().substringAfterLast('/')} ${one(s, 4)?.text?.takeIf { it.isNotEmpty() }?.take(160) ?: ("+0x" + java.lang.Long.toHexString(one(s, 1)?.value ?: 0))}"
+            }
+        }
+        return out.joinToString("\n")
+    }
+}
+
+/**
+ * The last few things the app did with pages and extensions, kept on disk because a fault leaves no time to
+ * write. Never holds addresses, and nothing about what a secure tab shows.
+ */
+object Steps {
+    private var file: File? = null
+    private val last = ArrayDeque<String>()
+
+    /** Begins a new list, and answers with the one from before. */
+    @Synchronized
+    fun start(context: Context): String {
+        val f = File(context.filesDir, "last-steps")
+        file = f
+        return runCatching { f.readText() }.getOrDefault("").also { runCatching { f.delete() } }
+    }
+
+    @Synchronized
+    fun add(what: String) {
+        val f = file ?: return
+        last += java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date()) + " " + what
+        while (last.size > 12) last.removeFirst()
+        runCatching { f.writeText(last.joinToString("\n")) }
+    }
 }

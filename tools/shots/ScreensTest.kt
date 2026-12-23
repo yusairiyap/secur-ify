@@ -795,6 +795,34 @@ class ScreensTestAddons : ScreensBase() {
         val now = mid(); swipe(now, 60f); check(p.closed) { "dragged shut" }
     }
 
+    /** One tap opens a panel once, and it only ever moves in: it never goes back out and comes in again. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-xhdpi") fun panelsComeInOnce() {
+        begin(false)
+        fun tap(what: String, text: Boolean) {
+            val m = if (text) androidx.compose.ui.test.hasText(what) else androidx.compose.ui.test.hasContentDescription(what)
+            val at = rule.onAllNodes(m).fetchSemanticsNodes().firstOrNull()?.boundsInWindow?.center ?: return println("ONCE no $what")
+            val t = android.os.SystemClock.uptimeMillis()
+            for (a in 0..1) act.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, a, at.x, at.y, 0))
+        }
+        fun frame() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16) }
+        for (what in listOf("All bookmarks", "Menu", "Bookmarks", "Downloads", "Saved pages", "Extensions", "Settings")) {
+            val picked = what != "All bookmarks" && what != "Menu"
+            if (picked) { app.openMenu(app.model.focusedPane); idle(1500) }
+            tap(what, what != "Menu")
+            val seen = ArrayList<String>()
+            for (i in 0..45) {
+                frame()
+                if (what == "Bookmarks" && i == 8) shot("once-middle", 0)
+                val g = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Drag to resize the panel")).fetchSemanticsNodes().map { it.positionInRoot.x.toInt() }
+                seen += "${app.ui.overlays.size}:$g"
+            }
+            // Panes in sight that moved after the first one was there.
+            if (picked) check(seen.flatMap { it.substringAfter('[').substringBefore(']').split(", ") }.filter { it.isNotEmpty() }.toSet().size <= 1) { "$what moved: $seen" }
+            println("ONCE $what ${seen.joinToString(" ")}")
+            app.ui.closeAll(); idle(1200)
+        }
+    }
+
     /** Two quick taps on a line in the menu open its screen once. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun doubleTap() {
         begin(false)

@@ -78,28 +78,56 @@ class ExtHost(val browser: BrowserHost) {
 
     // ---- Scripts in tabs ----
 
-    private class Put(val stamp: Int, val scripts: List<ScriptHandler>, val undo: () -> Unit)
+    private class Put(val stamp: Int, val scripts: List<ScriptHandler>)
     private val inTabs = HashMap<String, HashMap<String, Put>>()
 
-    /** Puts what a tab should have into it, and takes out what it shouldn't. Before each page. */
-    fun prepare(tab: TabHolder) {
-        val view = tab.webView ?: return
-        if (!works) return
+    /** One way for a script to talk to the app: a name only it knows, and the sites and world that have it. */
+    data class Ear(val name: String, val at: Set<String>, val world: String? = null, val kind: String)
+    /** What an addon puts into a tab. */
+    private class Plan(val ears: List<Ear>, val scripts: (WebView) -> List<ScriptHandler>)
+    /** The ones each tab's page view was made with. */
+    private val ears = HashMap<String, HashSet<Ear>>()
+
+    /**
+     * Brings a tab's scripts up to date before a page loads. A script can be swapped at any time, but a way
+     * to talk to the app is only ever put into a [fresh] page view: adding one to a view with a page in it,
+     * from inside WebView's own calls, is the likeliest cause of WebView taking the whole app down.
+     * True when something has to wait for a fresh view.
+     */
+    fun prepare(tab: TabHolder, fresh: Boolean = false): Boolean {
+        val view = tab.webView ?: return false
+        if (!works) return false
         val now = inTabs.getOrPut(tab.id) { HashMap() }
+        val heard = ears.getOrPut(tab.id) { HashSet() }
+        var waits = false
         // Greasy Fork asks the browser whether scripts can be added, and which ones are here already.
         if (!tab.secure && now[SHOP]?.stamp != ExtShelf.stamp) {
             now.remove(SHOP)?.let(::takeOut)
-            runCatching { now[SHOP] = Put(ExtShelf.stamp, listOf(WebViewCompat.addDocumentStartJavaScript(view, ExtBuild.shop(ExtShelf.scripts.filter { "greasyfork.org/" in it.source }), setOf("https://greasyfork.org", "https://*.greasyfork.org")))) {} }
+            runCatching { now[SHOP] = Put(ExtShelf.stamp, listOf(WebViewCompat.addDocumentStartJavaScript(view, ExtBuild.shop(ExtShelf.scripts.filter { "greasyfork.org/" in it.source }), setOf("https://greasyfork.org", "https://*.greasyfork.org")))) }
         }
         val want = if (tab.id in resting) emptyList() else (ExtShelf.exts + ExtShelf.scripts).filter { runs(it, tab.secure) }
         for (id in now.keys - SHOP - want.map { it.id }.toSet()) now.remove(id)?.let(::takeOut)
         for (a in want) {
             if (now[a.id]?.stamp == a.stamp) continue
-            now.remove(a.id)?.let(::takeOut)
-            runCatching { if (a is Ext) put(tab, view, a) else put(tab, view, a as UserScript) }
-                .onSuccess { it?.let { p -> now[a.id] = p } }
-                .onFailure { Diag.error("extensions", "Couldn't start ${a.name}", it); a.note("Couldn't start: ${it.message}") }
+            runCatching {
+                val plan = if (a is Ext) plan(tab, a) else plan(a as UserScript)
+                val more = plan.ears.filter { it !in heard }
+                if (more.isNotEmpty() && !fresh) { waits = true; return@runCatching }
+                for (e in more) { listen(tab, view, a.id, e); heard += e }
+                now.remove(a.id)?.let(::takeOut)
+                now[a.id] = Put(a.stamp, plan.scripts(view))
+            }.onFailure { Diag.error("extensions", "Couldn't start ${a.name}", it); a.note("Couldn't start: ${it.message}") }
         }
+        return waits
+    }
+
+    private fun listen(tab: TabHolder, view: WebView, id: String, e: Ear) {
+        val hear = WebViewCompat.WebMessageListener { _, msg, from, top, reply ->
+            // By ID, because an update puts a new one in its place.
+            (ExtShelf.ext(id) ?: ExtShelf.script(id))?.let { hear(it, e.kind, msg.data, from, top, reply, tab, null) }
+        }
+        if (e.world == null) WebViewCompat.addWebMessageListener(view, e.name, e.at, hear)
+        else WebViewCompat.addWebMessageListener(view, e.name, e.at, WebViewCompat.getExecutionWorld(view, e.world), hear)
     }
 
     /** Tabs whose page kept stopping, which go on without extensions until the app starts again. */
@@ -113,19 +141,20 @@ class ExtHost(val browser: BrowserHost) {
 
     fun runs(a: Addon, secure: Boolean) = a.on && (!secure || a.secure)
 
-    private fun takeOut(p: Put) { p.scripts.forEach { runCatching { it.remove() } }; runCatching { p.undo() } }
+    private fun takeOut(p: Put) = p.scripts.forEach { runCatching { it.remove() } }
 
     /** The tab's page view is gone, and everything in it. */
     fun detach(tab: String) {
         inTabs.remove(tab)
+        ears.remove(tab)
         contexts.values.filter { it.tab == tab }.forEach { gone(it) }
     }
 
-    private fun put(tab: TabHolder, view: WebView, e: Ext): Put? {
+    private fun plan(tab: TabHolder, e: Ext): Plan {
         val m = e.manifest
         val b = bridge(e)
-        val scripts = ArrayList<ScriptHandler>()
-        val undo = ArrayList<() -> Unit>()
+        val ears = ArrayList<Ear>()
+        val scripts = ArrayList<(WebView) -> ScriptHandler>()
         val all = m.scripts + (registered[e.id]?.values ?: emptyList())
         val own = all.filter { !it.mainWorld || it.css.isNotEmpty() }
         // Extensions that work when tapped need a way into any page, though nothing runs there until then.
@@ -133,46 +162,39 @@ class ExtHost(val browser: BrowserHost) {
         fun text(list: List<String>): String? = if (list.isEmpty()) null else list.joinToString("\n;\n") { n -> e.file(n)?.readText()?.removePrefix("\uFEFF") ?: "".also { e.note("Missing file: $n") } }
         if (own.isNotEmpty() || bare) {
             val where = if (bare) setOf("*") else UrlRules.origins(own.flatMap { it.patterns })
-            val js = ExtBuild.content(extJs, ExtBuild.facts(e, b, "content", !apart, tab.secure, bare, own), own.map { s -> text(s.css)?.let { ExtFiles.css(e, it) } to if (s.mainWorld) null else text(s.js) })
-            if (apart) {
-                val w = WebViewCompat.getExecutionWorld(view, "ext_" + e.id)
-                WebViewCompat.addWebMessageListener(view, b.name, where, w) { _, msg, from, top, reply -> hear(e, "content", msg.data, from, top, reply, tab, null) }
-                undo += { WebViewCompat.removeWebMessageListener(view, w, b.name) }
-                scripts += WebViewCompat.addJavaScriptOnEvent(view, js, WebViewCompat.INJECTION_EVENT_DOCUMENT_START, where, w)
-            } else {
-                WebViewCompat.addWebMessageListener(view, b.name, where) { _, msg, from, top, reply -> hear(e, "content", msg.data, from, top, reply, tab, null) }
-                undo += { WebViewCompat.removeWebMessageListener(view, b.name) }
-                scripts += WebViewCompat.addDocumentStartJavaScript(view, js, where)
+            val world = if (apart) "ext_" + e.id else null
+            ears += Ear(b.name, where, world, "content")
+            scripts += { v ->
+                val js = ExtBuild.content(extJs, ExtBuild.facts(e, b, "content", !apart, tab.secure, bare, own), own.map { s -> text(s.css)?.let { ExtFiles.css(e, it) } to if (s.mainWorld) null else text(s.js) })
+                if (world == null) WebViewCompat.addDocumentStartJavaScript(v, js, where)
+                else WebViewCompat.addJavaScriptOnEvent(v, js, WebViewCompat.INJECTION_EVENT_DOCUMENT_START, where, WebViewCompat.getExecutionWorld(v, world))
             }
         }
-        for (s in all) if (s.mainWorld && s.js.isNotEmpty()) scripts += WebViewCompat.addDocumentStartJavaScript(view, ExtBuild.main(s, e.off, text(s.js).orEmpty()), UrlRules.origins(s.patterns))
+        for (s in all) if (s.mainWorld && s.js.isNotEmpty()) scripts += { v -> WebViewCompat.addDocumentStartJavaScript(v, ExtBuild.main(s, e.off, text(s.js).orEmpty()), UrlRules.origins(s.patterns)) }
         // Its own pages, shown by it inside a site's page.
         if (m.shared.isNotEmpty()) {
             val inner = ExtBuild.Bridge(b.name + "p", b.key)
             val at = setOf(ExtFiles.origin(e.id))
-            WebViewCompat.addWebMessageListener(view, inner.name, at) { _, msg, from, top, reply -> hear(e, "page", msg.data, from, top, reply, tab, null) }
-            undo += { WebViewCompat.removeWebMessageListener(view, inner.name) }
-            scripts += WebViewCompat.addDocumentStartJavaScript(view, ExtBuild.page(extJs, ExtBuild.facts(e, inner, "page", true, tab.secure)), at)
+            ears += Ear(inner.name, at, null, "page")
+            scripts += { v -> WebViewCompat.addDocumentStartJavaScript(v, ExtBuild.page(extJs, ExtBuild.facts(e, inner, "page", true, tab.secure)), at) }
         }
-        return Put(e.stamp, scripts) { undo.forEach { it() } }
+        return Plan(ears) { v -> scripts.map { it(v) } }
     }
 
-    private fun put(tab: TabHolder, view: WebView, s: UserScript): Put? {
+    private fun plan(s: UserScript): Plan {
         val m = s.meta
-        if (m.rules.isEmpty()) return null
-        val plain = m.grants.isEmpty() || m.grants == setOf("none")
-        val b = bridge(s)
-        val values = if (plain) JSONObject() else ExtShelf.store(s).use { JSONObject(it.toString()) }
-        val js = ExtBuild.script(gmJs, s, if (plain && m.runAt != "menu") null else b, values, ExtShelf.parts(s))
-        val alone = m.apart && apart
-        val hear = WebViewCompat.WebMessageListener { _, msg, from, top, reply -> hear(s, "script", msg.data, from, top, reply, tab, null) }
-        if (alone) {
-            val w = WebViewCompat.getExecutionWorld(view, "script_" + s.id)
-            WebViewCompat.addWebMessageListener(view, b.name, m.origins, w, hear)
-            return Put(s.stamp, listOf(WebViewCompat.addJavaScriptOnEvent(view, js, WebViewCompat.INJECTION_EVENT_DOCUMENT_START, m.origins, w))) { WebViewCompat.removeWebMessageListener(view, w, b.name) }
+        if (m.rules.isEmpty()) return Plan(emptyList()) { emptyList() }
+        val talks = m.grants.isNotEmpty() && m.grants != setOf("none") || m.runAt == "menu"
+        val b = if (talks) bridge(s) else null
+        val world = if (m.apart && apart) "script_" + s.id else null
+        return Plan(listOfNotNull(b?.let { Ear(it.name, m.origins, world, "script") })) { v ->
+            val values = if (m.grants.isEmpty() || m.grants == setOf("none")) JSONObject() else ExtShelf.store(s).use { JSONObject(it.toString()) }
+            val js = ExtBuild.script(gmJs, s, b, values, ExtShelf.parts(s))
+            listOf(
+                if (world == null) WebViewCompat.addDocumentStartJavaScript(v, js, m.origins)
+                else WebViewCompat.addJavaScriptOnEvent(v, js, WebViewCompat.INJECTION_EVENT_DOCUMENT_START, m.origins, WebViewCompat.getExecutionWorld(v, world)),
+            )
         }
-        if (!plain || m.runAt == "menu") WebViewCompat.addWebMessageListener(view, b.name, m.origins, hear)
-        return Put(s.stamp, listOf(WebViewCompat.addDocumentStartJavaScript(view, js, m.origins))) { if (!plain || m.runAt == "menu") WebViewCompat.removeWebMessageListener(view, b.name) }
     }
 
     /** Sets up one of an extension's own page views. */

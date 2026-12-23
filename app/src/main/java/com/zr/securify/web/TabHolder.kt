@@ -31,6 +31,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.zr.securify.core.Steps
 import com.zr.securify.net.Blocklist
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -468,7 +469,8 @@ class TabHolder(
         }
 
         webView = wv
-        host.ext.prepare(this)
+        host.ext.prepare(this, fresh = true)
+        used = false
         wv.webViewClient = Client()
         wv.webChromeClient = Chrome()
         wv.setFindListener { active, count, done ->
@@ -693,7 +695,30 @@ class TabHolder(
     /** Something else is being opened, so an earlier failure no longer counts. */
     fun fresh() { failure = null }
 
+    /** A page was opened in this page view. */
+    private var used = false
+
+    /**
+     * A new page view for this tab, for extensions that can't be put into one with a page in it. Its
+     * back and forward pages come along. Opens [url], or the same page again.
+     */
+    private fun refit(url: String?) {
+        val was = webView ?: return
+        Steps.add("a tab gets a fresh page view for ${ host.ext.names(id).ifEmpty { "new extensions" }.takeIf { !secure } ?: "extensions" }")
+        val here = currentUrl
+        val past = android.os.Bundle()
+        val kept = runCatching { was.saveState(past) }.getOrNull() != null
+        destroyWebView()
+        create()
+        used = true
+        if (kept) runCatching { webView?.restoreState(past) }
+        val to = url ?: here ?: return
+        // Bringing the past back opens the page it was on by itself.
+        if (url != null || !kept) load(to, refit = false)
+    }
+
     fun reload() {
+        if (used && failure == null && host.ext.prepare(this)) return refit(null)
         val wv = webView ?: return
         val missed = failure?.url
         fresh()
@@ -714,7 +739,9 @@ class TabHolder(
         host.emit(id, "failed", mapOf("problem" to problem))
     }
 
-    fun load(url: String, cached: Boolean = false) {
+    fun load(url: String, cached: Boolean = false, refit: Boolean = true) {
+        if (refit && used && host.ext.prepare(this)) return refit(url)
+        used = true
         val clean = if (Prefs.stripTrackingParams) Prefs.stripTracking(url) else url
         lastUrl = clean
         asked = clean
@@ -1094,6 +1121,7 @@ class TabHolder(
      */
     private fun prepareSite(url: String?) {
         val wv = webView ?: return
+        Steps.add("a page starts in a ${if (secure) "secure tab" else "tab"}")
         host.ext.prepare(this)
         if (!Features.documentStart) return
         val v = com.zr.securify.net.AdFilter.version
@@ -1312,6 +1340,11 @@ class TabHolder(
                 offered = url
                 offeredAt = System.currentTimeMillis()
                 host.emit(id, "userScript", mapOf("url" to url))
+                return true
+            }
+            // Not from in here: WebView is in the middle of asking about this very link.
+            if (!request.isRedirect && host.ext.prepare(this@TabHolder)) {
+                main.post { if (webView === view) refit(url) }
                 return true
             }
             asked = url
