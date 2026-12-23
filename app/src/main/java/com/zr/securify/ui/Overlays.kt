@@ -117,14 +117,6 @@ class Overlay internal constructor(
     /** Out of sight but still open, while something picked up from it is dragged over the page. */
     var ghost by mutableStateOf(false)
         internal set
-    /** It opened as a side panel closed, so it takes that one's place instead of sliding in beside it. */
-    internal var follows = false
-    /** It opened from a panel that closed for it, so it only fades in: one thing moves at a time. */
-    internal var after = false
-    /** Something else opened as this closed: it stays put under that, or fades where it is. */
-    internal var gaveWay by mutableStateOf<Overlay?>(null)
-    /** Its shade is on the way out, so the next one brings its own. */
-    internal var shadeOff by mutableStateOf(false)
     internal val openedAt = android.os.SystemClock.uptimeMillis()
     /** When it first was on screen, or 0 before that. */
     internal var drawnAt = 0L
@@ -161,21 +153,9 @@ class Ui(val scope: CoroutineScope) {
         content: @Composable OverlayScope.() -> Unit,
     ): T? {
         val o = Overlay(kind, enter, skipPartial, transparent, content, area = area, fromLeft = fromLeft, tapOutside = tapOutside)
-        add(o)
+        overlays.add(o)
         @Suppress("UNCHECKED_CAST")
         return o.result.await() as T?
-    }
-
-    private fun add(o: Overlay) {
-        // Picking from the menu closes it and opens the next thing at once. Sliding one pane out while
-        // another slides in at the same edge looked like the same pane opening twice.
-        val before = overlays.lastOrNull()?.takeIf { it.kind == OverlayKind.SHEET && it.closing && it.gaveWay == null }
-        if (before != null) {
-            before.gaveWay = o
-            o.after = true
-            o.follows = o.kind == OverlayKind.SHEET && o.fromLeft == before.fromLeft
-        }
-        overlays.add(o)
     }
 
     suspend fun <T> screen(
@@ -196,7 +176,7 @@ class Ui(val scope: CoroutineScope) {
      */
     suspend fun <T> popup(at: androidx.compose.ui.geometry.Offset, gentle: Boolean = false, content: @Composable OverlayScope.() -> Unit): T? {
         val o = Overlay(OverlayKind.POPUP, Enter.FADE, true, true, content, at, gentle = gentle)
-        add(o)
+        overlays.add(o)
         @Suppress("UNCHECKED_CAST")
         return o.result.await() as T?
     }
@@ -334,8 +314,10 @@ fun OverlayHost(ui: Ui) {
     // Sheets and dialogs are windows of their own, so one that opens now would land on top of the lock.
     val locked = com.zr.securify.core.AppLock.app
     val before = remember(locked) { ui.overlays.toSet() }
-    for (o in ui.overlays) {
-        if (locked && o !in before) continue
+    // Picked out here, never with a continue in the loop: Compose then stops telling the rest apart by
+    // their key, so closing one builds those above it again and their opening plays twice.
+    val drawn = if (locked) ui.overlays.filter { it in before } else ui.overlays
+    for (o in drawn) {
         key(o) {
             val scope = remember(o) { OverlayScope(ui, o) }
             LaunchedEffect(o) { androidx.compose.runtime.withFrameNanos { }; o.drawnAt = android.os.SystemClock.uptimeMillis() }
@@ -391,7 +373,7 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             throw c
         }
     }
-    val enterAnim = if (o.after) fadeIn(tween(200)) else when (o.enter) {
+    val enterAnim = when (o.enter) {
         Enter.SIDE -> slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(200))
         Enter.TOP -> slideInVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 12 } +
             scaleIn(tween(240), initialScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeIn(tween(200))
@@ -430,14 +412,8 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
 @Composable
 private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = o.skipPartial)
-    // One sheet after another: the new one comes up over the old, which then slips away behind it.
-    // Both moving at once, one down and one up, looked like the same sheet opening twice.
-    val under = remember(o) { ui.overlays.firstOrNull { it.gaveWay === o } }
-    val alone = under == null || under !in ui.overlays || under.shadeOff
-    val shade by androidx.compose.animation.core.animateFloatAsState(if (alone) 1f else 0f, tween(220), label = "shade")
     LaunchedEffect(o.closing) {
         if (o.closing) {
-            if (o.gaveWay?.kind == OverlayKind.SHEET) { kotlinx.coroutines.delay(380); o.shadeOff = true }
             runCatching { state.hide() }
             ui.remove(o)
         }
@@ -452,7 +428,6 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         contentColor = MaterialTheme.colorScheme.onSurface,
         // The handle is drawn below, over the panel's own background.
         dragHandle = null,
-        scrimColor = androidx.compose.material3.BottomSheetDefaults.ScrimColor.let { it.copy(alpha = it.alpha * shade) },
         contentWindowInsets = { WindowInsets(0) },
         // Back is handled inside the sheet, so something open in it (like a zip file in
         // Downloads) can go back to the sheet first; back on the sheet itself closes it.
@@ -517,20 +492,13 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     val density = LocalDensity.current
     val run = rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val shown = remember(o) { Animatable(if (o.follows) 1f else 0f) }
-    // Fades it in or out without moving it.
-    val seen = remember(o) { Animatable(if (o.follows) 0f else 1f) }
+    val shown = remember(o) { Animatable(0f) }
     val pull = remember(o) { Animatable(0f) }
     LaunchedEffect(o.closing) {
         if (o.closing) {
-            val next = o.gaveWay
-            if (next == null) shown.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
-            // Covered by the next one, so it waits underneath until that's in.
-            else if (next.follows || next.kind == OverlayKind.SCREEN && !next.transparent) kotlinx.coroutines.delay(280)
-            else seen.animateTo(0f, tween(140))
+            shown.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
             ui.remove(o)
-        } else if (o.follows) seen.animateTo(1f, tween(170))
-        else shown.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 360f))
+        } else shown.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 360f))
     }
     PredictiveBackHandler(enabled = !o.closing && ui.overlays.lastOrNull() === o) { progress ->
         try {
@@ -548,8 +516,7 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         var sizing by remember { mutableStateOf(false) }
         Box(
             Modifier.fillMaxSize()
-                // The next one brings its own shade, and two would darken the page twice.
-                .graphicsLayer { alpha = if (o.gaveWay?.follows == true) 0f else if (o.follows) shown.value.coerceIn(0f, 1f) else (shown.value * seen.value).coerceIn(0f, 1f) }
+                .graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) }
                 .background(Color.Black.copy(alpha = 0.26f))
                 .pointerInput(o) { detectTapGestures { scope.close(null) } },
         )
@@ -558,7 +525,7 @@ private fun SidePanelOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(vertical = 8.dp)
                 .width(wide + 28.dp)
-                .graphicsLayer { translationX = out * ((1f - shown.value).coerceAtLeast(0f) * (size.width + 24.dp.toPx()) + pull.value); alpha = seen.value.coerceIn(0f, 1f) }
+                .graphicsLayer { translationX = out * ((1f - shown.value).coerceAtLeast(0f) * (size.width + 24.dp.toPx()) + pull.value) }
                 .pointerInput(o) {
                     detectHorizontalDragGestures(
                         onDragEnd = {

@@ -795,33 +795,20 @@ class ScreensTestAddons : ScreensBase() {
         val now = mid(); swipe(now, 60f); check(p.closed) { "dragged shut" }
     }
 
-    /** One tap opens a panel once, and it only ever moves in: it never goes back out and comes in again. */
-    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-xhdpi") fun panelsComeInOnce() {
+    /** What's in a panel is built once, however the ones under it come and go: built again, it plays its opening again. */
+    private fun builtOnce(what: String) {
         begin(false)
-        fun tap(what: String, text: Boolean) {
-            val m = if (text) androidx.compose.ui.test.hasText(what) else androidx.compose.ui.test.hasContentDescription(what)
-            val at = rule.onAllNodes(m).fetchSemanticsNodes().firstOrNull()?.boundsInWindow?.center ?: return println("ONCE no $what")
-            val t = android.os.SystemClock.uptimeMillis()
-            for (a in 0..1) act.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, a, at.x, at.y, 0))
-        }
-        fun frame() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16) }
-        for (what in listOf("All bookmarks", "Menu", "Bookmarks", "Downloads", "Saved pages", "Extensions", "Settings")) {
-            val picked = what != "All bookmarks" && what != "Menu"
-            if (picked) { app.openMenu(app.model.focusedPane); idle(1500) }
-            tap(what, what != "Menu")
-            val seen = ArrayList<String>()
-            for (i in 0..45) {
-                frame()
-                if (what == "Bookmarks" && i == 8) shot("once-middle", 0)
-                val g = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Drag to resize the panel")).fetchSemanticsNodes().map { it.positionInRoot.x.toInt() }
-                seen += "${app.ui.overlays.size}:$g"
-            }
-            // Panes in sight that moved after the first one was there.
-            if (picked) check(seen.flatMap { it.substringAfter('[').substringBefore(']').split(", ") }.filter { it.isNotEmpty() }.toSet().size <= 1) { "$what moved: $seen" }
-            println("ONCE $what ${seen.joinToString(" ")}")
-            app.ui.closeAll(); idle(1200)
-        }
+        var built = 0
+        app.openMenu(app.model.focusedPane); idle(1500)
+        app.ui.closeAll()
+        app.ui.launch { app.ui.sheet<Unit> { androidx.compose.runtime.remember { built++ }; androidx.compose.material3.Text("Second") } }
+        idle(2500)
+        println("BUILT $what $built times, open: ${app.ui.overlays.size}")
+        check(app.ui.overlays.size == 1) { "the menu should be gone" }
+        check(built == 1) { "$what: the panel was built $built times" }
     }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun builtOncePhone() = builtOnce("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun builtOnceTablet() = builtOnce("tablet")
 
     /** The whole screen with its sheets, which are windows of their own. */
     private fun sheetShot(name: String) {
@@ -832,29 +819,12 @@ class ScreensTestAddons : ScreensBase() {
         File(System.getProperty("shots"), "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
-    /** On a phone the next sheet comes up over the menu's, and the menu only goes once that's in. */
-    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun sheetsOneAtATime() {
+    /** From the menu, Extensions comes up from the bottom like the other panels. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun extensionsFromMenu() {
         begin(false)
-        fun frame() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16) }
-        for (what in listOf("Bookmarks", "Downloads")) {
-            app.openMenu(app.model.focusedPane); idle(1500)
-            fun top(o: Int) = rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().size
-            fun menuY() = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Reload")).fetchSemanticsNodes().lastOrNull()?.positionInRoot?.y?.toInt()
-            val at = rule.onAllNodes(androidx.compose.ui.test.hasText(what)).fetchSemanticsNodes().firstOrNull()
-            if (at == null) { println("SHEET no $what"); app.ui.closeAll(); idle(1500); continue }
-            val was = menuY()
-            rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(what)).fetchSemanticsNodes().first().let { n -> var x: androidx.compose.ui.semantics.SemanticsNode? = n; while (x != null && androidx.compose.ui.semantics.SemanticsActions.OnClick !in x.config) x = x.parent; x!!.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!() } }
-            val seen = ArrayList<String>()
-            for (i in 0..55) { frame(); seen += "${app.ui.overlays.size}:${menuY()}"; if (i == 8 || i == 20) sheetShot("sheet-$what-$i") }
-            println("SHEET $what from $was: ${seen.joinToString(" ")}"); idle(900); sheetShot("sheet-$what")
-            app.ui.closeAll(); idle(1500)
-            // The menu stays put while the next one comes up, and has gone by the end.
-            check(seen.take(20).all { it == "2:$was" }) { "$what: the menu moved too early" }
-            check(seen.last().startsWith("1:")) { "$what: the menu is still there" }
-        }
         app.openMenu(app.model.focusedPane); idle(1500); app.ui.closeAll(); app.showAddonMenu(null, menu = true); idle(1500)
         check(app.ui.overlays.size == 1 && app.ui.overlays[0].kind == com.zr.securify.ui.OverlayKind.SHEET)
-        sheetShot("extensions-phone"); app.ui.closeAll(); idle(1500)
+        sheetShot("extensions-phone-menu")
     }
 
     /** Swiping back shows the earlier page as it was left, and it stays until the page itself is there. */
