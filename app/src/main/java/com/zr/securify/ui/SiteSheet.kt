@@ -1,5 +1,22 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -142,7 +159,7 @@ fun OverlayScope.SiteSheet(tab: BrowserTab) {
 
 /** You, then the address sites see, then the site's server, drawn top to bottom. */
 @Composable
-private fun RouteCard(
+internal fun RouteCard(
     info: Map<*, *>?,
     loading: Boolean,
     offline: Boolean,
@@ -184,11 +201,15 @@ private fun RouteCard(
             Text("Connection", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             if (offline) Icon(Icons.Rounded.CloudOff, null, Modifier.padding(14.dp).size(20.dp), tint = cs.onSurfaceVariant)
             else IconButton(onRefresh, enabled = !loading) {
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Rounded.Refresh, "Look up again", Modifier.size(20.dp))
+                Crossfade(loading, animationSpec = Motion.fade(), label = "look") { busy ->
+                    Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Rounded.Refresh, "Look up again", Modifier.size(20.dp))
+                    }
+                }
             }
         }
-        Node({ Icon(Icons.Rounded.TabletAndroid, null, tint = cs.onSurface) }, "This device", lines = listOf(if (secureTab) "Secure tab" else "Normal tab"))
+        Node({ Icon(Icons.Rounded.TabletAndroid, null, tint = cs.onSurface) }, "This device", Facts(lines = listOf(if (secureTab) "Secure tab" else "Normal tab")))
         if (offline) BrokenHop(offWord())
         else Hop(routeColor, routeLabel, if (tor) Icons.Rounded.AltRoute else Icons.Rounded.Bolt)
         Place(you, if (offline) "Internet" else "Sites see you as", loading, offline, { Icon(Icons.Rounded.Public, null, tint = routeColor) })
@@ -205,35 +226,36 @@ private fun RouteCard(
     }
 }
 
+/** What's said about a place under its name. [waiting] holds room for it while it's looked up. */
+private data class Facts(val ip: String = "", val lines: List<String> = emptyList(), val faded: Boolean = false, val waiting: Boolean = false)
+
 @Composable
 private fun Place(data: Map<*, *>?, title: String, loading: Boolean, offline: Boolean, fallback: @Composable () -> Unit, server: Boolean = false) {
-    if (data == null) {
+    fun word(key: String) = (data?.get(key) as? String)?.trim().orEmpty()
+    val error = data?.get("error") as? String
+    val code = if (error == null) word("code") else ""
+    val facts = when {
         // Past the break there's nothing to say, so it only fades.
-        Node(fallback, title, lines = if (offline) emptyList() else listOf(if (loading) "Looking up…" else "Not available"), faded = true, away = offline)
-        return
+        data == null && offline -> Facts()
+        data == null -> if (loading) Facts(waiting = true) else Facts(lines = listOf("Not available"), faded = true)
+        error != null -> Facts(lines = listOf(error), faded = true)
+        else -> Facts(
+            word("ip"),
+            listOf(
+                listOf(word("city"), word("country").ifEmpty { code }).filter { it.isNotEmpty() }.joinToString(", "),
+                word("isp").let { if (server && it.isNotEmpty()) "Hosted by $it" else it },
+            ).filter { it.isNotEmpty() },
+        )
     }
-    val error = data["error"] as? String
-    if (error != null) {
-        Node(fallback, title, lines = listOf(error), faded = true)
-        return
-    }
-    val ip = data["ip"] as? String ?: ""
-    val code = data["code"] as? String ?: ""
-    val country = (data["country"] as? String)?.trim()
-    val city = (data["city"] as? String)?.trim()
-    val isp = (data["isp"] as? String)?.trim()
-    val where = listOfNotNull(
-        city?.takeIf { it.isNotEmpty() },
-        country?.takeIf { it.isNotEmpty() } ?: code.takeIf { it.isNotEmpty() },
-    ).joinToString(", ")
     Node(
-        if (code.length == 2) ({ Text(flag(code), fontSize = 26.sp) }) else fallback,
-        title,
-        ip = ip,
-        lines = listOfNotNull(
-            where.takeIf { it.isNotEmpty() },
-            isp?.takeIf { it.isNotEmpty() }?.let { if (server) "Hosted by $it" else it },
-        ),
+        {
+            // The flag pops in where the plain icon was.
+            AnimatedContent(
+                code, transitionSpec = { (fadeIn(tween(240)) + scaleIn(Motion.lively(), 0.5f)) togetherWith fadeOut(tween(120)) },
+                contentAlignment = Alignment.Center, label = "flag",
+            ) { if (it.length == 2) Text(flag(it), fontSize = 26.sp) else fallback() }
+        },
+        title, facts, away = data == null && offline,
     )
 }
 
@@ -243,13 +265,10 @@ private fun flag(code: String): String {
     return sb.toString()
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Node(badge: @Composable () -> Unit, title: String, ip: String? = null, lines: List<String> = emptyList(), faded: Boolean = false, away: Boolean = false) {
+private fun Node(badge: @Composable () -> Unit, title: String, facts: Facts, away: Boolean = false) {
     val cs = MaterialTheme.colorScheme
-    val app = LocalApp.current
-    val clipboard = LocalClipboardManager.current
-    Row(Modifier.alpha(if (away) 0.5f else 1f), verticalAlignment = if (ip.isNullOrEmpty() && lines.isEmpty()) Alignment.CenterVertically else Alignment.Top) {
+    Row(Modifier.alpha(if (away) 0.5f else 1f), verticalAlignment = if (facts == Facts()) Alignment.CenterVertically else Alignment.Top) {
         Box(
             Modifier.size(44.dp).clip(CircleShape).background(cs.surface).border(1.dp, cs.outlineVariant, CircleShape),
             contentAlignment = Alignment.Center,
@@ -257,22 +276,52 @@ private fun Node(badge: @Composable () -> Unit, title: String, ip: String? = nul
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(top = 2.dp, end = 8.dp)) {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.5.sp, color = cs.onSurfaceVariant, fontWeight = FontWeight.Medium)
-            if (!ip.isNullOrEmpty()) {
-                Text(
-                    ip,
-                    Modifier.combinedClickable(onClick = {}, onLongClick = {
-                        clipboard.setText(AnnotatedString(ip))
-                        app.ui.toast("Copied $ip")
-                    }),
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp,
-                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-                )
-            }
-            for (l in lines) {
-                Text(l, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = if (faded) cs.onSurfaceVariant else cs.onSurface)
-            }
+            // The room is there from the start, so the panel doesn't jump when the answer comes.
+            AnimatedContent(
+                facts,
+                transitionSpec = { (fadeIn(tween(300, 60)) togetherWith fadeOut(tween(140))) using SizeTransform(clip = false) { _, _ -> tween(260, easing = FastOutSlowInEasing) } },
+                label = "facts",
+            ) { f -> Column(Modifier.fillMaxWidth()) { if (f.waiting) Waiting() else Said(f) } }
         }
     }
+}
+
+private val IpStyle = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp, fontFeatureSettings = "tnum")
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Said(f: Facts) {
+    val cs = MaterialTheme.colorScheme
+    val app = LocalApp.current
+    val clipboard = LocalClipboardManager.current
+    if (f.ip.isNotEmpty()) Text(
+        f.ip,
+        Modifier.combinedClickable(onClick = {}, onLongClick = {
+            clipboard.setText(AnnotatedString(f.ip))
+            app.ui.toast("Copied ${f.ip}")
+        }),
+        style = IpStyle,
+    )
+    for (l in f.lines) Text(l, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = if (f.faded) cs.onSurfaceVariant else cs.onSurface)
+}
+
+/** Soft bars as tall as the lines to come: an address, a place and a company. */
+@Composable
+private fun Waiting() {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val glow by rememberInfiniteTransition(label = "waiting").animateFloat(0.10f, 0.24f, infiniteRepeatable(tween(750), RepeatMode.Reverse), label = "glow")
+    @Composable
+    fun Bar(share: Float, thick: Dp, style: androidx.compose.ui.text.TextStyle?) = Text(
+        " ",
+        Modifier.fillMaxWidth(share).drawBehind {
+            val h = thick.toPx()
+            drawRoundRect(ink.copy(alpha = glow), Offset(0f, (size.height - h) / 2), Size(size.width, h), CornerRadius(h / 2))
+        }.semantics { contentDescription = "Looking up" },
+        style = style ?: androidx.compose.material3.LocalTextStyle.current, fontSize = if (style == null) 13.sp else style.fontSize,
+    )
+    Bar(0.55f, 15.dp, IpStyle)
+    Bar(0.42f, 10.dp, null)
+    Bar(0.68f, 10.dp, null)
 }
 
 /**

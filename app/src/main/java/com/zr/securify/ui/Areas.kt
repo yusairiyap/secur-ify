@@ -1,5 +1,12 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import android.graphics.Bitmap
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
@@ -38,6 +45,13 @@ object Motion {
     fun <T> move(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.82f, stiffness = 420f)
     fun <T> lively(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.6f, stiffness = 500f)
     fun <T> fade(): FiniteAnimationSpec<T> = tween(200)
+
+    /** Going one step further into something, or back out of it. */
+    fun step(deeper: Boolean): ContentTransform {
+        val way = if (deeper) 1 else -1
+        return (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { way * it / 3 } + fadeIn(tween(240, 60))) togetherWith
+            (slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -way * it / 3 } + fadeOut(tween(180)))
+    }
 }
 
 /** True inside a panel that opened as a pane on the right, which uses its whole height. */

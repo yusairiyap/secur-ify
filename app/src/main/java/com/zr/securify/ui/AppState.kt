@@ -33,6 +33,8 @@ class AppState(
     val reader = Reader(this)
     val addons = Addons(this)
     /** Where each pane's menu button is, for what hangs under the toolbar. */
+    /** Where each pane's address field is, for the address page to grow out of. */
+    internal val pillSpots = HashMap<String, androidx.compose.ui.geometry.Rect>()
     internal val menuSpots = HashMap<String, androidx.compose.ui.geometry.Rect>()
     val saved by lazy { com.zr.securify.data.SavedPages(activity) }
 

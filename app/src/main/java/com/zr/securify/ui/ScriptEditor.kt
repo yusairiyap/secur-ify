@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,6 +109,9 @@ private fun OverlayScope.ScriptEditor(first: UserScript?, start: String) {
         app.ui.launch { if (app.ui.confirm("Leave without saving?", "Your changes will be lost", "Leave", "Keep editing", icon = Icons.Rounded.Edit)) close() }
     }
     BackHandler(changed && app.ui.overlays.lastOrNull()?.kind == OverlayKind.SCREEN) { leave() }
+
+    // The cursor waits in the code; the keyboard only comes when it's tapped.
+    LaunchedEffect(Unit) { box.requestFocus() }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenTopBar(title ?: "Script", { leave() }) {

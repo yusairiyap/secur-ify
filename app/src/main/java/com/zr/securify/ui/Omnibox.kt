@@ -1,5 +1,14 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.zIndex
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
@@ -70,9 +79,13 @@ import androidx.compose.foundation.clickable
 import com.zr.securify.core.App
 import com.zr.securify.core.UrlUtil
 
-/** Full-screen address entry with suggestions from bookmarks and history. Closes with what to open. */
+/**
+ * Full-screen address entry with suggestions from bookmarks and history. Closes with what to open.
+ * [spot] is where the field that was tapped is, in window pixels: this one grows out of it and goes
+ * back into it. It's told whether a page is being opened.
+ */
 @Composable
-fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String, String>? = null, typing: Boolean = false) {
+fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String, String>? = null, typing: Boolean = false, spot: (going: Boolean) -> Rect? = { null }) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     var text by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
@@ -90,7 +103,9 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
     }
 
     // Leaves the address page with the keyboard closed, so it can't stay up over the page underneath.
+    var going by remember { mutableStateOf(false) }
     fun leave(value: String? = null) {
+        going = !value.isNullOrEmpty()
         focusManager.clearFocus()
         keyboard?.hide()
         close(value)
@@ -126,14 +141,37 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
     fun Modifier.row(value: String) = if (at >= 0 && rows.getOrNull(at) == value) background(cs.secondaryContainer.copy(alpha = 0.7f)) else this
     val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
 
-    Column(Modifier.fillMaxSize().background(cs.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    val grown = LocalGrown.current
+    val base = cs.background
+    val bar = App.colors.bar
+    val pill = App.colors.pill
+    // Where the field belongs, and where it's drawn on the way there.
+    var here by remember { mutableStateOf(Rect.Zero) }
+    fun now(): Rect = lerp(spot(going) ?: here, here, grown())
+    /** Comes in once the field is part of the way, and is gone before it's back. */
+    fun late() = ((grown() - 0.5f) / 0.5f).coerceIn(0f, 1f)
+
+    Column(Modifier.fillMaxSize().drawBehind { drawRect(base, alpha = grown()) }.windowInsetsPadding(WindowInsets.safeDrawing)) {
         Row(
-            Modifier.fillMaxWidth().height(64.dp).background(App.colors.bar).padding(horizontal = 6.dp),
+            // Above the list, because from the home page the field comes up over it.
+            Modifier.zIndex(1f).fillMaxWidth().height(64.dp).drawBehind { drawRect(bar, alpha = grown()) }.padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { leave() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+            IconButton(onClick = { leave() }, modifier = Modifier.graphicsLayer { alpha = late() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Row(
-                Modifier.weight(1f).height(44.dp).background(App.colors.pill, RoundedCornerShape(22.dp)).padding(horizontal = 14.dp),
+                Modifier.weight(1f).height(44.dp).onPlaced { here = Rect(it.positionInRoot(), it.size.toSize()) }
+                    .drawBehind {
+                        val r = now()
+                        drawRoundRect(pill, r.topLeft - here.topLeft, r.size, CornerRadius(r.height / 2), alpha = (grown() * 5f).coerceIn(0f, 1f))
+                    }
+                    .graphicsLayer {
+                        val r = now()
+                        translationX = r.left - here.left
+                        translationY = r.center.y - here.center.y
+                    }
+                    // Apart from the moving: in one layer, fading cuts the words off where the field ends up.
+                    .graphicsLayer { alpha = late() }
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (secure) {
@@ -170,10 +208,10 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                 }
             }
             if (input.isNotEmpty()) {
-                IconButton(onClick = { text = TextFieldValue("") }) { Icon(Icons.Rounded.Close, "Clear") }
+                IconButton(onClick = { text = TextFieldValue("") }, modifier = Modifier.graphicsLayer { alpha = late() }) { Icon(Icons.Rounded.Close, "Clear") }
             }
         }
-        LazyColumn(Modifier.fillMaxSize().imePadding(), list) {
+        LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = late(); translationY = (1f - grown()) * -20.dp.toPx() }.imePadding(), list) {
             // The page you're on, like Chrome: share it, copy its address, or edit it.
             if (input.isEmpty() && page != null) item(key = "page") {
                 val (title, url) = page

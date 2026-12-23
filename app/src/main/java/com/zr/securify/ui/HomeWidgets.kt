@@ -1,5 +1,8 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -236,9 +239,10 @@ fun SearchView(tab: BrowserTab) {
     val dark = App.colors.isDark
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val h = min(56f, maxHeight.value).dp
+        val spot = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
         Surface(
-            onClick = { app.openOmnibox(tab) },
-            modifier = Modifier.fillMaxWidth().height(h),
+            onClick = { app.openOmnibox(tab, from = spot[0]) },
+            modifier = Modifier.fillMaxWidth().height(h).onGloballyPositioned { spot[0] = androidx.compose.ui.geometry.Rect(it.positionInRoot(), it.size.toSize()) },
             color = if (dark) Color(0xFF232733) else Color.White,
             shape = RoundedCornerShape(h / 2),
             shadowElevation = 6.dp,

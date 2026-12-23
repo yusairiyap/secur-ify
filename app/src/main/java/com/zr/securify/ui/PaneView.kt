@@ -1,5 +1,7 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
 import com.zr.securify.data.ThemeArea
 import kotlin.math.roundToInt
 import androidx.compose.ui.layout.layout
@@ -452,6 +454,7 @@ private fun AddressPill(paneId: String, tab: BrowserTab, fg: Color, siteButton: 
         Modifier
             .fillMaxWidth()
             .height(ADDRESS_HEIGHT)
+            .onGloballyPositioned { app.pillSpots[paneId] = androidx.compose.ui.geometry.Rect(it.positionInRoot(), it.size.toSize()) }
             .clip(RoundedCornerShape(ADDRESS_HEIGHT / 2))
             // A clear step up from the bar, so it reads as the place to type.
             .background(cs.surfaceContainerHighest)

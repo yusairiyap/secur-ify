@@ -14,21 +14,28 @@ import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.OverScroller
 import androidx.compose.ui.graphics.toArgb
 import com.zr.securify.dev.CodeFormat.Ink
 import com.zr.securify.dev.JsPaint
 import com.zr.securify.ext.CodeEdit
 import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Where code is typed. Android's own text field rather than Compose's, because it lays out only the
  * lines that change: a script of thousands of lines froze the app in the other one. Only the lines on
  * screen are coloured, for the same reason.
  */
-@SuppressLint("ViewConstructor", "AppCompatCustomView")
+@SuppressLint("ViewConstructor", "AppCompatCustomView", "ClickableViewAccessibility")
 class CodeBox(context: Context, start: String, private val colors: CodeColors, ink: Int, cursor: Int, private val soft: Int, private val gutter: Int, picked: Int) : EditText(context) {
     /** Called after each change. */
     var onEdit: () -> Unit = {}
@@ -43,7 +50,12 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
     private var marks = JsPaint.Marks(IntArray(0), 0)
     private var lines = IntArray(1)
     private var version = 0
-    private var shown = Triple(-1, -1, -1)
+    /** Which part has its colours, and for which [version] of them. */
+    private var paintedAt = -1
+    private var paintedFrom = 0
+    private var paintedTo = 0
+    private var widest = 0f
+    private val sideways = CodeEdit.longest(start) <= 2000
     /** The app itself is changing the text, for undo or the next line's indent. */
     private var quiet = false
     private var made = false
@@ -64,7 +76,7 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
         if (Build.VERSION.SDK_INT >= 29) textCursorDrawable = GradientDrawable().apply { setColor(cursor); setSize((2 * resources.displayMetrics.density).toInt(), 0) }
         digits.textSize = textSize * 0.9f
         // A squeezed script is one endless line, which can only be shown folded.
-        setHorizontallyScrolling(CodeEdit.longest(start) <= 2000)
+        setHorizontallyScrolling(sideways)
         isVerticalScrollBarEnabled = true
         setText(start)
         made = true
@@ -138,6 +150,7 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
         due?.let(::removeCallbacks)
         if (length() < 40_000) return look(text.toString())
         lines = CodeEdit.starts(text)
+        measure()
         due = Runnable {
             val now = text.toString()
             val v = version
@@ -148,6 +161,7 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
     private fun look(now: String) {
         marks = JsPaint.read(now)
         lines = CodeEdit.starts(now)
+        measure()
         version++
         val wide = digits.measureText("0".repeat(lines.size.toString().length.coerceAtLeast(2)))
         val pad = (wide + 18 * resources.displayMetrics.density).toInt()
@@ -156,22 +170,119 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
         colour()
     }
 
+    /**
+     * Colours the lines in sight and a little beyond. Only what's new gets a colour and only what's
+     * far away loses it: Android goes through every colour there is each time one is added or taken
+     * away, so doing them all again for every line that scrolled by made scrolling stutter.
+     */
     private fun colour() {
         val l = layout ?: return
         val s = text ?: return
-        val first = l.getLineStart(l.getLineForVertical((scrollY - height / 2).coerceAtLeast(0)))
-        val last = l.getLineEnd(l.getLineForVertical(scrollY + height + height / 2))
-        if (shown == Triple(first, last, version)) return
-        shown = Triple(first, last, version)
-        for (x in s.getSpans(0, s.length, Mine::class.java)) s.removeSpan(x)
-        var i = marks.after(first)
+        fun from(y: Int) = l.getLineStart(l.getLineForVertical(y.coerceAtLeast(0)))
+        fun to(y: Int) = l.getLineEnd(l.getLineForVertical(y))
+        if (paintedAt == version && from(scrollY - height / 8) >= paintedFrom && to(scrollY + height + height / 8) <= paintedTo) return
+        paintedAt = version
+        // A few lines at a time, so no single step is slow.
+        paintedFrom = from(scrollY - height / 8 - 3 * lineHeight)
+        paintedTo = to(scrollY + height + height / 8 + 3 * lineHeight)
+        val old = HashMap<Int, Mine>()
+        for (x in s.getSpans(0, s.length, Mine::class.java)) old.put(s.getSpanStart(x), x)?.let(s::removeSpan)
+        var i = marks.after(paintedFrom)
         var n = 0
-        while (i < marks.size && marks.from(i) < last && n++ < 4000) {
+        while (i < marks.size && marks.from(i) < paintedTo && n++ < 4000) {
             val c = colors.of(marks.ink(i)).toArgb()
+            val at = marks.from(i)
             val to = marks.to(i).coerceAtMost(s.length)
-            if (marks.from(i) < to) s.setSpan(Mine(c), marks.from(i), to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             i++
+            val was = old[at]
+            if (was != null && was.foregroundColor == c && s.getSpanEnd(was) == to) { old.remove(at); continue }
+            if (at < to) s.setSpan(Mine(c), at, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        old.values.forEach(s::removeSpan)
+    }
+
+    // ---- Scrolling: Android's text field stops dead when the finger lifts, so this one does it itself ----
+
+    private enum class Drag { NONE, CAUGHT, UP, SIDE }
+
+    private val flick = OverScroller(context)
+    private val sizes = ViewConfiguration.get(context)
+    private var speed: VelocityTracker? = null
+    private var drag = Drag.NONE
+    private var finger = 0
+    private var lastX = 0f
+    private var lastY = 0f
+
+    private fun mostX() = if (layout == null || !sideways) 0 else (widest + totalPaddingLeft + 48 * resources.displayMetrics.density - width).toInt().coerceAtLeast(scrollX).coerceAtLeast(0)
+    private fun mostY() = ((layout?.height ?: 0) + totalPaddingTop + totalPaddingBottom - height).coerceAtLeast(0)
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        // A mouse picks text by dragging, and has its wheel to scroll.
+        if (e.isFromSource(InputDevice.SOURCE_MOUSE)) return super.onTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // Touching it while it still moves only stops it, and doesn't put the cursor there.
+                drag = if (flick.isFinished) Drag.NONE else Drag.CAUGHT
+                flick.forceFinished(true)
+                finger = e.getPointerId(0)
+                lastX = e.x
+                lastY = e.y
+                speed?.recycle()
+                speed = VelocityTracker.obtain()
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == finger) {
+                val other = if (e.actionIndex == 0) 1 else 0
+                finger = e.getPointerId(other)
+                lastX = e.getX(other)
+                lastY = e.getY(other)
+            }
+            MotionEvent.ACTION_MOVE -> e.findPointerIndex(finger).takeIf { it >= 0 }?.let { p ->
+                val dx = lastX - e.getX(p)
+                val dy = lastY - e.getY(p)
+                // Held for a while first, a finger is picking text.
+                val quick = drag == Drag.CAUGHT || e.eventTime - e.downTime < ViewConfiguration.getLongPressTimeout()
+                if ((drag == Drag.NONE || drag == Drag.CAUGHT) && quick && maxOf(abs(dx), abs(dy)) > sizes.scaledTouchSlop) {
+                    if (drag == Drag.NONE) MotionEvent.obtain(e).let { it.action = MotionEvent.ACTION_CANCEL; super.onTouchEvent(it); it.recycle() }
+                    drag = if (abs(dx) > abs(dy) && mostX() > 0) Drag.SIDE else Drag.UP
+                    lastX = e.getX(p)
+                    lastY = e.getY(p)
+                } else if (drag == Drag.UP) { scrollTo(scrollX, (scrollY + dy.roundToInt()).coerceIn(0, mostY())); lastY = e.getY(p) }
+                else if (drag == Drag.SIDE) { scrollTo((scrollX + dx.roundToInt()).coerceIn(0, mostX()), scrollY); lastX = e.getX(p) }
+            }
+        }
+        speed?.addMovement(e)
+        val mine = drag != Drag.NONE
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+            val v = speed
+            if (v != null && e.actionMasked == MotionEvent.ACTION_UP && (drag == Drag.UP || drag == Drag.SIDE)) {
+                v.computeCurrentVelocity(1000, sizes.scaledMaximumFlingVelocity.toFloat())
+                val go = -(if (drag == Drag.UP) v.getYVelocity(finger) else v.getXVelocity(finger)).toInt()
+                if (abs(go) > sizes.scaledMinimumFlingVelocity) {
+                    if (drag == Drag.UP) flick.fling(scrollX, scrollY, 0, go, scrollX, scrollX, 0, mostY()) else flick.fling(scrollX, scrollY, go, 0, 0, mostX(), scrollY, scrollY)
+                    postInvalidateOnAnimation()
+                }
+            }
+            v?.recycle()
+            speed = null
+            drag = Drag.NONE
+        }
+        return if (mine) true else super.onTouchEvent(e)
+    }
+
+    override fun computeScroll() {
+        super.computeScroll()
+        if (!flick.computeScrollOffset()) return
+        scrollTo(flick.currX, flick.currY.coerceIn(0, mostY()))
+        postInvalidateOnAnimation()
+    }
+
+    /** The longest line, which is how far it goes sideways. */
+    private fun measure() {
+        val s = text ?: return
+        var at = 0
+        var most = -1
+        for (i in lines.indices) { val n = (if (i + 1 < lines.size) lines[i + 1] else s.length) - lines[i]; if (n > most) { most = n; at = i } }
+        widest = if (sideways && most > 0) paint.measureText(s, lines[at], lines[at] + most) else 0f
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

@@ -1,5 +1,8 @@
 package com.zr.securify
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.layout.onSizeChanged
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -878,6 +881,96 @@ class ScreensTestAddons : ScreensBase() {
     }
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-xhdpi") fun longLines() { begin(true); long("lines", (1..9000).joinToString("\n") { "    const value$it = document.querySelector('.row-$it'); // number $it" }) }
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-xhdpi") fun oneLine() { begin(true); long("squeezed", "var a=" + "function(x){return x+1},".repeat(12000)) }
+
+    private fun codeBox(): CodeBox {
+        fun find(v: android.view.View): CodeBox? = v as? CodeBox ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        return find(act.window.decorView)!!
+    }
+
+    /** Scrolling a long script: every word in sight has its colour, each step is quick, and a flick keeps going. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xxhdpi") fun editorScrolls() {
+        begin(false)
+        app.editScript(shelf.put(script + (1..9000).joinToString("\n") { "    const value$it = document.querySelector('.row-$it'); // number $it" }, "https://scripts.test/scroll.user.js", JSONObject())); idle(2500)
+        val b = codeBox()
+        val took = LongArray(400) { val t = System.nanoTime(); b.scrollBy(0, 60); System.nanoTime() - t }.drop(100).sorted()
+        println("SCROLL half ${took[took.size / 2] / 1000} us, worst ${took.last() / 1000} us, mean ${took.average().toLong() / 1000} us, spans ${b.text.getSpans(0, b.length(), android.text.style.ForegroundColorSpan::class.java).size}")
+        fun coloured() { val l = b.layout; for (i in l.getLineForVertical(b.scrollY)..l.getLineForVertical(b.scrollY + b.height)) check(b.text.getSpans(l.getLineStart(i), l.getLineEnd(i), android.text.style.ForegroundColorSpan::class.java).size >= 3) { "line $i has no colours" } }
+        coloured()
+        check(took[took.size / 2] < 1_000_000) { "a step takes too long" }
+        fun finger(vararg at: Pair<Float, Float>) {
+            val t = android.os.SystemClock.uptimeMillis()
+            at.forEachIndexed { i, (x, y) -> b.dispatchTouchEvent(android.view.MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis(), if (i == 0) 0 else if (i == at.lastIndex) 1 else 2, x, y, 0)); tick(16) }
+        }
+        val cursor = b.selectionStart; val from = b.scrollY
+        finger(300f to 1500f, 300f to 1400f, 300f to 1250f, 300f to 1100f, 300f to 950f, 300f to 950f); val lifted = b.scrollY
+        repeat(120) { tick(16); b.computeScroll() }
+        println("SCROLL finger moved ${lifted - from}, then went on ${b.scrollY - lifted}")
+        check(lifted - from in 300..560 && b.scrollY - lifted > 300) { "no momentum" }
+        check(b.selectionStart == cursor) { "scrolling moved the cursor" }
+        coloured()
+        finger(900f to 700f, 700f to 700f, 400f to 700f, 400f to 700f); repeat(60) { tick(16); b.computeScroll() }
+        check(b.scrollX > 200) { "doesn't go sideways" }
+        // It stops at the end, and a tap still puts the cursor somewhere.
+        b.scrollTo(0, b.layout.height); finger(300f to 1500f, 300f to 900f, 300f to 300f); repeat(60) { tick(16); b.computeScroll() }
+        check(b.scrollY <= b.layout.height - b.height + b.paddingTop + b.paddingBottom) { "went past the end" }
+        finger(500f to 700f, 500f to 700f); idle(600); check(b.selectionStart != cursor) { "a tap should place the cursor" }
+        shot("editor-scrolled")
+    }
+
+    /** Time in small steps, to see an animation on its way. */
+    private fun tick(ms: Long) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(ms) }
+    private fun film(name: String, frames: Int, step: Int) { for (i in 0 until frames) { repeat(step) { tick(16) }; shot("$name$i", 0) } }
+
+    /** Edit puts the panel away, so the editor isn't behind it. */
+    private fun editCloses() {
+        begin(false); app.showAddon(shelf.scripts[0]); idle(1500)
+        rule.runOnUiThread { rule.onNode(androidx.compose.ui.test.hasText("Edit") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
+        idle(1500)
+        check(app.ui.overlays.map { it.kind } == listOf(com.zr.securify.ui.OverlayKind.SCREEN)) { "still open: ${app.ui.overlays.map { it.kind }}" }
+        check(codeBox().isFocused) { "the cursor isn't in the code" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun editClosesPhone() = editCloses()
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun editClosesTablet() = editCloses()
+
+    /** The address page grows out of the field that was tapped, and goes back into it. */
+    private fun grows(name: String) {
+        begin(false); val page = app.model.focusedTab
+        app.openOmnibox(page); film("$name-open", 5, 4); idle(500); shot("$name-there")
+        app.ui.closeAll(); film("$name-shut", 4, 4); idle(500); check(app.ui.overlays.isEmpty()) { "the address page should be gone" }
+        shot("$name-back")
+        app.model.newTab(secure = false); idle(1500)
+        rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText("Search or type a web address") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
+        film("$name-home", 7, 2); idle(500); shot("$name-home-there"); check(app.ui.overlays.size == 1); app.ui.closeAll(); idle(700); check(app.ui.overlays.isEmpty())
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun addressPhone() = grows("address-phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun addressTablet() = grows("address-tablet")
+
+    /** The connection card keeps its height when the answer comes. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun connection() {
+        begin(false)
+        var info by androidx.compose.runtime.mutableStateOf<Map<*, *>?>(null); var high = 0; val seen = ArrayList<Int>()
+        app.ui.launch { app.ui.sheet<Unit>(fromLeft = true) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.onSizeChanged { high = it.height; seen += high }) {
+            com.zr.securify.ui.RouteCard(info, info == null, false, true, {}, "direct", false, 0, "Google", false, true, true, "food.test", null)
+        } } }
+        idle(1200); shot("connection-wait"); val before = high; seen.clear()
+        info = mapOf("you" to mapOf("ip" to "203.0.113.7", "city" to "Petaling", "country" to "Malaysia", "code" to "MY", "isp" to "Example Mobile"), "site" to mapOf("ip" to "198.51.100.20", "city" to "Singapore", "country" to "Singapore", "code" to "SG", "isp" to "Example Hosting"))
+        film("connection-in", 3, 5); idle(600); shot("connection-there")
+        println("CONNECTION $before then $high, on the way $seen"); check(kotlin.math.abs(high - before) <= 4) { "jumped from $before to $high" }
+    }
+
+    /** Going into a zip, a folder in it, and back out. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun zip() {
+        begin(false)
+        val f = File(act.cacheDir, "holiday.zip")
+        java.util.zip.ZipOutputStream(f.outputStream()).use { z -> for (n in listOf("photos/beach.jpg", "photos/hills.jpg", "photos/old/town.jpg", "plan.txt", "tickets.pdf")) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(ByteArray(2000)); z.closeEntry() } }
+        app.ui.launch { app.ui.sheet<Unit>(area = com.zr.securify.data.ThemeArea.DOWNLOADS) { DownloadsSheet(startArchive = Triple("z", "holiday.zip", f.path)) } }
+        for (i in 0..20) { Thread.sleep(50); idle(100) }
+        shot("zip-list"); fun back() = rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }
+        rule.runOnUiThread { rule.onNode(androidx.compose.ui.test.hasText("photos") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
+        film("zip-into", 3, 5); idle(600); shot("zip-folder"); back(); idle(800)
+        back(); film("zip-out", 3, 5); idle(700); shot("zip-gone"); check(app.ui.overlays.size == 1) { "back should stop at the downloads" }
+        back(); idle(1000); check(app.ui.overlays.isEmpty())
+    }
 
     /** The panels that slide up on a phone are windows of their own, which a picture can't catch, so these are taken as side panels. */
     @Test @Config(sdk = [35], qualifiers = "w1000dp-h2100dp-port-mdpi")

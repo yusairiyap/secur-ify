@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.animation.core.animateFloat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -82,8 +83,11 @@ import kotlinx.coroutines.launch
 
 enum class OverlayKind { SCREEN, SHEET, DIALOG, POPUP }
 
-/** How a full screen slides in: from the side (pages), or from the top or bottom (the tab overview). */
-enum class Enter { SIDE, TOP, BOTTOM, FADE }
+/** How a full screen slides in: from the side (pages), from the top or bottom (the tab overview), or growing by itself with [LocalGrown]. */
+enum class Enter { SIDE, TOP, BOTTOM, FADE, GROW }
+
+/** How far a screen that opens with [Enter.GROW] is, from 0 to 1. Read it while drawing, so nothing is built again on the way. */
+val LocalGrown = androidx.compose.runtime.staticCompositionLocalOf<() -> Float> { { 1f } }
 
 /** One screen, sheet or dialog on top of the browser. */
 @Stable
@@ -357,6 +361,8 @@ internal fun Modifier.deafOnceClosed(o: Overlay) = pointerInput(o) {
     }
 }
 
+private val GrowEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
 @Composable
 private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     var back by remember { mutableFloatStateOf(0f) }
@@ -380,18 +386,32 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         Enter.BOTTOM -> slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 12 } +
             scaleIn(tween(240), initialScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeIn(tween(200))
         Enter.FADE -> fadeIn(tween(180))
+        Enter.GROW -> androidx.compose.animation.EnterTransition.None
     }
     val exitAnim = when (o.enter) {
         Enter.SIDE -> slideOutHorizontally(tween(200)) { it / 5 } + fadeOut(tween(180))
         Enter.TOP -> slideOutVertically(tween(190)) { -it / 12 } + fadeOut(tween(170))
         Enter.BOTTOM -> slideOutVertically(tween(190)) { it / 12 } + fadeOut(tween(170))
         Enter.FADE -> fadeOut(tween(160))
+        Enter.GROW -> androidx.compose.animation.ExitTransition.None
     }
     LaunchedEffect(o.visible.isIdle, o.visible.currentState) {
         if (o.visible.isIdle && !o.visible.currentState && o.closing) ui.remove(o)
     }
     AnimatedVisibility(visibleState = o.visible, enter = enterAnim, exit = exitAnim) {
-        Box(
+        val ground = if (o.transparent) Modifier else if (o.area != null) Modifier.areaBackground(o.area) else Modifier.background(App.colors.surface)
+        if (o.enter == Enter.GROW) {
+            // The screen stays until this is back at 0.
+            val far = transition.animateFloat(
+                { if (targetState == androidx.compose.animation.EnterExitState.Visible) tween(340, easing = GrowEasing) else tween(260, easing = FastOutSlowInEasing) }, label = "grown",
+            ) { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+            // Swiping back already takes it part of the way.
+            val grown = remember { { (far.value * (1f - 0.35f * back)).coerceIn(0f, 1f) } }
+            Box(Modifier.fillMaxSize().deafOnceClosed(o)) {
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = grown() }.then(ground))
+                CompositionLocalProvider(LocalGrown provides grown) { o.content(scope) }
+            }
+        } else Box(
             Modifier
                 .fillMaxSize()
                 .deafOnceClosed(o)
@@ -404,7 +424,7 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                     shape = androidx.compose.foundation.shape.RoundedCornerShape((28 * back).coerceAtLeast(0f).let { androidx.compose.ui.unit.Dp(it) })
                     clip = back > 0f
                 }
-                .then(if (o.transparent) Modifier else if (o.area != null) Modifier.areaBackground(o.area) else Modifier.background(App.colors.surface)),
+                .then(ground),
         ) { o.content(scope) }
     }
 }

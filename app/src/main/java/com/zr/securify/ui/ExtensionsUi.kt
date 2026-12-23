@@ -234,7 +234,7 @@ private fun OverlayScope.AddonPanel(first: Addon) {
                 SettingRow(Icons.Rounded.TouchApp, "Open", onTap = { close(); app.tapAddon(x, null) }, help = "Same as tapping its icon")
                 x.manifest.options?.let { p -> SettingRow(Icons.Rounded.Tune, "Its settings", onTap = { app.openExtPage(x, p) }, help = "The page it brings along") }
             } else if (x is UserScript) {
-                SettingRow(Icons.Rounded.Code, "Edit", onTap = { app.editScript(x) }, value = if (x.edited) "Changed" else null, help = "Your changes stop its updates")
+                SettingRow(Icons.Rounded.Code, "Edit", onTap = { close(); app.editScript(x) }, value = if (x.edited) "Changed" else null, help = "Your changes stop its updates")
                 SettingRow(Icons.Outlined.Public, "Runs on", value = x.meta.where, help = "The @match lines decide this")
             }
         }
