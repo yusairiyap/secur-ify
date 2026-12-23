@@ -30,6 +30,8 @@ import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Folder
@@ -140,7 +142,7 @@ internal fun Modifier.pickUp(enabled: Boolean, start: () -> Unit, move: (Offset)
 
 /** A folder in the downloads list, which files can be dropped on. */
 @Composable
-internal fun FolderTile(name: String, info: String, grid: Boolean, hot: Boolean, onOpen: () -> Unit, onWhere: (Rect) -> Unit, onRename: () -> Unit, onMove: () -> Unit, onDelete: () -> Unit) {
+internal fun FolderTile(name: String, info: String, grid: Boolean, hot: Boolean, onOpen: () -> Unit, onWhere: (Rect) -> Unit, onRename: () -> Unit, onMove: () -> Unit, onCopy: (() -> Unit)?, onDelete: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val back by animateColorAsState(if (hot) cs.primaryContainer else cs.surfaceContainerHigh, Motion.fade(), label = "folder")
     val big by animateFloatAsState(if (hot) 1.04f else 1f, Motion.lively(), label = "big")
@@ -163,6 +165,7 @@ internal fun FolderTile(name: String, info: String, grid: Boolean, hot: Boolean,
                     fun line(label: String, icon: ImageVector, run: () -> Unit) = DropdownMenuItem({ Text(label) }, { open = false; run() }, leadingIcon = { Icon(icon, null) })
                     line("Rename", Icons.Rounded.DriveFileRenameOutline, onRename)
                     line("Move", Icons.AutoMirrored.Rounded.DriveFileMove, onMove)
+                    if (onCopy != null) line("Copy", Icons.Rounded.ContentCopy, onCopy)
                     line("Delete", Icons.Outlined.DeleteOutline, onDelete)
                 }
             }
@@ -172,7 +175,7 @@ internal fun FolderTile(name: String, info: String, grid: Boolean, hot: Boolean,
 
 /** Where you are: the downloads folder and the folders on the way. Tap one to go there. */
 @Composable
-internal fun FolderCrumbs(root: String, folder: String, onGo: (String) -> Unit, onPlace: () -> Unit) {
+internal fun FolderCrumbs(root: String, folder: String, onGo: (String) -> Unit, onPlace: (() -> Unit)?) {
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
     LaunchedEffect(folder) { scroll.animateScrollTo(scroll.maxValue) }
@@ -193,7 +196,7 @@ internal fun FolderCrumbs(root: String, folder: String, onGo: (String) -> Unit, 
                 Part(p, parts.take(i + 1).joinToString("/"))
             }
         }
-        IconButton(onPlace) { Icon(Icons.Rounded.FolderSpecial, "Change where files are saved", tint = cs.onSurfaceVariant) }
+        if (onPlace != null) IconButton(onPlace) { Icon(Icons.Rounded.FolderSpecial, "Change where files are saved", tint = cs.onSurfaceVariant) }
     }
 }
 
@@ -227,13 +230,41 @@ internal fun DropTray(carry: Carry, folder: String, root: String, folders: List<
     }
 }
 
-/** Asks for a new folder's name and makes it in [parent]. Answers with its path, or null. */
-internal suspend fun AppState.newDownloadFolder(parent: String, all: List<String>): String? {
+/** Files and folders on their way to another folder, which is looked for by opening it. */
+internal class Held(val ids: List<String>, val copy: Boolean)
+
+/** Lies over the bottom of the list while something is on its way, with what puts it down here. */
+@Composable
+internal fun HeldBar(held: Held?, busy: Boolean, onHere: () -> Unit, onNew: () -> Unit, onStop: () -> Unit, modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    // Kept while the bar slides away, so its words don't go first.
+    var last by remember { mutableStateOf(held) }
+    if (held != null) last = held
+    AnimatedVisibility(held != null, modifier, enter = slideInVertically(Motion.move()) { it } + fadeIn(), exit = slideOutVertically(Motion.move()) { it } + fadeOut()) {
+        val h = last ?: return@AnimatedVisibility
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp).background(cs.surfaceContainerHighest, RoundedCornerShape(28.dp)).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onStop, enabled = !busy) { Icon(Icons.Rounded.Close, "Stop") }
+            Text("${h.ids.size} to ${if (h.copy) "copy" else "move"}", Modifier.weight(1f).padding(horizontal = 4.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(onNew, enabled = !busy) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
+            androidx.compose.material3.Button(onHere, enabled = !busy) {
+                Icon(if (h.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (h.copy) "Copy here" else "Move here")
+            }
+        }
+    }
+}
+
+/** Asks for a new folder's name and makes it in [parent]. Answers with its path, or null. [full] turns a path into its address when it's elsewhere on the phone. */
+internal suspend fun AppState.newDownloadFolder(parent: String, all: List<String>, full: (String) -> String = { it }): String? {
     val name = askName(this, "New folder", "", "Create")?.let(FolderPath::clean) ?: return null
     val path = FolderPath.join(parent, name)
     // The same name in other capitals is the same folder on a phone.
     all.firstOrNull { it.equals(path, true) }?.let { return it }
-    if (model.native.call("folderMake", mapOf("folder" to path)) != true) {
+    if (model.native.call("folderMake", mapOf("folder" to full(path))) != true) {
         ui.notify("Couldn't make this folder", Icons.Rounded.ReportProblem, tone = NoticeTone.BAD)
         return null
     }

@@ -66,6 +66,9 @@ fun AppState.openDownloads(restore: Boolean = false) = ui.launch {
     ui.sheet<Unit>(area = ThemeArea.DOWNLOADS) { DownloadsSheet(restore) }
 }
 
+/** The downloads panel, showing the rest of the phone's files. */
+fun AppState.openFiles() = ui.launch { ui.sheet<Unit>(area = ThemeArea.DOWNLOADS) { DownloadsSheet(phoneFirst = true) } }
+
 fun AppState.openSettings() = ui.launch { ui.screen<Unit>(area = ThemeArea.SETTINGS) { SettingsScreen() } }
 
 fun AppState.toggleSecure(tab: BrowserTab) {

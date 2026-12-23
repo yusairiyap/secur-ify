@@ -17,6 +17,8 @@ mkdir -p app/src/test/java/com/zr/securify
 cp "$ROOT/tools/shots/ScreensTest.kt" app/src/test/java/com/zr/securify/
 # Robolectric can't tell which display a window is on, and asking stops Compose.
 sed -i 's/Build.VERSION_CODES.R) display$/99) display/' app/src/main/java/com/zr/securify/MainActivity.kt
+# It has no storage of its own to be allowed on either, so a test says whether the file browser is.
+sed -i 's/Environment.isExternalStorageManager()/(System.getProperty("allFiles") == "yes")/' app/src/main/java/com/zr/securify/web/PhoneFiles.kt
 cat >> app/build.gradle.kts <<'G'
 
 android.testOptions.unitTests.isIncludeAndroidResources = true

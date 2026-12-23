@@ -1,6 +1,5 @@
 package com.zr.securify.ui
 
-import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,10 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import com.zr.securify.browser.NativeBrowser
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 /**
  * How many pixels to load for a tile [tile] pixels wide. Previews fit their longer
@@ -29,8 +27,11 @@ fun thumbPixels(tile: Int, quality: String): Int {
     return px.coerceIn(128, most)
 }
 
-/** Pictures already loaded, up to a share of the app's memory; the ones not seen for longest go first. */
-class ThumbStore(private val load: suspend (NativeBrowser, String, Int) -> ByteArray?) {
+/**
+ * Pictures already loaded, up to a share of the app's memory; the ones not seen for longest go first.
+ * [load] answers null when something has no picture, and throws when it's worth trying again.
+ */
+class ThumbStore(private val load: suspend (NativeBrowser, String, Int) -> ImageBitmap?) {
     private class Entry(val image: ImageBitmap, val asked: Int)
 
     private val room = (Runtime.getRuntime().maxMemory() / 1024 / 8).coerceIn(16_384, 98_304).toInt()
@@ -49,24 +50,34 @@ class ThumbStore(private val load: suspend (NativeBrowser, String, Int) -> ByteA
         failed.keys.removeAll { it.startsWith(prefix) }
     }
 
+    /** Gives everything that failed another chance, like when a panel is opened again. */
+    fun forgive() = failed.clear()
+
+    /** How often [key] failed so far, or null when it isn't worth another try. */
+    fun again(key: String): Int? = (failed[key] ?: 0).takeIf { it in 1 until TRIES }
+
     /** Loads [key] at [size] pixels, unless it's here already at that size or better. */
     suspend fun fetch(native: NativeBrowser, key: String, size: Int): ImageBitmap? {
         val had = kept.get(key)
         if (had != null && had.asked >= size) return had.image
         // A file with no preview isn't asked about for ever.
         val tries = failed[key] ?: 0
-        if (tries >= 3) return had?.image
-        val bytes = runCatching { load(native, key, size) }.getOrNull()
-        val img = bytes?.let { b ->
-            withContext(Dispatchers.Default) { runCatching { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull() }
-        }
-        if (img == null) {
+        if (tries >= TRIES) return had?.image
+        val img = try {
+            load(native, key, size).also { if (it == null) failed[key] = TRIES }
+        } catch (e: CancellationException) {
+            // Scrolled past before its turn came. Counting that as a failure once left tiles without a picture for good.
+            throw e
+        } catch (_: Throwable) {
             failed[key] = tries + 1
-            return had?.image
-        }
+            null
+        } ?: return had?.image
+        failed.remove(key)
         kept.put(key, Entry(img, size))
         return img
     }
+
+    private companion object { const val TRIES = 3 }
 }
 
 /**
@@ -76,6 +87,14 @@ class ThumbStore(private val load: suspend (NativeBrowser, String, Int) -> ByteA
 @Composable
 fun rememberThumb(store: ThumbStore, native: NativeBrowser, key: String?, size: Int): ImageBitmap? {
     var img by remember(key) { mutableStateOf(key?.let { store.peek(it) }) }
-    LaunchedEffect(key, size) { if (key != null) store.fetch(native, key, size)?.let { img = it } }
+    LaunchedEffect(key, size) {
+        if (key == null) return@LaunchedEffect
+        while (true) {
+            store.fetch(native, key, size)?.let { img = it }
+            val tries = store.again(key) ?: break
+            // Often it's a file that was still being written, or a moment without memory.
+            delay(700L * tries)
+        }
+    }
     return img
 }

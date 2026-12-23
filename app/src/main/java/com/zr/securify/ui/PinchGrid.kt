@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * Pinch a grid with two fingers to change how many columns it has, the way
@@ -26,11 +27,15 @@ import androidx.compose.ui.unit.Dp
  * away, and the tiles glide to their new places (give them animateItem).
  * Nothing else on screen moves. Spreading past two columns turns a panel
  * that has a list view into a list, and pinching a list makes it a grid.
+ * With [min] at 1, spreading ends at one big picture across instead, and any
+ * pinch on a list brings back the grid as it was.
  */
 class PinchGrid internal constructor(
     private val key: String,
     private val app: AppState,
     private val minPx: Float,
+    private val gap: Float,
+    private val edges: Float,
     val min: Int,
     val max: Int,
     private val onList: ((Boolean) -> Unit)?,
@@ -45,12 +50,31 @@ class PinchGrid internal constructor(
 
     /** The columns on screen now. */
     val columns: Int
-        get() = if (list) 1 else stored ?: (width / minPx).toInt().coerceIn(maxOf(min, 1), max)
+        get() = when {
+            list -> 1
+            stored != null -> stored!!.coerceIn(min, max)
+            // One across is only ever picked, never where a grid starts. As adaptive cells count it, with the panel's edges and gaps.
+            min == 1 -> ((width - edges) / (minPx + gap)).toInt().coerceIn(2, max)
+            else -> (width / minPx).toInt().coerceIn(min, max)
+        }
 
     fun cells(adaptive: Dp): GridCells = when {
         list -> GridCells.Fixed(1)
+        min == 1 -> GridCells.Fixed(columns)
         stored != null -> GridCells.Fixed(stored!!.coerceIn(min, max))
         else -> GridCells.Adaptive(adaptive)
+    }
+
+    /** One across, each as big as the panel is wide. */
+    val single get() = !list && columns == 1
+
+    /** From many across to one, to a list, and round again, for the button. */
+    fun next() {
+        when {
+            list -> { if (stored == 1) app.settings.update { gridCols = gridCols - key }; onList?.invoke(false); list = false }
+            single -> { onList?.invoke(true); list = true }
+            else -> setCols(1)
+        }
     }
 
     private fun setCols(n: Int) {
@@ -62,6 +86,11 @@ class PinchGrid internal constructor(
     internal fun step(bigger: Boolean): Boolean {
         val now = columns
         when {
+            min == 1 && list -> {
+                onList?.invoke(false)
+                list = false
+            }
+            min == 1 && bigger && now <= 1 -> return false
             bigger && !list && now <= min -> {
                 val l = onList ?: return false
                 l(true)
@@ -84,8 +113,8 @@ class PinchGrid internal constructor(
 @Composable
 fun rememberPinchGrid(key: String, list: Boolean, adaptive: Dp, min: Int = 2, max: Int = 6, onList: ((Boolean) -> Unit)? = null): PinchGrid {
     val app = LocalApp.current
-    val px = with(LocalDensity.current) { adaptive.toPx() }
-    val p = remember(key) { PinchGrid(key, app, px, min, max, onList) }
+    val density = LocalDensity.current
+    val p = remember(key) { with(density) { PinchGrid(key, app, adaptive.toPx(), 12.dp.toPx(), 20.dp.toPx(), min, max, onList) } }
     p.haptics = LocalHapticFeedback.current
     p.list = list
     return p

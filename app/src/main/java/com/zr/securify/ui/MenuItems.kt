@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -53,6 +54,7 @@ object MenuItems {
         MenuDef("history", Icons.Rounded.History, "History", "Hidden in secure tabs"),
         MenuDef("pageMedia", Icons.Rounded.Download, "Save from page", "Pictures and videos on this page"),
         MenuDef("downloads", DownloadListIcon, "Downloads"),
+        MenuDef("files", Icons.Outlined.FolderOpen, "Files", "Pictures and files on this phone"),
         MenuDef("find", Icons.Outlined.FindInPage, "Find in page", "When a page is open"),
         MenuDef("reader", Icons.AutoMirrored.Rounded.ChromeReaderMode, "Reader mode", "When a page is open"),
         MenuDef("savePage", Icons.Rounded.DownloadForOffline, "Save for offline", "When a page is open"),
@@ -154,6 +156,8 @@ object MenuItems {
                 "bookmarks" -> e { app.openLibrary(tab, 0) }
                 "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
                 "downloads" -> e { app.openDownloads() }
+                // Android 10 can't let an app see them.
+                "files" -> if (android.os.Build.VERSION.SDK_INT < 30) null else e { app.openFiles() }
                 "pageMedia" -> if (hasPage) e { app.openPageMedia(tab) } else off("When a page is open")
                 "devTools" -> if (!settings.devTools) null else if (hasPage) e(active = app.dev.of(tab) != null) { app.dev.toggle(tab) } else off("When a page is open")
                 "shortcuts" -> e { app.openShortcuts() }
