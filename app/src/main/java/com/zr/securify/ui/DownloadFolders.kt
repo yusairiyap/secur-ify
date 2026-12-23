@@ -1,0 +1,283 @@
+package com.zr.securify.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.ReportProblem
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.zr.securify.data.FolderPath
+import com.zr.securify.web.PhoneFolder
+import com.zr.securify.web.Picked
+
+/** What a finger carries over the downloads pane, and the folders it can be dropped in. */
+class Carry {
+    var ids by mutableStateOf<List<String>>(emptyList())
+    /** Where the finger is, in window pixels. */
+    var at by mutableStateOf(Offset.Zero)
+    /** The folder under it, or [NEW], or null. */
+    var over by mutableStateOf<String?>(null)
+        private set
+    val on get() = ids.isNotEmpty()
+    /** The pane's own place. */
+    var pane: Rect = Rect.Zero
+    private val tiles = mutableStateMapOf<String, Rect>()
+    private val tray = mutableStateMapOf<String, Rect>()
+
+    fun place(folder: String, where: Rect?, inTray: Boolean) { val m = if (inTray) tray else tiles; if (where == null) m.remove(folder) else m[folder] = where }
+
+    /** Follows the finger. The tray lies over the list, so it goes first. */
+    fun move(to: Offset): Boolean {
+        at = to
+        val now = tray.entries.firstOrNull { it.value.contains(to) }?.key ?: tiles.entries.firstOrNull { it.value.contains(to) }?.key
+        return (now != over).also { over = now }
+    }
+
+    fun end() { ids = emptyList(); over = null; tray.clear() }
+
+    companion object { const val NEW = "/new" }
+}
+
+/**
+ * Hold, then move your finger, to pick something up. A quick move is a scroll, and holding without
+ * moving is left to the thing's own hold action. [move] gets window pixels and answers false when it
+ * has let go of the finger, for a drag that goes on outside the app.
+ */
+internal fun Modifier.pickUp(enabled: Boolean, start: () -> Unit, move: (Offset) -> Boolean, end: (dropped: Boolean) -> Unit): Modifier = if (!enabled) this else composed {
+    val begin by rememberUpdatedState(start)
+    val go by rememberUpdatedState(move)
+    val finish by rememberUpdatedState(end)
+    val spot = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    onGloballyPositioned { spot[0] = it }.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var ended = false
+            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    val c = ev.changes.firstOrNull { it.id == down.id }
+                    if (c == null || !c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop || ev.changes.size > 1) { ended = true; break }
+                }
+            }
+            if (ended) return@awaitEachGesture
+            var carrying = false
+            try {
+                while (true) {
+                    val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    if (!c.pressed) { if (carrying) { c.consume(); carrying = false; finish(true) }; break }
+                    if (!carrying && (c.position - down.position).getDistance() > 20.dp.toPx()) { carrying = true; begin() }
+                    if (carrying) {
+                        c.consume()
+                        val at = spot[0]?.takeIf { it.isAttached }?.localToRoot(c.position) ?: break
+                        if (!go(at)) { carrying = false; break }
+                    }
+                }
+            } finally { if (carrying) finish(false) }
+        }
+    }
+}
+
+/** A folder in the downloads list, which files can be dropped on. */
+@Composable
+internal fun FolderTile(name: String, info: String, grid: Boolean, hot: Boolean, onOpen: () -> Unit, onWhere: (Rect) -> Unit, onRename: () -> Unit, onMove: () -> Unit, onDelete: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val back by animateColorAsState(if (hot) cs.primaryContainer else cs.surfaceContainerHigh, Motion.fade(), label = "folder")
+    val big by animateFloatAsState(if (hot) 1.04f else 1f, Motion.lively(), label = "big")
+    var open by remember { mutableStateOf(false) }
+    Surface(
+        Modifier.fillMaxWidth().onGloballyPositioned { onWhere(it.boundsInRoot()) }.graphicsLayer { scaleX = big; scaleY = big }.padding(vertical = if (grid) 0.dp else 2.dp),
+        color = back, shape = RoundedCornerShape(20.dp),
+    ) {
+        Row(Modifier.combinedClickable(onClick = onOpen, onLongClick = { open = true }).heightIn(min = 60.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (hot) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(30.dp), tint = cs.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                Text(info, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            Box {
+                IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) {
+                    @Composable
+                    fun line(label: String, icon: ImageVector, run: () -> Unit) = DropdownMenuItem({ Text(label) }, { open = false; run() }, leadingIcon = { Icon(icon, null) })
+                    line("Rename", Icons.Rounded.DriveFileRenameOutline, onRename)
+                    line("Move", Icons.AutoMirrored.Rounded.DriveFileMove, onMove)
+                    line("Delete", Icons.Outlined.DeleteOutline, onDelete)
+                }
+            }
+        }
+    }
+}
+
+/** Where you are: the downloads folder and the folders on the way. Tap one to go there. */
+@Composable
+internal fun FolderCrumbs(root: String, folder: String, onGo: (String) -> Unit, onPlace: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val scroll = rememberScrollState()
+    LaunchedEffect(folder) { scroll.animateScrollTo(scroll.maxValue) }
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun Part(name: String, to: String) {
+                val here = to == folder
+                Text(
+                    name, Modifier.clip(RoundedCornerShape(10.dp)).combinedClickable(enabled = !here) { onGo(to) }.padding(horizontal = 6.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge, color = if (here) cs.onSurface else cs.primary, maxLines = 1,
+                )
+            }
+            Part(root, "")
+            val parts = folder.split('/').filter { it.isNotEmpty() }
+            parts.forEachIndexed { i, p ->
+                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+                Part(p, parts.take(i + 1).joinToString("/"))
+            }
+        }
+        IconButton(onPlace) { Icon(Icons.Rounded.FolderSpecial, "Change where files are saved", tint = cs.onSurfaceVariant) }
+    }
+}
+
+/** Folders within reach of the finger while something is carried, however far down the list it came from. */
+@Composable
+internal fun DropTray(carry: Carry, folder: String, root: String, folders: List<String>, modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    AnimatedVisibility(carry.on, modifier, enter = slideInVertically(Motion.move()) { it } + fadeIn(), exit = slideOutVertically(Motion.move()) { it } + fadeOut()) {
+        Column(Modifier.fillMaxWidth().background(cs.surfaceContainerHighest, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp)) {
+            Text("Drop on a folder, or drag it out of here", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxLines = 3) {
+                @Composable
+                fun Spot(key: String, name: String, icon: ImageVector) {
+                    val hot = carry.over == key
+                    val back by animateColorAsState(if (hot) cs.primary else cs.surfaceContainerLow, Motion.fade(), label = "spot")
+                    Row(
+                        Modifier.onGloballyPositioned { carry.place(key, it.boundsInRoot(), true) }.clip(RoundedCornerShape(16.dp)).background(back)
+                            .border(1.dp, cs.outlineVariant, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = if (hot) cs.onPrimary else cs.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = if (hot) cs.onPrimary else cs.onSurface)
+                    }
+                }
+                Spot(Carry.NEW, "New folder", Icons.Rounded.CreateNewFolder)
+                if (folder.isNotEmpty()) FolderPath.parent(folder).let { Spot(it, if (it.isEmpty()) root.substringAfterLast('/') else FolderPath.name(it), Icons.Rounded.ArrowUpward) }
+                for (f in folders) Spot(f, FolderPath.name(f), Icons.Rounded.Folder)
+            }
+        }
+    }
+}
+
+/** Asks for a new folder's name and makes it in [parent]. Answers with its path, or null. */
+internal suspend fun AppState.newDownloadFolder(parent: String, all: List<String>): String? {
+    val name = askName(this, "New folder", "", "Create")?.let(FolderPath::clean) ?: return null
+    val path = FolderPath.join(parent, name)
+    // The same name in other capitals is the same folder on a phone.
+    all.firstOrNull { it.equals(path, true) }?.let { return it }
+    if (model.native.call("folderMake", mapOf("folder" to path)) != true) {
+        ui.notify("Couldn't make this folder", Icons.Rounded.ReportProblem, tone = NoticeTone.BAD)
+        return null
+    }
+    return path
+}
+
+/** Lets the person pick one of the folders in the downloads folder, or make one. "" is the downloads folder itself. */
+internal suspend fun AppState.pickDownloadFolder(root: String, all: List<String>, current: String, except: String? = null): String? {
+    val list = all.filter { except == null || !FolderPath.isInside(it, except) }
+    val to = ui.pick(
+        "Move to", Icons.AutoMirrored.Rounded.DriveFileMove,
+        listOf(Choice(Carry.NEW, "New folder") { SettingIcon(Icons.Rounded.CreateNewFolder) }, Choice("", root) { SettingIcon(Icons.Rounded.FolderSpecial) }) +
+            list.map { f -> Choice(f, FolderPath.name(f), FolderPath.parent(f).ifEmpty { null }) { SettingIcon(Icons.Rounded.Folder) } },
+        current,
+    ) ?: return null
+    return if (to == Carry.NEW) newDownloadFolder("", all) else to
+}
+
+/** Asks where downloads go from now on, and whether the files there move along. True when something changed. */
+internal suspend fun AppState.changeDownloadPlace(): Boolean {
+    val now = model.native.call("downloadPlace") as? Map<*, *>
+    val label = now?.get("label") as? String ?: PhoneFolder.USUAL
+    val all = now?.get("all") == true
+    val how = ui.pick(
+        "Save downloads in", Icons.Rounded.FolderSpecial,
+        listOf(
+            Choice("usual", PhoneFolder.USUAL, "Shows what secur-ify saved") { SettingIcon(Icons.Rounded.Folder) },
+            Choice("all", "${PhoneFolder.USUAL}, all files", "Android asks you to allow it") { SettingIcon(Icons.Rounded.Visibility) },
+            Choice("other", if (all && label != PhoneFolder.USUAL) label else "Another folder", if (all && label != PhoneFolder.USUAL) "Tap for another one" else "On the phone or a memory card") { SettingIcon(Icons.Rounded.FolderOpen) },
+        ),
+        if (!all) "usual" else if (label == PhoneFolder.USUAL) "all" else "other",
+    ) ?: return false
+    if (how == "usual" && !all) return false
+    // The picker can only start in a folder that's there.
+    if (how == "all") model.native.call("folderMake", mapOf("folder" to ""))
+    val tree = if (how == "usual") null else docFiles.pickFolder(PhoneFolder.usual) ?: return false
+    val next = if (tree == null) PhoneFolder.USUAL else Picked(activity, tree).label
+    val bring = next != label && ui.confirm("Move your files too?", "From $label to $next", "Move", "Leave them", icon = Icons.AutoMirrored.Rounded.DriveFileMove)
+    if (bring) ui.notify("Moving your files", Icons.AutoMirrored.Rounded.DriveFileMove, long = true)
+    val left = model.native.call("downloadPlaceSet", mapOf("tree" to tree?.toString(), "bring" to bring)) as? Int
+    when {
+        left == null -> ui.notify("Couldn't use this folder", Icons.Rounded.ReportProblem, tone = NoticeTone.BAD)
+        left > 0 -> ui.notify("$left ${if (left == 1) "file" else "files"} couldn't be moved", Icons.Rounded.ReportProblem, tone = NoticeTone.BAD, detail = "Still in $label")
+        else -> ui.notify("Downloads go to $next", Icons.Rounded.FolderSpecial, tone = NoticeTone.GOOD)
+    }
+    return left != null
+}

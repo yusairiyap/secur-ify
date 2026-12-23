@@ -4,14 +4,16 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RenderNode
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.os.Build
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
-import android.text.Spanned
+import android.text.Layout
+import android.text.TextPaint
+import android.text.TextUtils
 import android.text.TextWatcher
-import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.InputDevice
@@ -19,9 +21,11 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.OverScroller
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
 import com.zr.securify.dev.CodeFormat.Ink
 import com.zr.securify.dev.JsPaint
@@ -32,11 +36,12 @@ import kotlin.math.roundToInt
 
 /**
  * Where code is typed. Android's own text field rather than Compose's, because it lays out only the
- * lines that change: a script of thousands of lines froze the app in the other one. Only the lines on
- * screen are coloured, for the same reason.
+ * lines that change: a script of thousands of lines froze the app in the other one. It draws the code
+ * itself (see [onDraw]): giving Android each word's colour made it lay down whole blocks of text again
+ * for every line that scrolled in, too slow for a smooth flick.
  */
 @SuppressLint("ViewConstructor", "AppCompatCustomView", "ClickableViewAccessibility")
-class CodeBox(context: Context, start: String, private val colors: CodeColors, ink: Int, cursor: Int, private val soft: Int, private val gutter: Int, picked: Int) : EditText(context) {
+class CodeBox(context: Context, start: String, private val colors: CodeColors, private val ink: Int, cursor: Int, private val soft: Int, private val gutter: Int, picked: Int) : EditText(context) {
     /** Called after each change. */
     var onEdit: () -> Unit = {}
     /** Ctrl + S and Ctrl + F. */
@@ -44,16 +49,19 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
     var onFind: () -> Unit = {}
     val edits = CodeEdit.Edits()
 
-    private class Mine(color: Int) : ForegroundColorSpan(color)
     private val digits = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE; textAlign = Paint.Align.RIGHT; color = soft }
     private val side = Paint().apply { color = gutter }
+    private val caret = Paint().apply { color = cursor }
+    private val chosen = Paint().apply { color = picked }
     private var marks = JsPaint.Marks(IntArray(0), 0)
     private var lines = IntArray(1)
     private var version = 0
-    /** Which part has its colours, and for which [version] of them. */
-    private var paintedAt = -1
-    private var paintedFrom = 0
-    private var paintedTo = 0
+    /** [LINES] lines of code and their numbers, drawn earlier. */
+    private class Piece(val code: RenderNode, val numbers: RenderNode)
+    private val pieces = HashMap<Int, Piece>()
+    private val pen = TextPaint()
+    private var chars = CharArray(256)
+    private val shape = Path()
     private var widest = 0f
     private val sideways = CodeEdit.longest(start) <= 2000
     /** The app itself is changing the text, for undo or the next line's indent. */
@@ -73,7 +81,6 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
         setLineSpacing(0f, 1.2f)
         setTextColor(ink)
         highlightColor = picked
-        if (Build.VERSION.SDK_INT >= 29) textCursorDrawable = GradientDrawable().apply { setColor(cursor); setSize((2 * resources.displayMetrics.density).toInt(), 0) }
         digits.textSize = textSize * 0.9f
         // A squeezed script is one endless line, which can only be shown folded.
         setHorizontallyScrolling(sideways)
@@ -85,6 +92,9 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
             private var out = ""
             override fun beforeTextChanged(s: CharSequence, at: Int, count: Int, after: Int) { out = s.substring(at, at + count) }
             override fun onTextChanged(s: CharSequence, at: Int, before: Int, count: Int) {
+                // Until the code is read again, its colours move along with what's typed.
+                marks = marks.moved(at, before, count)
+                fresh()
                 if (!quiet) edits.add(at, out, s.substring(at, at + count), System.currentTimeMillis())
             }
             override fun afterTextChanged(s: Editable) {
@@ -154,7 +164,7 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
         due = Runnable {
             val now = text.toString()
             val v = version
-            reader.execute { val m = JsPaint.read(now); post { if (v == version && length() == now.length) { marks = m; version++; colour() } } }
+            reader.execute { val m = JsPaint.read(now); post { if (v == version && length() == now.length) { marks = m; version++; fresh() } } }
         }.also { postDelayed(it, 180) }
     }
 
@@ -167,38 +177,140 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
         val pad = (wide + 18 * resources.displayMetrics.density).toInt()
         val d = (8 * resources.displayMetrics.density).toInt()
         if (paddingLeft != pad) setPadding(pad, d, d, d)
-        colour()
+        fresh()
+    }
+
+    // ---- Drawing: a few lines at a time are drawn once and kept, so scrolling only moves them ----
+
+    private fun fresh() {
+        pieces.clear()
+        invalidate()
+    }
+
+    private fun piece(l: Layout, n: Int): Piece = pieces.getOrPut(n) {
+        val first = n * LINES
+        val last = minOf(first + LINES, l.lineCount) - 1
+        val top = l.getLineTop(first)
+        val high = l.getLineBottom(last) - top
+        fun drawn(name: String, wide: Int, draw: (Canvas, Int) -> Unit) = RenderNode(name).apply {
+            setPosition(0, top, wide, top + high)
+            // Tall letters may reach past their line.
+            clipToBounds = false
+            val c = beginRecording(wide, high)
+            c.translate(0f, -top.toFloat())
+            try { for (i in first..last) draw(c, i) } finally { endRecording() }
+        }
+        Piece(
+            drawn("code", (widest.toInt() + 1).coerceAtLeast(width).coerceAtLeast(1)) { c, i -> line(c, l, i) },
+            drawn("numbers", paddingLeft.coerceAtLeast(1)) { c, i -> number(c, l, i) },
+        )
+    }
+
+    /** One line in its colours, each part where [Layout] puts it, so the cursor and picked text fit. */
+    private fun line(c: Canvas, l: Layout, i: Int) {
+        val s = text ?: return
+        val from = l.getLineStart(i)
+        var to = l.getLineEnd(i).coerceAtMost(s.length)
+        if (to > from && s[to - 1] == '\n') to--
+        val n = to - from
+        if (n <= 0) return
+        if (chars.size < n) chars = CharArray(n * 2)
+        TextUtils.getChars(s, from, to, chars, 0)
+        val y = l.getLineBaseline(i).toFloat()
+        pen.color = ink
+        // Hebrew and Arabic change the order of what's around them, so that line is left to Android, in one colour.
+        for (k in 0 until n) if (chars[k] in '\u0590'..'\u08FF' || chars[k] in '\uFB1D'..'\uFDFF' || chars[k] in '\uFE70'..'\uFEFE') {
+            c.drawText(chars, 0, n, l.getLineLeft(i), y, pen)
+            return
+        }
+        var x = 0f
+        fun part(a: Int, b: Int, color: Int) {
+            pen.color = color
+            var at = a
+            while (at < b) {
+                // Android's own tab stops, which are 20 pixels apart.
+                if (chars[at] == '\t') { x = ((x + 20f) / 20f).toInt() * 20f; at++; continue }
+                var end = at
+                while (end < b && chars[end] != '\t') end++
+                c.drawText(chars, at, end - at, x, y, pen)
+                x += pen.measureText(chars, at, end - at)
+                at = end
+            }
+        }
+        var at = 0
+        var m = marks.after(from)
+        while (m < marks.size && marks.from(m) < to) {
+            val a = (marks.from(m) - from).coerceIn(at, n)
+            val b = (marks.to(m) - from).coerceIn(a, n)
+            part(at, a, ink)
+            part(a, b, colors.of(marks.ink(m)).takeIf { it.isSpecified }?.toArgb() ?: ink)
+            at = b
+            m++
+        }
+        part(at, n, ink)
+    }
+
+    private fun number(c: Canvas, l: Layout, i: Int) {
+        // A folded line has its number only once.
+        val n = lines.binarySearch(l.getLineStart(i))
+        if (n >= 0) c.drawText("${n + 1}", paddingLeft - 13 * resources.displayMetrics.density, l.getLineBaseline(i).toFloat(), digits)
+    }
+
+    private var still = 0L
+
+    override fun onSelectionChanged(from: Int, to: Int) {
+        super.onSelectionChanged(from, to)
+        // The cursor shows right away where it went. Android's own blinking goes on asking for a new drawing.
+        still = SystemClock.uptimeMillis()
     }
 
     /**
-     * Colours the lines in sight and a little beyond. Only what's new gets a colour and only what's
-     * far away loses it: Android goes through every colour there is each time one is added or taken
-     * away, so doing them all again for every line that scrolled by made scrolling stutter.
+     * In place of Android's drawing, not on top of it. Its text field still does the typing, picking and
+     * handles, and tells when the cursor blinks.
      */
-    private fun colour() {
-        val l = layout ?: return
-        val s = text ?: return
-        fun from(y: Int) = l.getLineStart(l.getLineForVertical(y.coerceAtLeast(0)))
-        fun to(y: Int) = l.getLineEnd(l.getLineForVertical(y))
-        if (paintedAt == version && from(scrollY - height / 8) >= paintedFrom && to(scrollY + height + height / 8) <= paintedTo) return
-        paintedAt = version
-        // A few lines at a time, so no single step is slow.
-        paintedFrom = from(scrollY - height / 8 - 3 * lineHeight)
-        paintedTo = to(scrollY + height + height / 8 + 3 * lineHeight)
-        val old = HashMap<Int, Mine>()
-        for (x in s.getSpans(0, s.length, Mine::class.java)) old.put(s.getSpanStart(x), x)?.let(s::removeSpan)
-        var i = marks.after(paintedFrom)
-        var n = 0
-        while (i < marks.size && marks.from(i) < paintedTo && n++ < 4000) {
-            val c = colors.of(marks.ink(i)).toArgb()
-            val at = marks.from(i)
-            val to = marks.to(i).coerceAtMost(s.length)
-            i++
-            val was = old[at]
-            if (was != null && was.foregroundColor == c && s.getSpanEnd(was) == to) { old.remove(at); continue }
-            if (at < to) s.setSpan(Mine(c), at, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    override fun onDraw(c: Canvas) {
+        val l = layout ?: return super.onDraw(c)
+        val down = totalPaddingTop
+        val first = l.getLineForVertical(scrollY - down)
+        val last = l.getLineForVertical(scrollY + height - down)
+        val edge = paddingLeft - 8 * resources.displayMetrics.density
+        val lo = minOf(selectionStart, selectionEnd)
+        val hi = maxOf(selectionStart, selectionEnd)
+        pen.set(paint)
+
+        c.save()
+        c.clipRect(scrollX + edge, scrollY.toFloat(), (scrollX + width).toFloat(), (scrollY + height).toFloat())
+        c.translate(totalPaddingLeft.toFloat(), down.toFloat())
+        if (hi > lo) {
+            // Only the part in sight: with everything picked, the rest would be thousands of lines.
+            val a = lo.coerceAtLeast(l.getLineStart(first))
+            val b = hi.coerceAtMost(l.getLineEnd(last))
+            if (b > a) { l.getSelectionPath(a, b, shape); c.drawPath(shape, chosen) }
         }
-        old.values.forEach(s::removeSpan)
+        val kept = c.isHardwareAccelerated
+        if (kept) for (n in first / LINES..last / LINES) c.drawRenderNode(piece(l, n).code) else for (i in first..last) line(c, l, i)
+        // What the keyboard is still making up its mind about has a line under it.
+        val making = BaseInputConnection.getComposingSpanStart(text)
+        val made = BaseInputConnection.getComposingSpanEnd(text)
+        if (making in 0 until made) {
+            val i = l.getLineForOffset(making)
+            val y = l.getLineBaseline(i) + 3 * resources.displayMetrics.density
+            c.drawRect(l.getPrimaryHorizontal(making), y, l.getPrimaryHorizontal(made.coerceAtMost(l.getLineVisibleEnd(i))), y + resources.displayMetrics.density, caret)
+        }
+        if (lo == hi && lo >= 0 && isFocused && hasWindowFocus() && (SystemClock.uptimeMillis() - still) % 1000 < 500) {
+            val i = l.getLineForOffset(lo)
+            if (i in first..last) l.getPrimaryHorizontal(lo).let { x -> c.drawRect(x, l.getLineTop(i).toFloat(), x + 2 * resources.displayMetrics.density, l.getLineBottom(i).toFloat(), caret) }
+        }
+        c.restore()
+
+        c.save()
+        c.translate(scrollX.toFloat(), 0f)
+        c.clipRect(0f, scrollY.toFloat(), edge, (scrollY + height).toFloat())
+        c.drawRect(0f, scrollY.toFloat(), edge, (scrollY + height).toFloat(), side)
+        c.translate(0f, down.toFloat())
+        if (kept) for (n in first / LINES..last / LINES) c.drawRenderNode(piece(l, n).numbers) else for (i in first..last) number(c, l, i)
+        c.restore()
+        if (pieces.size > 24) pieces.keys.retainAll { it in first / LINES - 6..last / LINES + 6 }
     }
 
     // ---- Scrolling: Android's text field stops dead when the finger lifts, so this one does it itself ----
@@ -287,31 +399,13 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        if (made) colour()
+        if (made && changed) fresh()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         // The keyboard came up: the line being typed stays in sight.
         if (made && h < oldh && isFocused) post { bringPointIntoView(selectionEnd) }
-    }
-
-    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
-        super.onScrollChanged(l, t, oldl, oldt)
-        if (made) colour()
-    }
-
-    override fun onDraw(c: Canvas) {
-        super.onDraw(c)
-        val l = layout ?: return
-        val x = scrollX.toFloat()
-        val wide = paddingLeft - 8 * resources.displayMetrics.density
-        c.drawRect(x, scrollY.toFloat(), x + wide, scrollY + height.toFloat(), side)
-        for (i in l.getLineForVertical(scrollY)..l.getLineForVertical(scrollY + height)) {
-            // A folded line has its number only once.
-            val n = lines.binarySearch(l.getLineStart(i))
-            if (n >= 0) c.drawText("${n + 1}", x + wide - 5 * resources.displayMetrics.density, (l.getLineBaseline(i) + totalPaddingTop).toFloat(), digits)
-        }
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
@@ -327,7 +421,10 @@ class CodeBox(context: Context, start: String, private val colors: CodeColors, i
         return true
     }
 
-    companion object { private val reader = Executors.newSingleThreadExecutor() }
+    companion object {
+        private const val LINES = 16
+        private val reader = Executors.newSingleThreadExecutor()
+    }
 }
 
 internal fun CodeColors.of(ink: Ink) = when (ink) {

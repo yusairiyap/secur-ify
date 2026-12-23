@@ -1,7 +1,6 @@
 package com.zr.securify.web
 
 import android.content.ClipData
-import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -12,17 +11,16 @@ import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.media.ThumbnailUtils
 import android.net.Uri
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
-import android.provider.MediaStore
 import android.util.Base64
 import android.util.Size
 import android.view.View
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import androidx.core.content.FileProvider
+import com.zr.securify.data.FolderPath
 import com.zr.securify.net.LocalProxy
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -47,7 +45,7 @@ class Downloads(private val host: BrowserHost) {
 
     private class Item(
         val id: String,
-        val file: File,
+        @Volatile var file: File,
         var mime: String,
         var url: String,
         var total: Long,
@@ -57,6 +55,8 @@ class Downloads(private val host: BrowserHost) {
         @Volatile var cancelled = false
         @Volatile var paused = false
         var phoneCopy = false
+        /** The folder it's in, as in [FolderPath]. */
+        var folder = ""
         var source = ""
         var userAgent: String? = null
         var cookie: String? = null
@@ -75,6 +75,7 @@ class Downloads(private val host: BrowserHost) {
             "time" to (file.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()),
             "phone" to phoneCopy,
             "path" to file.absolutePath,
+            "folder" to folder,
             "source" to source,
             "speed" to speed,
             "resumable" to resumable,
@@ -102,16 +103,144 @@ class Downloads(private val host: BrowserHost) {
 
     init {
         // Files from earlier runs.
-        dir.listFiles()?.forEach { f ->
-            if (f.isFile && !f.name.endsWith(".part")) {
-                items[f.name] = Item(f.name, f, mimeOf(f.name), "", f.length(), f.length(), "done")
-            } else if (f.name.endsWith(".part")) {
-                f.delete()
-            }
+        dir.walkTopDown().filter { it.isFile }.forEach { f ->
+            if (!f.name.endsWith(".part")) add(f)
+            else f.delete()
         }
     }
 
-    fun list(): List<Map<String, Any?>> = items.values.sortedByDescending { it.file.lastModified() }.map { it.toMap() }
+    /** Puts a finished file on the list, under its place in the folder. */
+    private fun add(f: File, mime: String = mimeOf(f.name)): Item {
+        val path = f.relativeTo(dir).path
+        return Item(path, f, mime, "", f.length(), f.length(), "done").also { it.folder = FolderPath.parent(path); items[path] = it }
+    }
+
+    // ---- The folder on the phone. All of this is slow, so it never runs on the main thread ----
+
+    private val phone get() = PhoneFolder.now(host.activity)
+    /** Files that are only in the phone's folder: from before the app was put on again, or from somewhere else. */
+    private val others = ConcurrentHashMap<String, PhoneFolder.Entry>()
+    private val Item.path get() = FolderPath.join(folder, file.name)
+
+    /** Everything there is: what's coming in, what the app has, and what else is in the phone's folder. */
+    fun list(): List<Map<String, Any?>> {
+        val there = phone.list()
+        val own = items.values.mapTo(HashSet()) { it.path.lowercase() }
+        val only = there.files.filter { FolderPath.join(it.folder, it.name).lowercase() !in own }.associateBy { "phone:" + FolderPath.join(it.folder, it.name) }
+        others.keys.retainAll(only.keys)
+        others.putAll(only)
+        return items.values.sortedByDescending { it.file.lastModified() }.map { it.toMap() } + only.map { (id, e) ->
+            mapOf(
+                "id" to id, "name" to e.name, "mime" to typeOf(e), "url" to "", "total" to e.size, "received" to e.size, "status" to "done",
+                "time" to e.time, "phone" to true, "path" to null, "uri" to e.uri.toString(), "source" to "", "folder" to e.folder,
+            )
+        }
+    }
+
+    private fun typeOf(e: PhoneFolder.Entry) = e.mime.takeIf { it.isNotEmpty() && it != "application/octet-stream" } ?: mimeOf(e.name)
+
+    fun folders(): List<String> = FolderPath.all(phone.list().folders + dir.walkTopDown().filter { it.isDirectory && it != dir }.map { it.relativeTo(dir).path } + others.values.map { it.folder })
+
+    /** What the folder is called, and whether everything in it can be seen. */
+    fun place(): Map<String, Any?> = phone.let { mapOf("label" to it.label, "all" to (it is Picked)) }
+
+    fun makeFolder(path: String): Boolean {
+        phone.makeFolder(path)
+        return File(dir, path).let { it.isDirectory || it.mkdirs() }
+    }
+
+    /** Moves or renames a finished file. False when it couldn't. */
+    fun move(id: String, folder: String, name: String? = null): Boolean {
+        val item = items[id]
+        val other = others[id]
+        val from = item?.folder ?: other?.folder ?: return false
+        val was = item?.file?.name ?: other!!.name
+        if (item != null && item.status != "done") return false
+        val want = name ?: was
+        if (from == folder && want == was) return true
+        val there = phone.list().files.filter { it.folder == folder }.mapTo(HashSet()) { it.name.lowercase() }
+        // Only the letters' size changing isn't in the way of itself.
+        if (from == folder) there.remove(was.lowercase())
+        val to = FolderPath.free(want) { n -> n.lowercase() in there || !(from == folder && n.equals(was, true)) && File(dir, FolderPath.join(folder, n)).exists() }
+        val got = phone.move(from, was, folder, to)
+        if (item == null) return got != null
+        val file = File(dir, FolderPath.join(folder, got ?: to))
+        file.parentFile?.mkdirs()
+        if (!item.file.renameTo(file)) return false
+        items.remove(id)
+        main.post { notifier.cancel(id) }
+        add(file, item.mime).let { it.phoneCopy = got != null || item.phoneCopy; it.source = item.source }
+        return true
+    }
+
+    /** Moves or renames a folder with all that's in it. */
+    fun moveFolder(from: String, to: String): Boolean {
+        if (from.isEmpty() || to.isEmpty() || FolderPath.isInside(to, from)) return false
+        if (File(dir, to).exists()) return false
+        val ok = phone.moveFolder(from, to)
+        val here = File(dir, from)
+        if (here.isDirectory) {
+            File(dir, to).parentFile?.mkdirs()
+            if (!here.renameTo(File(dir, to))) return false
+            for (i in items.values.filter { FolderPath.isInside(it.folder, from) }) {
+                items.remove(i.id)
+                add(File(dir, FolderPath.moved(i.path, from, to)), i.mime).let { it.phoneCopy = i.phoneCopy; it.source = i.source }
+            }
+            return true
+        }
+        return ok
+    }
+
+    fun deleteFolder(path: String) {
+        if (path.isEmpty()) return
+        for (i in items.values.filter { FolderPath.isInside(it.folder, path) }) delete(i.id)
+        phone.deleteFolder(path)
+        File(dir, path).deleteRecursively()
+    }
+
+    /** Saves in another folder from now on. With [bring], what's in the old one goes along. Answers how many didn't. */
+    fun changePlace(tree: Uri?, bring: Boolean): Int {
+        val old = phone
+        val files = if (bring) old.list() else null
+        // Reading the old folder has to work until its files have moved, so it's let go of last.
+        val next = if (tree == null) SavedByApp(host.activity) else { host.activity.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION); Picked(host.activity, tree) }
+        var left = 0
+        if (files != null && !old.same(next)) {
+            for (f in files.folders) next.makeFolder(f)
+            for (e in files.files) {
+                val resolver = host.activity.contentResolver
+                val name = next.save(e.folder, e.name, typeOf(e)) { resolver.openInputStream(e.uri) ?: throw java.io.IOException("no stream") }
+                // The old one only goes once the new one is there.
+                if (name == null) { left++; continue }
+                old.delete(e.folder, e.name)
+                val own = items.values.firstOrNull { it.folder == e.folder && it.file.name == e.name }
+                if (own != null && name != e.name) rename(own, name)
+            }
+        }
+        PhoneFolder.set(host.activity, tree)
+        return left
+    }
+
+    private fun rename(item: Item, name: String) {
+        val to = File(item.file.parentFile, name)
+        if (to.exists() || !item.file.renameTo(to)) return
+        items.remove(item.id)
+        add(to, item.mime).let { it.phoneCopy = item.phoneCopy; it.source = item.source }
+    }
+
+    /** A file to read, for looking inside a zip: the app's own, or a copy of one that's only on the phone. */
+    fun fileOf(id: String): String? {
+        items[id]?.let { return it.file.path }
+        val e = others[id] ?: return null
+        val box = File(host.activity.cacheDir, "archive/look").apply { deleteRecursively(); mkdirs() }
+        val to = File(box, FolderPath.clean(e.name) ?: "file")
+        return runCatching { host.activity.contentResolver.openInputStream(e.uri)!!.use { i -> to.outputStream().use { i.copyTo(it) } }; to.path }.getOrNull()
+    }
+
+    /** A finished file as other apps get it. */
+    private class Ready(val uri: Uri, val name: String, val mime: String)
+    private fun ready(id: String): Ready? = items[id]?.takeIf { it.status == "done" }?.let { Ready(uriOf(it), it.file.name, it.mime) }
+        ?: others[id]?.let { Ready(it.uri, it.name, typeOf(it)) }
 
     fun start(tabId: String, url: String, userAgent: String?, disposition: String?, mime: String?, length: Long, cookie: String?) {
         notifier.askPermission()
@@ -662,42 +791,19 @@ class Downloads(private val host: BrowserHost) {
         launch(item)
     }
 
-    /** Copies a finished download to the phone's Download/secur-ify folder. */
+    /** Copies a finished download to the folder on the phone. */
     private fun copyToPhone(item: Item): Boolean {
-        val resolver = host.activity.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, item.file.name)
-            put(MediaStore.Downloads.MIME_TYPE, item.mime)
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/secur-ify")
-            put(MediaStore.Downloads.IS_PENDING, 1)
+        val open = { item.file.inputStream() }
+        val name = phone.save(item.folder, item.file.name, item.mime, open)
+        if (name != null) {
+            // Both go by one name, so moving or deleting one finds the other.
+            if (name != item.file.name) File(item.file.parentFile, name).let { if (!it.exists() && item.file.renameTo(it)) item.file = it }
+            return true
         }
-        val uri = try {
-            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        } catch (e: Exception) {
-            null
-        } ?: return false
-        return try {
-            resolver.openOutputStream(uri)?.use { out -> item.file.inputStream().use { it.copyTo(out) } }
-                ?: throw java.io.IOException("no stream")
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-            true
-        } catch (e: Exception) {
-            com.zr.securify.Diag.error("download", "Copy of ${item.file.name} to the phone failed", e)
-            try { resolver.delete(uri, null, null) } catch (_: Exception) {}
-            false
-        }
-    }
-
-    private fun deleteFromPhone(name: String) {
-        try {
-            host.activity.contentResolver.delete(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
-                arrayOf(name, Environment.DIRECTORY_DOWNLOADS + "/secur-ify%"),
-            )
-        } catch (e: Exception) {
-            com.zr.securify.Diag.error("download", "Couldn't delete $name from the phone's Downloads folder", e)
-        }
+        // The picked folder is gone or full. Better in the usual place than nowhere.
+        if (phone !is Picked || SavedByApp(host.activity).save(item.folder, item.file.name, item.mime, open) == null) return false
+        main.post { host.emitGlobal("toast", mapOf("text" to "Couldn't reach your folder, so it's in ${PhoneFolder.USUAL}")) }
+        return true
     }
 
     private fun emit(item: Item) {
@@ -732,7 +838,7 @@ class Downloads(private val host: BrowserHost) {
             ?: "application/octet-stream"
 
     /** A content address a page can read, for a finished download. */
-    fun contentUri(id: String): Uri? = items[id]?.takeIf { it.status == "done" }?.let { uriOf(it) }
+    fun contentUri(id: String): Uri? = ready(id)?.uri
 
     private fun uriOf(item: Item): Uri =
         FileProvider.getUriForFile(host.activity, host.activity.packageName + ".files", item.file)
@@ -758,25 +864,23 @@ class Downloads(private val host: BrowserHost) {
     }
 
     fun open(id: String) {
-        val item = items[id]?.takeIf { it.status == "done" } ?: return
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uriOf(item), item.mime)
+        val item = ready(id) ?: return
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(item.uri, item.mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
-            host.activity.startActivity(Intent.createChooser(intent, item.file.name))
+            host.activity.startActivity(Intent.createChooser(intent, item.name))
         } catch (e: Exception) {
             host.emitGlobal("toast", mapOf("text" to "No app can open this file"))
         }
     }
 
     /**
-     * Opens the phone's Files app at Download/secur-ify, where a copy of each
+     * Opens the phone's Files app at the downloads folder, where a copy of each
      * download lands. Falls back to the system's downloads list.
      */
     fun showInFiles(id: String) {
         val activity = host.activity
-        val folder = android.provider.DocumentsContract.buildDocumentUri(
-            "com.android.externalstorage.documents", "primary:" + Environment.DIRECTORY_DOWNLOADS + "/secur-ify",
-        )
+        val folder = phone.shown
         val tries = listOf(
             Intent(Intent.ACTION_VIEW).setDataAndType(folder, android.provider.DocumentsContract.Document.MIME_TYPE_DIR)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
@@ -796,8 +900,8 @@ class Downloads(private val host: BrowserHost) {
 
     /** Apps that can open this file, with their icons, for the "Open with" sheet. */
     fun apps(id: String): List<Map<String, Any?>> {
-        val item = items[id]?.takeIf { it.status == "done" } ?: return emptyList()
-        return appsFor(uriOf(item), item.mime)
+        val item = ready(id) ?: return emptyList()
+        return appsFor(item.uri, item.mime)
     }
 
     /** Apps that can open [uri] of type [mime], with their icons, for the "Open with" sheet. */
@@ -830,8 +934,8 @@ class Downloads(private val host: BrowserHost) {
 
     /** Opens the file straight in one app. False when that app is gone. */
     fun openWith(id: String, pkg: String, cls: String): Boolean {
-        val item = items[id]?.takeIf { it.status == "done" } ?: return false
-        return openUriWith(uriOf(item), item.mime, pkg, cls)
+        val item = ready(id) ?: return false
+        return openUriWith(item.uri, item.mime, pkg, cls)
     }
 
     fun openUriWith(uri: Uri, mime: String, pkg: String, cls: String): Boolean {
@@ -850,19 +954,20 @@ class Downloads(private val host: BrowserHost) {
     fun fileUri(file: File): Uri = FileProvider.getUriForFile(host.activity, host.activity.packageName + ".files", file)
 
     fun share(id: String) {
-        val item = items[id]?.takeIf { it.status == "done" } ?: return
+        val item = ready(id) ?: return
         val intent = Intent(Intent.ACTION_SEND).setType(item.mime)
-            .putExtra(Intent.EXTRA_STREAM, uriOf(item))
+            .putExtra(Intent.EXTRA_STREAM, item.uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        host.activity.startActivity(Intent.createChooser(intent, item.file.name))
+        host.activity.startActivity(Intent.createChooser(intent, item.name))
     }
 
-    /** Takes a file off the list. With [phone], its copy in the phone's Downloads folder goes too. */
-    fun delete(id: String, phone: Boolean = false) {
+    /** Deletes a file, here and in the phone's folder. */
+    fun delete(id: String) {
+        others.remove(id)?.let { phone.delete(it.folder, it.name); return }
         val item = items.remove(id) ?: return
         item.cancelled = true
         main.post { notifier.cancel(id) }
-        if (phone) deleteFromPhone(item.file.name)
+        if (item.status == "done") phone.delete(item.folder, item.file.name)
         item.file.delete()
         File(item.file.path + ".part").delete()
     }
@@ -880,12 +985,12 @@ class Downloads(private val host: BrowserHost) {
 
     /** Drags a finished file out of the app, e.g. into another app beside it in split screen. */
     fun startDrag(id: String): Boolean {
-        val item = items[id]?.takeIf { it.status == "done" } ?: return false
-        val uri = uriOf(item)
-        val clip = ClipData(item.file.name, arrayOf(item.mime), ClipData.Item(uri))
+        val item = ready(id) ?: return false
+        val uri = item.uri
+        val clip = ClipData(item.name, arrayOf(item.mime), ClipData.Item(uri))
         val view = host.activity.window.decorView
         return view.startDragAndDrop(
-            clip, LabelShadow(item.file.name, host.activity.resources.displayMetrics.density), null,
+            clip, LabelShadow(item.name, host.activity.resources.displayMetrics.density), null,
             View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ,
         )
     }
@@ -893,6 +998,15 @@ class Downloads(private val host: BrowserHost) {
     /** A small preview of a finished picture, video, song cover or PDF, or null. */
     fun thumbnail(id: String, sizePx: Int, done: (ByteArray?) -> Unit) {
         val item = items[id]?.takeIf { it.status == "done" }
+        val other = others[id]
+        if (item == null && other != null) {
+            thumbs.execute {
+                val px = sizePx.coerceIn(64, 1024)
+                val bytes = runCatching { bytesOf(host.activity.contentResolver.loadThumbnail(other.uri, Size(px, px), null)) }.getOrNull()
+                main.post { done(bytes) }
+            }
+            return
+        }
         if (item == null) {
             done(null)
             return
@@ -917,6 +1031,10 @@ class Downloads(private val host: BrowserHost) {
             mime == "application/pdf" || item.file.name.endsWith(".pdf", true) -> pdfThumbnail(item.file, px)
             else -> return null
         }
+        return bytesOf(bmp)
+    }
+
+    private fun bytesOf(bmp: Bitmap): ByteArray {
         return ByteArrayOutputStream().use { out ->
             bmp.compress(if (bmp.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, out)
             bmp.recycle()

@@ -17,6 +17,7 @@ object LastExit {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val app = context.applicationContext
         val steps = Steps.start(app)
+        val builds = runCatching { note(app) }.getOrDefault(emptyList())
         thread(name = "last-exit") {
             runCatching {
                 val mark = File(app.filesDir, "last-exit")
@@ -27,11 +28,31 @@ object LastExit {
                     val why = words(e.reason) ?: continue
                     val trace = if (e.reason == ApplicationExitInfo.REASON_ANR || e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) runCatching { e.traceInputStream?.use { it.readBytes() } }.getOrNull() else null
                     val about = "${e.processName}, ${e.pss / 1024} MB, ${java.util.Date(e.timestamp)}. ${e.description.orEmpty()}"
-                    Diag.error("crash", "$why\n$about" + (trace?.let { "\n" + gist(it, e.reason == ApplicationExitInfo.REASON_ANR) } ?: "") + "\nPage engine: ${engine()}" + if (e.timestamp == newest && steps.isNotEmpty()) "\nJust before:\n$steps" else "")
+                    Diag.error("crash", "$why\n$about\n${whichBuild(builds, e.timestamp)}" + (trace?.let { "\n" + gist(it, e.reason == ApplicationExitInfo.REASON_ANR) } ?: "") + "\nPage engine: ${engine()}" + if (e.timestamp == newest && steps.isNotEmpty()) "\nJust before:\n$steps" else "")
                 }
                 all.maxOfOrNull { it.timestamp }?.let { mark.writeText("$it") }
             }
         }
+    }
+
+    /** One build of the app, and when it was put on. */
+    class AppBuild(val name: String, val since: Long)
+
+    /** Writes down which build runs from when, and answers with the last few, oldest first. */
+    private fun note(app: Context): List<AppBuild> {
+        val info = app.packageManager.getPackageInfo(app.packageName, 0)
+        val f = File(app.filesDir, "builds")
+        val had = if (f.exists()) f.readLines().mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { p -> p[1].toLongOrNull()?.let { AppBuild(p[0], it) } } } else emptyList()
+        val name = "${info.versionName}/${info.longVersionCode}".replace(' ', '_')
+        if (had.lastOrNull()?.name == name) return had
+        return (had + AppBuild(name, info.lastUpdateTime)).takeLast(8).also { all -> f.writeText(all.joinToString("\n") { "${it.name} ${it.since}" }) }
+    }
+
+    /** Says which build closed at [time]. A report often shows only after an update, and then isn't about the new build. */
+    fun whichBuild(builds: List<AppBuild>, time: Long): String {
+        val now = builds.lastOrNull() ?: return "Build: unknown"
+        val then = builds.lastOrNull { it.since <= time }
+        return if (then === now) "Build: ${now.name}, the one running now" else "Build: ${then?.name ?: "an older one"}, before ${now.name} was put on"
     }
 
     private fun words(reason: Int): String? = when (reason) {

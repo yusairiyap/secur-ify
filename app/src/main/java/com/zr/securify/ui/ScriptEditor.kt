@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zr.securify.data.ThemeArea
@@ -127,7 +128,8 @@ private fun OverlayScope.ScriptEditor(first: UserScript?, start: String) {
             IconButton({ find(true) }) { Icon(Icons.Rounded.KeyboardArrowUp, "Previous") }
             IconButton({ find() }) { Icon(Icons.Rounded.KeyboardArrowDown, "Next") }
         }
-        AndroidView({ box }, Modifier.weight(1f).fillMaxWidth().background(cs.surfaceContainerLowest))
+        // In a layer of its own, so scrolling it doesn't draw the bars around it again.
+        AndroidView({ box }, Modifier.weight(1f).fillMaxWidth().graphicsLayer().background(cs.surfaceContainerLowest))
         // What's slow to reach on a phone's keyboard.
         Row(Modifier.fillMaxWidth().background(cs.surfaceContainer).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 5.dp).navigationBarsPadding()) {
             for (k in KEYS) Box(

@@ -239,11 +239,14 @@ fun SearchView(tab: BrowserTab) {
     val dark = App.colors.isDark
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val h = min(56f, maxHeight.value).dp
+        val face = if (dark) Color(0xFF232733) else Color.White
+        val hint = if (tab.secure) "Search without a trace" else "Search or type a web address"
         val spot = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
         Surface(
-            onClick = { app.openOmnibox(tab, from = spot[0]) },
-            modifier = Modifier.fillMaxWidth().height(h).onGloballyPositioned { spot[0] = androidx.compose.ui.geometry.Rect(it.positionInRoot(), it.size.toSize()) },
-            color = if (dark) Color(0xFF232733) else Color.White,
+            onClick = { app.openOmnibox(tab, from = spot[0]?.let { HomeBar(it, face, hint, tab.id) }) },
+            // While the address page is open, this bar is up there.
+            modifier = Modifier.fillMaxWidth().height(h).graphicsLayer { alpha = if (app.barAway == tab.id) 0f else 1f }.onGloballyPositioned { spot[0] = androidx.compose.ui.geometry.Rect(it.positionInRoot(), it.size.toSize()) },
+            color = face,
             shape = RoundedCornerShape(h / 2),
             shadowElevation = 6.dp,
         ) {
@@ -252,7 +255,7 @@ fun SearchView(tab: BrowserTab) {
                 Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    if (tab.secure) "Search without a trace" else "Search or type a web address",
+                    hint,
                     Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )

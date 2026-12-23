@@ -69,6 +69,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.window.Dialog
@@ -124,6 +125,8 @@ class Overlay internal constructor(
     internal val openedAt = android.os.SystemClock.uptimeMillis()
     /** When it first was on screen, or 0 before that. */
     internal var drawnAt = 0L
+    /** A full screen that has finished opening and hides everything under it. */
+    internal var solid by mutableStateOf(false)
     internal val visible = MutableTransitionState(false).apply { targetState = true }
 }
 
@@ -193,6 +196,12 @@ class Ui(val scope: CoroutineScope) {
         made(o)
         o.result.await()
     }
+
+    /**
+     * Whether a full screen hides what's under [o], or the browser itself. Android would still draw it for
+     * every frame, web page and all, which cost power and made scrolling in the full screen stutter.
+     */
+    fun hidden(o: Overlay? = null) = overlays.any { it.solid && !it.closing && it !== o && (o == null || overlays.indexOf(it) > overlays.indexOf(o)) }
 
     /** Nothing is on top of the browser, apart from a card that leaves it usable. */
     val clear get() = overlays.none { !it.live }
@@ -351,6 +360,9 @@ fun OverlayHost(ui: Ui) {
     }
 }
 
+/** Leaves this out of the drawing while [hidden]. It stays where it is and comes back within the same frame. */
+internal fun Modifier.hiddenWhen(hidden: () -> Boolean) = graphicsLayer().drawWithContent { if (!hidden()) drawContent() }
+
 /** On its way out it no longer answers, so a double tap on a line in it counts once. */
 internal fun Modifier.deafOnceClosed(o: Overlay) = pointerInput(o) {
     awaitPointerEventScope {
@@ -398,7 +410,9 @@ private fun ScreenOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     LaunchedEffect(o.visible.isIdle, o.visible.currentState) {
         if (o.visible.isIdle && !o.visible.currentState && o.closing) ui.remove(o)
     }
-    AnimatedVisibility(visibleState = o.visible, enter = enterAnim, exit = exitAnim) {
+    val there = o.visible.isIdle && o.visible.currentState && back == 0f && !o.transparent
+    androidx.compose.runtime.SideEffect { o.solid = there }
+    AnimatedVisibility(visibleState = o.visible, modifier = Modifier.hiddenWhen { ui.hidden(o) }, enter = enterAnim, exit = exitAnim) {
         val ground = if (o.transparent) Modifier else if (o.area != null) Modifier.areaBackground(o.area) else Modifier.background(App.colors.surface)
         if (o.enter == Enter.GROW) {
             // The screen stays until this is back at 0.

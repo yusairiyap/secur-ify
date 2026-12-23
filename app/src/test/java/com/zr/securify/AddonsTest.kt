@@ -166,4 +166,12 @@ class AddonsTest {
             assertTrue(UrlRules.hits(any.matches, "https://a.test/"))
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun `a crash is put down to the build that ran then`() {
+        val b = listOf(com.zr.securify.core.LastExit.AppBuild("aaa/171", 100), com.zr.securify.core.LastExit.AppBuild("bbb/172", 200))
+        fun at(t: Long) = com.zr.securify.core.LastExit.whichBuild(b, t)
+        assertEquals("Build: an older one, before bbb/172 was put on", at(50))
+        assertEquals("Build: aaa/171, before bbb/172 was put on", at(150))
+        assertEquals("Build: bbb/172, the one running now", at(250))
+    }
 }

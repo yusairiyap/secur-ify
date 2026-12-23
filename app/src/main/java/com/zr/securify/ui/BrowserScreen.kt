@@ -160,7 +160,7 @@ fun BrowserScreen() {
             app.activity.window.insetsController?.setSystemBarsAppearance(if (darkTop) 0 else light, light)
         }
     }
-    Box(Modifier.fillMaxSize().background(base.backOf(if (strip) ThemeArea.TABS else ThemeArea.ADDRESS))) {
+    Box(Modifier.fillMaxSize().hiddenWhen { ui.hidden() }.background(base.backOf(if (strip) ThemeArea.TABS else ThemeArea.ADDRESS))) {
     if (captionTabs) ThemedArea(ThemeArea.TABS) { TabStrip(model.focusedPane, captionArea()) }
     Box(
         Modifier

@@ -42,6 +42,16 @@ abstract class ScreensBase {
         File(System.getProperty("shots"), "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
         println("SHOT $name ${v.width}x${v.height}")
     }
+    /** Like [shot], with the panels and dialogs that have a window of their own, as on a phone. */
+    fun shotAll(name: String, wait: Long = 700) {
+        idle(wait)
+        val g = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)!!
+        @Suppress("UNCHECKED_CAST") val all = g.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<android.view.View>
+        val v = act.window.decorView
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+        for (w in all) { val at = IntArray(2); w.getLocationOnScreen(at); c.save(); c.translate(at[0].toFloat(), at[1].toFloat()); w.draw(c); c.restore() }
+        File(System.getProperty("shots"), "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
     fun key(code: Int, meta: Int = 0) {
         val t = android.os.SystemClock.uptimeMillis()
         for (a in listOf(0, 1)) act.dispatchKeyEvent(KeyEvent(t, t, a, code, 0, meta))
@@ -893,9 +903,8 @@ class ScreensTestAddons : ScreensBase() {
         app.editScript(shelf.put(script + (1..9000).joinToString("\n") { "    const value$it = document.querySelector('.row-$it'); // number $it" }, "https://scripts.test/scroll.user.js", JSONObject())); idle(2500)
         val b = codeBox()
         val took = LongArray(400) { val t = System.nanoTime(); b.scrollBy(0, 60); System.nanoTime() - t }.drop(100).sorted()
-        println("SCROLL half ${took[took.size / 2] / 1000} us, worst ${took.last() / 1000} us, mean ${took.average().toLong() / 1000} us, spans ${b.text.getSpans(0, b.length(), android.text.style.ForegroundColorSpan::class.java).size}")
-        fun coloured() { val l = b.layout; for (i in l.getLineForVertical(b.scrollY)..l.getLineForVertical(b.scrollY + b.height)) check(b.text.getSpans(l.getLineStart(i), l.getLineEnd(i), android.text.style.ForegroundColorSpan::class.java).size >= 3) { "line $i has no colours" } }
-        coloured()
+        println("SCROLL half ${took[took.size / 2] / 1000} us, worst ${took.last() / 1000} us, mean ${took.average().toLong() / 1000} us")
+        check(b.text.getSpans(0, b.length(), android.text.style.ForegroundColorSpan::class.java).isEmpty()) { "colours belong in the drawing" }
         check(took[took.size / 2] < 1_000_000) { "a step takes too long" }
         fun finger(vararg at: Pair<Float, Float>) {
             val t = android.os.SystemClock.uptimeMillis()
@@ -907,7 +916,6 @@ class ScreensTestAddons : ScreensBase() {
         println("SCROLL finger moved ${lifted - from}, then went on ${b.scrollY - lifted}")
         check(lifted - from in 300..560 && b.scrollY - lifted > 300) { "no momentum" }
         check(b.selectionStart == cursor) { "scrolling moved the cursor" }
-        coloured()
         finger(900f to 700f, 700f to 700f, 400f to 700f, 400f to 700f); repeat(60) { tick(16); b.computeScroll() }
         check(b.scrollX > 200) { "doesn't go sideways" }
         // It stops at the end, and a tap still puts the cursor somewhere.
@@ -915,6 +923,23 @@ class ScreensTestAddons : ScreensBase() {
         check(b.scrollY <= b.layout.height - b.height + b.paddingTop + b.paddingBottom) { "went past the end" }
         finger(500f to 700f, 500f to 700f); idle(600); check(b.selectionStart != cursor) { "a tap should place the cursor" }
         shot("editor-scrolled")
+    }
+
+    /**
+     * What a flick through a long script costs on the thread that has to make each frame: scrolling and
+     * drawing together, into the same kind of canvas a phone uses. Also how often it draws with nothing going on.
+     */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-night-xhdpi") fun editorDraws() {
+        begin(false)
+        app.editScript(shelf.put(script + (1..9000).joinToString("\n") { "    const value$it = document.querySelector('.row-$it'); // number $it" }, "https://scripts.test/draw.user.js", JSONObject())); idle(2500)
+        val b = codeBox(); val node = android.graphics.RenderNode("frame").apply { setPosition(0, 0, b.width, b.height) }
+        fun frame(by: Int): Long { val t = System.nanoTime(); b.scrollBy(0, by); val c = node.beginRecording(); check(c.isHardwareAccelerated); c.translate(-b.scrollX.toFloat(), -b.scrollY.toFloat()); b.draw(c); node.endRecording(); return System.nanoTime() - t }
+        repeat(150) { frame(40) }
+        for (by in listOf(12, 60, 240)) { val took = LongArray(400) { frame(by) }.sorted(); println("DRAW by $by px: half ${took[200] / 1000} us, 95% ${took[380] / 1000} us, worst ${took.last() / 1000} us, mean ${took.average().toLong() / 1000} us") }
+        val still = LongArray(200) { frame(0) }.sorted(); println("DRAW still: half ${still[100] / 1000} us")
+        var n = 0; val seen = android.view.ViewTreeObserver.OnDrawListener { n++ }; act.window.decorView.viewTreeObserver.addOnDrawListener(seen)
+        repeat(300) { tick(16) }; println("DRAW with nothing going on: $n redraws in 5 s")
+        act.window.decorView.viewTreeObserver.removeOnDrawListener(seen)
     }
 
     /** Time in small steps, to see an animation on its way. */
@@ -942,8 +967,43 @@ class ScreensTestAddons : ScreensBase() {
         rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText("Search or type a web address") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
         film("$name-home", 7, 2); idle(500); shot("$name-home-there"); check(app.ui.overlays.size == 1); app.ui.closeAll(); idle(700); check(app.ui.overlays.isEmpty())
     }
-    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun addressPhone() = grows("address-phone")
-    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun addressTablet() = grows("address-tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun lookAddressPhone() = grows("address-phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun lookAddressTablet() = grows("address-tablet")
+
+    /** The power widget in its forms, with a battery that goes up and down. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-night-mdpi") fun lookPower() {
+        begin(false)
+        val kinds = com.zr.securify.data.ToolWidgetKinds
+        fun give(ma: Int, plugged: Int) {
+            shadowOf(act.getSystemService(android.os.BatteryManager::class.java)).setLongProperty(android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW, ma * 1000L)
+            @Suppress("DEPRECATION") act.applicationContext.sendStickyBroadcast(android.content.Intent(android.content.Intent.ACTION_BATTERY_CHANGED).putExtra("level", 57).putExtra("scale", 100).putExtra("voltage", 3910).putExtra("temperature", 312).putExtra("plugged", plugged))
+        }
+        give(-620, 0)
+        val p = kinds.make("power", "float").with("every", "1")
+        app.saveToolWidgets(listOf(
+            p.copy(id = "pb", place = "bar"), p.copy(id = "p1", x = 0.1f, y = 0.55f), p.copy(id = "p2", x = 0.4f, y = 0.55f).with("unit", "watts").with("style", "bars").with("volts", true).with("heat", true),
+            p.copy(id = "p3", x = 0.7f, y = 0.55f).with("style", "line").withColor("cBack", 0xFF16281D.toInt()).withColor("cAccent", 0xFF8FE3A2.toInt()),
+        ))
+        for (i in 0 until 34) { give(-(620 + (260 * kotlin.math.sin(i / 2.5)).toInt()), 0); Thread.sleep(8); idle(1000) }
+        shot("power-using"); give(1500, 1); Thread.sleep(20); idle(1000); Thread.sleep(20); idle(1100); shot("power-charging")
+        app.showWidgetOptions("p1"); shot("power-options", 1500)
+    }
+
+    /** What the address page finds while typing: side by side on a tablet, or one list with either part first. */
+    private fun searching(name: String) {
+        begin(false)
+        for ((t, u) in listOf("Tea shops nearby" to "https://maps.test/tea", "Teak furniture care" to "https://wood.test/teak", "Team calendar" to "https://calendar.test/team", "Iced tea recipes" to "https://food.test/iced-tea", "x" to "https://duckduckgo.com/?q=tea+with+milk", "x" to "https://duckduckgo.com/?q=teapot", "x" to "https://duckduckgo.com/?q=teal+paint")) app.library.addHistory(t, u)
+        app.library.toggleBookmark("Teahouse", "https://teahouse.test/")
+        val page = app.model.focusedTab
+        for (first in listOf("search", "mine")) {
+            app.settings.update { suggestFirst = first }
+            app.openOmnibox(page); idle(900)
+            rule.runOnUiThread { rule.onNode(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString("tea")) }
+            idle(1200); shot("$name-$first"); app.ui.closeAll(); idle(700)
+        }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun lookSearchingPhone() = searching("searching-phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-night-mdpi") fun lookSearchingTablet() = searching("searching-tablet")
 
     /** The connection card keeps its height when the answer comes. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun connection() {
@@ -1138,5 +1198,133 @@ class ScreensTestReadme : ScreensBase() {
         ready(true, wide = true); app.settings.update { devTools = true }
         val t = open("hike", "The ridge at sunset"); val s = app.dev.show(t)!!; idle(1500); fill(s); s.tool = DevTool.ELEMENTS; look("readme-dev", 1200)
         app.dev.close(t.id); idle()
+    }
+}
+
+/** The phone's storage for the downloads tests: Android's document system over a plain folder, with ids like the real one's. */
+class PhoneStorage : android.provider.DocumentsProvider() {
+    companion object { lateinit var root: File; const val WHO = "com.android.externalstorage.documents" }
+    private fun file(id: String) = File(root, id.removePrefix("primary:"))
+    private fun id(f: File) = "primary:" + f.relativeTo(root).path
+    private val cols = arrayOf("document_id", "_display_name", "mime_type", "_size", "last_modified", "flags")
+    private fun android.database.MatrixCursor.put(f: File) = addRow(arrayOf<Any?>(id(f), f.name, if (f.isDirectory) android.provider.DocumentsContract.Document.MIME_TYPE_DIR else getDocumentType(id(f)), f.length(), f.lastModified(), 0xFFFF))
+    override fun onCreate() = true
+    override fun queryRoots(p: Array<String>?) = android.database.MatrixCursor(arrayOf("root_id"))
+    override fun queryDocument(d: String, p: Array<String>?) = android.database.MatrixCursor(cols).apply { val f = file(d); if (!f.exists()) throw java.io.FileNotFoundException(d); put(f) }
+    override fun queryChildDocuments(d: String, p: Array<String>?, o: String?) = android.database.MatrixCursor(cols).apply { file(d).listFiles()!!.sorted().forEach { put(it) } }
+    override fun getDocumentType(d: String): String = when (d.substringAfterLast('.')) { "jpg" -> "image/jpeg"; "pdf" -> "application/pdf"; "zip" -> "application/zip"; "txt" -> "text/plain"; else -> "application/octet-stream" }
+    override fun openDocument(d: String, m: String, c: android.os.CancellationSignal?) = android.os.ParcelFileDescriptor.open(file(d), android.os.ParcelFileDescriptor.parseMode(m))
+    override fun isChildDocument(a: String, b: String) = b.startsWith(a)
+    private fun free(d: File, n: String): File { var f = File(d, n); var i = 1; while (f.exists()) f = File(d, n.substringBeforeLast('.') + " (${i++})." + n.substringAfterLast('.')); return f }
+    override fun createDocument(d: String, mime: String, n: String): String { val f = free(file(d), n); if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) check(f.mkdir()) else check(f.createNewFile()); return id(f) }
+    override fun renameDocument(d: String, n: String): String { val f = file(d); val to = free(f.parentFile!!, n); check(f.renameTo(to)); return id(to) }
+    override fun moveDocument(d: String, from: String, to: String): String { val f = file(d); val t = free(file(to), f.name); check(f.renameTo(t)); return id(t) }
+    override fun deleteDocument(d: String) { check(file(d).deleteRecursively()) }
+}
+
+/** The simulator asks in a way from before Android 8, which the document system refuses; this puts it in today's words. */
+class StorageDoor(private val to: PhoneStorage) : android.content.ContentProvider() {
+    override fun onCreate() = true
+    override fun query(u: android.net.Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = to.query(u, p, null as android.os.Bundle?, null)
+    override fun getType(u: android.net.Uri) = to.getType(u)
+    override fun openFile(u: android.net.Uri, m: String) = to.openFile(u, m)
+    override fun openAssetFile(u: android.net.Uri, m: String) = to.openAssetFile(u, m)
+    override fun openTypedAssetFile(u: android.net.Uri, m: String, o: android.os.Bundle?) = to.openTypedAssetFile(u, m, o)
+    override fun call(m: String, a: String?, e: android.os.Bundle?) = to.call(m, a, e)
+    override fun insert(u: android.net.Uri, v: android.content.ContentValues?) = null
+    override fun delete(u: android.net.Uri, s: String?, a: Array<String>?) = 0
+    override fun update(u: android.net.Uri, v: android.content.ContentValues?, s: String?, a: Array<String>?) = 0
+}
+
+@RunWith(RobolectricTestRunner::class) @GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestDownloads : ScreensBase() {
+    private val phone by lazy { File(act.cacheDir, "phone").apply { deleteRecursively(); mkdirs() } }
+    private val spot get() = File(phone, "Download/secur-ify")
+    private fun tree(path: String) = android.provider.DocumentsContract.buildTreeDocumentUri(PhoneStorage.WHO, "primary:$path")
+    private fun picture(a: Int, b: Int): ByteArray {
+        val m = Bitmap.createBitmap(400, 380, Bitmap.Config.ARGB_8888); val p = android.graphics.Paint(); val c = Canvas(m)
+        p.shader = android.graphics.LinearGradient(0f, 0f, 200f, 380f, a, b, android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, 0f, 400f, 380f, p)
+        p.shader = null; p.color = 0x55FFFFFF; c.drawCircle(300f, 90f, 40f, p); p.color = 0x44000000; c.drawPath(android.graphics.Path().apply { moveTo(0f, 380f); lineTo(140f, 190f); lineTo(230f, 290f); lineTo(310f, 220f); lineTo(400f, 380f); close() }, p)
+        return java.io.ByteArrayOutputStream().also { m.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+    }
+    /** The folder is worked on beside the screen, so this gives both their turn. */
+    private fun until(what: String, ok: () -> Boolean) { for (i in 0 until 150) { idle(40); if (ok()) return idle(600); Thread.sleep(10) }; error("never happened: $what. On the phone: " + phone.walkTopDown().filter { it.isFile }.map { it.relativeTo(phone).path }.toList()) }
+    private fun ask(m: String, vararg a: Pair<String, Any?>): Any? { var r: Any? = null; var done = false; app.ui.launch { r = app.model.native.call(m, mapOf(*a)); done = true }; until(m) { done }; return r }
+    private fun names() = (ask("downloads") as List<*>).map { it as Map<*, *> }.associate { "${it["folder"]}/${it["name"]}" to it }
+
+    private fun ready() {
+        start(false); app.settings.update { themeMode = 1; showHelp = true; downloadGrid = true }
+        PhoneStorage.root = phone; spot.mkdirs()
+        val info = android.content.pm.ProviderInfo().apply { authority = PhoneStorage.WHO; exported = true; grantUriPermissions = true; readPermission = "android.permission.MANAGE_DOCUMENTS"; writePermission = readPermission }
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(PhoneStorage.WHO, StorageDoor(Robolectric.buildContentProvider(PhoneStorage::class.java).create(info).get()).apply { attachInfo(act, android.content.pm.ProviderInfo().apply { authority = PhoneStorage.WHO; exported = true; grantUriPermissions = true }) })
+        // Somebody else's files, which only show because the folder was picked.
+        File(spot, "Garden/2026").mkdirs(); File(spot, "Garden/Seed list.pdf").writeBytes(ByteArray(84_000)); File(spot, "Garden/2026/Beds.jpg").writeBytes(picture(0xFF2E7D4F.toInt(), 0xFFC7E59A.toInt()))
+        File(spot, "Manual.pdf").writeBytes(ByteArray(1_240_000)); File(spot, "Recipes").mkdirs()
+        com.zr.securify.web.PhoneFolder.set(act, tree("Download/secur-ify"))
+        for ((n, a, b) in listOf(Triple("Lake.jpg", 0xFF2A6FB5, 0xFFF2C38A), Triple("Hills.jpg", 0xFF5B3E8E, 0xFFF08A6B))) app.host.downloads.saveBytes("", n, "image/jpeg", picture(a.toInt(), b.toInt()))
+        until("saved") { File(spot, "Lake.jpg").exists() && File(spot, "Hills.jpg").exists() }
+        idle(3500)
+    }
+
+    private fun texts(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes()
+    private var downAt = 0L
+    private fun touch(what: Int, x: Float, y: Float) { val now = android.os.SystemClock.uptimeMillis(); if (what == 0) downAt = now; app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(downAt, now, what, x, y, 0)); idle(16) }
+
+    /** Everything that can be done with folders, on a phone's storage that isn't the app's own. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun folders() {
+        ready()
+        check(names().keys == setOf("/Lake.jpg", "/Hills.jpg", "/Manual.pdf", "Garden/Seed list.pdf", "Garden/2026/Beds.jpg")) { names().keys }
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; idle(1500); shot("folders-tablet")
+        // Held and carried to a folder in the tray.
+        val from = texts("Lake.jpg").first().boundsInRoot.center
+        touch(0, from.x, from.y); idle(700)
+        for (i in 1..8) touch(2, from.x + 4f * i, from.y + 5f * i); idle(700)
+        val to = texts("Recipes").last().boundsInRoot.center
+        for (i in 1..8) touch(2, from.x + 32 + (to.x - from.x - 32) * i / 8, from.y + 40 + (to.y - from.y - 40) * i / 8); idle(500)
+        shot("folders-carry"); touch(1, to.x, to.y)
+        until("dropped") { File(spot, "Recipes/Lake.jpg").exists() }
+        check(!File(spot, "Lake.jpg").exists() && File(act.filesDir, "downloads/Recipes/Lake.jpg").exists()) { "both copies should have moved" }
+        app.ui.closeAll(); idle(900)
+        // One that's only on the phone, renamed and moved at once; and a name that's taken.
+        val manual = names()["/Manual.pdf"]!!["id"]
+        check(ask("downloadMove", "id" to manual, "folder" to "Garden", "name" to "Seed list.pdf") == true); check(File(spot, "Garden/Seed list (1).pdf").exists() && File(spot, "Garden/Seed list.pdf").length() == 84_000L)
+        // A folder: renamed with all in it, then into another one, never into itself.
+        check(ask("folderMove", "folder" to "Recipes", "to" to "Food") == true); check(File(spot, "Food/Lake.jpg").exists() && File(act.filesDir, "downloads/Food/Lake.jpg").exists())
+        check(ask("folderMove", "folder" to "Food", "to" to "Garden/Food") == true); check(File(spot, "Garden/Food/Lake.jpg").exists() && !File(spot, "Food").exists())
+        check(ask("folderMove", "folder" to "Garden", "to" to "Garden/Food/Garden") == false)
+        check(ask("folderMake", "folder" to "Work/Bills") == true); check(File(spot, "Work/Bills").isDirectory); check("Work/Bills" in (ask("downloadFolders") as List<*>))
+        check("Garden/Food/Lake.jpg" in names()) { names().keys }
+        // A file with the name of one that's there already keeps both, under one name in both places.
+        app.host.downloads.saveBytes("", "Hills.jpg", "image/jpeg", ByteArray(500)); until("saved twice") { File(spot, "Hills (1).jpg").exists() }; check(names().keys.count { it.startsWith("/Hills") } == 2) { names().keys }
+        // To another place, with everything in it.
+        val before = names().keys; File(phone, "Movies/Mine").mkdirs()
+        check(ask("downloadPlaceSet", "tree" to tree("Movies/Mine").toString(), "bring" to true) == 0)
+        val now = File(phone, "Movies/Mine"); check(File(now, "Garden/Food/Lake.jpg").length() > 0 && File(now, "Garden/2026/Beds.jpg").length() > 0 && File(now, "Work/Bills").isDirectory)
+        check(spot.walkTopDown().none { it.isFile }) { "left behind" }; check(names().keys == before) { "$before became ${names().keys}" }
+        check((ask("downloadPlace") as Map<*, *>)["label"] == "Movies/Mine")
+        ask("folderDelete", "folder" to "Garden"); check(!File(now, "Garden").exists() && names().keys == setOf("/Hills.jpg", "/Hills (1).jpg")) { names().keys }
+        ask("downloadDelete", "id" to names()["/Hills.jpg"]!!["id"]); check(!File(now, "Hills.jpg").exists() && names().size == 1)
+        // The folder is gone, like a memory card taken out: the app's own files still show and nothing breaks.
+        now.deleteRecursively(); check(names().size == 1)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun foldersPhone() {
+        ready(); app.settings.update { downloadGrid = false }
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; idle(1500); shotAll("folders-phone")
+        rule.runOnUiThread { rule.onNode(androidx.compose.ui.test.hasText("Garden") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
+        idle(1200); shotAll("folders-phone-inside"); app.settings.update { themeMode = 2 }; idle(1500); shotAll("folders-phone-dark"); app.settings.update { themeMode = 1 }; idle(1500); check(texts("Seed list.pdf").isNotEmpty() && texts("Manual.pdf").isEmpty())
+        app.ui.closeAll(); idle(900); app.ui.launch { app.changeDownloadPlace() }; idle(1500); Thread.sleep(50); idle(1500); shotAll("folders-place")
+    }
+
+    /** The settings rows for searching and for where downloads go, with their descriptions, on a tall screen so all of them show. */
+    @Test @Config(sdk = [35], qualifiers = "w800dp-h1800dp-port-mdpi") fun settingsRowsTablet() = rows("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h1800dp-port-mdpi") fun settingsRowsPhone() = rows("phone")
+    private fun rows(name: String) {
+        ready()
+        for (page in listOf("Browsing", "Downloads")) {
+            app.ui.launch { app.ui.screen<Unit> { SettingsScreen() } }; idle(1500)
+            rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(page) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
+            idle(1200); Thread.sleep(50); shotAll("rows-$name-$page"); app.ui.closeAll(); idle(900)
+        }
     }
 }

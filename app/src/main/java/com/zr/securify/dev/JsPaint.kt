@@ -30,6 +30,18 @@ object JsPaint {
             while (lo < hi) { val mid = (lo + hi) ushr 1; if (to(mid) <= at) lo = mid + 1 else hi = mid }
             return lo
         }
+
+        /** The same marks after [out] characters at [at] became [into], until the code is read again. */
+        fun moved(at: Int, out: Int, into: Int): Marks {
+            val by = into - out
+            if (by == 0) return this
+            val next = all.copyOf(size * 3)
+            for (i in after(at) until size) {
+                if (from(i) >= at) next[i * 3] = (from(i) + by).coerceAtLeast(at)
+                next[i * 3 + 1] = (to(i) + by).coerceAtLeast(next[i * 3])
+            }
+            return Marks(next, size)
+        }
     }
 
     fun read(s: String): Marks {

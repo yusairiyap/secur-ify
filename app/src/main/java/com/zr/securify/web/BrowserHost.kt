@@ -364,7 +364,16 @@ class BrowserHost(val activity: Activity) {
                     t?.cookieFor(url))
                 result.success(null)
             }
-            "downloads" -> result.success(downloads.list())
+            // The phone's folder is slow to read, so all of these run off the main thread.
+            "downloads" -> aside(result, emptyList<Any>()) { downloads.list() }
+            "downloadFolders" -> aside(result, emptyList<String>()) { downloads.folders() }
+            "downloadPlace" -> aside(result, null) { downloads.place() }
+            "downloadPlaceSet" -> { val to = call.argument<String>("tree")?.let(Uri::parse); val bring = call.argument<Boolean>("bring") == true; aside(result, null) { downloads.changePlace(to, bring) } }
+            "downloadFile" -> { val id = call.argument<String>("id")!!; aside(result, null) { downloads.fileOf(id) } }
+            "downloadMove" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; val name = call.argument<String>("name"); aside(result, false) { downloads.move(id, to, name) } }
+            "folderMake" -> { val f = call.argument<String>("folder")!!; aside(result, false) { downloads.makeFolder(f) } }
+            "folderMove" -> { val f = call.argument<String>("folder")!!; val to = call.argument<String>("to")!!; aside(result, false) { downloads.moveFolder(f, to) } }
+            "folderDelete" -> { val f = call.argument<String>("folder")!!; aside(result, null) { downloads.deleteFolder(f) } }
             "downloadThumb" -> downloads.thumbnail(call.argument<String>("id")!!, call.argument<Int>("size") ?: 256) {
                 result.success(it)
             }
@@ -394,12 +403,7 @@ class BrowserHost(val activity: Activity) {
             "downloadShare" -> { downloads.share(call.argument<String>("id")!!); result.success(null) }
             "downloadDelete" -> {
                 val id = call.argument<String>("id")!!
-                val phone = call.argument<Boolean>("phone") == true
-                // Files and the phone's Downloads folder are slow to touch, so this runs off the main thread.
-                io.execute {
-                    runCatching { downloads.delete(id, phone) }
-                    main.post { result.success(null) }
-                }
+                aside(result, null) { downloads.delete(id) }
             }
             "downloadCancel" -> { downloads.cancel(call.argument<String>("id")!!); result.success(null) }
             "downloadPause" -> { downloads.pause(call.argument<String>("id")!!); result.success(null) }
@@ -808,6 +812,12 @@ class BrowserHost(val activity: Activity) {
      * inPage. Returns true when the app took the drop. Set by the activity.
      */
     var linkDrag: ((event: android.view.DragEvent, x: Float, y: Float, inPage: Boolean) -> Boolean)? = null
+
+    /** Works something out off the main thread, and answers with [none] when it goes wrong. */
+    private fun aside(result: Result, none: Any?, work: () -> Any?) = io.execute {
+        val answer = runCatching(work).getOrElse { com.zr.securify.Diag.error("download", "Something in the downloads folder failed", it); none }
+        main.post { result.success(answer) }
+    }
 
     /**
      * Whether something of the app's lies over the page at window pixels (x, y) for a mouse button,

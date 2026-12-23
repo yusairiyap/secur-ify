@@ -30,6 +30,18 @@ class DocFiles(private val activity: ComponentActivity) {
         waitOpen = null
     }
 
+    private val folders = activity.registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        waitOpen?.let { if (it.isActive) it.resume(uri) }
+        waitOpen = null
+    }
+
+    /** Lets the person pick a folder and allow the app to use it, starting at [at]. Null if they don't. */
+    suspend fun pickFolder(at: Uri?): Uri? = suspendCancellableCoroutine { c ->
+        waitOpen?.let { if (it.isActive) it.resume(null) }
+        waitOpen = c
+        try { folders.launch(at) } catch (e: android.content.ActivityNotFoundException) { waitOpen = null; c.resume(null) }
+    }
+
     /** Asks where to save [name], then writes [text] there. Returns false if nothing was saved. */
     suspend fun save(name: String, text: String, json: Boolean = false): Boolean {
         val uri = suspendCancellableCoroutine<Uri?> { c ->

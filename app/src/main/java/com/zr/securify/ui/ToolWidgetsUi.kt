@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -358,6 +359,7 @@ private fun FaceOf(w: ToolWidget, floating: Boolean, scale: Float, wide: Boolean
     "rates" -> RatesFace(w, floating, scale)
     "data" -> DataFace(w, floating, scale)
     "battery" -> BatteryFace(w, floating, scale)
+    "power" -> PowerFace(w, floating, scale)
     "note" -> NoteFace(w, floating, scale)
     "extensions" -> ExtensionsFace(w, floating, scale)
     else -> Unit
@@ -1038,6 +1040,7 @@ internal fun toolIcon(type: String): ImageVector = when (type) {
     "rates" -> Icons.Rounded.CurrencyExchange
     "data" -> Icons.Rounded.DataUsage
     "battery" -> Icons.Rounded.BatteryFull
+    "power" -> Icons.Rounded.Bolt
     "note" -> Icons.AutoMirrored.Rounded.StickyNote2
     else -> Icons.Rounded.Language
 }

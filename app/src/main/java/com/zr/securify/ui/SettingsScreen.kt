@@ -139,6 +139,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -156,6 +157,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zr.securify.core.Omni
+import androidx.compose.material.icons.rounded.SwapVert
 import com.zr.securify.core.Accents
 import com.zr.securify.core.App
 import com.zr.securify.core.Diagnostics
@@ -591,6 +594,21 @@ private fun PageGroups(page: SettingsPage) {
                     Icons.Rounded.AutoAwesome, "Suggestions as you type",
                     "Never in secure tabs", s.searchSuggestions,
                 ) { v -> s.update { searchSuggestions = v } }
+                SettingRow(
+                    Icons.Rounded.SwapVert, "Show first",
+                    help = "At the top while you type",
+                    below = {
+                        Spacer(Modifier.height(10.dp))
+                        Segments(
+                            listOf(Omni.SEARCH to "Searches", Omni.MINE to "Your sites"), s.suggestFirst,
+                            mapOf(Omni.SEARCH to Icons.Rounded.Search, Omni.MINE to Icons.Rounded.Bookmarks),
+                        ) { v -> s.update { suggestFirst = v } }
+                    },
+                )
+                if (isTablet()) SwitchRow(
+                    Icons.Rounded.VerticalSplit, "Side by side",
+                    "Searches and your sites", s.suggestPanes,
+                ) { v -> s.update { suggestPanes = v } }
             }
             SettingsGroup("Pages") {
                 SwitchRow(Icons.Rounded.Refresh, "Pull down to refresh", "Pull a page down to reload it", s.pullToRefresh) { v ->
@@ -825,9 +843,13 @@ private fun PageGroups(page: SettingsPage) {
                         Segments(listOf(1 to "1", 2 to "2", 4 to "4", 8 to "8"), s.downloadThreads) { v -> prefs { downloadThreads = v } }
                     },
                 )
+                var place by remember { mutableStateOf("") }
+                suspend fun look() { place = (app.model.native.call("downloadPlace") as? Map<*, *>)?.get("label") as? String ?: "" }
+                LaunchedEffect(Unit) { look() }
                 SettingRow(
-                    Icons.Rounded.DownloadDone, "Saved in", value = "Download/secur-ify",
+                    Icons.Rounded.DownloadDone, "Saved in", value = place.substringAfterLast('/'),
                     help = "Other apps see these",
+                    onTap = { ui.launch { if (app.changeDownloadPlace()) look() } },
                 )
             }
             SettingsGroup("Videos") {

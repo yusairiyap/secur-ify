@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The address page. [edit] starts with the page's address to change, [typing] with what the keyboard
  * already sent. It grows out of the field at [from], or the pane's own address field.
  */
-fun AppState.openOmnibox(tab: BrowserTab, edit: Boolean = false, typing: Boolean = false, from: androidx.compose.ui.geometry.Rect? = null) = ui.launch {
+fun AppState.openOmnibox(tab: BrowserTab, edit: Boolean = false, typing: Boolean = false, from: HomeBar? = null) = ui.launch {
     val pane = model.paneOfTab(tab.id) ?: model.focusedPane
     model.focusPane(pane)
     val input = ui.screen<String>(Enter.GROW, area = ThemeArea.ADDRESS) {
@@ -26,7 +26,7 @@ fun AppState.openOmnibox(tab: BrowserTab, edit: Boolean = false, typing: Boolean
             initial = if (edit && !tab.showHome && tab.url.startsWith("http")) tab.url else "", secure = tab.secure, typing = typing,
             page = if (tab.showHome || !tab.url.startsWith("http")) null else (tab.title.ifBlank { UrlUtil.host(tab.url) } to tab.url),
             // With a page on its way the home page is gone, so it goes back into the toolbar.
-            spot = { going -> if (going) pillSpots[pane] else from ?: pillSpots[pane] },
+            spot = { going -> if (going) pillSpots[pane] else from?.spot ?: pillSpots[pane] }, bar = from,
         )
     }
     if (!input.isNullOrEmpty()) model.navigate(tab, input)
