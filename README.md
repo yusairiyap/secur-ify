@@ -23,7 +23,7 @@
   <img src="docs/readme/tools.webp" width="49%" alt="Developer tools beside a page on a tablet">
 </p>
 
-Also on board: Chrome extensions and userscripts, a fingerprint lock, a reader, saved pages, a tab overview with search and groups, encrypted DNS, downloads, keyboard shortcuts and Google Drive backup.
+Also on board: Chrome extensions and userscripts (beta), a fingerprint lock, a reader, saved pages, a tab overview with search and groups, encrypted DNS, downloads, keyboard shortcuts and Google Drive backup.
 
 ## Build it
 

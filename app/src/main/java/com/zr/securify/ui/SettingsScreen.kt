@@ -171,7 +171,7 @@ import java.util.Locale
 
 enum class SettingsPage { LOOK, LAYOUT, WIDGETS, EXTENSIONS, TABS, PAGES, TRANSLATE, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
 
-private class Look(val title: String, val icon: ImageVector, val color: Color)
+private class Look(val title: String, val icon: ImageVector, val color: Color, val beta: Boolean = false)
 
 @Composable
 private fun lookOf(p: SettingsPage): Look {
@@ -183,7 +183,7 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.LOOK -> Look("Appearance", Icons.Rounded.Palette, c.tone(2))
         SettingsPage.LAYOUT -> Look("Layout", Icons.Rounded.SpaceDashboard, c.tone(3))
         SettingsPage.WIDGETS -> Look("Widgets", Icons.Rounded.Widgets, c.tone(9))
-        SettingsPage.EXTENSIONS -> Look("Extensions", Icons.Rounded.Extension, c.tone(11))
+        SettingsPage.EXTENSIONS -> Look("Extensions", Icons.Rounded.Extension, c.tone(11), beta = true)
         SettingsPage.TRANSLATE -> Look("Translate", Icons.Rounded.Translate, c.tone(10))
         SettingsPage.SPEED -> Look("Performance", Icons.Rounded.Speed, c.tone(4))
         SettingsPage.TABS -> Look("Tabs", Icons.Rounded.Tab, c.tone(5))
@@ -238,7 +238,7 @@ private fun PageFor(target: Any, onBack: (() -> Unit)?) {
 
 /** A plain top bar: back arrow (when there is somewhere to go back to) and a title. */
 @Composable
-fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) {
+fun ScreenTopBar(title: String, onBack: (() -> Unit)?, beta: Boolean = false, actions: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(64.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -246,10 +246,10 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -
         if (onBack != null) {
             IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
         } else Spacer(Modifier.width(16.dp))
-        Text(
-            title, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Row(Modifier.weight(1f).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (beta) BetaTag(Modifier.padding(start = 10.dp))
+        }
         actions()
     }
 }
@@ -365,7 +365,10 @@ private fun CategoryCard(look: Look, summary: String, modifier: Modifier, badge:
             Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) { badge() }
         }
         Spacer(Modifier.height(18.dp))
-        Text(look.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(look.title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (look.beta) BetaTag(Modifier.padding(start = 6.dp))
+        }
         Text(
             summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -413,10 +416,10 @@ private fun CategoryRow(look: Look, selected: Boolean, badge: @Composable () -> 
     ) {
         CategoryIcon(look, 40.dp)
         Spacer(Modifier.width(14.dp))
-        Text(
-            look.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium, color = ink,
-        )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(look.title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (look.beta) BetaTag(Modifier.padding(start = 8.dp))
+        }
         badge()
         Spacer(Modifier.width(6.dp))
     }
@@ -426,7 +429,7 @@ private fun CategoryRow(look: Look, selected: Boolean, badge: @Composable () -> 
 @Composable
 fun SettingsPageScreen(page: SettingsPage, onBack: (() -> Unit)?) {
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(lookOf(page).title, onBack)
+        lookOf(page).let { ScreenTopBar(it.title, onBack, it.beta) }
         // Room for the keyboard, so the proxy's boxes and its Save button can be scrolled above it.
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             PageGroups(page)

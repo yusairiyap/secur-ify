@@ -217,6 +217,12 @@ class MainActivity : ComponentActivity() {
         host?.resumeAll()
     }
 
+    /** In the background with memory getting short: what's only for looks goes first. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) host?.pastShots?.clear()
+    }
+
     override fun onStop() {
         super.onStop()
         com.zr.securify.core.AppLock.hidden()

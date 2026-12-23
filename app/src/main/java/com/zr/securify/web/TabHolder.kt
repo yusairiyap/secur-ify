@@ -416,10 +416,10 @@ class TabHolder(
         // instead of loading it again. Normal tabs only: secure tabs keep nothing.
         if (!secure && WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)) {
             runCatching { WebSettingsCompat.setBackForwardCacheEnabled(wv.settings, true) }
-            // A few pages, for ten minutes, where the page engine lets the app choose.
+            // A few pages, for ten minutes, where the page engine lets the app choose. Each is a whole live page in memory.
             @Suppress("OPT_IN_USAGE", "RestrictedApi")
             if (WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE_SETTINGS_EXPERIMENTAL_V3)) runCatching {
-                WebSettingsCompat.getBackForwardCacheSettings(wv.settings).apply { maxPagesInCache = 6; timeoutSeconds = 600 }
+                WebSettingsCompat.getBackForwardCacheSettings(wv.settings).apply { maxPagesInCache = 3; timeoutSeconds = 600 }
             }
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !(shielded || Prefs.blockThirdPartyCookies))
@@ -703,16 +703,8 @@ class TabHolder(
 
     // ---- Pictures of earlier pages ----
 
-    /** What the pages before and after this one looked like, by their place in the history. Normal tabs only, in memory only. */
-    private val pastShots = LinkedHashMap<Int, Pair<String, Bitmap>>()
-
-    fun forgetShots() = pastShots.clear()
-
-    private fun keepShot(at: Int, url: String, bmp: Bitmap) {
-        pastShots.remove(at)
-        pastShots[at] = url to bmp
-        while (pastShots.size > 6) pastShots.remove(pastShots.keys.first())
-    }
+    /** Normal tabs only, in memory only. */
+    fun forgetShots() = host.pastShots.forget(id)
 
     /**
      * Takes a picture of the page about to be left. From the screen when [quick], which costs nothing
@@ -725,14 +717,14 @@ class TabHolder(
         val at = list.currentIndex
         val url = list.currentItem?.url ?: return
         if (!quick || host.covered?.let { c -> val w = IntArray(2); wv.getLocationInWindow(w); c(w[0] + wv.width / 2f, w[1] + wv.height / 2f, false) } == true) {
-            snapshot()?.let { keepShot(at, url, Bitmap.createScaledBitmap(it, (it.width / 2).coerceAtLeast(1), (it.height / 2).coerceAtLeast(1), true)) }
+            snapshot(half = true)?.let { host.pastShots.put(id, at, url, it) }
             return
         }
         val spot = IntArray(2).also { wv.getLocationInWindow(it) }
         val bmp = Bitmap.createBitmap((wv.width / 2).coerceAtLeast(1), (wv.height / 2).coerceAtLeast(1), Bitmap.Config.RGB_565)
         runCatching {
             android.view.PixelCopy.request(host.activity.window, android.graphics.Rect(spot[0], spot[1], spot[0] + wv.width, spot[1] + wv.height), bmp, { r ->
-                if (r == android.view.PixelCopy.SUCCESS && webView === wv && !secure) keepShot(at, url, bmp)
+                if (r == android.view.PixelCopy.SUCCESS && webView === wv && !secure) host.pastShots.put(id, at, url, bmp)
             }, main)
         }
     }
@@ -740,7 +732,7 @@ class TabHolder(
     /** The page Back goes to: its picture, if there is one. */
     fun backShot(): Bitmap? {
         val l = webView?.copyBackForwardList() ?: return null
-        return pastShots[l.currentIndex - 1]?.takeIf { it.first == l.getItemAtIndex(l.currentIndex - 1)?.url }?.second
+        return host.pastShots.get(id, l.currentIndex - 1, l.getItemAtIndex(l.currentIndex - 1)?.url)
     }
 
     /** Going back, until the earlier page is there. */
@@ -934,12 +926,15 @@ class TabHolder(
 
     /** Captures a small JPEG of what the tab shows, for the tab switcher. */
     /** The page as it looks right now, full size, to cover the pane for a moment after the tab closes. */
-    fun snapshot(): Bitmap? {
+    fun snapshot(half: Boolean = false): Bitmap? {
         val wv = webView ?: return null
         if (wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow) return null
         return try {
-            val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.RGB_565)
+            // Drawn small from the start: a quarter of the dots to fill, while someone waits for the next page.
+            val part = if (half) 2 else 1
+            val bmp = Bitmap.createBitmap((wv.width / part).coerceAtLeast(1), (wv.height / part).coerceAtLeast(1), Bitmap.Config.RGB_565)
             val canvas = Canvas(bmp)
+            if (half) canvas.scale(0.5f, 0.5f)
             canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
             wv.draw(canvas)
             bmp

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Javascript
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.ReportProblem
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -158,6 +159,7 @@ fun ExtensionGroups() {
         BigWay(Icons.Rounded.Search, "Find scripts", Modifier.weight(1f)) { app.openSite(SCRIPT_SITE) }
         BigWay(Icons.Rounded.FileOpen, "From a file", Modifier.weight(1f)) { a.addFile() }
     }
+    SettingsGroup { SettingRow(Icons.Rounded.Science, "Some may not work yet", help = "Both extensions and scripts") }
     if (ExtShelf.missing.isNotEmpty()) SettingsGroup("From your backup") {
         for ((id, name) in ExtShelf.missing.toList()) SettingRow(Icons.Rounded.CloudDownload, name, onTap = { a.add(id, edge = false) }, help = "Tap to download it again") {
             if (id in a.busy) Busy() else IconButton({ ExtShelf.forget(id) }) { Icon(Icons.Outlined.DeleteOutline, "Forget $name", tint = cs.onSurfaceVariant) }
@@ -306,6 +308,7 @@ private suspend fun AppState.addSheet(name: String, detail: String, about: Strin
         Panel(
             Icons.Rounded.Extension, name, detail,
             lead = { if (icon != null) Image(icon, null, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))) else SettingIcon(if (code != null) Icons.Rounded.Javascript else Icons.Rounded.Extension, on = true, size = 44.dp) },
+            actions = { BetaTag() },
             footer = {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (code != null) TextButton({ app.ui.launch { app.ui.sheet<Unit> { Column(Modifier.fillMaxHeight(panelShare(0.9f))) { CodeView(code, "js", "script.user.js") } } } }) { Text("See the code") }
@@ -357,11 +360,11 @@ fun AppState.showAddonMenu(at: Rect?, menu: Boolean = false) {
             }
         }
         // From the menu it takes the menu's place at the bottom, like Bookmarks and Downloads do.
-        else if (menu) ui.sheet<Unit> { Panel(Icons.Rounded.Extension, "Extensions") { AddonMenu(null) } }
+        else if (menu) ui.sheet<Unit> { Panel(Icons.Rounded.Extension, "Extensions", actions = { BetaTag() }) { AddonMenu(null) } }
         else ui.screen<Unit>(Enter.FADE, transparent = true) {
             val rows = (ExtShelf.exts.size + 3) / 4
             val scripts = ExtShelf.scripts.count { app(this@showAddonMenu, it) } + host.ext.menus[model.focusedTab.id].orEmpty().size
-            SlideDown({ SettingIcon(Icons.Rounded.Extension, on = true, size = 32.dp) }, "Extensions", body = (if (ExtShelf.empty) 330 else 64 + rows.coerceAtLeast(if (scripts == 0) 1 else 0) * 100 + scripts * 60).dp) {
+            SlideDown({ SettingIcon(Icons.Rounded.Extension, on = true, size = 32.dp) }, "Extensions", body = (if (ExtShelf.empty) 330 else 64 + rows.coerceAtLeast(if (scripts == 0) 1 else 0) * 100 + scripts * 60).dp, actions = { BetaTag(Modifier.padding(end = 12.dp)) }) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { AddonMenu(null) }
             }
         }

@@ -44,6 +44,9 @@ class BrowserHost(val activity: Activity) {
     private val io = Executors.newSingleThreadExecutor()
     val tabs = HashMap<String, TabHolder>()
     val downloads = Downloads(this)
+    /** Pictures of earlier pages, shared by all tabs. */
+    val pastShots = PastShots<android.graphics.Bitmap>(12)
+
     /** Extensions and userscripts. */
     val ext = com.zr.securify.ext.ExtHost(this)
     private val media = MediaLibrary(activity)
