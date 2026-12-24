@@ -72,7 +72,7 @@ class TabHolder(
     private var profileName = DEFAULT_PROFILE
 
     /** This tab's own secure profile, if it has one. */
-    val profile: String? get() = profileName.takeIf { it != DEFAULT_PROFILE }
+    val profile: String? get() = profileName.takeIf { it.startsWith(SECURE_PREFIX) }
 
     /**
      * The name this tab gives the app's own proxy. Secure tabs each have their
@@ -379,7 +379,8 @@ class TabHolder(
             ProfileStore.getInstance().getOrCreateProfile(profileName)
             WebViewCompat.setProfile(wv, profileName)
         } else {
-            profileName = DEFAULT_PROFILE
+            HomeJar.wear(wv)
+            profileName = HomeJar.name
         }
 
         wv.settings.apply {

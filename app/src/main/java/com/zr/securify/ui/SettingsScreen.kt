@@ -228,14 +228,16 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String = when 
 
 private fun AppState.wideScreen() = activity.resources.configuration.smallestScreenWidthDp >= 600
 
-/** What the settings home can open: a category, or the privacy guide. */
+/** What the settings home can open besides a category. */
 private const val ABOUT = "about"
+private const val PROFILES = "profiles"
 
 @Composable
 private fun PageFor(target: Any, onBack: (() -> Unit)?) {
     when (target) {
         SettingsPage.DIAGNOSTICS -> DiagnosticsPage(onBack)
         is SettingsPage -> SettingsPageScreen(target, onBack)
+        PROFILES -> ProfilesPage(onBack)
         else -> AboutPage(onBack)
     }
 }
@@ -295,26 +297,24 @@ fun OverlayScope.SettingsScreen() {
     }
 }
 
-/** The app's name and version; opens the About page. */
+/** The app's own name and build, in one line under the profile. Opens the About page. */
 @Composable
-private fun AboutCard(selected: Boolean, small: Boolean, onTap: () -> Unit) {
+private fun AboutRow(selected: Boolean, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-            .background(if (selected) cs.primary.copy(alpha = 0.3f) else cs.primaryContainer)
-            .clickable(onClick = onTap).padding(if (small) 14.dp else 20.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+            .background(if (selected) cs.secondaryContainer else App.colors.pill)
+            .clickable(onClick = onTap).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BrandMark(if (small) 44.dp else 56.dp)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text("secur-ify", style = MaterialTheme.typography.titleLarge, color = cs.onPrimaryContainer)
-            Text(
-                "Build ${com.zr.securify.BuildConfig.BUILD_NUMBER}",
-                style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer.copy(alpha = 0.75f),
-            )
-        }
-        Icon(Icons.Rounded.ChevronRight, null, tint = cs.onPrimaryContainer)
+        BrandMark(32.dp)
+        Spacer(Modifier.width(14.dp))
+        Text("secur-ify", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = if (selected) cs.onSecondaryContainer else cs.onSurface)
+        Text(
+            "Build ${com.zr.securify.BuildConfig.BUILD_NUMBER}",
+            style = MaterialTheme.typography.bodySmall, color = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant,
+        )
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.padding(start = 4.dp).size(20.dp), tint = cs.onSurfaceVariant)
     }
 }
 
@@ -338,7 +338,8 @@ private fun SettingsGrid(onOpen: (Any) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        AboutCard(false, small = false) { onOpen(ABOUT) }
+        ProfileCard(false, small = false) { onOpen(PROFILES) }
+        AboutRow(false) { onOpen(ABOUT) }
         val pages = SettingsPage.entries
         for (pair in pages.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -398,7 +399,8 @@ private fun SettingsList(selected: Any?, onOpen: (Any) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        AboutCard(selected == ABOUT, small = true) { onOpen(ABOUT) }
+        ProfileCard(selected == PROFILES, small = true) { onOpen(PROFILES) }
+        AboutRow(selected == ABOUT) { onOpen(ABOUT) }
         Spacer(Modifier.height(6.dp))
         for (page in SettingsPage.entries) CategoryRow(lookOf(page), selected == page, { if (app.settings.showBadges) CategoryBadge(page) }) { onOpen(page) }
         HoldHint()

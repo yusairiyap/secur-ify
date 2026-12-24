@@ -56,7 +56,7 @@ class Photos(private val activity: ComponentActivity) {
                     val type = resolver.getType(uri).orEmpty()
                     if (type.startsWith("video/")) {
                         val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "mp4"
-                        val file = File(activity.filesDir, "${prefix}_${System.currentTimeMillis()}_$i.$ext")
+                        val file = File(Profiles.dir(activity), "${prefix}_${System.currentTimeMillis()}_$i.$ext")
                         resolver.openInputStream(uri)?.use { input -> FileOutputStream(file).use { input.copyTo(it) } }
                         file.absolutePath
                     } else keepImage(uri, "${prefix}_${System.currentTimeMillis()}_$i", maxSide)
@@ -90,7 +90,7 @@ class Photos(private val activity: ComponentActivity) {
         } ?: return null
         val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
         val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-        val file = File(activity.filesDir, "$name.jpg")
+        val file = File(Profiles.dir(activity), "$name.jpg")
         FileOutputStream(file).use { out -> sized.compress(Bitmap.CompressFormat.JPEG, 88, out) }
         return file.absolutePath
     }
@@ -117,7 +117,7 @@ class Photos(private val activity: ComponentActivity) {
                 } ?: return@runCatching null
                 val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
                 val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-                val file = File(activity.filesDir, "${prefix}_${System.currentTimeMillis()}.${if (png) "png" else "jpg"}")
+                val file = File(Profiles.dir(activity), "${prefix}_${System.currentTimeMillis()}.${if (png) "png" else "jpg"}")
                 FileOutputStream(file).use { out ->
                     sized.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 88, out)
                 }

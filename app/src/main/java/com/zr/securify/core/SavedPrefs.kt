@@ -17,6 +17,7 @@ import java.io.ObjectInputStream
  */
 class SavedPrefs(private val sp: SharedPreferences) {
 
+    /** The first profile's, which also keep what all profiles share. */
     constructor(context: Context) : this(context.getSharedPreferences(FILE, Context.MODE_PRIVATE))
 
     private fun k(key: String) = PREFIX + key
@@ -52,6 +53,9 @@ class SavedPrefs(private val sp: SharedPreferences) {
 
     @Suppress("UNCHECKED_CAST")
     fun getStringList(key: String): List<String>? = (get(key) as? List<*>)?.mapNotNull { it as? String }
+
+    /** Waits until what was saved is on the phone, for right before the app stops. */
+    fun flush() { sp.edit().commit() }
 
     fun edit(block: Editor.() -> Unit) {
         val e = Editor(sp.edit())

@@ -11,7 +11,7 @@ class SavedPage(val id: String, val url: String, val title: String, val time: Lo
 
 /** Pages saved for reading without internet. The list is a small file beside the pages themselves. */
 class SavedPages(context: Context) {
-    private val dir = File(context.filesDir, "saved")
+    private val dir = File(com.zr.securify.core.Profiles.dir(context), "saved")
     private val index = File(dir, "index.json")
     val list = mutableStateListOf<SavedPage>()
 

@@ -153,7 +153,7 @@ fun AppState.tidyThemePictures() {
     val used = (settings.currentLook().images + settings.savedLooks.flatMap { it.images }).toSet()
     val old = System.currentTimeMillis() - 60 * 60 * 1000L
     // Recent ones are left for later, since an undo may still bring one back.
-    activity.filesDir.listFiles { f: File -> f.name.startsWith("theme_") && f.absolutePath !in used && f.lastModified() < old }
+    com.zr.securify.core.Profiles.dir(activity).listFiles { f: File -> f.name.startsWith("theme_") && f.absolutePath !in used && f.lastModified() < old }
         ?.forEach { runCatching { it.delete() } }
 }
 
