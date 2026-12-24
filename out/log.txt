@@ -1,0 +1,28 @@
+BUILD SUCCESSFUL in 1m 49s
+31 actionable tasks: 23 executed, 8 from cache
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.5.0/userguide/configuration_cache_enabling.html
+Pictures in /home/runner/work/secur-ify/shots/pictures, whole log in /home/runner/work/secur-ify/shots/log
+profiles: 0
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+project/app/src/test/java/com/zr/securify/ScreensTest.kt:1079:151 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1079:151 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1206:30 Java type mismatch: inferred type is 'String?', but 'String' was expected.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1275:9 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1275:9 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1317:9 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1317:9 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+> Task :app:testDebugUnitTest
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1798153824515.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/secur-ify/shots/project/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 1m 49s
+31 actionable tasks: 23 executed, 8 from cache
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.5.0/userguide/configuration_cache_enabling.html
+unit tests: 0
+BUILD SUCCESSFUL in 33s
+26 actionable tasks: 10 executed, 16 from cache
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.5.0/userguide/configuration_cache_enabling.html
