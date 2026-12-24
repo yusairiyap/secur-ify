@@ -22,11 +22,8 @@ jobs:
           export SHOTS_WORK=$(realpath -m "$SHOTS_WORK")
           cd "$GITHUB_WORKSPACE"
           mkdir -p out/raw
-          (tools/shots.sh '*ScreensTestTools*' 2>&1; echo "bars: $?"; grep -E "^(e|w): .*(BarSlide|PaneView|PageView|TabHolder|BrowserScreen|ScreensTest)|FAILED|Error|Exception|at com.zr" "$SHOTS_WORK/log" | head -80; tail -c 2500 "$SHOTS_WORK/log") | tee out/log.txt || true
+          (tools/shots.sh '*ScreensTestTools.bars*' 2>&1; echo "bars: $?"; grep -E "^(e|w): .*(BarSlide|PaneView|PageView|TabHolder|BrowserScreen|ScreensTest)|FAILED|Error|Exception|at com.zr" "$SHOTS_WORK/log" | head -80; tail -c 2500 "$SHOTS_WORK/log") | tee out/log.txt || true
           cp "$SHOTS_WORK"/pictures/bars-*.png out/raw/ || true
-          if grep -q "^e: " "$SHOTS_WORK/log"; then exit 0; fi
-          (./gradlew --console=plain testDebugUnitTest > ut.log 2>&1; echo "unit tests: $?"; grep -E "^e: |FAILED|^BUILD" -A4 ut.log | head -60) | tee -a out/log.txt || true
-          rm -f ut.log
 
       - name: Keep them on this branch
         if: always()

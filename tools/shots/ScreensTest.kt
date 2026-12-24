@@ -173,7 +173,7 @@ class ScreensTestTools : ScreensBase() {
         for (bottom in listOf(false, true)) {
             app.settings.update { bottomBar = bottom }
             m.newTab(secure = false, url = "https://a.test/").title = "A test page"; idle(1500)
-            val s = app.slide(m.focusedPane); val wv = app.host.tabs[m.focusedTab.id]!!.webView!!
+            val s = app.slide(m.focusedPane); val wv = act.window.decorView.findViewWithTag<android.view.View>(m.focusedTab.id)!!
             val sizes = ArrayList<Int>(); var last = wv.height; val short = last
             fun look() { idle(100); if (wv.height != last) { last = wv.height; sizes.add(last) } }
             val total = s.top + if (bottom) s.bottom else 0
