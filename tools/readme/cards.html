@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8">
-<!-- The README's pictures. Every .card becomes one file named after its id. Screens come from ScreensTestReadme. -->
+<!-- The README's banner and the pictures in docs/FEATURES.md. Every .card becomes one file named after its id. Screens come from ScreensTestReadme. -->
 <link rel="stylesheet" href="fonts/fonts.css">
 <style>
 *{box-sizing:border-box;margin:0}
@@ -14,8 +14,10 @@ h1{font-size:176px}h2{font-size:92px}.half h2{font-size:72px}
 .phone{padding:12px;border-radius:52px}.phone img{border-radius:41px}
 .pad{padding:18px;border-radius:40px}.pad img{border-radius:24px}
 
-#hero{height:940px;color:#fff;background:radial-gradient(900px 760px at 88% 0,#19c2a0,transparent 70%),radial-gradient(1200px 900px at 30% 115%,#3d7bff,transparent 72%),#0d1430}
-#hero .t{left:88px;top:88px;display:flex;align-items:center;gap:40px}#hero p{position:absolute;left:96px;top:300px;font-size:48px;line-height:1.25;z-index:5;width:520px}
+#banner{height:960px;border-radius:40px;color:#fff;background:radial-gradient(760px 560px at 100% 62%,#12cfa066,transparent 72%),radial-gradient(820px 620px at 0 78%,#4a6bffa6,transparent 72%),radial-gradient(900px 420px at 50% 34%,#2496ee38,transparent 72%),#0b1022}
+#banner .t{left:0;right:0;top:58px;display:flex;align-items:center;justify-content:center;gap:34px}#banner .t img{width:124px}#banner h1{font-size:128px;padding-bottom:14px}
+#banner p{position:absolute;left:0;right:0;top:212px;text-align:center;font-size:37px;color:#d5dcf0;z-index:5}#banner b{font-weight:700;color:#5fe3c0}
+#banner .phone{padding:10px;border-radius:46px}#banner .phone img{border-radius:36px}
 
 #secure{height:820px;background:#07211f;color:#e2fff8}
 #secure .t{left:88px;top:84px}
@@ -37,11 +39,12 @@ h1{font-size:176px}h2{font-size:92px}.half h2{font-size:72px}
 #home{background:linear-gradient(170deg,#2d4fae,#3fb8b0);color:#fff}
 </style>
 
-<div class="card" id="hero">
-  <div class="t"><svg width="190" viewBox="0 0 108 108"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3d7bff"/><stop offset="1" stop-color="#19c2a0"/></linearGradient></defs><rect x="8" y="8" width="92" height="92" rx="26" fill="url(#g)" stroke="#ffffff55"/><path fill="#fff" d="M54 28 74 35.500V52C74 65 65.500 75.500 54 80 42.500 75.500 34 65 34 52V35.500Z"/><path fill="#dce7ff" d="M54 28 74 35.500V52C74 65 65.500 75.500 54 80Z"/></svg><h1>secur-ify</h1></div>
-  <p>Private tabs.<br>Your own look.</p>
-  <div class="dev pad" style="width:1130px;left:560px;top:330px"><img src="shots/readme-split.png"></div>
-  <div class="dev phone" style="width:350px;left:250px;top:480px"><img src="shots/readme-home.png"></div>
+<div class="card" id="banner">
+  <div class="t"><img src="icon.svg"><h1>secur-ify</h1></div>
+  <p>Your tabs, <b>your business</b>. A private browser for Android phones and tablets.</p>
+  <div class="dev pad" style="width:1120px;left:240px;top:318px"><img src="shots/readme-split.png"></div>
+  <div class="dev phone" style="width:330px;left:44px;top:410px"><img src="shots/readme-secure.png"></div>
+  <div class="dev phone" style="width:330px;right:44px;top:350px"><img src="shots/readme-home.png"></div>
 </div>
 
 <div class="card" id="secure">
@@ -75,7 +78,7 @@ h1{font-size:176px}h2{font-size:92px}.half h2{font-size:72px}
 
 <div class="card half" id="home"><div class="t"><h2>Your home page</h2><p>Photos, shortcuts and widgets.</p></div>
   <div class="dev phone" style="width:460px;left:165px;top:250px"><img src="shots/readme-home.png"></div></div>
-<div class="card half" id="widgets"><div class="t"><h2>Widgets that float</h2><p>14 kinds, over any page.</p></div>
+<div class="card half" id="widgets"><div class="t"><h2>Widgets that float</h2><p>16 kinds, over any page.</p></div>
   <div class="dev phone" style="width:460px;left:165px;top:250px"><img src="shots/readme-widgets.png"></div></div>
 <div class="card half" id="translate"><div class="t"><h2>Hold to translate</h2><p>A word, sentence or paragraph.</p></div>
   <div class="dev phone" style="width:460px;left:165px;top:250px"><div style="border-radius:41px;overflow:hidden"><img src="shots/readme-translate.png" style="margin-top:-210px;border-radius:0"></div></div></div>

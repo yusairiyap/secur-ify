@@ -54,9 +54,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.zr.securify.R
 import com.zr.securify.core.App
 
 private class Offer(val icon: ImageVector, val color: Color, val title: String, val line: String)
@@ -160,7 +162,7 @@ private fun Hero() {
             )
             .height(220.dp),
     ) {
-        // Rings spreading out from the shield.
+        // Rings spreading out from the mark.
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2, size.height * 0.4f)
             for (i in 0 until 3) {
@@ -181,7 +183,7 @@ private fun Hero() {
                 Modifier.size(76.dp).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Shield, null, Modifier.size(44.dp), tint = Color.White)
+                Icon(painterResource(R.drawable.ic_mark), null, Modifier.size(54.dp), tint = Color.White)
             }
             Spacer(Modifier.height(14.dp))
             Text("secur-ify", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
