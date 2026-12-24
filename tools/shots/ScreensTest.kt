@@ -1082,7 +1082,7 @@ class ScreensTestAddons : ScreensBase() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTestMark : ScreensBase() {
     private fun launcher() {
-        val icon = act.packageManager.getApplicationIcon(act.packageName) as android.graphics.drawable.AdaptiveIconDrawable
+        val icon = act.getDrawable(R.mipmap.ic_launcher) as android.graphics.drawable.AdaptiveIconDrawable
         val b = Bitmap.createBitmap(1180, 640, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFFEEF0F5.toInt())
         // A launcher cuts the middle 72 of 108 out of the two layers. [r] is the corner, as a share of the size.
         fun draw(x: Float, y: Float, px: Float, r: Float, vararg layers: android.graphics.drawable.Drawable) {

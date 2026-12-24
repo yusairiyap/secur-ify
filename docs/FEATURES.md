@@ -1,5 +1,23 @@
 # What secur-ify can do
 
+<p align="center"><img src="readme/secure.webp" width="100%" alt="One tap makes a secure tab, with its own storage, its own route through Tor and no history"></p>
+<p align="center"><img src="readme/split.webp" width="100%" alt="Two pages side by side on a tablet, up to eight at once"></p>
+<p align="center"><img src="readme/themes.webp" width="100%" alt="Six of the ten built-in themes on phones"></p>
+<p align="center">
+  <img src="readme/home.webp" width="49%" alt="Home page with a photo, shortcuts and widgets">
+  <img src="readme/widgets.webp" width="49%" alt="Weather, speed, clock, ads blocked and now playing widgets floating over a page">
+</p>
+<p align="center">
+  <img src="readme/translate.webp" width="49%" alt="Held text translated in a card on the page">
+  <img src="readme/ads.webp" width="49%" alt="Ad blocking settings, with a count of the ads and trackers stopped">
+</p>
+<p align="center">
+  <img src="readme/studio.webp" width="49%" alt="Theme studio on a tablet">
+  <img src="readme/tools.webp" width="49%" alt="Developer tools beside a page on a tablet">
+</p>
+
+## In detail
+
 | Area | What it does |
 | --- | --- |
 | Tabs | Unlimited tabs, a tab grid with live thumbnails and a search bar, close all, restore open tabs on start. Tabs keep running when you switch away. |
