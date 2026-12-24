@@ -1,6 +1,7 @@
 package com.zr.securify
 
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.layout.onSizeChanged
 import android.graphics.Bitmap
@@ -403,6 +404,21 @@ class ScreensTestWidgets : ScreensBase() {
             app.ui.launch { app.ui.screen<Unit> { SettingsScreen() } }; shot("$name-$mode", 1500); app.ui.closeAll(); idle(800)
         }
     }
+    /** The switch for the badges, and settings without them. */
+    private fun badges(name: String) {
+        start(false); page(); app.settings.update { showHelp = true; themeMode = 2 }
+        fun has(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes().isNotEmpty()
+        app.ui.launch { app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { SettingsScreen() } }; idle(1500); check(has("Auto")) { "badges are on at first" }
+        rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText("Appearance") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(1200)
+        rule.runOnUiThread { rule.onNode(androidx.compose.ui.test.hasText("Show badges")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) }; idle(900)
+        check(!app.settings.showBadges); shot("badges-$name-switch")
+        app.ui.closeAll(); idle(900); app.settings.update { themeMode = 1 }
+        app.ui.launch { app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { SettingsScreen() } }; idle(1500); check(!has("Auto")); shot("badges-$name-off")
+        app.settings.update { showBadges = true }; idle(900); check(has("Auto")); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h1500dp-port-mdpi") fun badgesPhone() = badges("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h1100dp-land-mdpi") fun badgesTablet() = badges("tablet")
+
     @Test @Config(sdk = [35], qualifiers = "w411dp-h1200dp-port-xhdpi") fun tilesPhone() = tiles("tiles-phone")
     @Test @Config(sdk = [35], qualifiers = "w1100dp-h850dp-land-mdpi") fun tilesTablet() = tiles("tiles-tablet")
 
@@ -1255,6 +1271,8 @@ class ScreensTestDownloads : ScreensBase() {
     private fun ready() {
         start(false); app.settings.update { themeMode = 1; showHelp = true; downloadGrid = true }
         PhoneStorage.root = phone; spot.mkdirs()
+        // The simulator stops for good when another thread is the first to read a picture from a file.
+        File(act.cacheDir, "first.jpg").apply { writeBytes(picture(1, 2)) }.inputStream().use { android.graphics.BitmapFactory.decodeStream(it) }
         val info = android.content.pm.ProviderInfo().apply { authority = PhoneStorage.WHO; exported = true; grantUriPermissions = true; readPermission = "android.permission.MANAGE_DOCUMENTS"; writePermission = readPermission }
         org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(PhoneStorage.WHO, StorageDoor(Robolectric.buildContentProvider(PhoneStorage::class.java).create(info).get()).apply { attachInfo(act, android.content.pm.ProviderInfo().apply { authority = PhoneStorage.WHO; exported = true; grantUriPermissions = true }) })
         // Somebody else's files, which only show because the folder was picked.
@@ -1315,6 +1333,189 @@ class ScreensTestDownloads : ScreensBase() {
         idle(1200); shotAll("folders-phone-inside"); app.settings.update { themeMode = 2 }; idle(1500); shotAll("folders-phone-dark"); app.settings.update { themeMode = 1 }; idle(1500); check(texts("Seed list.pdf").isNotEmpty() && texts("Manual.pdf").isEmpty())
         app.ui.closeAll(); idle(900); app.ui.launch { app.changeDownloadPlace() }; idle(1500); Thread.sleep(50); idle(1500); shotAll("folders-place")
     }
+
+    private fun click(what: androidx.compose.ui.test.SemanticsMatcher) { rule.runOnUiThread { rule.onAllNodes(what).fetchSemanticsNodes().first { androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config }.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900) }
+    private fun named(n: String) = androidx.compose.ui.test.hasContentDescription(n)
+    /** Two fingers on the list, moved apart or together. */
+    private fun pinch(x: Float, y: Float, apart: Boolean) {
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val ids = Array(2) { android.view.MotionEvent.PointerProperties().apply { id = it; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER } }
+        fun send(what: Int, gap: Float, n: Int = 2) {
+            val at = Array(2) { i -> android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = if (i == 0) y - gap else y + gap; pressure = 1f; size = 1f } }
+            app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), what, n, ids, at, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)); idle(16)
+        }
+        val (from, to) = if (apart) 60f to 78f else 78f to 60f
+        send(0, from, 1); send(5 or (1 shl 8), from); for (i in 1..6) send(2, from + (to - from) * i / 6); send(6 or (1 shl 8), to); send(1, to, 1); idle(700)
+    }
+    private val disk get() = android.os.Environment.getExternalStorageDirectory()
+    private fun fine(w: Int, h: Int): ByteArray { val m = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); val c = Canvas(m)
+        p.shader = android.graphics.LinearGradient(0f, 0f, w * 0.3f, h.toFloat(), 0xFF17395F.toInt(), 0xFFF6B26B.toInt(), android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p); p.shader = null
+        p.color = 0xCCFFFFFF.toInt(); p.strokeWidth = 2f; for (i in 0..40) c.drawLine(w / 2f, h * 0.45f, (w / 2 + w * Math.cos(i * Math.PI / 20)).toFloat(), (h * 0.45 + w * Math.sin(i * Math.PI / 20)).toFloat(), p)
+        p.color = 0xFF17395F.toInt(); p.textSize = w / 18f; c.drawText("Every line should be crisp", w * 0.12f, h * 0.9f, p)
+        return java.io.ByteArrayOutputStream().also { m.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray() }
+    private fun allow() {
+        System.setProperty("allFiles", "yes")
+        disk.listFiles()?.forEach { it.deleteRecursively() }
+        for (d in listOf("DCIM/Camera", "Documents", "Music", "Pictures/Trips/2026")) File(disk, d).mkdirs()
+        for ((i, n) in listOf("Bridge.jpg", "Coast.jpg", "Meadow.jpg", "Market.jpg").withIndex()) File(disk, "DCIM/Camera/$n").writeBytes(if (i == 0) fine(2400, 1600) else picture(listOf(0, 0xFF2A6FB5.toInt(), 0xFF2E7D4F.toInt(), 0xFF5B3E8E.toInt())[i], 0xFFF2C38A.toInt()))
+        File(disk, "Documents/Rent.txt").writeText("Paid"); File(disk, "Notes.txt").writeText("Milk")
+        check(app.host.downloads.files.allowed) { "the simulator didn't take the permission" }
+    }
+    private fun looked() { for (i in 0 until 12) { idle(200); Thread.sleep(25) } }
+
+    /** From many pictures across to one, made from the file itself, and back. */
+    private fun oneByOne(name: String) {
+        ready(); app.host.downloads.saveBytes("", "Bridge.jpg", "image/jpeg", fine(2400, 1600)); app.host.downloads.saveBytes("", "Poster.jpg", "image/jpeg", fine(900, 1500)); until("saved") { File(spot, "Poster.jpg").exists() }; idle(3500)
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); shotAll("one-$name-grid")
+        if (name == "tablet") { val at = texts("Lake.jpg").first().boundsInRoot.center; for (i in 0 until 6) if (app.settings.gridCols["downloads"] != 1) pinch(at.x, at.y - 40, true) } else click(named("Show one by one"))
+        check(app.settings.gridCols["downloads"] == 1 && app.settings.downloadGrid) { "columns: ${app.settings.gridCols}" }
+        looked(); shotAll("one-$name")
+        // As many pixels as the tile has on screen, and in its own shape.
+        val b = names()["/Poster.jpg"]!!["id"] as String
+        val big = app.host.downloads.preview(b, 768, true)!!; check(big.width == 768 && big.height == 1280) { "${big.width}x${big.height}" }
+        if (name == "tablet") { val at = texts("Garden").first().boundsInRoot.center; pinch(at.x, at.y + 100, false); check(app.settings.gridCols["downloads"] == 2) { "${app.settings.gridCols}" } }
+        else { click(named("Show as list")); check(!app.settings.downloadGrid); click(named("Show as grid")); check(app.settings.downloadGrid && "downloads" !in app.settings.gridCols) }
+        app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun oneByOnePhone() = oneByOne("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun oneByOneTablet() = oneByOne("tablet")
+
+    /** Scrolling past a picture before it loaded, or one failure, must not leave it blank for good. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun thumbsComeBack() {
+        ready(); var asked = 0; var fail = 0; val pic = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).asImageBitmap()
+        val store = ThumbStore { _, _, _ -> asked++; if (fail > 0) { fail--; error("not now") }; kotlinx.coroutines.delay(500); pic }
+        repeat(5) { val j = app.ui.scope.launch { store.fetch(app.model.native, "k", 100) }; idle(20); j.cancel(); idle(50) }
+        var got: Any? = null; app.ui.scope.launch { got = store.fetch(app.model.native, "k", 100) }; idle(900); check(asked == 6 && got === pic) { "asked $asked, got $got" }
+        fail = 1; got = null; app.ui.scope.launch { got = store.fetch(app.model.native, "z", 100) }; idle(300); check(got == null && store.again("z") == 1)
+        app.ui.scope.launch { got = store.fetch(app.model.native, "z", 100) }; idle(900); check(got === pic && store.again("z") == null)
+        // A picture a server called a plain file.
+        app.host.downloads.start("", "data:application/octet-stream;base64," + android.util.Base64.encodeToString(picture(0xFF2A6FB5.toInt(), 0xFFF2C38A.toInt()), android.util.Base64.NO_WRAP), null, "attachment; filename=\"Vague.jpg\"", "application/octet-stream", -1, null)
+        until("vague") { names()["/Vague.jpg"]?.get("status") == "done" }; check(names()["/Vague.jpg"]!!["mime"] == "image/jpeg") { names()["/Vague.jpg"].toString() }
+        check(app.host.downloads.preview("Vague.jpg", 256, false) != null)
+    }
+
+    /** The rest of the phone's files, in the same panel. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun filesTablet() {
+        System.setProperty("allFiles", "no"); ready(); app.openFiles(); looked(); shotAll("files-ask"); check(texts("Allow").isNotEmpty()); app.ui.closeAll(); idle(900)
+        allow(); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; looked(); shotAll("files-tablet")
+        click(androidx.compose.ui.test.hasText("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(androidx.compose.ui.test.hasText("Camera")); until("photos") { texts("Coast.jpg").isNotEmpty() }; looked(); shotAll("files-camera")
+        // Held and dropped on a new place in the tray: the folder above.
+        val from = texts("Coast.jpg").first().boundsInRoot.center
+        touch(0, from.x, from.y); idle(700); for (i in 1..8) touch(2, from.x + 4f * i, from.y + 5f * i); idle(700); shotAll("files-carry")
+        val to = texts("DCIM").last().boundsInRoot.center
+        for (i in 1..8) touch(2, from.x + 32 + (to.x - from.x - 32) * i / 8, from.y + 40 + (to.y - from.y - 40) * i / 8); idle(500); touch(1, to.x, to.y)
+        until("dropped") { File(disk, "DCIM/Coast.jpg").exists() }; check(!File(disk, "DCIM/Camera/Coast.jpg").exists())
+        val at = texts("Meadow.jpg").first().boundsInRoot.center; for (i in 0 until 6) if (app.settings.gridCols["downloads"] != 1) pinch(at.x, at.y, true); check(app.settings.gridCols["downloads"] == 1); looked(); shotAll("files-big")
+        app.ui.closeAll(); idle(900)
+        val d = app.host.downloads; fun id(p: String) = "file:" + File(disk, p).path
+        // Between downloads and the phone, both ways.
+        check(ask("downloadCopy", "id" to names()["/Lake.jpg"]!!["id"], "folder" to id("Pictures")) == true); check(File(disk, "Pictures/Lake.jpg").length() > 0 && "/Lake.jpg" in names())
+        File(disk, "Pictures/Trips/.hidden").writeText("x"); File(disk, "Pictures/Trips/2026/Beach.jpg").writeBytes(picture(1, 2))
+        check(ask("downloadMove", "id" to id("Pictures/Trips"), "folder" to "Garden") == true); check(!File(disk, "Pictures/Trips").exists() && "Garden/Trips/2026/Beach.jpg" in names() && File(act.filesDir, "downloads/Garden/Trips/.hidden").exists()) { names().keys }
+        // Nothing outside the phone's storage, and never the storage itself.
+        check(d.files.of("file:" + act.filesDir.path) == null && d.files.of(id("../../x")) == null); ask("folderDelete", "folder" to "file:" + disk.path); check(File(disk, "Notes.txt").exists())
+        ask("folderDelete", "folder" to id("Music")); check(!File(disk, "Music").exists())
+        // Kept from the test before, with that one's folders.
+        (androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
+        check(d.contentUri(id("Notes.txt")) != null) { "can't be dragged out" }
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun filesPhone() {
+        ready(); allow(); app.settings.update { themeMode = 2 }; app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; looked(); shotAll("files-phone")
+        // Copied by opening the folder it should go to.
+        click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); shotAll("files-menu"); click(androidx.compose.ui.test.hasText("Copy")); shotAll("files-held")
+        click(androidx.compose.ui.test.hasText("Pictures")); until("in") { texts("Trips").isNotEmpty() }; looked(); shotAll("files-here")
+        click(androidx.compose.ui.test.hasText("Copy here")); until("copied") { File(disk, "Pictures/DCIM/Camera/Bridge.jpg").exists() }; check(File(disk, "DCIM/Camera/Bridge.jpg").exists())
+        app.ui.closeAll(); idle(900)
+        app.openFiles(); until("again") { texts("DCIM").isNotEmpty() }; click(androidx.compose.ui.test.hasText("Notes.txt").let { it and androidx.compose.ui.test.hasClickAction() }.let { androidx.compose.ui.test.hasContentDescription("Show one by one") }); looked(); shotAll("files-one")
+    }
+
+    private fun swipe(who: androidx.activity.OnBackPressedDispatcher, far: Float, then: Boolean?) {
+        fun e(p: Float) = androidx.activity.BackEventCompat(0f, 400f, p, 0)
+        rule.runOnUiThread { who.dispatchOnBackStarted(e(0f)) }; idle(100)
+        for (i in 1..5) { rule.runOnUiThread { who.dispatchOnBackProgressed(e(far * i / 5)) }; idle(100) }
+        when (then) { true -> rule.runOnUiThread { who.onBackPressed() }; false -> rule.runOnUiThread { who.dispatchOnBackCancelled() }; null -> return }
+        looked()
+    }
+    /** Who hears Back: the topmost window, which on a phone is the sheet's own. */
+    private fun top(): androidx.activity.OnBackPressedDispatcher {
+        val g = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)!!
+        @Suppress("UNCHECKED_CAST") val all = g.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<android.view.View>
+        fun find(v: android.view.View): androidx.activity.OnBackPressedDispatcherOwner? = v.getTag(androidx.activity.R.id.view_tree_on_back_pressed_dispatcher_owner) as? androidx.activity.OnBackPressedDispatcherOwner ?: (v as? android.view.ViewGroup)?.let { g2 -> (0 until g2.childCount).firstNotNullOfOrNull { find(g2.getChildAt(it)) } }
+        return all.reversed().firstNotNullOfOrNull { find(it) }?.onBackPressedDispatcher ?: act.onBackPressedDispatcher
+    }
+    private fun many() {
+        val b = picture(0xFF2A6FB5.toInt(), 0xFFF2C38A.toInt()); for (i in 10..59) File(disk, "DCIM/Camera/Shot $i.jpg").apply { writeBytes(b); setLastModified(1_700_000_000_000 + i * 1000L) }
+        for (i in 10..39) File(disk, "Folder $i").mkdirs(); File(disk, "Folder 38/Deep").mkdirs()
+        java.util.zip.ZipOutputStream(File(disk, "Folder 38/holiday.zip").outputStream()).use { z -> for (n in listOf("photos/beach.jpg", "plan.txt")) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(ByteArray(2000)); z.closeEntry() } }
+        File(disk, "Folder 38/List.txt").writeText("x")
+        val view = android.content.Intent(android.content.Intent.ACTION_VIEW).addCategory("android.intent.category.DEFAULT")
+        val pm = shadowOf(act.packageManager); val c = android.content.ComponentName("com.notes.test", "com.notes.test.Main")
+        pm.addActivityIfNotPresent(c); pm.addIntentFilterForActivity(c, android.content.IntentFilter(view.action).apply { addCategory("android.intent.category.DEFAULT"); addDataScheme("content"); addDataType("text/plain") })
+        (androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
+    }
+    private fun scrollTo(t: String) { val n = rule.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).fetchSemanticsNodes().maxBy { it.size.height }
+        rule.runOnUiThread { n.config[androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex].action!!.invoke(n.config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey].invoke(t)) }; looked() }
+    private fun topOf(t: String) = texts(t).firstOrNull()?.boundsInRoot?.top
+
+    /** Back goes one step at a time, follows the finger, and leaves each folder where it was. */
+    private fun stepping(name: String) {
+        ready(); allow(); many(); if (name == "phone") app.settings.update { themeMode = 2 }; app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; looked()
+        scrollTo("folder-Folder 38"); val at = topOf("Folder 38")!!; check(texts("DCIM").isEmpty())
+        // Never empty on the way in, looked at in every frame.
+        rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText("Folder 38") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
+        for (i in 0 until 60) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(3); check(texts("Nothing in here yet").isEmpty()) { "empty in frame $i" } }
+        looked(); check(texts("Deep").isNotEmpty())
+        // Let go too early: nothing changed. All the way: the folder above, where it was.
+        swipe(top(), 0.8f, null); shotAll("back-folder-$name", 0); check(texts("Folder 38").size > 1 && texts("Deep").isNotEmpty()) { "both should show" }
+        rule.runOnUiThread { top().dispatchOnBackCancelled() }; looked(); check(texts("Deep").isNotEmpty() && texts("Folder 37").isEmpty())
+        // Into a zip, a folder in it, and out again.
+        click(androidx.compose.ui.test.hasText("holiday.zip")); until("zip") { texts("photos").isNotEmpty() }; click(androidx.compose.ui.test.hasText("photos")); until("in zip") { texts("beach.jpg").isNotEmpty() }
+        swipe(top(), 0.8f, true); check(texts("plan.txt").isNotEmpty() && texts("beach.jpg").isEmpty())
+        swipe(top(), 0.8f, null); shotAll("back-zip-$name", 0); check(texts("plan.txt").isNotEmpty() && texts("Deep").isNotEmpty()); rule.runOnUiThread { top().dispatchOnBackCancelled() }; looked(); check(texts("plan.txt").isNotEmpty() && texts("Deep").isEmpty())
+        swipe(top(), 0.8f, true); check(texts("Deep").isNotEmpty() && texts("plan.txt").isEmpty())
+        // Choosing an app lies over the panel, and Back from it finds the panel again.
+        click(androidx.compose.ui.test.hasText("List.txt")); until("apps") { texts("Open with").isNotEmpty() }; check(app.ui.overlays.size == 2); looked()
+        swipe(top(), 0.8f, null); shotAll("back-apps-$name", 0); rule.runOnUiThread { top().onBackPressed() }; looked(); idle(900); check(app.ui.overlays.size == 1 && texts("Deep").isNotEmpty())
+        swipe(top(), 0.8f, true); check(topOf("Folder 38") == at) { "was at $at, now ${topOf("Folder 38")}" }
+        // From a picture, back to the folder and the row it was opened from.
+        app.ui.closeAll(); idle(900); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(androidx.compose.ui.test.hasText("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(androidx.compose.ui.test.hasText("Camera")); until("photos") { texts("Market.jpg").isNotEmpty() }; looked()
+        scrollTo("file:" + File(disk, "DCIM/Camera/Shot 30.jpg").path); val row = topOf("Shot 30.jpg")!!
+        click(androidx.compose.ui.test.hasText("Shot 30.jpg")); idle(900); looked(); check(app.ui.overlays.last().kind == OverlayKind.SCREEN) { "no viewer" }
+        rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; looked(); looked()
+        check(app.ui.overlays.size == 1 && topOf("Shot 30.jpg") == row) { "was at $row, now ${topOf("Shot 30.jpg")}, ${app.ui.overlays.size} open" }
+        swipe(top(), 1f, true); check(texts("Camera").isNotEmpty() && texts("Shot 30.jpg").isEmpty()); swipe(top(), 1f, true); swipe(top(), 1f, true); idle(900); check(app.ui.overlays.isEmpty()) { "the last Back closes the panel" }
+    }
+    /** Each state of a download has its own icon, drawn here side by side. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun notificationIcons() {
+        start(false); shadowOf(act.application).grantPermissions("android.permission.POST_NOTIFICATIONS")
+        val nm = shadowOf(act.getSystemService(android.app.NotificationManager::class.java)); val n = com.zr.securify.web.DownloadNotifier(act) { _, _ -> }
+        val b = Bitmap.createBitmap(4 * 120, 230, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF1B2028.toInt()); val small = HashSet<Int>()
+        for ((i, s) in listOf("running", "paused", "done", "failed").withIndex()) {
+            n.show("one", "holiday.zip", s, 50, 100, 10, true, null)
+            val note = nm.allNotifications.single(); small += note.smallIcon.resId
+            c.save(); c.translate(i * 120f + 12, 12f); note.getLargeIcon().loadDrawable(act)!!.apply { setBounds(0, 0, 96, 96); draw(c) }; c.translate(24f, 130f); note.smallIcon.loadDrawable(act)!!.apply { setBounds(0, 0, 48, 48); draw(c) }; c.restore()
+        }
+        check(small.size == 4) { "$small" }
+        File(System.getProperty("shots"), "note-icons.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    /**
+     * An empty bit of the panel keeps its colour through a step, in and out, but for the moment the shade along the
+     * card's edge goes over it. Android's own shadows aren't drawn here, so what those do needs a real screen.
+     */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun stepsDontFlicker() {
+        ready(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
+        val v = act.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val x = v.width - 14; val y = v.height - 60
+        fun colour(): Int { v.draw(Canvas(b)); return b.getPixel(x, y) }
+        val was = colour()
+        fun watch(what: String) { val off = ArrayList<Int>(); for (i in 0 until 45) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(3); if (colour() != was) off += i }; println("OFF $what $off"); check(off.size <= 4 && off.none { it > 24 }) { "$what: another colour in frames $off" } }
+        rule.runOnUiThread { rule.onNode(androidx.compose.ui.test.hasText("Garden") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; watch("in")
+        check(texts("Seed list.pdf").isNotEmpty()); rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; watch("out")
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun steppingTablet() = stepping("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun steppingPhone() = stepping("phone")
 
     /** The settings rows for searching and for where downloads go, with their descriptions, on a tall screen so all of them show. */
     @Test @Config(sdk = [35], qualifiers = "w800dp-h1800dp-port-mdpi") fun settingsRowsTablet() = rows("tablet")

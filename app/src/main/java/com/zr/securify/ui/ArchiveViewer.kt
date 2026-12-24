@@ -1,7 +1,7 @@
 package com.zr.securify.ui
 
+import com.zr.securify.data.ThemeArea
 import android.webkit.MimeTypeMap
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -112,8 +112,8 @@ private fun ArchiveScreen(title: String, file: File, temp: File, close: () -> Un
             problem = "This file couldn't be opened."
         }
     }
-    // Back goes up a folder first, then back to the downloads list.
-    BackHandler(here) { if (folder.isEmpty()) close() else folder = folder.substringBeforeLast('/', "") }
+    // Back goes up a folder first. From the top it's the panel's turn, which goes back to its list.
+    val steps = rememberSteps(folder, if (here && folder.isNotEmpty()) folder.substringBeforeLast('/', "") else null) { folder = folder.substringBeforeLast('/', "") }
 
     fun open(n: Node, choose: Boolean) {
         if (opening != null) return
@@ -175,14 +175,12 @@ private fun ArchiveScreen(title: String, file: File, temp: File, close: () -> Un
                 LaunchedEffect(Unit) { delay(300); slow = true }
                 if (slow) CircularProgressIndicator()
             }
-            Stage.LIST -> AnimatedContent(
-                folder,
-                transitionSpec = { Motion.step(deeper = targetState.length > initialState.length) },
-                label = "folder",
+            Stage.LIST -> steps.AnimatedContent(
+                transitionSpec = { Motion.step(targetState.length > initialState.length, if (targetState.isEmpty()) 0 else targetState.count { it == '/' } + 1) },
             ) { at ->
                 val list = entries.orEmpty()
                 val nodes = remember(list, at) { childrenOf(list, at) }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+                LazyColumn(stepCard(ThemeArea.DOWNLOADS).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
                     if (nodes.isEmpty()) item {
                         Text("This folder is empty", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                     }

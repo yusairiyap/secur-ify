@@ -351,7 +351,9 @@ fun OverlayHost(ui: Ui) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             // The dialog's window covers the screen, so taps beside the card land here.
                             if (o.tapOutside) Box(Modifier.fillMaxSize().pointerInput(o) { detectTapGestures { scope.close(null) } })
-                            PopCard { o.content(scope) }
+                            val pull = remember(o) { Animatable(0f) }
+                            BackPull(!o.closing, pull, rememberCoroutineScope()) { scope.close(null) }
+                            Box(Modifier.graphicsLayer { scaleX = 1f - 0.1f * pull.value; scaleY = scaleX }) { PopCard { o.content(scope) } }
                         }
                     }
                 }
@@ -454,8 +456,16 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
     }
     val area = o.area ?: ThemeArea.MENU
     val dark = App.colors.isDark
+    val pull = remember(o) { Animatable(0f) }
+    val run = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = { o.closing = true; ui.remove(o) },
+        // A back swipe shrinks it a little, like the full screens.
+        modifier = Modifier.graphicsLayer {
+            scaleX = 1f - 0.1f * pull.value
+            scaleY = scaleX
+            transformOrigin = TransformOrigin(0.5f, 1f)
+        },
         sheetState = state,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = App.colors.sheet,
@@ -474,7 +484,7 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                 androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightNavigationBars = !dark
             }
         }
-        androidx.activity.compose.BackHandler(enabled = !o.closing) { scope.close(null) }
+        BackPull(!o.closing, pull, run) { scope.close(null) }
         // The sheet is its own window, so Escape comes here and not to the browser.
         Box(Modifier.deafOnceClosed(o).onKeyEvent { e ->
             if (e.key != androidx.compose.ui.input.key.Key.Escape) return@onKeyEvent false
@@ -492,6 +502,19 @@ private fun SheetOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
         }
     }
 }
+
+/** Follows a back swipe with [pull], from 0 to 1, and springs back when it's called off. */
+@Composable
+private fun BackPull(enabled: Boolean, pull: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, run: CoroutineScope, onBack: () -> Unit) =
+    PredictiveBackHandler(enabled) { progress ->
+        try {
+            progress.collect { e -> pull.snapTo(e.progress) }
+            onBack()
+        } catch (c: CancellationException) {
+            run.launch { pull.animateTo(0f) }
+            throw c
+        }
+    }
 
 /** Dialogs grow in with a small spring instead of just appearing. */
 @Composable

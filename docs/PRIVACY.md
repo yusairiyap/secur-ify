@@ -19,4 +19,8 @@ Browser can do are not possible here. This table is honest about both sides.
 Other limits: `blob:` downloads aren't supported yet, and dropping files straight
 into a page depends on the WebView version (dropping links always works).
 
+**All files access** is only for Files in the Downloads panel, and stays off until
+you allow it in the phone's settings. Web pages, extensions and scripts can't
+use it: a page only gets a file you pick or drop on it.
+
 [Back to the README](../README.md)

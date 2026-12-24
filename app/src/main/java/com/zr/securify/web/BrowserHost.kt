@@ -370,7 +370,15 @@ class BrowserHost(val activity: Activity) {
             "downloadPlace" -> aside(result, null) { downloads.place() }
             "downloadPlaceSet" -> { val to = call.argument<String>("tree")?.let(Uri::parse); val bring = call.argument<Boolean>("bring") == true; aside(result, null) { downloads.changePlace(to, bring) } }
             "downloadFile" -> { val id = call.argument<String>("id")!!; aside(result, null) { downloads.fileOf(id) } }
-            "downloadMove" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; val name = call.argument<String>("name"); aside(result, false) { downloads.move(id, to, name) } }
+            "downloadMove" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; val name = call.argument<String>("name"); if (PhoneFiles.isOne(id) || PhoneFiles.isOne(to)) files(result, false) { downloads.move(id, to, name) } else aside(result, false) { downloads.move(id, to, name) } }
+            "downloadCopy" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; files(result, false) { downloads.copy(id, to) } }
+            "phonePlaces" -> aside(result, null) { if (downloads.files.possible) mapOf("allowed" to downloads.files.allowed, "places" to downloads.files.places()) else null }
+            "phoneLook" -> { val f = call.argument<String>("folder")!!; files(result, null) { downloads.look(f) } }
+            "phoneAllow" -> {
+                // Not every maker has the page for one app; the list of all apps is the way round.
+                val opened = downloads.files.askIntents().any { runCatching { activity.startActivity(it) }.isSuccess }
+                result.success(opened)
+            }
             "folderMake" -> { val f = call.argument<String>("folder")!!; aside(result, false) { downloads.makeFolder(f) } }
             "folderMove" -> { val f = call.argument<String>("folder")!!; val to = call.argument<String>("to")!!; aside(result, false) { downloads.moveFolder(f, to) } }
             "folderDelete" -> { val f = call.argument<String>("folder")!!; aside(result, null) { downloads.deleteFolder(f) } }
@@ -814,7 +822,13 @@ class BrowserHost(val activity: Activity) {
     var linkDrag: ((event: android.view.DragEvent, x: Float, y: Float, inPage: Boolean) -> Boolean)? = null
 
     /** Works something out off the main thread, and answers with [none] when it goes wrong. */
-    private fun aside(result: Result, none: Any?, work: () -> Any?) = io.execute {
+    private fun aside(result: Result, none: Any?, work: () -> Any?) = away(io, result, none, work)
+
+    /** As [aside], for what can take minutes, like copying a big video. The rest of the app's work doesn't wait behind it. */
+    private fun files(result: Result, none: Any?, work: () -> Any?) = away(fileIo, result, none, work)
+    private val fileIo = Executors.newCachedThreadPool()
+
+    private fun away(on: java.util.concurrent.Executor, result: Result, none: Any?, work: () -> Any?) = on.execute {
         val answer = runCatching(work).getOrElse { com.zr.securify.Diag.error("download", "Something in the downloads folder failed", it); none }
         main.post { result.success(answer) }
     }
@@ -857,6 +871,7 @@ class BrowserHost(val activity: Activity) {
         tabs.clear()
         downloads.dispose()
         io.shutdown()
+        fileIo.shutdown()
     }
 
     /** The answer to one [call]. */

@@ -10,11 +10,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.zr.securify.R
 
 /**
  * Downloads in the phone's notification shade: progress with Pause and Cancel while
@@ -56,6 +60,29 @@ class DownloadNotifier(private val activity: Activity, onAction: (what: String, 
             }
         }
     }
+
+    /** How a download is doing, as a picture: the small one is for the status bar. */
+    private enum class Face(val icon: Int, val color: Int) {
+        RUNNING(R.drawable.ic_note_download, 0xFF3D7BFF.toInt()),
+        PAUSED(R.drawable.ic_note_paused, 0xFFC77A12.toInt()),
+        DONE(R.drawable.ic_note_done, 0xFF12916F.toInt()),
+        FAILED(R.drawable.ic_note_failed, 0xFFD9432F.toInt()),
+    }
+
+    private val pictures = HashMap<Face, Bitmap>()
+
+    /** The icon on a round of its colour. Some phones show the app's own icon in the list and leave the small one out, so it's given as a picture too. */
+    private fun picture(f: Face): Bitmap = pictures.getOrPut(f) {
+        val px = (48 * app.resources.displayMetrics.density).toInt().coerceAtLeast(48)
+        Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
+            val c = Canvas(b)
+            c.drawCircle(px / 2f, px / 2f, px / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = f.color })
+            val edge = px / 4
+            ContextCompat.getDrawable(app, f.icon)?.apply { setBounds(edge, edge, px - edge, px - edge); draw(c) }
+        }
+    }
+
+    private fun NotificationCompat.Builder.face(f: Face) = setSmallIcon(f.icon).setColor(f.color).setLargeIcon(picture(f))
 
     /** Asks once for permission to show notifications (Android 13 and later). */
     fun askPermission() {
@@ -99,7 +126,7 @@ class DownloadNotifier(private val activity: Activity, onAction: (what: String, 
             when (status) {
                 "running", "paused" -> {
                     val b = NotificationCompat.Builder(app, RUNNING)
-                        .setSmallIcon(if (status == "running") android.R.drawable.stat_sys_download else android.R.drawable.ic_media_pause)
+                        .face(if (status == "running") Face.RUNNING else Face.PAUSED)
                         .setContentTitle(name)
                         .setContentText(info)
                         .setOngoing(status == "running")
@@ -122,7 +149,7 @@ class DownloadNotifier(private val activity: Activity, onAction: (what: String, 
                     nm.notify(
                         n,
                         NotificationCompat.Builder(app, DONE)
-                            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                            .face(Face.DONE)
                             .setContentTitle(name)
                             .setContentText("Downloaded · $info")
                             .setAutoCancel(true)
@@ -133,7 +160,7 @@ class DownloadNotifier(private val activity: Activity, onAction: (what: String, 
                 "failed" -> nm.notify(
                     n,
                     NotificationCompat.Builder(app, DONE)
-                        .setSmallIcon(android.R.drawable.stat_notify_error)
+                        .face(Face.FAILED)
                         .setContentTitle(name)
                         .setContentText("Download failed")
                         .setAutoCancel(true)

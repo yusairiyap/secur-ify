@@ -5,4 +5,7 @@
     <cache-path name="shared" path="shared/" />
     <!-- Files opened from inside a zip or RAR, removed when the archive viewer closes. -->
     <cache-path name="archive" path="archive/" />
+    <!-- Files picked in the file browser: the phone's storage, and memory cards, which are only found from the root. -->
+    <external-path name="phone" path="." />
+    <root-path name="storage" path="storage/" />
 </paths>

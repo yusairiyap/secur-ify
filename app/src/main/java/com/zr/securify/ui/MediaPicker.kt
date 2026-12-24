@@ -73,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -119,7 +120,10 @@ fun AppState.runFilePicker(e: Map<String, Any?>) {
 }
 
 /** Phone picture thumbnails, kept while the app runs. */
-private val mediaThumbs = ThumbStore { native, uri, size -> native.call("mediaThumb", mapOf("uri" to uri, "size" to size)) as? ByteArray }
+private val mediaThumbs = ThumbStore { native, uri, size ->
+    val bytes = native.call("mediaThumb", mapOf("uri" to uri, "size" to size)) as? ByteArray ?: error("no picture")
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+}
 
 /**
  * Albums across the top, the album's pictures in a grid below. Tap to pick

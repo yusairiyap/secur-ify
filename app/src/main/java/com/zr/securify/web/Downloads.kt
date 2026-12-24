@@ -8,18 +8,15 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Point
 import android.graphics.RectF
-import android.graphics.pdf.PdfRenderer
-import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.util.Base64
-import android.util.Size
 import android.view.View
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import androidx.core.content.FileProvider
+import com.zr.securify.data.FileWork
 import com.zr.securify.data.FolderPath
 import com.zr.securify.net.LocalProxy
 import java.io.ByteArrayOutputStream
@@ -137,7 +134,73 @@ class Downloads(private val host: BrowserHost) {
         }
     }
 
-    private fun typeOf(e: PhoneFolder.Entry) = e.mime.takeIf { it.isNotEmpty() && it != "application/octet-stream" } ?: mimeOf(e.name)
+    private fun typeOf(e: PhoneFolder.Entry) = typeFor(e.mime, e.name)
+
+    /** Many servers call every file a plain download. Its name knows better, and without a type a picture would get no preview. */
+    private fun typeFor(told: String?, name: String) = told?.takeIf { it.isNotBlank() && it.substringBefore(';').trim().lowercase() !in VAGUE } ?: mimeOf(name)
+    private val VAGUE get() = setOf("application/octet-stream", "binary/octet-stream", "application/x-download", "application/download", "application/force-download", "application/x-octet-stream", "*/*")
+
+    // ---- The file browser: files anywhere on the phone, by the id "file:" and a path ----
+
+    val files = PhoneFiles(host.activity)
+
+    /** What's in a folder on the phone, or null when Android keeps it closed. */
+    fun look(folder: String): Map<String, Any?>? {
+        val here = files.of(folder)?.let(FileWork::list) ?: return null
+        return mapOf(
+            "files" to here.files.map { f ->
+                mapOf(
+                    "id" to PhoneFiles.idOf(f), "name" to f.name, "mime" to mimeOf(f.name), "url" to "", "total" to f.length(), "received" to f.length(), "status" to "done",
+                    "time" to f.lastModified(), "phone" to true, "path" to f.path, "source" to "",
+                )
+            },
+            "folders" to here.folders.map { mapOf("name" to it.name, "count" to (it.list()?.count { n -> !n.startsWith(".") })) },
+        )
+    }
+
+    private fun nameOf(id: String) = seen(id)?.name
+    private fun read(id: String): java.io.InputStream {
+        val f = seen(id) ?: throw java.io.IOException("no file")
+        return f.file?.inputStream() ?: host.activity.contentResolver.openInputStream(f.uri) ?: throw java.io.IOException("no stream")
+    }
+
+    /** Puts a copy of a file or folder in another folder. Either can be the downloads folder's or anywhere on the phone. */
+    fun copy(id: String, folder: String): Boolean {
+        val from = files.of(id)
+        if (PhoneFiles.isOne(folder)) {
+            val to = files.of(folder) ?: return false
+            if (from != null) return FileWork.copy(from, to)?.also { files.tell(it) } != null
+            val made = FileWork.spot(to, nameOf(id) ?: return false)
+            return try {
+                read(id).use { i -> made.outputStream().use { i.copyTo(it) } }
+                files.tell(made)
+                true
+            } catch (e: java.io.IOException) {
+                made.delete()
+                throw e
+            }
+        }
+        if (from != null && from.isDirectory) {
+            val path = FolderPath.join(folder, from.name)
+            makeFolder(path)
+            // Every one is tried, even when one before it couldn't be copied.
+            // Hidden ones too: when this is a move, the folder is deleted next.
+            return (from.listFiles() ?: return false).map { copy(PhoneFiles.idOf(it), path) }.all { it }
+        }
+        val name = nameOf(id) ?: return false
+        val mime = seen(id)?.mime
+        val taken = phone.list().files.filter { it.folder == folder }.mapTo(HashSet()) { it.name.lowercase() }
+        val file = File(dir, FolderPath.join(folder, FolderPath.free(name) { it.lowercase() in taken || File(dir, FolderPath.join(folder, it)).exists() }))
+        file.parentFile?.mkdirs()
+        return try {
+            read(id).use { i -> file.outputStream().use { i.copyTo(it) } }
+            add(file, typeFor(mime, file.name)).let { it.phoneCopy = copyToPhone(it) }
+            true
+        } catch (e: java.io.IOException) {
+            file.delete()
+            throw e
+        }
+    }
 
     fun folders(): List<String> = FolderPath.all(phone.list().folders + dir.walkTopDown().filter { it.isDirectory && it != dir }.map { it.relativeTo(dir).path } + others.values.map { it.folder })
 
@@ -145,12 +208,22 @@ class Downloads(private val host: BrowserHost) {
     fun place(): Map<String, Any?> = phone.let { mapOf("label" to it.label, "all" to (it is Picked)) }
 
     fun makeFolder(path: String): Boolean {
+        if (PhoneFiles.isOne(path)) return files.of(path)?.let { it.isDirectory || it.mkdirs() } == true
         phone.makeFolder(path)
         return File(dir, path).let { it.isDirectory || it.mkdirs() }
     }
 
     /** Moves or renames a finished file. False when it couldn't. */
     fun move(id: String, folder: String, name: String? = null): Boolean {
+        if (PhoneFiles.isOne(id) && PhoneFiles.isOne(folder)) {
+            val from = files.of(id) ?: return false
+            val old = if (from.isDirectory) from.walkTopDown().filter { it.isFile }.take(2000).toList() else listOf(from)
+            val to = FileWork.move(from, files.of(folder) ?: return false, name ?: from.name) ?: return false
+            files.tell(to, *old.toTypedArray())
+            return true
+        }
+        // Between the downloads folder and the rest of the phone: the first one goes once the second is there.
+        if (PhoneFiles.isOne(id) || PhoneFiles.isOne(folder)) return copy(id, folder).also { if (it) delete(id) }
         val item = items[id]
         val other = others[id]
         val from = item?.folder ?: other?.folder ?: return false
@@ -175,6 +248,7 @@ class Downloads(private val host: BrowserHost) {
 
     /** Moves or renames a folder with all that's in it. */
     fun moveFolder(from: String, to: String): Boolean {
+        if (PhoneFiles.isOne(from)) return File(to.removePrefix(PhoneFiles.MARK)).let { move(from, PhoneFiles.idOf(it.parentFile ?: return false), it.name) }
         if (from.isEmpty() || to.isEmpty() || FolderPath.isInside(to, from)) return false
         if (File(dir, to).exists()) return false
         val ok = phone.moveFolder(from, to)
@@ -192,6 +266,7 @@ class Downloads(private val host: BrowserHost) {
     }
 
     fun deleteFolder(path: String) {
+        if (PhoneFiles.isOne(path)) return delete(path)
         if (path.isEmpty()) return
         for (i in items.values.filter { FolderPath.isInside(it.folder, path) }) delete(i.id)
         phone.deleteFolder(path)
@@ -230,6 +305,7 @@ class Downloads(private val host: BrowserHost) {
 
     /** A file to read, for looking inside a zip: the app's own, or a copy of one that's only on the phone. */
     fun fileOf(id: String): String? {
+        files.of(id)?.let { return it.path }
         items[id]?.let { return it.file.path }
         val e = others[id] ?: return null
         val box = File(host.activity.cacheDir, "archive/look").apply { deleteRecursively(); mkdirs() }
@@ -239,7 +315,7 @@ class Downloads(private val host: BrowserHost) {
 
     /** A finished file as other apps get it. */
     private class Ready(val uri: Uri, val name: String, val mime: String)
-    private fun ready(id: String): Ready? = items[id]?.takeIf { it.status == "done" }?.let { Ready(uriOf(it), it.file.name, it.mime) }
+    private fun ready(id: String): Ready? = if (PhoneFiles.isOne(id)) files.of(id)?.takeIf { it.isFile }?.let { Ready(fileUri(it), it.name, mimeOf(it.name)) } else items[id]?.takeIf { it.status == "done" }?.let { Ready(uriOf(it), it.file.name, it.mime) }
         ?: others[id]?.let { Ready(it.uri, it.name, typeOf(it)) }
 
     fun start(tabId: String, url: String, userAgent: String?, disposition: String?, mime: String?, length: Long, cookie: String?) {
@@ -248,9 +324,10 @@ class Downloads(private val host: BrowserHost) {
             host.emit(tabId, "downloadFailed", mapOf("reason" to "blob"))
             return
         }
-        val guessed = URLUtil.guessFileName(url, disposition, mime)
+        // Told "just a file", Android would call photo.jpg photo.bin.
+        val guessed = URLUtil.guessFileName(url, disposition, mime?.takeIf { it.substringBefore(';').trim().lowercase() !in VAGUE })
         val file = uniqueFile(guessed)
-        val item = Item(file.name, file, mime ?: mimeOf(file.name), url, length, 0, "running")
+        val item = Item(file.name, file, typeFor(mime, file.name), url, length, 0, "running")
         val holder = host.tabs[tabId]
         item.source = holder?.currentUrl?.takeIf { it.startsWith("http") } ?: ""
         // Image hosts often refuse a file unless the request says which page it came from.
@@ -608,7 +685,7 @@ class Downloads(private val host: BrowserHost) {
                     val range = conn.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
                     if (range != null && range > 0) item.total = range
                     else if (item.total <= 0) item.total = conn.contentLengthLong
-                    conn.contentType?.substringBefore(';')?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+                    conn.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() !in VAGUE }
                         ?.let { item.mime = it }
                 }
                 val threads = Prefs.downloadThreads.coerceIn(1, 8)
@@ -853,7 +930,7 @@ class Downloads(private val host: BrowserHost) {
         val file = uniqueFile(name)
         return try {
             resolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: return null
-            val item = Item(file.name, file, mime ?: mimeOf(file.name), "", file.length(), file.length(), "done")
+            val item = Item(file.name, file, typeFor(mime, file.name), "", file.length(), file.length(), "done")
             items[item.id] = item
             emit(item)
             item.file.name
@@ -963,6 +1040,15 @@ class Downloads(private val host: BrowserHost) {
 
     /** Deletes a file, here and in the phone's folder. */
     fun delete(id: String) {
+        if (PhoneFiles.isOne(id)) {
+            val f = files.of(id) ?: return
+            // The storage itself is never something to delete.
+            if (files.places().any { it["path"] == f.path }) return
+            val gone = if (f.isDirectory) f.walkTopDown().filter { it.isFile }.take(2000).toList() else listOf(f)
+            FileWork.delete(f)
+            files.tell(*gone.toTypedArray())
+            return
+        }
         others.remove(id)?.let { phone.delete(it.folder, it.name); return }
         val item = items.remove(id) ?: return
         item.cancelled = true
@@ -995,68 +1081,26 @@ class Downloads(private val host: BrowserHost) {
         )
     }
 
-    /** A small preview of a finished picture, video, song cover or PDF, or null. */
-    fun thumbnail(id: String, sizePx: Int, done: (ByteArray?) -> Unit) {
-        val item = items[id]?.takeIf { it.status == "done" }
-        val other = others[id]
-        if (item == null && other != null) {
-            thumbs.execute {
-                val px = sizePx.coerceIn(64, 1024)
-                val bytes = runCatching { bytesOf(host.activity.contentResolver.loadThumbnail(other.uri, Size(px, px), null)) }.getOrNull()
-                main.post { done(bytes) }
-            }
-            return
-        }
-        if (item == null) {
-            done(null)
-            return
-        }
-        thumbs.execute {
-            val bytes = try {
-                makeThumbnail(item, sizePx.coerceIn(64, 1024))
-            } catch (e: Throwable) {
-                null
-            }
-            main.post { done(bytes) }
-        }
-    }
+    private val previews = Previews(host.activity)
+    private fun seen(id: String): Seen? = items[id]?.takeIf { it.status == "done" }?.let { Seen(it.file.name, it.mime, it.file, null) }
+        ?: files.of(id)?.takeIf { it.isFile }?.let { Seen(it.name, mimeOf(it.name), it, null) }
+        ?: others[id]?.let { Seen(it.name, typeOf(it), null, it.uri) }
 
-    private fun makeThumbnail(item: Item, px: Int): ByteArray? {
-        val size = Size(px, px)
-        val mime = item.mime
-        val bmp: Bitmap = when {
-            mime.startsWith("image/") -> ThumbnailUtils.createImageThumbnail(item.file, size, null)
-            mime.startsWith("video/") -> ThumbnailUtils.createVideoThumbnail(item.file, size, null)
-            mime.startsWith("audio/") -> ThumbnailUtils.createAudioThumbnail(item.file, size, null)
-            mime == "application/pdf" || item.file.name.endsWith(".pdf", true) -> pdfThumbnail(item.file, px)
-            else -> return null
-        }
-        return bytesOf(bmp)
-    }
+    /**
+     * A preview of a finished picture, video, song or PDF: [px] on its longer side, or with [big] the
+     * picture itself at [px] wide. Null when it has none; throws when it should be tried again. Slow.
+     */
+    fun preview(id: String, px: Int, big: Boolean): Bitmap? = seen(id)?.let { if (big) previews.big(it, px) else previews.small(it, px) }
 
-    private fun bytesOf(bmp: Bitmap): ByteArray {
-        return ByteArrayOutputStream().use { out ->
-            bmp.compress(if (bmp.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, out)
-            bmp.recycle()
-            out.toByteArray()
-        }
-    }
+    /** Width over height of a picture, or null. Slow. */
+    fun shape(id: String): Float? = runCatching { seen(id)?.let(previews::shape) }.getOrNull()
 
-    private fun pdfThumbnail(file: File, px: Int): Bitmap {
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-            PdfRenderer(fd).use { renderer ->
-                renderer.openPage(0).use { page ->
-                    val scale = px.toFloat() / maxOf(page.width, page.height)
-                    val bmp = Bitmap.createBitmap(
-                        maxOf(1, (page.width * scale).toInt()), maxOf(1, (page.height * scale).toInt()),
-                        Bitmap.Config.ARGB_8888,
-                    )
-                    bmp.eraseColor(Color.WHITE)
-                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    return bmp
-                }
-            }
-        }
+    /** A preview as bytes, for the viewer. */
+    fun thumbnail(id: String, sizePx: Int, done: (ByteArray?) -> Unit) = thumbs.execute {
+        val bytes = runCatching {
+            preview(id, sizePx.coerceIn(64, 1024), false)?.let { b -> ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray() }
+        }.getOrNull()
+        main.post { done(bytes) }
     }
 
     fun dispose() {
