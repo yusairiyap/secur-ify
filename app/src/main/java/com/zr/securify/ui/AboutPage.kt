@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Policy
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Dns
@@ -71,6 +72,7 @@ private val offers = listOf(
     Offer(Icons.Rounded.Dns, Color(0xFF2F9BD6), "Encrypted DNS", "Private site look-ups"),
     Offer(Icons.Rounded.LocationOff, Color(0xFFF2A33A), "Location you choose", "A place you pick, not yours"),
     Offer(Icons.Rounded.VerticalSplit, Color(0xFF3D7BFF), "Split panes", "Up to four pages at once"),
+    Offer(Icons.Rounded.AccountCircle, Color(0xFFD6457B), "Profiles", "Work and home, kept apart"),
     Offer(Icons.Rounded.Download, Color(0xFF5B8C5A), "Fast downloads", "Pause and resume any time"),
     Offer(Icons.Rounded.Dashboard, Color(0xFF7A5CFF), "Your own home", "Widgets, shortcuts, photos"),
     Offer(Icons.Rounded.Restore, Color(0xFF7A8499), "Nothing left behind", "No history from secure tabs"),

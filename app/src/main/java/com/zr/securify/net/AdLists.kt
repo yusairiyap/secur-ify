@@ -62,7 +62,7 @@ object AdLists {
     const val AGGRESSIVE = "aggressive"
     const val CUSTOM = "custom"
 
-    private fun sp(context: Context) = context.getSharedPreferences("adfilter", Context.MODE_PRIVATE)
+    private fun sp(context: Context) = context.getSharedPreferences(com.zr.securify.core.Profiles.part("adfilter"), Context.MODE_PRIVATE)
 
     /** Your choices, read once and kept. */
     class Config(

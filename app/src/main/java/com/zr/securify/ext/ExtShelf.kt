@@ -134,7 +134,7 @@ object ExtShelf {
         if (loaded) return
         loaded = true
         prefs = p
-        files = context.applicationContext.filesDir
+        files = com.zr.securify.core.Profiles.dir(context.applicationContext)
         home = File(files, "ext")
         read(p.getString("extensions")).forEach { o ->
             val id = o.optString("id")

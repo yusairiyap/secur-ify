@@ -26,6 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.zr.securify.core.App
 import com.zr.securify.core.BackupData
 import com.zr.securify.core.GoogleBackup
+import com.zr.securify.core.Profiles
 import java.text.DateFormat
 import java.util.Date
 
@@ -46,6 +51,19 @@ fun BackupGroups() {
     val app = LocalApp.current
     val g = app.google
     val cs = MaterialTheme.colorScheme
+    // Said once, on top, because it goes for the Drive and the file alike.
+    if (Profiles.list.size > 1) SettingsGroup {
+        SettingsTile {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProfileFaces(Profiles.list, 40.dp, App.colors.pill, 4)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("All ${Profiles.list.size} profiles", style = MaterialTheme.typography.titleMedium)
+                    Text("Every backup has all of them", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+    }
     SettingsGroup {
         SettingsTile {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,12 +136,18 @@ fun BackupGroups() {
     }
 }
 
+/** Big videos can be too much for a backup. Saying so beats finding out after a restore. */
+private fun leftOut(m: BackupData.Made) = when (m.leftOut) { 0 -> ""; 1 -> ", without 1 file that was too big"; else -> ", without ${m.leftOut} files that were too big" }
+
 /** Saves a backup as a file the person picks a place for. */
 fun AppState.saveBackupFile() = ui.launch {
-    val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupData.export(activity) }
+    // The file has every profile's bookmarks, so a locked one needs its lock opened first.
+    val locked = Profiles.others.firstOrNull { Profiles.prefs(activity, it.id).getBool("lockApp") == true }
+    if (locked != null && !com.zr.securify.core.AppLock.ask(activity, "Back up ${locked.name} too")) return@launch
+    val made = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupData.export(activity) }
     val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(Date())
-    if (docFiles.save("secur-ify backup $day.json", json, json = true)) {
-        ui.notify("Backup file saved", Icons.Rounded.SaveAlt, tone = NoticeTone.GOOD)
+    if (docFiles.save("secur-ify backup $day.json", made.json, json = true)) {
+        ui.notify("Backup file saved" + leftOut(made), Icons.Rounded.SaveAlt, tone = NoticeTone.GOOD)
     }
 }
 
@@ -175,9 +199,9 @@ fun AppState.googleBackUp() = ui.launch {
     val g = google
     g.busy = "Backing up"
     try {
-        val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupData.export(activity) }
-        g.upload(json, interactive = true)
-        ui.notify("Backed up to Google Drive", androidx.compose.material.icons.Icons.Rounded.CloudUpload, tone = NoticeTone.GOOD)
+        val made = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupData.export(activity) }
+        g.upload(made.json, interactive = true)
+        ui.notify("Backed up to Google Drive" + leftOut(made), androidx.compose.material.icons.Icons.Rounded.CloudUpload, tone = NoticeTone.GOOD)
     } catch (e: GoogleBackup.Failure) {
         ui.toast(e.message ?: "Backup failed")
     } catch (e: Exception) {
@@ -204,26 +228,40 @@ fun AppState.googleRestore() = ui.launch {
     }
 }
 
-private suspend fun AppState.askRestore(json: String, info: BackupData.Info, found: Boolean) {
-    val made = buildString {
-        append("Made ${backupTime(info.time)}")
-        if (info.device.isNotBlank()) append(" on ${info.device}")
-        append(", with ${info.summary()}. ")
-        append("It replaces what's here, then secur-ify restarts. Open tabs stay.")
+internal suspend fun AppState.askRestore(json: String, info: BackupData.Info, found: Boolean) {
+    val from = "Made ${backupTime(info.time)}" + if (info.device.isNotBlank()) " on ${info.device}" else ""
+    val no = if (found) "Not now" else "Cancel"
+    val several = info.profiles.size > 1
+    val open: String? = if (several) {
+        val stay = Profiles.list.filter { h -> info.profiles.none { it.profile.id == h.id } }
+        ui.dialog<String>(tapOutside = true) {
+            var first by remember { mutableStateOf(info.open.takeIf { o -> info.profiles.any { it.profile.id == o } } ?: info.profiles.first().profile.id) }
+            AskCard(Icons.Rounded.CloudDownload, "Restore ${info.profiles.size} profiles?", from, "Restore", { close(first) }, no, { close(null) }) {
+                Text(
+                    "All of them come back, over what's here." + if (stay.isEmpty()) "" else " ${stay.joinToString(" and ") { it.name }} ${if (stay.size == 1) "stays" else "stay"} as is.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text("Open first", Modifier.padding(top = 14.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                for (p in info.profiles) ProfileChoice(p.profile, "${p.bookmarks} bookmarks, ${p.history} in history", p.profile.id == first) { first = p.profile.id }
+            }
+        } ?: return
+    } else {
+        val into = if (info.profiles.isEmpty() && Profiles.list.size > 1) "It replaces what's in ${Profiles.open.name}" else "It replaces what's here"
+        val ok = ui.confirm(
+            if (found) "Restore your backup?" else "Restore this backup?",
+            "$from, with ${info.summary()}. $into, then secur-ify restarts. Open tabs stay.",
+            yes = "Restore", no = no, icon = Icons.Rounded.CloudDownload,
+        )
+        if (!ok) return
+        null
     }
-    val ok = ui.confirm(
-        if (found) "Restore your backup?" else "Restore this backup?",
-        made,
-        yes = "Restore",
-        no = if (found) "Not now" else "Cancel",
-    )
-    if (!ok) return
-    val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupData.import(activity, json) }
+    // Saved before, since afterwards the open profile's file holds what the backup brought.
+    model.saveLayoutNow()
+    val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupData.import(activity, json, open) }
     if (!done) {
         ui.toast("That backup couldn't be read")
         return
     }
-    model.saveLayoutNow()
     restartApp()
 }
 
@@ -231,6 +269,9 @@ private suspend fun AppState.askRestore(json: String, info: BackupData.Info, fou
 fun AppState.restartApp() {
     val intent = activity.packageManager.getLaunchIntentForPackage(activity.packageName) ?: return
     intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    // Waits for what's still being saved, since stopping this way doesn't.
+    prefs.flush()
+    runCatching { com.zr.securify.web.HomeJar.cookies.flush() }
     activity.startActivity(intent)
     Runtime.getRuntime().exit(0)
 }

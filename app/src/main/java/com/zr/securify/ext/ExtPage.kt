@@ -39,7 +39,7 @@ class ExtPage(private val host: ExtHost, val ext: Ext, val path: String, val bac
 
     val view: WebView = WebView(host.browser.activity).also { wv ->
         // Away from the cookies and storage of pages.
-        if (Features.multiProfile) { ProfileStore.getInstance().getOrCreateProfile(PROFILE); WebViewCompat.setProfile(wv, PROFILE) }
+        if (Features.multiProfile) { val jar = com.zr.securify.core.Profiles.part(PROFILE); ProfileStore.getInstance().getOrCreateProfile(jar); WebViewCompat.setProfile(wv, jar) }
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

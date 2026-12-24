@@ -1,6 +1,14 @@
 package com.zr.securify
 
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import com.zr.securify.core.AppLock
+import com.zr.securify.core.BackupData
+import com.zr.securify.core.BrowserProfile
+import com.zr.securify.core.ProfileList
+import com.zr.securify.core.Profiles
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.layout.onSizeChanged
@@ -1112,6 +1120,83 @@ class ScreensTestMark : ScreensBase() {
     }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun phone() { tour("phone"); launcher() }
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tablet() = tour("tablet")
+}
+
+/** Profiles: that each keeps its own things, that a backup brings all of them back, and the screens they are on. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestProfiles : ScreensBase() {
+    private fun marks(n: Int, of: String) = org.json.JSONArray((1..n).map { JSONObject().put("title", "$of $it").put("url", "https://$of$it.test/") }).toString()
+
+    /** Personal, with Work and Kids beside it. */
+    private fun people() {
+        com.zr.securify.net.Online.set(com.zr.securify.net.Online.State.ON)
+        for (i in 1..12) app.library.toggleBookmark("Site $i", "https://site$i.test/")
+        Profiles.put(act, BrowserProfile("work1", "Work", ProfileList.COLORS[1], "work"))
+        Profiles.put(act, BrowserProfile("kids1", "Kids", ProfileList.COLORS[4], "game"))
+        Profiles.prefs(act, "work1").edit { putString("bookmarks", marks(34, "work")); putBool("onboarded", true); putInt("themeMode", 2) }
+        Profiles.prefs(act, "kids1").edit { putString("bookmarks", marks(5, "kids")); putBool("onboarded", true) }
+        idle()
+    }
+
+    private fun tour(name: String) {
+        start(false); com.zr.securify.net.Online.set(com.zr.securify.net.Online.State.ON)
+        app.openSettings(); shot("profiles-$name-alone", 1500); app.ui.closeAll(); idle()
+        people()
+        for (dark in listOf(false, true)) {
+            val n = "profiles-$name-${if (dark) "dark" else "light"}"
+            app.settings.update { themeMode = if (dark) 2 else 1 }; idle()
+            app.openSettings(); shot("$n-settings", 1500); app.ui.closeAll(); idle()
+            app.openProfiles(); shot("$n-page", 2500)
+            app.pickProfile(); shotAll("$n-switch", 1500); app.ui.closeAll(); idle()
+            app.openProfiles(); idle(1500)
+            rule.onAllNodesWithContentDescription("Edit Work").onFirst().performClick(); shotAll("$n-edit", 1500); app.ui.closeAll(); idle()
+            val json = BackupData.export(act).json
+            app.ui.launch { app.askRestore(json, BackupData.describe(json)!!, found = false) }; shotAll("$n-restore", 1500); app.ui.closeAll(); idle()
+            app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.BACKUP) { close() } } }; shot("$n-backup", 1500); app.ui.closeAll(); idle()
+        }
+        AppLock::class.java.getDeclaredMethod("setApp", Boolean::class.java).apply { isAccessible = true }.invoke(AppLock, true)
+        shotAll("profiles-$name-lock", 1500)
+        AppLock::class.java.getDeclaredMethod("setApp", Boolean::class.java).apply { isAccessible = true }.invoke(AppLock, false)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun phone() = tour("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tablet() = tour("tablet")
+
+    private fun count(id: String) = org.json.JSONArray(Profiles.prefs(act, id).getString("bookmarks") ?: "[]").length()
+
+    @Test @Config(sdk = [35]) fun backupBringsAllBack() {
+        start(false); people()
+        app.settings.update { themeMode = 1 }; idle()
+        val art = File(Profiles.dir(act, "work1"), "home.png").apply { writeBytes(ByteArray(900) { 7 }) }
+        Profiles.prefs(act, "work1").edit { putString("homeBackground", art.path) }
+        org.junit.Assert.assertNotEquals(act.filesDir, art.parentFile)
+        val made = BackupData.export(act); org.junit.Assert.assertEquals(0, made.leftOut)
+        val info = BackupData.describe(made.json)!!
+        org.junit.Assert.assertEquals(listOf("Personal" to 12, "Work" to 34, "Kids" to 5), info.profiles.map { it.profile.name to it.bookmarks })
+        // As on another tablet: Work gone, another profile there already, the first one's bookmarks different.
+        org.junit.Assert.assertTrue(Profiles.remove(act, "work1")); org.junit.Assert.assertFalse(art.exists())
+        org.junit.Assert.assertFalse(Profiles.remove(act, "main"))
+        Profiles.put(act, BrowserProfile("trip1", "Trip", ProfileList.COLORS[5], "travel"))
+        Profiles.prefs(act, "main").edit { putString("bookmarks", "[]") }
+        org.junit.Assert.assertTrue(BackupData.import(act, made.json, "kids1"))
+        Profiles.load(act)
+        org.junit.Assert.assertEquals(listOf("Personal", "Work", "Kids", "Trip"), Profiles.list.map { it.name })
+        org.junit.Assert.assertEquals("kids1", Profiles.openId)
+        org.junit.Assert.assertEquals(listOf(12, 34, 5), listOf("main", "work1", "kids1").map(::count))
+        org.junit.Assert.assertEquals(2, Profiles.prefs(act, "work1").getInt("themeMode")); org.junit.Assert.assertEquals(1, Profiles.prefs(act, "main").getInt("themeMode"))
+        org.junit.Assert.assertEquals(900L, File(Profiles.prefs(act, "work1").getString("homeBackground")!!).length())
+        // One from before there were profiles goes into the open one alone.
+        val old = JSONObject(made.json).apply { remove("profiles"); remove("open"); put("version", 2) }.toString()
+        org.junit.Assert.assertTrue(BackupData.describe(old)!!.profiles.isEmpty())
+        org.junit.Assert.assertTrue(BackupData.import(act, old))
+        org.junit.Assert.assertEquals(listOf(12, 34, 12), listOf("main", "work1", "kids1").map(::count))
+        org.junit.Assert.assertFalse(BackupData.import(act, "{}"))
+        // The next start reads the open profile's files.
+        act = Robolectric.buildActivity(MainActivity::class.java).setup().get(); idle(1500)
+        org.junit.Assert.assertEquals(12, app.library.bookmarks.size)
+        app.library.toggleBookmark("Only here", "https://only.test/"); app.prefs.flush(); idle()
+        org.junit.Assert.assertEquals(listOf(12, 13), listOf("main", "kids1").map(::count))
+    }
 }
 
 /** The pictures in README.md, on made-up pages. tools/readme/make.sh draws the pages, runs this and puts the results together. */

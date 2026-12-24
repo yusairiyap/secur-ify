@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.zr.securify.core.App
 import com.zr.securify.core.AppLock
+import com.zr.securify.core.Profiles
 import com.zr.securify.core.LockRules
 
 /** The lock over everything. It asks by itself as soon as the app is in front. */
@@ -82,7 +83,12 @@ private var asked = false
 private fun LockFace() {
     val app = LocalApp.current
     BackHandler(AppLock.app) { app.activity.moveTaskToBack(true) }
-    Cover("secur-ify is locked", Modifier, mark = { BrandMark(88.dp) }) {
+    // With more than one profile, the face says whose lock this is.
+    val several = Profiles.others.isNotEmpty()
+    Cover(
+        if (several) "${Profiles.open.name} is locked" else "secur-ify is locked", Modifier,
+        mark = { if (several) ProfileFace(Profiles.open, 88.dp) else BrandMark(88.dp) }, below = { OtherProfiles() },
+    ) {
         Button({ app.ui.launch { AppLock.openApp(app.activity) } }, Modifier.heightIn(min = 52.dp), enabled = !AppLock.asking) {
             Icon(Icons.Rounded.Fingerprint, null, Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
@@ -115,7 +121,7 @@ fun SecureCover(paneId: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Cover(title: String, modifier: Modifier, mark: @Composable () -> Unit, actions: @Composable () -> Unit) {
+private fun Cover(title: String, modifier: Modifier, mark: @Composable () -> Unit, below: @Composable () -> Unit = {}, actions: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val pop = remember { Animatable(0.7f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, Motion.lively()) }
@@ -130,6 +136,7 @@ private fun Cover(title: String, modifier: Modifier, mark: @Composable () -> Uni
             Text(title, style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
             Spacer(Modifier.height(28.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+            below()
         }
     }
 }

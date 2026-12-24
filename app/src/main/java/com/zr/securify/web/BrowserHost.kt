@@ -557,7 +557,7 @@ class BrowserHost(val activity: Activity) {
         val store = try { ProfileStore.getInstance() } catch (e: Exception) { return }
         val inUse = tabs.values.mapNotNull { it.profile }.toSet()
         val old = store.allProfileNames
-            .filter { it.startsWith(TabHolder.SECURE_PREFIX) && it !in inUse }
+            .filter { (it.startsWith(TabHolder.SECURE_PREFIX) && it !in inUse) || HomeJar.orphan(it) }
             .toMutableList()
         fun next() {
             val name = old.removeFirstOrNull() ?: return

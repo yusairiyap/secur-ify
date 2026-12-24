@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -75,6 +76,7 @@ object MenuItems {
         MenuDef("torCircuits", Icons.AutoMirrored.Outlined.AltRoute, "New Tor circuits", "When Tor is on"),
         MenuDef("devTools", Icons.Rounded.Code, "Developer tools", "When turned on in Settings"),
         MenuDef("shortcuts", Icons.Rounded.Keyboard, "Keyboard shortcuts"),
+        MenuDef("profiles", Icons.Outlined.AccountCircle, "Profiles", "Switch to another profile"),
         MenuDef("settings", Icons.Outlined.Settings, "Settings"),
         MenuDef("exit", Icons.Rounded.PowerSettingsNew, "Exit"),
     )
@@ -161,6 +163,7 @@ object MenuItems {
                 "pageMedia" -> if (hasPage) e { app.openPageMedia(tab) } else off("When a page is open")
                 "devTools" -> if (!settings.devTools) null else if (hasPage) e(active = app.dev.of(tab) != null) { app.dev.toggle(tab) } else off("When a page is open")
                 "shortcuts" -> e { app.openShortcuts() }
+                "profiles" -> e { app.pickProfile() }
                 "settings" -> e { app.openSettings() }
                 "exit" -> e { model.exitApp() }
                 else -> null

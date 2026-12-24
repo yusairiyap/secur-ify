@@ -23,7 +23,7 @@ object PageShots {
     val version = mutableIntStateOf(0)
 
     fun init(context: Context) {
-        dir = File(context.cacheDir, "pageshots").apply { mkdirs() }
+        dir = File(context.cacheDir, com.zr.securify.core.Profiles.part("pageshots")).apply { mkdirs() }
     }
 
     private fun key(url: String): String {
