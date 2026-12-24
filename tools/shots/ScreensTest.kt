@@ -1077,6 +1077,43 @@ class ScreensTestAddons : ScreensBase() {
     }
 }
 
+/** The app's mark, made by tools/icon.py: the launcher icon as Android draws it, and every screen that shows it. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestMark : ScreensBase() {
+    private fun launcher() {
+        val icon = act.packageManager.getApplicationIcon(act.packageName) as android.graphics.drawable.AdaptiveIconDrawable
+        val b = Bitmap.createBitmap(1180, 640, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFFEEF0F5.toInt())
+        // A launcher cuts the middle 72 of 108 out of the two layers. [r] is the corner, as a share of the size.
+        fun draw(x: Float, y: Float, px: Float, r: Float, vararg layers: android.graphics.drawable.Drawable) {
+            c.save(); c.translate(x, y); val over = (px / 4).toInt()
+            c.clipPath(android.graphics.Path().apply { addRoundRect(0f, 0f, px, px, px * r, px * r, android.graphics.Path.Direction.CW) })
+            for (l in layers) { l.setBounds(-over, -over, px.toInt() + over, px.toInt() + over); l.draw(c) }
+            c.restore()
+        }
+        for ((i, r) in listOf(0.5f, 0.3f, 0.08f).withIndex()) draw(20f + i * 300, 20f, 280f, r, icon.background, icon.foreground)
+        var x = 920f
+        for (px in listOf(108f, 72f, 48f)) { draw(x, 20f, px, 0.5f, icon.background, icon.foreground); draw(x, 160f, px, 0.3f, icon.background, icon.foreground); x += px + 12 }
+        for ((i, p) in listOf(0xFFD7E3FF to 0xFF1B4B9B, 0xFF2B3A58 to 0xFFC9DCFF, 0xFFE6DDC8 to 0xFF5B4A1F).withIndex())
+            draw(20f + i * 300, 330f, 280f, 0.5f, android.graphics.drawable.ColorDrawable(p.first.toInt()), icon.monochrome!!.mutate().apply { setTint(p.second.toInt()) })
+        File(System.getProperty("shots"), "mark-launcher.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+    private fun tour(name: String) {
+        start(false); com.zr.securify.net.Online.set(com.zr.securify.net.Online.State.ON)
+        for (dark in listOf(false, true)) {
+            val n = "mark-$name-${if (dark) "dark" else "light"}"
+            app.settings.update { themeMode = if (dark) 2 else 1 }; shot("$n-home", 1500)
+            app.openSettings(); shot("$n-settings", 1500); app.ui.closeAll(); idle()
+            app.ui.launch { app.ui.screen<Unit> { AboutPage { close() } } }; shot("$n-about", 1500); app.ui.closeAll(); idle()
+            app.openSetupGuide(); shot("$n-welcome", 2500); app.ui.closeAll(); idle()
+        }
+        app.model.newTab(secure = true); shot("mark-$name-secure", 1500)
+        app.openTabs(app.model.focusedPane); shot("mark-$name-tabs", 2000); app.ui.closeAll(); idle()
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun phone() { tour("phone"); launcher() }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tablet() = tour("tablet")
+}
+
 /** The pictures in README.md, on made-up pages. tools/readme/make.sh draws the pages, runs this and puts the results together. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -32,8 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -53,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -63,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.zr.securify.R
 import com.zr.securify.core.App
 import com.zr.securify.core.UrlUtil
 import com.zr.securify.data.IconCache
@@ -101,7 +101,7 @@ fun SiteIcon(url: String, size: Dp = 20.dp, image: ImageBitmap? = null, title: S
     }
 }
 
-/** The secur-ify mark: a shield in the brand gradient. */
+/** The secur-ify mark, a globe with a keyhole, in the brand gradient. Its shape comes from tools/icon.py, like the launcher icon. */
 @Composable
 fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
     val c = App.colors
@@ -112,7 +112,7 @@ fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
             .background(if (secure) c.secureGradient else c.brandGradient, RoundedCornerShape(size * 0.3f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(if (secure) Icons.Rounded.Shield else Icons.Outlined.Shield, null, tint = Color.White, modifier = Modifier.size(size * 0.58f))
+        Icon(painterResource(R.drawable.ic_mark), null, tint = Color.White, modifier = Modifier.size(size * 0.7f))
     }
 }
 
