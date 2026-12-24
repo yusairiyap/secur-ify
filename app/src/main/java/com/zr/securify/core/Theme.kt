@@ -96,6 +96,14 @@ data class AppColors(
         )
 
     val brandGradient: Brush get() = Brush.linearGradient(listOf(primary, secondary))
+
+    /** Behind secur-ify's own mark: one colour going deeper, like the launcher icon, dark enough for the white on it. */
+    val markGradient: Brush
+        get() {
+            var c = primary
+            while (androidx.core.graphics.ColorUtils.calculateContrast(-1, c.copy(alpha = 1f).toArgb()) < 3.0) c = lerp(c, Color.Black, 0.08f)
+            return Brush.linearGradient(listOf(c, lerp(c, Color.Black, 0.28f)))
+        }
 }
 
 /** The whole app's colours, before any part's own style. */
