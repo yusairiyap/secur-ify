@@ -62,7 +62,7 @@ class TabHolder(
             val wv = webView
             // Pages that scroll inside a box keep scrollY at 0, so the page also says
             // whether the spot under the finger is scrolled down.
-            wv == null || wv.scrollY > 0 || (host.slide(id)?.share ?: 0f) > 0f || wv.canScrollVertically(-1) || pageScrolled
+            wv == null || wv.scrollY > 0 || (host.slide(this@TabHolder.id)?.share ?: 0f) > 0f || wv.canScrollVertically(-1) || pageScrolled
         }
     }
     var webView: WebView? = null
