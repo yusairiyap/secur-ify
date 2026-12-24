@@ -6,6 +6,8 @@ app/src/main/java/com/zr/securify/
   core/
     Theme.kt                Light and dark themes, accent colours
     Url.kt                  Address bar input to URL, search engines, DNS providers
+    Profiles.kt             The profiles, and where each one keeps its files
+    BackupData.kt           What a backup holds: every profile
     SavedPrefs.kt           Settings storage, reads what the Flutter version saved
     Diagnostics.kt          Timestamped log shown in Settings, Diagnostics
     Photos.kt               Android's photo picker for the home screen
@@ -47,6 +49,10 @@ How it fits together:
   tab keeps its page when you move it to another pane.
 - **Secure tabs** use the `androidx.webkit` profile API: each secure tab gets a
   profile named `sec_<tab>_<n>`. Reset deletes it and makes `n + 1`.
+- **Profiles**: the open one is read when the app starts, and everything it owns
+  (settings, library, extensions, pictures, cookies) is in files with its ID in the
+  name, so switching saves, changes the ID and starts the app again. Normal tabs of
+  every profile but the first use a WebView profile named `user_<id>`.
 - **All traffic** goes through `LocalProxy` (127.0.0.1) using WebView's proxy
   override. The proxy blocks trackers, resolves names with DoH, and sends each
   connection Direct, through Tor (SOCKS with a per-site user name, which Tor turns

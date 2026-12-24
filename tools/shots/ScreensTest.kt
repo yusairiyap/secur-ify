@@ -1155,6 +1155,7 @@ class ScreensTestProfiles : ScreensBase() {
             app.ui.launch { app.askRestore(json, BackupData.describe(json)!!, found = false) }; shotAll("$n-restore", 1500); app.ui.closeAll(); idle()
             app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.BACKUP) { close() } } }; shot("$n-backup", 1500); app.ui.closeAll(); idle()
         }
+        shadowOf(act.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true); app.settings.update { lockApp = true }
         AppLock::class.java.getDeclaredMethod("setApp", Boolean::class.java).apply { isAccessible = true }.invoke(AppLock, true)
         shotAll("profiles-$name-lock", 1500)
         AppLock::class.java.getDeclaredMethod("setApp", Boolean::class.java).apply { isAccessible = true }.invoke(AppLock, false)

@@ -56,9 +56,11 @@ import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -223,51 +225,58 @@ private suspend fun AppState.editProfile(p: BrowserProfile, fresh: Boolean): Any
     AskCard(
         faceIcon(face), if (fresh) "New profile" else "Edit profile",
         yes = if (fresh) "Add" else "Save", onYes = { close(now.copy(name = name)) }, onNo = { close(null) }, enabled = name.isNotBlank(),
-        lead = { ProfileFace(now, 44.dp) },
+        lead = {
+            Box(Modifier.fillMaxSize().background(Color(color)), contentAlignment = Alignment.Center) { Icon(faceIcon(face), null, Modifier.size(25.dp), tint = Color(Ink.onAccent(color))) }
+        },
     ) {
         OutlinedTextField(
             name, { if (it.length <= ProfileList.LONGEST) name = it }, Modifier.fillMaxWidth(),
             singleLine = true, shape = RoundedCornerShape(18.dp), label = { Text("Name") },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
         )
-        Spacer(Modifier.height(16.dp))
-        Grid(ProfileList.COLORS, 8) { c -> ColorDot(c, c == color) { color = c } }
         Spacer(Modifier.height(12.dp))
+        Grid(ProfileList.COLORS, 8) { c -> ColorDot(c, c == color) { color = c } }
+        Spacer(Modifier.height(6.dp))
         Grid(ProfileList.FACES, 8) { f -> FaceDot(f, f == face, color) { face = f } }
         if (!fresh && p.id != ProfileList.FIRST && p.id != Profiles.openId) {
-            Spacer(Modifier.height(12.dp))
-            SheetRow(Icons.Outlined.DeleteOutline, "Delete profile", danger = true) { close(DELETE) }
+            Spacer(Modifier.height(8.dp))
+            TextButton({ close(DELETE) }, Modifier.align(Alignment.CenterHorizontally), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Delete profile")
+            }
         }
     }
 }
 
 @Composable
 private fun <T> Grid(items: List<T>, across: Int, cell: @Composable (T) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (row in items.chunked(across)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { for (x in row) cell(x) }
+    Column {
+        for (row in items.chunked(across)) Row(Modifier.fillMaxWidth()) { for (x in row) Box(Modifier.weight(1f)) { cell(x) } }
     }
+}
+
+/** One choice in a [Grid]. The space around it takes the tap too, so fingers don't have to aim. */
+@Composable
+private fun Dot(on: Boolean, name: String, look: Modifier, onPick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).selectable(on, role = Role.RadioButton, onClick = onPick).semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) { Box(Modifier.size(34.dp).then(look), contentAlignment = Alignment.Center) { content() } }
 }
 
 @Composable
 private fun ColorDot(color: Int, on: Boolean, onPick: () -> Unit) {
-    val corner by animateDpAsState(if (on) 10.dp else 16.dp, Motion.lively(), label = "corner")
-    val shape = RoundedCornerShape(corner.coerceIn(0.dp, 16.dp))
-    Box(
-        Modifier.size(32.dp).clip(shape).background(Color(color)).selectable(on, role = Role.RadioButton, onClick = onPick)
-            .semantics { contentDescription = "Colour ${ProfileList.COLORS.indexOf(color) + 1}" },
-        contentAlignment = Alignment.Center,
-    ) { PopVisible(on) { Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = Color(Ink.onAccent(color))) } }
+    val corner by animateDpAsState(if (on) 10.dp else 17.dp, Motion.lively(), label = "corner")
+    val shape = RoundedCornerShape(corner.coerceIn(0.dp, 17.dp))
+    Dot(on, "Colour ${ProfileList.COLORS.indexOf(color) + 1}", Modifier.clip(shape).background(Color(color)), onPick) { PopVisible(on) { Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = Color(Ink.onAccent(color))) } }
 }
 
 @Composable
 private fun FaceDot(face: String, on: Boolean, color: Int, onPick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val back by animateColorAsState(if (on) Color(color) else cs.surfaceContainerHighest, Motion.fade(), label = "back")
-    Box(
-        Modifier.size(32.dp).clip(CircleShape).background(back).selectable(on, role = Role.RadioButton, onClick = onPick)
-            .semantics { contentDescription = face },
-        contentAlignment = Alignment.Center,
-    ) { Icon(faceIcon(face), null, Modifier.size(19.dp), tint = if (on) Color(Ink.onAccent(color)) else cs.onSurfaceVariant) }
+    Dot(on, face, Modifier.clip(CircleShape).background(back), onPick) { Icon(faceIcon(face), null, Modifier.size(19.dp), tint = if (on) Color(Ink.onAccent(color)) else cs.onSurfaceVariant) }
 }
 
 // ---- The page in Settings ----

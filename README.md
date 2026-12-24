@@ -19,6 +19,7 @@ A browser that minds its own business. Read the news in one tab, open a **secure
 
 ## What you can do
 
+- 👥 **Keep work and home apart.** Give each its own profile, with its own bookmarks, settings and sign-ins. A backup holds them all.
 - 🕵️ **Go private with one tap.** A secure tab keeps its own cookies, goes through Tor and leaves no history. Tap the broom and it starts over as someone new.
 - 🧹 **Browse without the noise.** Ads, trackers, pop-ups and many video ads are stopped before you see them. Pick how strict to be, or add your own lists.
 - 🪟 **See more than one page.** Split the screen in two, or in up to eight on a tablet. Drag a tab, a link or a bookmark to where you want it.
