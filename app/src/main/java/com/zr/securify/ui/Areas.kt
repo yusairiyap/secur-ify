@@ -60,16 +60,25 @@ object Motion {
     }
 }
 
-/** A page of [Motion.step]: solid, so what it lies over doesn't show through, with round corners and a shadow while it moves. */
+/**
+ * A page of [Motion.step]: solid, so what it lies over doesn't show through, with round corners and a
+ * shade along its edge while it moves. Not Android's own shadow: that also lies under the page, and
+ * showed through it as a dim flash once the page stood still and had let go of its background.
+ */
 @Composable
 fun androidx.compose.animation.AnimatedVisibilityScope.stepCard(area: ThemeArea): Modifier {
     val moving = transition.currentState != transition.targetState
-    val corner by androidx.compose.animation.core.animateDpAsState(if (moving) 28.dp else 0.dp, Motion.fade(), label = "corner")
-    return Modifier.graphicsLayer {
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = corner, bottomStart = corner)
-        clip = corner > 0.dp
-        shadowElevation = corner.toPx() / 2
-    }.then(if (moving) Modifier.areaBackground(area) else Modifier)
+    if (!moving) return Modifier
+    return Modifier.drawBehind {
+        val wide = 14.dp.toPx()
+        drawRect(
+            androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.16f)), startX = -wide, endX = 0f),
+            topLeft = androidx.compose.ui.geometry.Offset(-wide, 0f), size = androidx.compose.ui.geometry.Size(wide, size.height),
+        )
+    }.graphicsLayer {
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+        clip = true
+    }.areaBackground(area)
 }
 
 /** True inside a panel that opened as a pane on the right, which uses its whole height. */

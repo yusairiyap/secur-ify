@@ -225,6 +225,8 @@ class Settings(private val sp: SavedPrefs) {
     /** When screenshots and the recent apps picture are blocked: off, secure (a secure tab shows) or always. */
     var hideScreen by mutableStateOf<String>("secure")
     var showHelp by mutableStateOf<Boolean>(false)
+    /** The small live pictures beside each settings page's name. */
+    var showBadges by mutableStateOf<Boolean>(true)
     /** The right pane's width in dp, as last dragged. */
     var sidePanelWidth by mutableStateOf<Int>(SIDE_PANEL_WIDTH)
     /** How sharp picture and video previews are: "light", "balanced" or "sharp". */
@@ -514,6 +516,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getInt("lockAfter")?.let { lockAfter = it }
         sp.getString("hideScreen")?.let { hideScreen = it }
         sp.getBool("showHelp")?.let { showHelp = it }
+        sp.getBool("showBadges")?.let { showBadges = it }
         sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
         sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
         // The guide is for new people: anyone with saved settings already knows their way around.
@@ -669,6 +672,7 @@ class Settings(private val sp: SavedPrefs) {
             putInt("lockAfter", lockAfter)
             putString("hideScreen", hideScreen)
             putBool("showHelp", showHelp)
+            putBool("showBadges", showBadges)
             putInt("sidePanelWidth", sidePanelWidth)
             putString("thumbQuality", thumbQuality)
             putBool("onboarded", onboarded)

@@ -266,7 +266,7 @@ object MediaCenter {
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(c)
         fun act(icon: Int, label: String, what: String, code: Int) =
             Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, icon), label, button(c, what, code)).build()
-        b.setSmallIcon(if (playing) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause)
+        b.setSmallIcon(if (playing) com.zr.securify.R.drawable.ic_note_play else com.zr.securify.R.drawable.ic_note_paused)
             .setContentTitle(name)
             .setContentText(by)
             .setContentIntent(open)
@@ -278,7 +278,7 @@ object MediaCenter {
         if (secure) {
             b.setPublicVersion(
                 (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(c))
-                    .setSmallIcon(android.R.drawable.ic_media_play)
+                    .setSmallIcon(com.zr.securify.R.drawable.ic_note_play)
                     .setContentTitle("Playing in a secure tab")
                     .build(),
             )

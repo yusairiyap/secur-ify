@@ -4,6 +4,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.Circle
@@ -342,7 +343,7 @@ private fun SettingsGrid(onOpen: (Any) -> Unit) {
         for (pair in pages.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // An odd one out takes the whole row.
-                for (page in pair) CategoryCard(lookOf(page), summary(page, app.settings, app), Modifier.weight(1f), { CategoryBadge(page) }) { onOpen(page) }
+                for (page in pair) CategoryCard(lookOf(page), summary(page, app.settings, app), Modifier.weight(1f), { if (app.settings.showBadges) CategoryBadge(page) }) { onOpen(page) }
             }
         }
         HoldHint()
@@ -399,7 +400,7 @@ private fun SettingsList(selected: Any?, onOpen: (Any) -> Unit) {
     ) {
         AboutCard(selected == ABOUT, small = true) { onOpen(ABOUT) }
         Spacer(Modifier.height(6.dp))
-        for (page in SettingsPage.entries) CategoryRow(lookOf(page), selected == page, { CategoryBadge(page) }) { onOpen(page) }
+        for (page in SettingsPage.entries) CategoryRow(lookOf(page), selected == page, { if (app.settings.showBadges) CategoryBadge(page) }) { onOpen(page) }
         HoldHint()
         Spacer(Modifier.navigationBarsPadding())
     }
@@ -697,6 +698,7 @@ private fun PageGroups(page: SettingsPage) {
             }
             SettingsGroup("Settings pages") {
                 SwitchRow(Icons.Outlined.Info, "Show descriptions", "When off, hold a setting to read it", s.showHelp) { v -> s.update { showHelp = v } }
+                SwitchRow(Icons.Outlined.Badge, "Show badges", "Live previews beside each page", s.showBadges) { v -> s.update { showBadges = v } }
             }
         }
         SettingsPage.LAYOUT -> {

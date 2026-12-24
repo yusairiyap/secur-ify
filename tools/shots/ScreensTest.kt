@@ -404,6 +404,21 @@ class ScreensTestWidgets : ScreensBase() {
             app.ui.launch { app.ui.screen<Unit> { SettingsScreen() } }; shot("$name-$mode", 1500); app.ui.closeAll(); idle(800)
         }
     }
+    /** The switch for the badges, and settings without them. */
+    private fun badges(name: String) {
+        start(false); page(); app.settings.update { showHelp = true; themeMode = 2 }
+        fun has(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes().isNotEmpty()
+        app.ui.launch { app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { SettingsScreen() } }; idle(1500); check(has("Auto")) { "badges are on at first" }
+        rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText("Appearance") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(1200)
+        rule.runOnUiThread { rule.onNode(androidx.compose.ui.test.hasText("Show badges")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) }; idle(900)
+        check(!app.settings.showBadges); shot("badges-$name-switch")
+        app.ui.closeAll(); idle(900); app.settings.update { themeMode = 1 }
+        app.ui.launch { app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { SettingsScreen() } }; idle(1500); check(!has("Auto")); shot("badges-$name-off")
+        app.settings.update { showBadges = true }; idle(900); check(has("Auto")); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h1500dp-port-mdpi") fun badgesPhone() = badges("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h1100dp-land-mdpi") fun badgesTablet() = badges("tablet")
+
     @Test @Config(sdk = [35], qualifiers = "w411dp-h1200dp-port-xhdpi") fun tilesPhone() = tiles("tiles-phone")
     @Test @Config(sdk = [35], qualifiers = "w1100dp-h850dp-land-mdpi") fun tilesTablet() = tiles("tiles-tablet")
 
@@ -1471,6 +1486,34 @@ class ScreensTestDownloads : ScreensBase() {
         check(app.ui.overlays.size == 1 && topOf("Shot 30.jpg") == row) { "was at $row, now ${topOf("Shot 30.jpg")}, ${app.ui.overlays.size} open" }
         swipe(top(), 1f, true); check(texts("Camera").isNotEmpty() && texts("Shot 30.jpg").isEmpty()); swipe(top(), 1f, true); swipe(top(), 1f, true); idle(900); check(app.ui.overlays.isEmpty()) { "the last Back closes the panel" }
     }
+    /** Each state of a download has its own icon, drawn here side by side. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun notificationIcons() {
+        start(false); shadowOf(act.application).grantPermissions("android.permission.POST_NOTIFICATIONS")
+        val nm = shadowOf(act.getSystemService(android.app.NotificationManager::class.java)); val n = com.zr.securify.web.DownloadNotifier(act) { _, _ -> }
+        val b = Bitmap.createBitmap(4 * 120, 230, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF1B2028.toInt()); val small = HashSet<Int>()
+        for ((i, s) in listOf("running", "paused", "done", "failed").withIndex()) {
+            n.show("one", "holiday.zip", s, 50, 100, 10, true, null)
+            val note = nm.allNotifications.single(); small += note.smallIcon.resId
+            c.save(); c.translate(i * 120f + 12, 12f); note.getLargeIcon().loadDrawable(act)!!.apply { setBounds(0, 0, 96, 96); draw(c) }; c.translate(24f, 130f); note.smallIcon.loadDrawable(act)!!.apply { setBounds(0, 0, 48, 48); draw(c) }; c.restore()
+        }
+        check(small.size == 4) { "$small" }
+        File(System.getProperty("shots"), "note-icons.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    /**
+     * An empty bit of the panel keeps its colour through a step, in and out, but for the moment the shade along the
+     * card's edge goes over it. Android's own shadows aren't drawn here, so what those do needs a real screen.
+     */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun stepsDontFlicker() {
+        ready(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
+        val v = act.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val x = v.width - 14; val y = v.height - 60
+        fun colour(): Int { v.draw(Canvas(b)); return b.getPixel(x, y) }
+        val was = colour()
+        fun watch(what: String) { val off = ArrayList<Int>(); for (i in 0 until 45) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(3); if (colour() != was) off += i }; println("OFF $what $off"); check(off.size <= 4 && off.none { it > 24 }) { "$what: another colour in frames $off" } }
+        rule.runOnUiThread { rule.onNode(androidx.compose.ui.test.hasText("Garden") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; watch("in")
+        check(texts("Seed list.pdf").isNotEmpty()); rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; watch("out")
+    }
+
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun steppingTablet() = stepping("tablet")
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun steppingPhone() = stepping("phone")
 
