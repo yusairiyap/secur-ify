@@ -6,9 +6,12 @@ import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.WebView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import com.zr.securify.browser.BarSlide
 
 /** A button of the app's own in the menu over selected text. [order] 0 comes before the page's own buttons. */
 class TextButton(val id: Int, val order: Int, val label: String, val onTap: () -> Unit)
@@ -159,10 +162,60 @@ class PageView(
     }
 }
 
-/** Pull to refresh for fingers only: dragging down with a mouse selects text. */
-class PullRefresh(context: Context, private val busy: () -> Boolean) : SwipeRefreshLayout(context) {
+/**
+ * Pull to refresh for fingers only: dragging down with a mouse selects text. Every touch on the
+ * page comes through here first, so this is also where a finger moves the bars over the [page].
+ */
+class PullRefresh(
+    context: Context, private val slide: () -> BarSlide?, private val page: () -> WebView?, private val busy: () -> Boolean,
+) : SwipeRefreshLayout(context) {
+    private var speed: VelocityTracker? = null
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val slowest = ViewConfiguration.get(context).scaledMinimumFlingVelocity
+    private val fastest = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val wv = page()
+        val s = slide()
+        if (wv == null || s == null || busy() || ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return super.dispatchTouchEvent(ev)
+        val flick = follow(s, wv, ev)
+        // The bars may be a frame behind the finger. The page is told where the finger is on it with
+        // the bars where they should be, or what the bars took would come and go as small jumps.
+        val by = s.shift() / scaleY
+        ev.offsetLocation(0f, by)
+        try {
+            return super.dispatchTouchEvent(ev)
+        } finally {
+            ev.offsetLocation(0f, -by)
+            if (flick != 0) wv.post { if (page() === wv) wv.flingScroll(0, flick) }
+        }
+    }
+
+    private fun follow(s: BarSlide, wv: WebView, ev: MotionEvent): Int {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { speed?.recycle(); speed = VelocityTracker.obtain(); s.down(ev.rawY) }
+            MotionEvent.ACTION_MOVE -> s.move(ev.rawY, !wv.canScrollVertically(-1), wv.pageBelow(), slop, ev.eventTime)
+            // Two fingers zoom, and the bars leave that alone.
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> { s.up(0f, slowest, ev.eventTime); speed?.recycle(); speed = null }
+        }
+        val v = speed ?: return 0
+        // Measured on the screen, since the page moves too.
+        val off = ev.rawY - ev.y
+        ev.offsetLocation(0f, off); v.addMovement(ev); ev.offsetLocation(0f, -off)
+        if (ev.actionMasked != MotionEvent.ACTION_UP) return 0
+        v.computeCurrentVelocity(1000, fastest)
+        val y = v.yVelocity
+        val flick = s.up(if (kotlin.math.abs(y) > kotlin.math.abs(v.xVelocity)) y else 0f, slowest, ev.eventTime)
+        v.recycle(); speed = null
+        return flick
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (busy() || ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return false
         return super.onInterceptTouchEvent(ev)
     }
 }
+
+/** How much of the page is below what shows. */
+@Suppress("DEPRECATION")
+internal fun WebView.pageBelow(): Int = if (!canScrollVertically(1)) 0 else (contentHeight * scale - scrollY - height).toInt().coerceAtLeast(1)

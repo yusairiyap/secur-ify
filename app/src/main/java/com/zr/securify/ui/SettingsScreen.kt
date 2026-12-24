@@ -784,7 +784,7 @@ private fun PageGroups(page: SettingsPage) {
                     Icons.Rounded.UnfoldLess, "Hide bars while scrolling",
                     "They come back when you scroll up",
                     s.hideBarsOnScroll,
-                ) { v -> s.update { hideBarsOnScroll = v }; if (!v) app.barsAway.clear() }
+                ) { v -> s.update { hideBarsOnScroll = v } }
                 if (tablet) {
                     SwitchRow(
                         Icons.Rounded.SpaceDashboard, "Tablet tab overview",

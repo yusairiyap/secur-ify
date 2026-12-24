@@ -156,7 +156,7 @@ class ScreensTestTools : ScreensBase() {
         for (bottom in listOf(false, true)) {
             app.settings.update { bottomBar = bottom }
             val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle()
-            app.barsAway[m.focusedPane] = true; shot("$name-$bottom-away")
+            app.slide(m.focusedPane).hide(); shot("$name-$bottom-away")
             check(app.barsScrolledAway(m.focusedPane))
             m.newTab(secure = false, url = "https://b.test/", show = false, opener = t.id)
             shot("$name-$bottom-flying", 300); shot("$name-$bottom-landed", 1500)
@@ -167,6 +167,31 @@ class ScreensTestTools : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun backgroundTabPhone() = backgroundTab("bg-phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun backgroundTabTablet() = backgroundTab("bg-tablet")
 
+    /** A finger moves the bars with it, and the page under them changes size once on the way out and once after they're back. */
+    private fun barsFollow(name: String) {
+        start(false); val m = app.model
+        for (bottom in listOf(false, true)) {
+            app.settings.update { bottomBar = bottom }
+            m.newTab(secure = false, url = "https://a.test/").title = "A test page"; idle(1500)
+            val s = app.slide(m.focusedPane); val wv = app.host.tabs[m.focusedTab.id]!!.webView!!
+            val sizes = ArrayList<Int>(); var last = wv.height; val short = last
+            fun look() { idle(100); if (wv.height != last) { last = wv.height; sizes.add(last) } }
+            val total = s.top + if (bottom) s.bottom else 0
+            check(s.top > 0 && s.allowed)
+            var y = 600f; s.down(y); s.scrolled(5, 500, 9000, 0); y -= 5; s.move(y, false, 9000, 8, 0); s.scrolled(5, 505, 9000, 0)
+            repeat(4) { y -= s.top / 8f; s.move(y, false, 9000, 8, 0); look(); check(kotlin.math.abs(s.shift()) < 1.5f) }
+            shot("$name-$bottom-half", 100)
+            check(s.share in 0.45f..0.55f) { "Half way with the finger, but it's ${s.share}" }
+            repeat(4) { y -= s.top / 8f; s.move(y, false, 9000, 8, 0); look() }
+            s.up(0f, 50, android.os.SystemClock.uptimeMillis()); repeat(5) { look() }; shot("$name-$bottom-gone", 100)
+            check(sizes == listOf(short + total)) { "One new size on the way out, not $sizes from $short by $total" }
+            app.showBars(m.focusedPane); repeat(12) { look() }; shot("$name-$bottom-back", 100)
+            check(sizes == listOf(short + total, short)) { "One new size once they're back, not $sizes" }
+        }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun barsFollowPhone() = barsFollow("bars-phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun barsFollowTablet() = barsFollow("bars-tablet")
+
     /** Bars hidden by scrolling slide back when a download starts, and stay hidden for news of a running one. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
     fun downloadShowsBars() {
@@ -175,12 +200,12 @@ class ScreensTestTools : ScreensBase() {
         app.settings.update { barButtons = barButtons + "downloads" }
         val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle()
         fun news(got: Long) = app.host.emitGlobal("download", mapOf("id" to "d1", "name" to "file.zip", "status" to "running", "received" to got, "total" to 100L))
-        app.barsAway[m.focusedPane] = true; shot("bars-away")
+        app.slide(m.focusedPane).hide(); shot("bars-away")
         news(0); shot("bars-back1", 100); shot("bars-back2", 100); shot("bars-back")
         check(!app.barsScrolledAway(m.focusedPane)) { "A new download should bring the bars back" }
-        app.barsAway[m.focusedPane] = true; news(40); idle()
+        app.slide(m.focusedPane).hide(); news(40); idle()
         check(app.barsScrolledAway(m.focusedPane)) { "Progress alone should leave the bars alone" }
-        app.barsAway.clear()
+        app.showBars(m.focusedPane)
         app.host.emitGlobal("download", mapOf("id" to "d1", "name" to "file.zip", "status" to "done", "received" to 100L, "total" to 100L))
         t.mediaCount = 12
         // The tick is timed by the real clock.

@@ -1,0 +1,35 @@
+# Scratch branch only: takes the app's pictures where the Android SDK can be downloaded.
+name: Pictures
+on:
+  push:
+    branches: [tmp/pictures]
+permissions:
+  contents: write
+jobs:
+  pictures:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Take them
+        env:
+          SHOTS_WORK: ${{ github.workspace }}/../shots
+        run: |
+          export SHOTS_WORK=$(realpath -m "$SHOTS_WORK")
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p out/raw
+          (tools/shots.sh '*ScreensTestTools*' 2>&1; echo "bars: $?"; grep -E "^(e|w): .*(BarSlide|PaneView|PageView|TabHolder|BrowserScreen|ScreensTest)|FAILED|Error|Exception|at com.zr" "$SHOTS_WORK/log" | head -80; tail -c 2500 "$SHOTS_WORK/log") | tee out/log.txt || true
+          cp "$SHOTS_WORK"/pictures/bars-*.png out/raw/ || true
+          if grep -q "^e: " "$SHOTS_WORK/log"; then exit 0; fi
+          (./gradlew --console=plain testDebugUnitTest > ut.log 2>&1; echo "unit tests: $?"; grep -E "^e: |FAILED|^BUILD" -A4 ut.log | head -60) | tee -a out/log.txt || true
+          rm -f ut.log
+
+      - name: Keep them on this branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A out docs && git commit -qm "Pictures" && git push -q

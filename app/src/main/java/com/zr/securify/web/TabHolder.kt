@@ -54,7 +54,7 @@ class TabHolder(
     /** Pull down at the top of a page to reload it. */
     private var refresh = newRefresh()
 
-    private fun newRefresh() = PullRefresh(host.activity) { picker != null }.apply {
+    private fun newRefresh() = PullRefresh(host.activity, { host.slide(id) }, { webView }) { picker != null }.apply {
         setOnRefreshListener { if (webView != null) reload() else isRefreshing = false }
         // Only pull when the page itself is at its top; a page that scrolls
         // gets the gesture for its own scrolling.
@@ -62,7 +62,7 @@ class TabHolder(
             val wv = webView
             // Pages that scroll inside a box keep scrollY at 0, so the page also says
             // whether the spot under the finger is scrolled down.
-            wv == null || wv.scrollY > 0 || wv.canScrollVertically(-1) || pageScrolled
+            wv == null || wv.scrollY > 0 || (host.slide(id)?.share ?: 0f) > 0f || wv.canScrollVertically(-1) || pageScrolled
         }
     }
     var webView: WebView? = null
@@ -93,12 +93,9 @@ class TabHolder(
     private val siteScripts = LinkedHashMap<String, androidx.webkit.ScriptHandler?>(16, 0.75f, true)
     private var siteScriptsVersion = -1
 
-    /** For hiding the bars while scrolling: a finger on the page, when it last lifted, and the scroll run so far. */
+    /** A finger on the page, and when it last lifted. */
     private var touching = false
     private var touchUpAt = 0L
-    private var scrollRun = 0
-    private var barsHidden = false
-    private var barsSentAt = 0L
 
     /** A link held long enough for its menu; moving the finger well away from there drags it. */
     private var heldLink: String? = null
@@ -571,25 +568,10 @@ class TabHolder(
             }
             false
         }
-        // Scrolling down a page tells the app to slide the bars away, and scrolling up
-        // brings them back. Only scrolls made by a finger (or its fling) count: the page
-        // growing taller when the bars go would otherwise read as a scroll and bounce them.
-        wv.setOnScrollChangeListener { v, _, y, _, oldY ->
+        // The bars go by the finger (see PullRefresh), but only once the page itself scrolls with it.
+        wv.setOnScrollChangeListener { _, _, y, _, oldY ->
             sendRead()
-            val now = android.os.SystemClock.uptimeMillis()
-            if (y <= 8) {
-                scrollRun = 0
-                if (barsHidden) sendBars(false, now)
-                return@setOnScrollChangeListener
-            }
-            if (!(touching || now - touchUpAt < 1500) || now - barsSentAt < 300) return@setOnScrollChangeListener
-            val dy = y - oldY
-            if (dy == 0) return@setOnScrollChangeListener
-            if ((dy > 0) != (scrollRun > 0)) scrollRun = 0
-            scrollRun += dy
-            val step = 40 * v.resources.displayMetrics.density
-            if (scrollRun > step && !barsHidden) sendBars(true, now)
-            else if (scrollRun < -step && barsHidden) sendBars(false, now)
+            host.slide(id)?.scrolled(y - oldY, y, wv.pageBelow(), android.os.SystemClock.uptimeMillis())
         }
         val pageDrop = PageDrop(host, wv)
         wv.setOnDragListener { _, event -> pageDrop.onDrag(event) }
@@ -1257,18 +1239,6 @@ class TabHolder(
         host.emit(id, "read", mapOf("share" to percent / 100f))
     }
 
-    /** Brings the bars back without a scroll. The next scroll down hides them again as usual. */
-    fun showBars() {
-        if (barsHidden) sendBars(false, android.os.SystemClock.uptimeMillis())
-    }
-
-    private fun sendBars(hide: Boolean, now: Long) {
-        barsHidden = hide
-        barsSentAt = now
-        scrollRun = 0
-        host.emit(id, "bars", mapOf("hide" to hide))
-    }
-
     private fun onAdMessage(data: String?, reply: androidx.webkit.JavaScriptReplyProxy) {
         data ?: return
         val o = try { org.json.JSONObject(data) } catch (_: Exception) { return }
@@ -1484,7 +1454,7 @@ class TabHolder(
             lastUrl = url
             prepareSite(url)
             // A new page starts with the bars showing.
-            sendBars(false, 0L)
+            host.slide(id)?.show()
             blockedOnPage = 0
             readSent = 0
             pageScrolled = false

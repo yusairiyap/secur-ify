@@ -4,8 +4,10 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.toSize
 import com.zr.securify.data.ThemeArea
 import kotlin.math.roundToInt
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clipToBounds
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
 import androidx.compose.runtime.snapshotFlow
@@ -13,6 +15,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
@@ -30,6 +33,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -97,6 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.zr.securify.browser.BarSlide
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
 import com.zr.securify.core.UrlUtil
@@ -126,27 +131,25 @@ fun PaneView(paneId: String) {
                 }
             },
     ) {
-        // The bars slide up out of the way while the page scrolls down, and back when it scrolls up.
-        LaunchedEffect(tab.id) { app.barsAway.remove(paneId) }
-        val scrolled = app.barsScrolledAway(paneId)
-        val gone by androidx.compose.animation.core.animateFloatAsState(
-            if (scrolled) 1f else 0f, tween(220, easing = FastOutSlowInEasing), label = "barsAway",
-        )
-        Column(Modifier.fillMaxSize()) {
-            // In split full screen each pane is just its page.
-            val bars = !model.paneFull
-            Column(Modifier.slideAway({ gone }, fromTop = true)) {
-                if (bars && tabStripShown()) ThemedArea(ThemeArea.TABS) { TabStrip(paneId) }
-                if (bars && !tab.veiled) ThemedArea(ThemeArea.ADDRESS) { PaneToolbar(paneId, tab) }
-                if (bars && !tab.veiled && bookmarkBarShown() && !app.model.fullscreen) ThemedArea(ThemeArea.BOOKBAR) { BookmarkBar(paneId, tab) }
+        // The bars go up out of the way as the page scrolls down, and come back as it scrolls up.
+        val slide = app.slide(paneId)
+        LaunchedEffect(tab.id) { slide.show() }
+        SlideMotion(slide)
+        val may = app.settings.hideBarsOnScroll && !model.fullscreen && !tab.showHome && !tab.findOpen && !tab.veiled
+        LaunchedEffect(slide, may) { slide.allowed = may; if (!may) slide.show() }
+        // In split full screen each pane is just its page.
+        val bars = !model.paneFull
+        UnderBars(slide, bars = {
+            if (bars && tabStripShown()) ThemedArea(ThemeArea.TABS) { TabStrip(paneId) }
+            if (bars && !tab.veiled) ThemedArea(ThemeArea.ADDRESS) { PaneToolbar(paneId, tab) }
+            if (bars && !tab.veiled && bookmarkBarShown() && !app.model.fullscreen) ThemedArea(ThemeArea.BOOKBAR) { BookmarkBar(paneId, tab) }
+        }) {
+            if (tab.veiled) SecureCover(paneId, Modifier.weight(1f).fillMaxWidth())
+            else {
+                if (bars) ProgressLine(tab)
+                if (bars && tab.findOpen) ThemedArea(ThemeArea.ADDRESS, solid = true) { FindBar(tab) }
+                DevDock(tab, Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
             }
-            if (tab.veiled) {
-                SecureCover(paneId, Modifier.weight(1f).fillMaxWidth())
-                return@Column
-            }
-            if (bars) ProgressLine(tab)
-            if (bars && tab.findOpen) ThemedArea(ThemeArea.ADDRESS, solid = true) { FindBar(tab) }
-            DevDock(tab, Modifier.weight(1f).fillMaxWidth()) { BackPeekFrame(paneId, tab) { OpeningTab(paneId, tab) } }
         }
         // Drop hints for dragged tabs and links are drawn over every pane at once, in DropOverlay.
     }
@@ -704,28 +707,57 @@ private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable 
 
 
 
-/** Slides a pane's bars back into view, and lets its page know so scrolling can hide them again. */
-fun AppState.showBars(paneId: String) {
-    barsAway.remove(paneId)
-    model.native.tab("showBars", model.tabInPane(paneId).id)
-}
+/** Slides a pane's bars back into view. The next scroll down takes them away as usual. */
+fun AppState.showBars(paneId: String) = slide(paneId).show()
 
-/** Whether a pane's bars are slid away because its page is scrolling down. */
-fun AppState.barsScrolledAway(paneId: String): Boolean {
-    if (!settings.hideBarsOnScroll || barsAway[paneId] != true || model.fullscreen) return false
-    val tab = model.tabInPane(paneId)
-    return !tab.showHome && !tab.findOpen
+/** Whether a pane's bars are away, or on their way, because its page scrolled down. */
+fun AppState.barsScrolledAway(paneId: String): Boolean = slide(paneId).away
+
+/** Moves the bars when no finger does, and gives the page its smaller size back once all is quiet. */
+@Composable
+private fun SlideMotion(slide: BarSlide) {
+    LaunchedEffect(slide, slide.goal) {
+        val to = if (slide.goal ?: return@LaunchedEffect) 1f else 0f
+        val time = (200 * kotlin.math.abs(to - slide.share)).roundToInt().coerceAtLeast(80)
+        androidx.compose.animation.core.animate(slide.share, to, animationSpec = tween(time, easing = LinearOutSlowInEasing)) { v, _ -> slide.glide(v) }
+        slide.arrived()
+    }
+    LaunchedEffect(slide) {
+        snapshotFlow { slide.roomy && slide.share == 0f && slide.goal == null }.collectLatest { wait ->
+            while (wait && slide.roomy) {
+                kotlinx.coroutines.delay(60)
+                if (slide.quiet(android.os.SystemClock.uptimeMillis())) slide.settle()
+            }
+        }
+    }
 }
 
 /**
- * Shrinks to nothing as [fraction] goes from 0 to 1, sliding its content out
- * of view: upward for bars at the top ([fromTop]), downward for bars at the bottom.
+ * [bars] over a page. The page keeps its size while the bars move: it's only placed higher or lower,
+ * and when it's as tall as it is without them its last bit is under the pane's edge meanwhile.
  */
-fun Modifier.slideAway(fraction: () -> Float, fromTop: Boolean): Modifier = this
-    .clipToBounds()
-    .layout { m, c ->
-        val p = m.measure(c.copy(minHeight = 0))
-        val f = fraction().coerceIn(0f, 1f)
-        val h = (p.height * (1f - f)).roundToInt()
-        layout(p.width, h) { p.place(0, if (fromTop) h - p.height else 0) }
+@Composable
+private fun UnderBars(slide: BarSlide, bars: @Composable ColumnScope.() -> Unit, page: @Composable ColumnScope.() -> Unit) {
+    Layout(
+        { Column(content = bars); Column(content = page) }, Modifier.fillMaxSize().clipToBounds(),
+    ) { (over, under), c ->
+        val o = over.measure(c.copy(minHeight = 0))
+        slide.top = o.height
+        val room = (c.maxHeight - if (slide.roomy) 0 else o.height).coerceAtLeast(0)
+        val u = under.measure(androidx.compose.ui.unit.Constraints.fixed(c.maxWidth, room))
+        layout(c.maxWidth, c.maxHeight) {
+            val up = (o.height * slide.share).roundToInt()
+            slide.placed = if (o.height > 0) up.toFloat() / o.height else slide.share
+            u.place(0, o.height - up)
+            o.place(0, -up)
+        }
     }
+}
+
+/** The bar at the bottom of the screen: takes no room while the page has it, and lies over the page then. */
+fun Modifier.overPage(slide: BarSlide): Modifier = this.layout { m, c ->
+    val p = m.measure(c.copy(minHeight = 0))
+    val over = slide.roomy
+    slide.bottom = p.height
+    layout(p.width, if (over) 0 else p.height) { p.place(0, if (over) (p.height * (slide.share - 1f)).roundToInt() else 0) }
+}
