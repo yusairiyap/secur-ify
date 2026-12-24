@@ -101,7 +101,7 @@ fun SiteIcon(url: String, size: Dp = 20.dp, image: ImageBitmap? = null, title: S
     }
 }
 
-/** The secur-ify mark, a globe with a keyhole, in the brand gradient. Its shape comes from tools/icon.py, like the launcher icon. */
+/** The secur-ify mark, two tabs with a ticked shield on the front one, in the theme's colour. Its shape comes from tools/icon.py, like the launcher icon. */
 @Composable
 fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
     val c = App.colors
@@ -109,7 +109,7 @@ fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
         Modifier
             .shadow(size * 0.2f, RoundedCornerShape(size * 0.3f), ambientColor = c.primary.copy(alpha = 0.25f), spotColor = c.primary.copy(alpha = 0.25f))
             .size(size)
-            .background(if (secure) c.secureGradient else c.brandGradient, RoundedCornerShape(size * 0.3f)),
+            .background(if (secure) c.secureGradient else c.markGradient, RoundedCornerShape(size * 0.3f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(R.drawable.ic_mark), null, tint = Color.White, modifier = Modifier.size(size * 0.7f))

@@ -179,13 +179,8 @@ private fun Hero() {
             for ((x, y) in dots) drawCircle(Color.White.copy(alpha = 0.18f), 5.dp.toPx(), Offset(size.width * x, size.height * y))
         }
         Column(Modifier.fillMaxSize().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-            Box(
-                Modifier.size(76.dp).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.ic_mark), null, Modifier.size(54.dp), tint = Color.White)
-            }
-            Spacer(Modifier.height(14.dp))
+            Icon(painterResource(R.drawable.ic_mark), null, Modifier.size(80.dp), tint = Color.White)
+            Spacer(Modifier.height(10.dp))
             Text("secur-ify", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(
                 "A private browser that forgets on purpose",
