@@ -1,6 +1,9 @@
 package com.zr.securify.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Language
@@ -205,13 +208,33 @@ private fun startFileDrag(view: android.view.View, app: AppState, d: Dl): Boolea
     return view.startDragAndDrop(clip, shadow, null, android.view.View.DRAG_FLAG_GLOBAL or android.view.View.DRAG_FLAG_GLOBAL_URI_READ)
 }
 
-/** Where the downloads list was scrolled to, kept while the app runs. */
-private object DownloadsSpot {
-    var index = 0
-    var offset = 0
+/** What one of the phone's folders holds. [inside] has the folders in it and how much is in each. */
+private class FolderLook(val files: List<Dl>, val folders: List<String>, val inside: Map<String, Int?>, val closed: Boolean)
+
+/** Where the panel is: a folder in a place, and the zip file (id, name, path) that's open over it. */
+private data class PaneStep(val place: String, val folder: String, val archive: Triple<String, String, String>?) {
+    val key get() = "$place|$folder"
+    val depth get() = (if (folder.isEmpty()) 0 else folder.count { it == '/' } + 1) + if (archive == null) 0 else 1
+}
+
+/**
+ * Where the panel was and what it showed, for coming back to it. On a phone the viewer can't lie over
+ * the panel, which has a window of its own, so it closes and opens again and has to look untouched.
+ */
+private object Kept {
     var kind = Kind.ALL
     var folder = ""
     var place = ""
+    var root = com.zr.securify.web.PhoneFolder.USUAL
+    var allowed: Boolean? = null
+    var places = emptyList<Map<*, *>>()
+    var own = emptyList<Dl>()
+    var ownDirs = emptyList<String>()
+    /** How far down each folder was, and what the phone's folders held, by [PaneStep.key]. */
+    val spots = HashMap<String, Pair<Int, Int>>()
+    val looks = mutableStateMapOf<String, FolderLook>()
+
+    fun clear() { kind = Kind.ALL; folder = ""; place = ""; allowed = null; places = emptyList(); own = emptyList(); ownDirs = emptyList(); spots.clear(); looks.clear() }
 }
 
 /** The phone's storage, before it's known where that is. */
@@ -345,94 +368,99 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     val model = app.model
     val s = app.settings
     val cs = MaterialTheme.colorScheme
-    val items = remember { mutableStateListOf<Dl>() }
-    var kind by remember { mutableStateOf(if (restore) DownloadsSpot.kind else Kind.ALL) }
+    // A panel opened afresh starts at the top; one that's come back to is as it was.
+    remember { if (!restore) Kept.clear() }
+    // Everything in the downloads folder, and every folder in it.
+    val own = remember { mutableStateListOf<Dl>().apply { addAll(Kept.own) } }
+    val ownDirs = remember { mutableStateListOf<String>().apply { addAll(Kept.ownDirs) } }
+    var ready by remember { mutableStateOf(Kept.own.isNotEmpty()) }
+    var ownRoot by remember { mutableStateOf(Kept.root) }
+    var kind by remember { mutableStateOf(Kept.kind) }
     // A zip or RAR being looked into: id, name and path.
     var archive by remember { mutableStateOf(startArchive) }
-    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-    var ready by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<String>() }
     val folded = remember { mutableStateMapOf<String, Boolean>() }
-    // The folder that's open, every folder there is, and what the one around them is called.
-    var folder by remember { mutableStateOf(if (restore) DownloadsSpot.folder else "") }
-    val folders = remember { mutableStateListOf<String>() }
-    var root by remember { mutableStateOf(com.zr.securify.web.PhoneFolder.USUAL) }
     val carry = remember { Carry() }
     // Where the files shown are: "" for downloads, or the path of the phone's storage or a memory card.
-    var place by remember { mutableStateOf(if (restore) DownloadsSpot.place else if (phoneFirst) PHONE_SOON else "") }
-    val places = remember { mutableStateListOf<Map<*, *>>() }
-    var allowed by remember { mutableStateOf<Boolean?>(null) }
-    val inside0 = remember { mutableStateMapOf<String, Int?>() }
-    var closed by remember { mutableStateOf(false) }
+    var place by remember { mutableStateOf(if (phoneFirst) PHONE_SOON else Kept.place) }
+    var folder by remember { mutableStateOf(Kept.folder) }
+    val places = remember { mutableStateListOf<Map<*, *>>().apply { addAll(Kept.places) } }
+    var allowed by remember { mutableStateOf(Kept.allowed) }
+    val looks = Kept.looks
     var held by remember { mutableStateOf<Held?>(null) }
-    val spots = remember { HashMap<String, Pair<Int, Int>>() }
     val phone = place.isNotEmpty()
+    fun rootOf(place: String) = if (place.isEmpty()) ownRoot else places.firstOrNull { it["path"] == place }?.get("name") as? String ?: com.zr.securify.web.PhoneFiles.MAIN
+    val root = rootOf(place)
+    fun foldersAt(place: String, folder: String): List<String> = if (place.isEmpty()) ownDirs else looks["$place|$folder"]?.folders.orEmpty()
+    fun filesAt(place: String, folder: String): List<Dl> = if (place.isEmpty()) own else looks["$place|$folder"]?.files.orEmpty()
     // What the rest of the app calls a folder that's open here.
-    fun full(f: String) = if (place.isEmpty()) f else com.zr.securify.web.PhoneFiles.MARK + FolderPath.join(place, f).trimEnd('/')
+    fun fullIn(place: String, f: String) = if (place.isEmpty()) f else com.zr.securify.web.PhoneFiles.MARK + FolderPath.join(place, f).trimEnd('/')
+    fun full(f: String) = fullIn(place, f)
     val selecting = picked.isNotEmpty()
     // What is being done to several files, how many are done, and how many there are.
     var working by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
 
     suspend fun findPlaces() {
         val now = model.native.call("phonePlaces") as? Map<*, *>
-        places.clear(); places.addAll((now?.get("places") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>())
+        val found = (now?.get("places") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+        if (found != places.toList()) { places.clear(); places.addAll(found) }
         allowed = now?.get("allowed") == true
+        Kept.places = found; Kept.allowed = allowed
         // The card that was open may have been taken out.
-        if (phone && places.none { it["path"] == place }) { place = places.firstOrNull()?.get("path") as? String ?: ""; folder = "" }
+        if (place.isNotEmpty() && found.none { it["path"] == place }) { place = found.firstOrNull()?.get("path") as? String ?: ""; folder = "" }
+    }
+
+    /** Reads one of the phone's folders. */
+    suspend fun read(place: String, folder: String) {
+        if (allowed != true) return
+        val here = model.native.call("phoneLook", mapOf("folder" to fullIn(place, folder))) as? Map<*, *>
+        val files = (here?.get("files") as? List<*>).orEmpty().mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { e -> e.key.toString() to e.value }?.plus("folder" to folder) }
+        val inside = (here?.get("folders") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().associate { FolderPath.join(folder, it["name"] as String) to it["count"] as? Int }
+        looks["$place|$folder"] = FolderLook(files, inside.keys.sortedWith(String.CASE_INSENSITIVE_ORDER), inside, closed = here == null)
     }
 
     suspend fun load() {
-        if (place.isNotEmpty()) {
-            val at = place to folder
-            val here = if (allowed == true) model.native.call("phoneLook", mapOf("folder" to full(folder))) as? Map<*, *> else null
-            // Another folder was opened meanwhile, and that one's list is on its way.
-            if (at != place to folder) return
-            root = places.firstOrNull { it["path"] == place }?.get("name") as? String ?: com.zr.securify.web.PhoneFiles.MAIN
-            closed = here == null && allowed == true
-            items.clear()
-            items.addAll((here?.get("files") as? List<*>).orEmpty().mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { e -> e.key.toString() to e.value }?.plus("folder" to folder) })
-            val dirs = (here?.get("folders") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
-            inside0.clear(); dirs.forEach { inside0[FolderPath.join(folder, it["name"] as String)] = it["count"] as? Int }
-            folders.clear(); folders.addAll(inside0.keys.sortedWith(String.CASE_INSENSITIVE_ORDER))
-            return
-        }
+        if (place.isNotEmpty()) return read(place, folder)
         val list = model.native.call("downloads") as? List<*> ?: return
         val dirs = (model.native.call("downloadFolders") as? List<*>).orEmpty().filterIsInstance<String>()
-        (model.native.call("downloadPlace") as? Map<*, *>)?.get("label")?.let { root = it as String }
+        (model.native.call("downloadPlace") as? Map<*, *>)?.get("label")?.let { ownRoot = it as String; Kept.root = it }
         val now = list.mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { e -> e.key.toString() to e.value } }
         val had = model.downloadUpdates.keys.filter { id -> now.none { it.id == id } && model.downloadUpdates[id]?.status != "running" }
         // What moved goes by another id now, so news about the old one is over.
         had.forEach { model.downloadUpdates.remove(it) }
-        if (place.isNotEmpty()) return
-        items.clear(); items.addAll(now)
-        folders.clear(); folders.addAll(dirs)
-        while (folder.isNotEmpty() && folder !in folders) folder = FolderPath.parent(folder)
+        // The same list again would only make every tile think it's new.
+        if (own.toList() != now) { own.clear(); own.addAll(now) }
+        if (ownDirs.toList() != dirs) { ownDirs.clear(); ownDirs.addAll(dirs) }
+        Kept.own = now; Kept.ownDirs = dirs
+        while (place.isEmpty() && folder.isNotEmpty() && folder !in dirs) folder = FolderPath.parent(folder)
     }
-    /** Opens a folder, or another [to] place, and remembers how far down this one was. */
+    /** Opens a folder, or another [to] place. One gone into starts at the top; one gone back to is where it was. */
+    val going = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     fun go(f: String, to: String = place) {
-        spots["$place|$folder"] = gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
-        picked.clear()
-        if (to != place) { items.clear(); folders.clear(); kind = Kind.ALL; ready = false; closed = false }
-        place = to; folder = f
+        going[0]?.cancel()
+        going[0] = app.ui.launch {
+            if (to == place && FolderPath.isInside(f, folder)) Kept.spots.remove("$to|$f")
+            // Read before it's shown, so it never looks empty on the way in. A slow memory card doesn't hold it up for long.
+            if (to.isNotEmpty() && "$to|$f" !in looks) kotlinx.coroutines.withTimeoutOrNull(250) { read(to, f) }
+            picked.clear()
+            if (to.isNotEmpty() || to != place) kind = Kind.ALL
+            place = to; folder = f
+        }
     }
-    suspend fun settle() { spots["$place|$folder"].let { runCatching { gridState.scrollToItem(it?.first ?: 0, it?.second ?: 0) } } }
     LaunchedEffect(Unit) { FileThumbs.store.forgive() }
     // Coming back from the phone's settings, the answer there may have changed.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { val look = app.ui.launch { findPlaces() }; onPauseOrDispose { look.cancel() } }
     // Downloads are all known at once; anywhere else a folder is read when it's opened.
-    val opened = remember { booleanArrayOf(false) }
     LaunchedEffect(place, if (phone) folder else "", if (phone) allowed else null) {
         if (place == PHONE_SOON || phone && allowed == null) return@LaunchedEffect
         load()
-        ready = true
-        if (opened[0]) settle()
-        opened[0] = true
         if (phone) return@LaunchedEffect
+        ready = true
         // Keep up with downloads that change while the sheet is open.
         snapshotFlow { model.downloadUpdates.toMap() }.collect { all ->
             for ((id, e) in all) {
-                val i = items.indexOfFirst { it.id == id }
-                if (i >= 0) { if (items[i] != e) items[i] = items[i] + e } else items.add(0, e)
+                val i = own.indexOfFirst { it.id == id }
+                if (i >= 0) { if (own[i] != e) own[i] = own[i] + e } else own.add(0, e)
             }
         }
     }
@@ -441,7 +469,9 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         runCatching { model.native.call(method, mapOf("id" to id) + extra) }
         if (method == "downloadDelete" || method == "downloadCancel") {
             FileThumbs.forget(id)
-            items.removeAll { it.id == id }
+            own.removeAll { it.id == id }
+            val key = "$place|$folder"
+            looks[key]?.let { l -> looks[key] = FolderLook(l.files.filter { it.id != id }, l.folders, l.inside, l.closed) }
             model.downloadUpdates.remove(id)
         }
     }
@@ -469,13 +499,15 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
 
     fun moveTo(ids: List<String>, to: String) = app.ui.launch {
         var missed = 0
-        for (id in ids) { if (model.native.call("downloadMove", mapOf("id" to id, "folder" to full(to))) == true) FileThumbs.forget(id) else missed++ }
+        // Worked out once: another place may be opened while this goes on.
+        val there = full(to)
+        for (id in ids) { if (model.native.call("downloadMove", mapOf("id" to id, "folder" to there)) == true) FileThumbs.forget(id) else missed++ }
         picked.clear()
         load()
         if (missed > 0) failed(if (missed == 1) "A file couldn't be moved" else "$missed files couldn't be moved")
         else app.ui.notify("Moved to ${FolderPath.name(to).ifEmpty { root }}", Icons.AutoMirrored.Rounded.DriveFileMove, tone = NoticeTone.GOOD)
     }
-    fun moveToNew(ids: List<String>) = app.ui.launch { app.newDownloadFolder(folder, folders, ::full)?.let { moveTo(ids, it) } }
+    fun moveToNew(ids: List<String>) = app.ui.launch { app.newDownloadFolder(folder, foldersAt(place, folder), ::full)?.let { moveTo(ids, it) } }
     fun hold(ids: List<String>, copy: Boolean) { held = Held(ids, copy); picked.clear() }
     fun putDown() = app.ui.launch {
         val h = held ?: return@launch
@@ -494,8 +526,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         if (missed > 0) failed(if (missed == 1) "One couldn't be ${if (h.copy) "copied" else "moved"}" else "$missed couldn't be ${if (h.copy) "copied" else "moved"}")
         else app.ui.notify("${if (h.copy) "Copied" else "Moved"} to $name", if (h.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove, tone = NoticeTone.GOOD)
     }
-    // The phone has too many folders for one list, so there you open the one you want.
-    fun askMove(ids: List<String>) = if (phone) hold(ids, copy = false) else app.ui.launch { app.pickDownloadFolder(root, folders, folder)?.let { if (it != folder) moveTo(ids, it) } }
+    // The phone has too many foldersAt(place, folder) for one list, so there you open the one you want.
+    fun askMove(ids: List<String>) = if (phone) hold(ids, copy = false) else app.ui.launch { app.pickDownloadFolder(root, foldersAt(place, folder), folder)?.let { if (it != folder) moveTo(ids, it) } }
 
     fun rename(d: Dl) = app.ui.launch {
         val typed = app.ui.prompt("Rename", d.name, icon = Icons.Rounded.DriveFileRenameOutline, blankOk = false)?.let(FolderPath::clean) ?: return@launch
@@ -504,10 +536,10 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         val name = if (end.isEmpty() || typed.contains('.')) typed else "$typed.$end"
         if (model.native.call("downloadMove", mapOf("id" to d.id, "folder" to full(d.folder), "name" to name)) == true) { FileThumbs.forget(d.id); load() } else failed("Couldn't rename this file")
     }
-    fun newFolder() = app.ui.launch { if (app.newDownloadFolder(folder, folders, ::full) != null) load() }
+    fun newFolder() = app.ui.launch { if (app.newDownloadFolder(folder, foldersAt(place, folder), ::full) != null) load() }
     fun shiftFolder(from: String, to: String) = app.ui.launch {
         if (from == to) return@launch
-        if (folders.any { it != from && it.equals(to, true) }) return@launch failed("There's a folder with that name already")
+        if (foldersAt(place, folder).any { it != from && it.equals(to, true) }) return@launch failed("There's a folder with that name already")
         val ok = model.native.call("folderMove", mapOf("folder" to full(from), "to" to full(to))) == true
         load()
         if (!ok) failed("Couldn't move everything in this folder")
@@ -515,19 +547,25 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     fun renameFolder(f: String) = app.ui.launch {
         askName(app, "Rename folder", FolderPath.name(f), "Save")?.let(FolderPath::clean)?.let { shiftFolder(f, FolderPath.join(FolderPath.parent(f), it)) }
     }
-    fun askMoveFolder(f: String) = if (phone) hold(listOf(full(f)), copy = false) else app.ui.launch { app.pickDownloadFolder(root, folders, FolderPath.parent(f), except = f)?.let { shiftFolder(f, FolderPath.join(it, FolderPath.name(f))) } }
+    fun askMoveFolder(f: String) = if (phone) hold(listOf(full(f)), copy = false) else app.ui.launch { app.pickDownloadFolder(root, foldersAt(place, folder), FolderPath.parent(f), except = f)?.let { shiftFolder(f, FolderPath.join(it, FolderPath.name(f))) } }
     fun deleteFolder(f: String) = app.ui.launch {
-        val n = if (phone) inside0[f] ?: 0 else items.count { FolderPath.isInside(it.folder, f) }
+        val n = if (phone) looks["$place|$folder"]?.inside?.get(f) ?: 0 else own.count { FolderPath.isInside(it.folder, f) }
         if (!app.ui.confirm("Delete ${FolderPath.name(f)}?", if (n == 0) (if (phone) "With all that's in it" else "It's empty") else "With ${if (n == 1) (if (phone) "1 thing" else "1 file") else (if (phone) "$n things" else "$n files")} in it", "Delete", danger = true)) return@launch
         model.native.call("folderDelete", mapOf("folder" to full(f)))
         load()
     }
 
+    // Beside the page this is part of the same window, so whatever opens can lie over it and it's still there after.
+    val aside = LocalSidePanel.current
     fun open(d: Dl, shown: List<Dl>) {
         val media = shown.filter { it.status == "done" && it.isViewable && it.isThere }
         val i = media.indexOfFirst { it.id == d.id }
         when {
-            // The viewer takes the screen; closing it brings the panel back where it was.
+            i >= 0 && aside -> app.ui.launch {
+                app.showDownloadViewer(media, i)
+                load()
+            }
+            // Here the viewer would be under this sheet, so the sheet steps aside and comes back as it was.
             i >= 0 -> {
                 close()
                 app.ui.launch {
@@ -539,10 +577,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
             d.isArchive -> app.ui.launch {
                 (model.native.call("downloadFile", mapOf("id" to d.id)) as? String)?.let { archive = Triple(d.id, d.name, it) } ?: failed("Couldn't open this file")
             }
-            else -> {
-                close()
-                app.openDownload(d.id, d.name, d.mime)
-            }
+            // Stays open, so Back from the choice of apps, or from the app itself, comes back here.
+            else -> app.openDownload(d.id, d.name, d.mime)
         }
     }
 
@@ -553,51 +589,69 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         model.newTab(url = url)
     }
 
-    val running = items.filter { it.status == "running" || it.status == "paused" }
-    val finished = items.filter { it.status != "running" && it.status != "paused" }
     val sort = if (sorts.containsKey(s.downloadSort)) s.downloadSort else "newest"
     val grid = s.downloadGrid
-    // A kind of file is looked for in the folders inside this one too.
-    val here = finished.filter { FolderPath.isInside(it.folder, folder) }
-    // A camera folder can hold thousands, too many to sort again each time one is picked.
-    val shown = remember(here, kind, folder, sort) { sorted(if (kind == Kind.ALL) here.filter { it.folder == folder } else here.filter { kindOf(it) == kind }, sort) }
-    val groups = remember(shown) { shown.groupBy { groupOf(it.time) } }
-    val dirs = if (kind == Kind.ALL) FolderPath.inside(folder, folders) else emptyList()
-    val totalBytes = finished.filter { it.status == "done" }.sumOf { it.total }
-    val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) here.size else here.count { kindOf(it) == k } }
-
-    // Remember where the list was, so coming back from the viewer lands at the same spot.
-    LaunchedEffect(ready) {
-        if (!ready) return@LaunchedEffect
-        // Only the first time: after that, settle() knows better.
-        if (restore && spots.isEmpty()) runCatching { gridState.scrollToItem(DownloadsSpot.index, DownloadsSpot.offset) }
-        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }.collect { (i, o) ->
-            DownloadsSpot.index = i
-            DownloadsSpot.offset = o
-        }
-    }
-    LaunchedEffect(kind, folder, place) { DownloadsSpot.kind = kind; DownloadsSpot.folder = folder; DownloadsSpot.place = place.takeIf { it != PHONE_SOON } ?: "" }
-    androidx.activity.compose.BackHandler(archive == null && (selecting || folder.isNotEmpty())) { if (selecting) picked.clear() else go(FolderPath.parent(folder)) }
-
+    LaunchedEffect(kind, folder, place) { Kept.kind = kind; Kept.folder = folder; Kept.place = place.takeIf { it != PHONE_SOON } ?: "" }
     val pinch = rememberPinchGrid("downloads", !grid, 150.dp, min = 1, onList = { l -> s.update { downloadGrid = !l } })
     val single = pinch.single
-    LaunchedEffect(single, shown) { if (single) FileThumbs.measure(model.native, shown) }
     val dragView = androidx.compose.ui.platform.LocalView.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    // A zip slides in over the list, and the list comes back from the other side.
-    AnimatedContent(
-        archive, Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)), transitionSpec = { Motion.step(deeper = targetState != null) },
-        contentKey = { it?.first }, label = "archive",
-    ) { inside ->
-        if (inside != null) {
-            val (id, name, path) = inside
-            ArchivePanel(id, name, path, onClose = { archive = null }, Modifier.fillMaxSize(), here = archive?.first == id)
+    val step = PaneStep(place, folder, archive)
+    // Going into a folder or a zip slides it in over the list, and back is the same the other way, under the finger if it's swiped.
+    val steps = rememberSteps(step, if (archive != null) step.copy(archive = null) else if (folder.isNotEmpty()) step.copy(folder = FolderPath.parent(folder)) else null) {
+        if (archive != null) archive = null else go(FolderPath.parent(folder))
+    }
+    // After the steps, so it gets the first say.
+    androidx.activity.compose.BackHandler(archive == null && selecting) { picked.clear() }
+    Box(Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)).onGloballyPositioned { carry.pane = it.boundsInRoot() }) {
+    steps.AnimatedContent(
+        Modifier.fillMaxSize(),
+        transitionSpec = {
+            if (targetState.depth == initialState.depth) fadeIn(tween(200)) togetherWith fadeOut(tween(120))
+            else Motion.step(targetState.depth > initialState.depth, targetState.depth)
+        },
+        // Finding out where the phone's storage is doesn't make it another page.
+        contentKey = { (if (it.place == PHONE_SOON || it.place == places.firstOrNull()?.get("path")) PHONE_SOON else it.place) + "|" + it.folder + "|" + it.archive?.first },
+    ) { at ->
+        val zip = at.archive
+        if (zip != null) {
+            val (id, name, path) = zip
+            ArchivePanel(id, name, path, onClose = { archive = null }, stepCard(ThemeArea.DOWNLOADS).fillMaxSize(), here = archive?.first == id)
             return@AnimatedContent
         }
-        Box(Modifier.fillMaxSize().onGloballyPositioned { carry.pane = it.boundsInRoot() }) {
+        // This page's own, not where the panel is by now: during a step two pages show.
+        val place = at.place
+        val folder = at.folder
+        val phone = place.isNotEmpty()
+        val root = rootOf(place)
+        val look = if (phone) looks[at.key] else null
+        val known = if (phone) look != null || allowed == false else ready
+        val closed = look?.closed == true
+        val folders = foldersAt(place, folder)
+        val items = filesAt(place, folder)
+        val running = items.filter { it.status == "running" || it.status == "paused" }
+        val finished = items.filter { it.status != "running" && it.status != "paused" }
+        // A kind of file is looked for in the folders inside this one too.
+        val here = finished.filter { FolderPath.isInside(it.folder, folder) }
+        // A camera folder can hold thousands, too many to sort again each time one is picked.
+        val shown = remember(here, kind, folder, sort) { sorted(if (kind == Kind.ALL) here.filter { it.folder == folder } else here.filter { kindOf(it) == kind }, sort) }
+        val groups = remember(shown) { shown.groupBy { groupOf(it.time) } }
+        val dirs = if (kind == Kind.ALL) FolderPath.inside(folder, folders) else emptyList()
+        val totalBytes = finished.filter { it.status == "done" }.sumOf { it.total }
+        val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) here.size else here.count { kindOf(it) == k } }
+        LaunchedEffect(single, shown) { if (single) FileThumbs.measure(model.native, shown) }
+
+        val early = remember(at.key) { !known }
+        val gridState = remember(at.key) { (Kept.spots[at.key] ?: (0 to 0)).let { (i, o) -> androidx.compose.foundation.lazy.grid.LazyGridState(i, o) } }
+        LaunchedEffect(gridState, known) {
+            if (!known) return@LaunchedEffect
+            // Its place in the list means nothing until there is a list.
+            if (early) Kept.spots[at.key]?.let { (i, o) -> gridState.scrollToItem(i, o) }
+            snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }.collect { Kept.spots[at.key] = it }
+        }
         LazyVerticalGrid(
             pinch.cells(150.dp),
-            Modifier.fillMaxSize().pinchGrid(pinch),
+            stepCard(ThemeArea.DOWNLOADS).fillMaxSize().pinchGrid(pinch),
             state = gridState,
             userScrollEnabled = !pinch.pinching && !carry.on,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = if (held != null) 104.dp else 24.dp),
@@ -684,7 +738,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                 androidx.compose.runtime.DisposableEffect(f) { onDispose { carry.place(f, null, false) } }
                 Box(Modifier.animateItem()) {
                     FolderTile(
-                        FolderPath.name(f), if (phone) inside0[f].let { n -> if (n == null) "Closed by Android" else if (n == 0) "Empty" else if (n == 1) "1 inside" else "$n inside" } else if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}", grid, carry.on && carry.over == f,
+                        FolderPath.name(f), if (phone) look?.inside?.get(f).let { n -> if (n == null) "Closed by Android" else if (n == 0) "Empty" else if (n == 1) "1 inside" else "$n inside" } else if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}", grid, carry.on && carry.over == f,
                         onOpen = { go(f) }, onWhere = { carry.place(f, it, false) },
                         onRename = { renameFolder(f) }, onMove = { askMoveFolder(f) }, onCopy = if (phone) ({ hold(listOf(full(f)), copy = true) }) else null, onDelete = { deleteFolder(f) },
                     )
@@ -697,7 +751,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                         androidx.compose.material3.Button({ app.ui.launch { if (model.native.call("phoneAllow") != true) failed("Couldn't open the phone's settings") } }) { Text("Allow") }
                     }
                     else if (closed) EmptyState(Icons.Rounded.Lock, "Android keeps this folder closed")
-                    else if (ready && running.isEmpty()) EmptyState(if (folder.isEmpty() && !phone) Icons.Outlined.DownloadForOffline else Icons.Rounded.FolderOpen, if (folder.isEmpty() && !phone) "No downloads yet" else "Nothing in here yet")
+                    else if (!known) Reading()
+                    else if (running.isEmpty()) EmptyState(if (folder.isEmpty() && !phone) Icons.Outlined.DownloadForOffline else Icons.Rounded.FolderOpen, if (folder.isEmpty() && !phone) "No downloads yet" else "Nothing in here yet")
                 }
             } else {
                 val order = if (sort == "oldest") groupNames.reversed() else groupNames
@@ -780,9 +835,11 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                 }
             }
         }
-        HeldBar(held, working != null, { putDown() }, { newFolder() }, { held = null }, Modifier.align(Alignment.BottomCenter))
+    }
+        val dirs = if (kind == Kind.ALL) FolderPath.inside(folder, foldersAt(place, folder)) else emptyList()
+        HeldBar(held.takeIf { archive == null }, working != null, { putDown() }, { newFolder() }, { held = null }, Modifier.align(Alignment.BottomCenter))
         DropTray(carry, folder, root, dirs, Modifier.align(Alignment.BottomCenter))
-        items.firstOrNull { it.id == carry.ids.firstOrNull() }?.let { d ->
+        filesAt(place, folder).firstOrNull { it.id == carry.ids.firstOrNull() }?.let { d ->
             Box(Modifier.graphicsLayer { translationX = carry.at.x - carry.pane.left - size.width / 2; translationY = carry.at.y - carry.pane.top - size.height * 0.8f }.size(76.dp)) {
                 Surface(Modifier.padding(6.dp).fillMaxSize(), shape = RoundedCornerShape(18.dp), shadowElevation = 10.dp) { FileThumb(model.native, d) }
                 if (carry.ids.size > 1) Box(Modifier.align(Alignment.TopEnd).size(26.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
@@ -790,8 +847,15 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                 }
             }
         }
-        }
     }
+}
+
+/** For a folder that takes long to read. Most are read before this shows, so it doesn't flash by. */
+@Composable
+private fun Reading() = Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(300); slow = true }
+    if (slow) androidx.compose.material3.CircularProgressIndicator()
 }
 
 /** What brings a failed download back: carrying on where it stopped, or starting over. */

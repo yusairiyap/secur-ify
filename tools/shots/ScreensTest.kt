@@ -1256,6 +1256,8 @@ class ScreensTestDownloads : ScreensBase() {
     private fun ready() {
         start(false); app.settings.update { themeMode = 1; showHelp = true; downloadGrid = true }
         PhoneStorage.root = phone; spot.mkdirs()
+        // The simulator stops for good when another thread is the first to read a picture from a file.
+        File(act.cacheDir, "first.jpg").apply { writeBytes(picture(1, 2)) }.inputStream().use { android.graphics.BitmapFactory.decodeStream(it) }
         val info = android.content.pm.ProviderInfo().apply { authority = PhoneStorage.WHO; exported = true; grantUriPermissions = true; readPermission = "android.permission.MANAGE_DOCUMENTS"; writePermission = readPermission }
         org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(PhoneStorage.WHO, StorageDoor(Robolectric.buildContentProvider(PhoneStorage::class.java).create(info).get()).apply { attachInfo(act, android.content.pm.ProviderInfo().apply { authority = PhoneStorage.WHO; exported = true; grantUriPermissions = true }) })
         // Somebody else's files, which only show because the folder was picked.
@@ -1412,6 +1414,65 @@ class ScreensTestDownloads : ScreensBase() {
         app.ui.closeAll(); idle(900)
         app.openFiles(); until("again") { texts("DCIM").isNotEmpty() }; click(androidx.compose.ui.test.hasText("Notes.txt").let { it and androidx.compose.ui.test.hasClickAction() }.let { androidx.compose.ui.test.hasContentDescription("Show one by one") }); looked(); shotAll("files-one")
     }
+
+    private fun swipe(who: androidx.activity.OnBackPressedDispatcher, far: Float, then: Boolean?) {
+        fun e(p: Float) = androidx.activity.BackEventCompat(0f, 400f, p, 0)
+        rule.runOnUiThread { who.dispatchOnBackStarted(e(0f)) }; idle(100)
+        for (i in 1..5) { rule.runOnUiThread { who.dispatchOnBackProgressed(e(far * i / 5)) }; idle(100) }
+        when (then) { true -> rule.runOnUiThread { who.onBackPressed() }; false -> rule.runOnUiThread { who.dispatchOnBackCancelled() }; null -> return }
+        looked()
+    }
+    /** Who hears Back: the topmost window, which on a phone is the sheet's own. */
+    private fun top(): androidx.activity.OnBackPressedDispatcher {
+        val g = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)!!
+        @Suppress("UNCHECKED_CAST") val all = g.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<android.view.View>
+        fun find(v: android.view.View): androidx.activity.OnBackPressedDispatcherOwner? = v.getTag(androidx.activity.R.id.view_tree_on_back_pressed_dispatcher_owner) as? androidx.activity.OnBackPressedDispatcherOwner ?: (v as? android.view.ViewGroup)?.let { g2 -> (0 until g2.childCount).firstNotNullOfOrNull { find(g2.getChildAt(it)) } }
+        return all.reversed().firstNotNullOfOrNull { find(it) }?.onBackPressedDispatcher ?: act.onBackPressedDispatcher
+    }
+    private fun many() {
+        val b = picture(0xFF2A6FB5.toInt(), 0xFFF2C38A.toInt()); for (i in 10..59) File(disk, "DCIM/Camera/Shot $i.jpg").apply { writeBytes(b); setLastModified(1_700_000_000_000 + i * 1000L) }
+        for (i in 10..39) File(disk, "Folder $i").mkdirs(); File(disk, "Folder 38/Deep").mkdirs()
+        java.util.zip.ZipOutputStream(File(disk, "Folder 38/holiday.zip").outputStream()).use { z -> for (n in listOf("photos/beach.jpg", "plan.txt")) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(ByteArray(2000)); z.closeEntry() } }
+        File(disk, "Folder 38/List.txt").writeText("x")
+        val view = android.content.Intent(android.content.Intent.ACTION_VIEW).addCategory("android.intent.category.DEFAULT")
+        val pm = shadowOf(act.packageManager); val c = android.content.ComponentName("com.notes.test", "com.notes.test.Main")
+        pm.addActivityIfNotPresent(c); pm.addIntentFilterForActivity(c, android.content.IntentFilter(view.action).apply { addCategory("android.intent.category.DEFAULT"); addDataScheme("content"); addDataType("text/plain") })
+        (androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
+    }
+    private fun scrollTo(t: String) { val n = rule.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).fetchSemanticsNodes().maxBy { it.size.height }
+        rule.runOnUiThread { n.config[androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex].action!!.invoke(n.config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey].invoke(t)) }; looked() }
+    private fun topOf(t: String) = texts(t).firstOrNull()?.boundsInRoot?.top
+
+    /** Back goes one step at a time, follows the finger, and leaves each folder where it was. */
+    private fun stepping(name: String) {
+        ready(); allow(); many(); if (name == "phone") app.settings.update { themeMode = 2 }; app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; looked()
+        scrollTo("folder-Folder 38"); val at = topOf("Folder 38")!!; check(texts("DCIM").isEmpty())
+        // Never empty on the way in, looked at in every frame.
+        rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText("Folder 38") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
+        for (i in 0 until 60) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(3); check(texts("Nothing in here yet").isEmpty()) { "empty in frame $i" } }
+        looked(); check(texts("Deep").isNotEmpty())
+        // Let go too early: nothing changed. All the way: the folder above, where it was.
+        swipe(top(), 0.8f, null); shotAll("back-folder-$name", 0); check(texts("Folder 38").size > 1 && texts("Deep").isNotEmpty()) { "both should show" }
+        rule.runOnUiThread { top().dispatchOnBackCancelled() }; looked(); check(texts("Deep").isNotEmpty() && texts("Folder 37").isEmpty())
+        // Into a zip, a folder in it, and out again.
+        click(androidx.compose.ui.test.hasText("holiday.zip")); until("zip") { texts("photos").isNotEmpty() }; click(androidx.compose.ui.test.hasText("photos")); until("in zip") { texts("beach.jpg").isNotEmpty() }
+        swipe(top(), 0.8f, true); check(texts("plan.txt").isNotEmpty() && texts("beach.jpg").isEmpty())
+        swipe(top(), 0.8f, null); shotAll("back-zip-$name", 0); check(texts("plan.txt").isNotEmpty() && texts("Deep").isNotEmpty()); rule.runOnUiThread { top().dispatchOnBackCancelled() }; looked(); check(texts("plan.txt").isNotEmpty() && texts("Deep").isEmpty())
+        swipe(top(), 0.8f, true); check(texts("Deep").isNotEmpty() && texts("plan.txt").isEmpty())
+        // Choosing an app lies over the panel, and Back from it finds the panel again.
+        click(androidx.compose.ui.test.hasText("List.txt")); until("apps") { texts("Open with").isNotEmpty() }; check(app.ui.overlays.size == 2); looked()
+        swipe(top(), 0.8f, null); shotAll("back-apps-$name", 0); rule.runOnUiThread { top().onBackPressed() }; looked(); idle(900); check(app.ui.overlays.size == 1 && texts("Deep").isNotEmpty())
+        swipe(top(), 0.8f, true); check(topOf("Folder 38") == at) { "was at $at, now ${topOf("Folder 38")}" }
+        // From a picture, back to the folder and the row it was opened from.
+        app.ui.closeAll(); idle(900); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(androidx.compose.ui.test.hasText("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(androidx.compose.ui.test.hasText("Camera")); until("photos") { texts("Market.jpg").isNotEmpty() }; looked()
+        scrollTo("file:" + File(disk, "DCIM/Camera/Shot 30.jpg").path); val row = topOf("Shot 30.jpg")!!
+        click(androidx.compose.ui.test.hasText("Shot 30.jpg")); idle(900); looked(); check(app.ui.overlays.last().kind == OverlayKind.SCREEN) { "no viewer" }
+        rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; looked(); looked()
+        check(app.ui.overlays.size == 1 && topOf("Shot 30.jpg") == row) { "was at $row, now ${topOf("Shot 30.jpg")}, ${app.ui.overlays.size} open" }
+        swipe(top(), 1f, true); check(texts("Camera").isNotEmpty() && texts("Shot 30.jpg").isEmpty()); swipe(top(), 1f, true); swipe(top(), 1f, true); idle(900); check(app.ui.overlays.isEmpty()) { "the last Back closes the panel" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun steppingTablet() = stepping("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun steppingPhone() = stepping("phone")
 
     /** The settings rows for searching and for where downloads go, with their descriptions, on a tall screen so all of them show. */
     @Test @Config(sdk = [35], qualifiers = "w800dp-h1800dp-port-mdpi") fun settingsRowsTablet() = rows("tablet")

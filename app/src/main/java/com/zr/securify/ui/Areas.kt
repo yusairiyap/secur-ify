@@ -13,6 +13,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -46,12 +48,28 @@ object Motion {
     fun <T> lively(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.6f, stiffness = 500f)
     fun <T> fade(): FiniteAnimationSpec<T> = tween(200)
 
-    /** Going one step further into something, or back out of it. */
-    fun step(deeper: Boolean): ContentTransform {
-        val way = if (deeper) 1 else -1
-        return (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { way * it / 3 } + fadeIn(tween(240, 60))) togetherWith
-            (slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -way * it / 3 } + fadeOut(tween(180)))
+    /**
+     * Going one step further into something, or back out of it, [depth] steps in: the deeper page is a
+     * card that slides over the one it came from, like a panel over the page. Give each page [stepCard].
+     */
+    fun step(deeper: Boolean, depth: Int): ContentTransform {
+        val time = tween<androidx.compose.ui.unit.IntOffset>(320, easing = FastOutSlowInEasing)
+        // Not fully still underneath, so it's felt to be behind.
+        return if (deeper) ContentTransform(slideInHorizontally(time) { it }, slideOutHorizontally(time) { -it / 5 }, depth.toFloat())
+        else ContentTransform(slideInHorizontally(time) { -it / 5 }, slideOutHorizontally(time) { it }, depth.toFloat())
     }
+}
+
+/** A page of [Motion.step]: solid, so what it lies over doesn't show through, with round corners and a shadow while it moves. */
+@Composable
+fun androidx.compose.animation.AnimatedVisibilityScope.stepCard(area: ThemeArea): Modifier {
+    val moving = transition.currentState != transition.targetState
+    val corner by androidx.compose.animation.core.animateDpAsState(if (moving) 28.dp else 0.dp, Motion.fade(), label = "corner")
+    return Modifier.graphicsLayer {
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = corner, bottomStart = corner)
+        clip = corner > 0.dp
+        shadowElevation = corner.toPx() / 2
+    }.then(if (moving) Modifier.areaBackground(area) else Modifier)
 }
 
 /** True inside a panel that opened as a pane on the right, which uses its whole height. */
