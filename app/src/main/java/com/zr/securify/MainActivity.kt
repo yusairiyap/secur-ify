@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
 
         window.decorView.setOnDragListener(::onDrag)
         h.linkDrag = ::linkDrag
+        h.slide = { tab -> model.paneOfTab(tab)?.let { app?.slide(it) } }
         h.covered = { x, y, right -> app?.ui?.covers(x, y, right) == true }
 
         setContent {

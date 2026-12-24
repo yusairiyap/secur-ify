@@ -319,7 +319,7 @@ private fun LayoutStep() {
         }
         Spacer(Modifier.height(24.dp))
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            BigSwitch(Icons.Rounded.SwipeDown, "Hide bars while scrolling", s.hideBarsOnScroll) { v -> s.update { hideBarsOnScroll = v }; if (!v) app.barsAway.clear() }
+            BigSwitch(Icons.Rounded.SwipeDown, "Hide bars while scrolling", s.hideBarsOnScroll) { v -> s.update { hideBarsOnScroll = v } }
         }
     }
 }
