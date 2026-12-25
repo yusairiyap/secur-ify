@@ -173,9 +173,9 @@ class ScreensTestTools : ScreensBase() {
         for (bottom in listOf(false, true)) {
             app.settings.update { bottomBar = bottom }
             m.newTab(secure = false, url = "https://a.test/").title = "A test page"; idle(1500)
-            val s = app.slide(m.focusedPane); val wv = act.window.decorView.findViewWithTag<android.view.View>(m.focusedTab.id)!!
-            val sizes = ArrayList<Int>(); var last = wv.height; val short = last
-            fun look() { idle(100); if (wv.height != last) { last = wv.height; sizes.add(last) } }
+            val s = app.slide(m.focusedPane); fun box() = act.window.decorView.findViewWithTag<android.view.View>(m.focusedTab.id)!!
+            val sizes = ArrayList<Int>(); var last = box().height; val short = last; val first = box()
+            fun look() { idle(100); val h = box().height; if (h != last) { last = h; sizes.add(h) } }
             val total = s.top + if (bottom) s.bottom else 0
             check(s.top > 0 && s.allowed)
             var y = 600f; s.down(y); s.scrolled(5, 500, 9000, 0); y -= 5; s.move(y, false, 9000, 8, 0); s.scrolled(5, 505, 9000, 0)
@@ -186,6 +186,7 @@ class ScreensTestTools : ScreensBase() {
             s.up(0f, 50, android.os.SystemClock.uptimeMillis()); repeat(5) { look() }; shot("$name-$bottom-gone", 100)
             check(sizes == listOf(short + total)) { "One new size on the way out, not $sizes from $short by $total" }
             app.showBars(m.focusedPane); repeat(25) { look() }; shot("$name-$bottom-back", 100)
+            File(System.getProperty("shots"), "bars-why-$name-$bottom.txt").writeText("$sizes short $short total $total roomy ${s.roomy} same ${first === box()} attached ${first.isAttachedToWindow} wanted ${first.isLayoutRequested} parent ${(box().parent as android.view.View).height} ${(box().parent as android.view.View).isLayoutRequested}\n")
             check(sizes == listOf(short + total, short)) { "One new size once they're back, not $sizes" }
         }
     }
