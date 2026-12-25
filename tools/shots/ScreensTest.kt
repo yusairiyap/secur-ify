@@ -173,9 +173,10 @@ class ScreensTestTools : ScreensBase() {
         for (bottom in listOf(false, true)) {
             app.settings.update { bottomBar = bottom }
             m.newTab(secure = false, url = "https://a.test/").title = "A test page"; idle(1500)
-            val s = app.slide(m.focusedPane); val wv = app.host.tabs[m.focusedTab.id]!!.webView!!
-            val sizes = ArrayList<Int>(); var last = wv.height; val short = last
-            fun look() { idle(100); if (wv.height != last) { last = wv.height; sizes.add(last) } }
+            val s = app.slide(m.focusedPane); fun box() = act.window.decorView.findViewWithTag<android.view.View>(m.focusedTab.id)!!
+            val sizes = ArrayList<Int>(); var last = box().height; val short = last; val pad = Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
+            // Nothing is laid out here until something draws it.
+            fun look() { idle(100); act.window.decorView.draw(pad); val h = box().height; if (h != last) { last = h; sizes.add(h) } }
             val total = s.top + if (bottom) s.bottom else 0
             check(s.top > 0 && s.allowed)
             var y = 600f; s.down(y); s.scrolled(5, 500, 9000, 0); y -= 5; s.move(y, false, 9000, 8, 0); s.scrolled(5, 505, 9000, 0)
