@@ -35,16 +35,24 @@ import com.zr.securify.core.BrowserProfile
 import com.zr.securify.core.GoogleBackup
 import com.zr.securify.core.ProfileList
 import com.zr.securify.core.Profiles
+import com.zr.securify.core.Shared
 import com.zr.securify.core.SyncEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val LISTS = setOf("bookmarks", "bookmarkFolders", "history", "shortcuts")
+private val ASIDE = setOf(Shared.PAGES.id, Shared.SIGNINS.id)
 
 /** Another device changed the open profile, and it's saved here already: the screens and pages follow. */
 fun AppState.takeSynced(keys: Set<String>) {
     if (keys.any { it in LISTS }) library.reload()
-    if (keys.any { it !in LISTS && it != SyncEngine.ADS }) {
+    if (Shared.PAGES.id in keys) saved.reload()
+    if (Shared.SIGNINS.id in keys && Profiles.openId != ProfileList.FIRST && com.zr.securify.web.Features.multiProfile) {
+        ui.snack("Site sign-ins are ${if (Shared.SIGNINS in Profiles.shared) "shared" else "apart"} after a restart", "Restart") {
+            ui.launch { if (mayRestart("Restart")) { model.saveLayoutNow(); restartApp() } }
+        }
+    }
+    if (keys.any { it !in LISTS && it !in ASIDE && it != SyncEngine.ADS }) {
         val net = settings.networkMap
         settings.load()
         model.applyPrefs()
@@ -53,11 +61,9 @@ fun AppState.takeSynced(keys: Set<String>) {
     if (SyncEngine.ADS in keys) readAds()
 }
 
-private fun ago(ms: Long): String = when (val s = (System.currentTimeMillis() - ms) / 1000) {
-    in Long.MIN_VALUE..89 -> "Just now"
-    in 90..3600 -> "${s / 60} min ago"
-    else -> backupTime(ms)
-}
+/** Today the time says enough. It's in the way the phone shows time. */
+internal fun clockTime(context: android.content.Context, ms: Long): String =
+    if (android.text.format.DateUtils.isToday(ms)) android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(ms)) else backupTime(ms)
 
 /** The switch for it, how it's going, and who takes part. */
 @Composable
@@ -70,8 +76,9 @@ internal fun SyncGroup() {
         if (on) {
             val problem = app.sync.problem
             SettingRow(
-                if (problem != null) Icons.Rounded.CloudOff else Icons.Rounded.Sync, "Sync now", subtitle = problem,
-                value = when { app.sync.working -> "Syncing"; problem != null -> null; g.lastSync > 0 -> ago(g.lastSync); else -> null },
+                if (problem != null) Icons.Rounded.CloudOff else Icons.Rounded.Sync, "Sync now",
+                subtitle = problem ?: if (g.lastSync > 0) "Last synced ${clockTime(app.activity, g.lastSync)}" else null,
+                value = if (app.sync.working) "Syncing" else if (problem != null && g.lastSync > 0) clockTime(app.activity, g.lastSync) else null,
                 onTap = { app.ui.launch { app.sync.again(); app.sync.round(interactive = true) } },
             )
             for (d in app.sync.devices) {
@@ -83,8 +90,8 @@ internal fun SyncGroup() {
                         Column(Modifier.weight(1f)) {
                             Text(d.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                listOfNotNull(if (d.here) "This device" else null, p?.let { "in ${it.name}" }).joinToString(", ").replaceFirstChar { it.uppercase() },
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                listOfNotNull(if (d.here) "This device" else null, p?.let { "in ${it.name}" }, if (d.here || d.seen <= 0) null else "last synced ${clockTime(app.activity, d.seen)}").joinToString(", ").replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

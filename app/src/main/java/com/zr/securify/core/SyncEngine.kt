@@ -285,8 +285,11 @@ class SyncEngine(
         var d = SyncDiff.ordered(known, "p:", Profiles.list.map { p -> p.id to JSONObject().put("n", p.name).put("c", p.color).put("f", p.face) }, now)
         d = SyncDiff.plain(d, "x:", TOGETHER.associate { it.id to if (it in Profiles.shared) "1" else "0" }, now)
         val me = JSONObject().put("n", deviceName(context)).put("p", Profiles.openId).toString()
+        // Off is only worth telling once someone had it on: a device that never chose doesn't turn it off for the others.
+        d = SyncDiff.plain(d, "y:", ASIDE.filter { it in Profiles.shared || known.items["y:" + it.id] != null }
+            .associate { it.id to (if (it in stuck) known.items["y:" + it.id]?.value else null).let { v -> v ?: if (it in Profiles.shared) "1" else "0" } }, now)
         val old = d.items["d:" + deviceId(context)]
-        return if (old?.value == me && now - old.time < DAY) d else SyncDoc(d.items + ("d:" + deviceId(context) to SyncItem(me, now)), d.cleared)
+        return if (old?.value == me && now - old.time < SEEN) d else SyncDoc(d.items + ("d:" + deviceId(context) to SyncItem(me, now)), d.cleared)
     }
 
     private suspend fun index(): SyncDoc? = settle(
@@ -313,6 +316,15 @@ class SyncEngine(
             if (new.isNotEmpty()) { moved = true; applied(new) }
             true
         }
+        val more = all.live("y:")
+        for (w in ASIDE) {
+            val on = more[w.id]?.let { it == "1" } ?: continue
+            if (on == (w in Profiles.shared)) { stuck -= w; continue }
+            val ids = listOf(Profiles.openId) + Profiles.others.map { it.id }
+            // Saved pages are files, and copying them could keep the screen waiting.
+            if (if (on) Sharing.start(context, w, ids) else Sharing.stop(context, w, ids)) { stuck -= w; moved = true; main { applied(setOf(w.id)); true } } else stuck += w
+        }
+        true
     }
 
     // ---- Pictures: home backgrounds, slides, shortcut photos. Each has a name of its own and never changes. ----
@@ -373,8 +385,16 @@ class SyncEngine(
         const val ADS = "adfilter"
         private val PICTURE = Regex("\\{here\\}/([A-Za-z0-9][A-Za-z0-9._-]*)")
         private val LISTS = setOf("bookmarks", "bookmarkFolders", "history", "shortcuts")
-        /** Shared through settings. Saved pages and sign-ins stay on the device, and so does sharing them. */
         private val TOGETHER = listOf(Shared.BOOKMARKS, Shared.HISTORY, Shared.SHORTCUTS)
+        /**
+         * Only the switch for these is synced: the pages and sign-ins themselves stay on each device.
+         * Under a name of their own, as a secur-ify from before that would take them for removed.
+         */
+        private val ASIDE = listOf(Shared.PAGES, Shared.SIGNINS)
+        /** What couldn't be switched here, for want of room. The others needn't switch back for that. */
+        private val stuck = java.util.Collections.synchronizedSet(HashSet<Shared>())
+        /** How often a device says it's still there. */
+        const val SEEN = 10 * 60 * 1000L
 
         /**
          * What stays on the device: what's open, what depends on its screen and apps, how it's locked, and extensions, whose files

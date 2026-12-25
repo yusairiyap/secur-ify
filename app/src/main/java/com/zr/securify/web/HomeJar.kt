@@ -15,8 +15,10 @@ import com.zr.securify.core.Shared
 object HomeJar {
     private const val PREFIX = "user_"
 
-    val name: String
-        get() = if (Profiles.openId == ProfileList.FIRST || Shared.SIGNINS in Profiles.shared || !Features.multiProfile) TabHolder.DEFAULT_PROFILE else PREFIX + Profiles.openId
+    /** The same until the app starts again, or tabs opened after sharing changed would be signed in elsewhere than the ones before. */
+    val name: String by lazy {
+        if (Profiles.openId == ProfileList.FIRST || Shared.SIGNINS in Profiles.shared || !Features.multiProfile) TabHolder.DEFAULT_PROFILE else PREFIX + Profiles.openId
+    }
 
     /** Has to come before anything else is done with [wv]. */
     fun wear(wv: WebView) {

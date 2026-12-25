@@ -181,7 +181,7 @@ fun AppState.switchProfile(id: String) = ui.launch {
 }
 
 /** Starting again stops downloads, so it asks when one is running. */
-private suspend fun AppState.mayRestart(yes: String): Boolean = model.activeDownloads.isEmpty() || ui.confirm(
+internal suspend fun AppState.mayRestart(yes: String): Boolean = model.activeDownloads.isEmpty() || ui.confirm(
     "$yes now?", "It stops the download that's running. You can carry on with it after.", yes = yes, icon = Icons.Rounded.Download,
 )
 
@@ -201,14 +201,15 @@ private fun AppState.share(what: Shared, on: Boolean) = ui.launch {
     val name = look.title.lowercase()
     val jar = what == Shared.SIGNINS
     val first = Profiles.list.firstOrNull { it.id == ProfileList.FIRST }?.name.orEmpty()
+    val also = if (google.sync) " Your other devices do the same." else ""
     val ok = if (on) ui.confirm(
         "Share $name?",
-        if (jar) "Every profile is signed in where $first is. secur-ify starts again."
-        else "Everyone's are put together, and all ${Profiles.list.size} profiles see them.",
+        (if (jar) "Every profile is signed in where $first is. secur-ify starts again."
+        else "Everyone's are put together, and all ${Profiles.list.size} profiles see them.") + also,
         yes = "Share", icon = look.icon,
     ) else ui.confirm(
         "Stop sharing $name?",
-        if (jar) "Each profile goes back to its own. secur-ify starts again." else "Each profile keeps a copy of them all.",
+        (if (jar) "Each profile goes back to its own. secur-ify starts again." else "Each profile keeps a copy of them all.") + also,
         yes = "Stop sharing", icon = look.icon,
     )
     if (!ok) return@launch
