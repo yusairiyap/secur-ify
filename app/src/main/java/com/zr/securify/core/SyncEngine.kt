@@ -377,12 +377,12 @@ class SyncEngine(
         private val TOGETHER = listOf(Shared.BOOKMARKS, Shared.HISTORY, Shared.SHORTCUTS)
 
         /**
-         * What stays on the device: what's open, how it moves and is locked, and extensions, whose files
+         * What stays on the device: what's open, what depends on its screen and apps, how it's locked, and extensions, whose files
          * aren't synced. A lock that could be switched off from elsewhere wouldn't be one.
          */
         private val OWN = setOf(
             "openTabs", "openLayout", "starting", GoogleBackup.KEY_ACCOUNT, GoogleBackup.KEY_LAST, GoogleBackup.KEY_AUTO, GoogleBackup.KEY_SYNC, GoogleBackup.KEY_SYNCED,
-            "lockApp", "lockSecure", "lockAfter", "highRefresh", "refreshAdaptive", "sidePanelWidth", "lastBookmarkFolder",
+            "lockApp", "lockSecure", "lockAfter", "highRefresh", "refreshAdaptive", "sidePanelWidth", "gridCols", "devDock", "devShare", "openWith", "lastBookmarkFolder",
             "diagEnabled", "diagDetailed", "extensions", "userScripts", "extChecked",
         )
 
