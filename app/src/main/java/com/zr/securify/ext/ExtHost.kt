@@ -775,7 +775,7 @@ class ExtHost(val browser: BrowserHost) {
                 val d = o
                 val url = d.optString("url").ifEmpty { d.optString("domain").trimStart('.').let { if (it.isEmpty()) "" else "https://$it/" } }
                 if (url.isEmpty() || !e.mayTouch(url)) return if (m.endsWith("get")) fail("No host permissions for cookies at url: \"$url\".") else done(JSONArray())
-                val list = CookieManager.getInstance().getCookie(url).orEmpty().split(';').mapNotNull { x -> x.trim().split('=', limit = 2).takeIf { it.size == 2 } }.filter { !d.has("name") || it[0] == d.optString("name") }.map { (k, v) ->
+                val list = com.zr.securify.web.HomeJar.cookies.getCookie(url).orEmpty().split(';').mapNotNull { x -> x.trim().split('=', limit = 2).takeIf { it.size == 2 } }.filter { !d.has("name") || it[0] == d.optString("name") }.map { (k, v) ->
                     // Android tells no more than the name and value, so the rest is the likeliest.
                     JSONObject().put("name", k).put("value", v).put("domain", UrlUtil.host(url)).put("path", "/").put("secure", url.startsWith("https")).put("httpOnly", false).put("hostOnly", true).put("session", true).put("sameSite", "unspecified").put("storeId", "0")
                 }
@@ -793,7 +793,7 @@ class ExtHost(val browser: BrowserHost) {
                     if (o.optBoolean("httpOnly")) append("; HttpOnly")
                     when (o.optString("sameSite")) { "no_restriction" -> append("; SameSite=None"); "lax" -> append("; SameSite=Lax"); "strict" -> append("; SameSite=Strict") }
                 }
-                CookieManager.getInstance().setCookie(url, text) { done(JSONObject().put("name", o.optString("name")).put("value", o.optString("value")).put("url", url).put("domain", UrlUtil.host(url)).put("path", "/")) }
+                com.zr.securify.web.HomeJar.cookies.setCookie(url, text) { done(JSONObject().put("name", o.optString("name")).put("value", o.optString("value")).put("url", url).put("domain", UrlUtil.host(url)).put("path", "/")) }
             }
             "cookies.getAllCookieStores" -> done(JSONArray().put(JSONObject().put("id", "0").put("tabIds", JSONArray(w.tabs().filter { !it.secure }.map { number(it.id) }))))
 
@@ -834,7 +834,7 @@ class ExtHost(val browser: BrowserHost) {
             "downloads.download" -> {
                 val url = o.optString("url")
                 if (!url.startsWith("http")) return fail("Only web addresses can be downloaded")
-                browser.downloads.start(w.active().takeIf { !it.secure }?.id ?: "", url, UserAgents.build(activity, false), o.optString("filename").takeIf { it.isNotEmpty() }?.let { "attachment; filename=\"${it.substringAfterLast('/').replace("\"", "")}\"" }, null, -1, CookieManager.getInstance().getCookie(url))
+                browser.downloads.start(w.active().takeIf { !it.secure }?.id ?: "", url, UserAgents.build(activity, false), o.optString("filename").takeIf { it.isNotEmpty() }?.let { "attachment; filename=\"${it.substringAfterLast('/').replace("\"", "")}\"" }, null, -1, com.zr.securify.web.HomeJar.cookies.getCookie(url))
                 done(++lastQuestion)
             }
             "downloads.search" -> done(JSONArray())
@@ -867,7 +867,7 @@ class ExtHost(val browser: BrowserHost) {
 
             "net.fetch" -> {
                 if (!e.mayTouch(o.optString("url"))) return fail("No access to this site")
-                fetch(o, TabHolder.SHARED_KEY, if (o.optBoolean("cookies")) CookieManager.getInstance() else null, done, fail)
+                fetch(o, TabHolder.SHARED_KEY, if (o.optBoolean("cookies")) com.zr.securify.web.HomeJar.cookies else null, done, fail)
             }
             else -> if (m.startsWith("action.")) button(e, m.substring(7), o, done, fail) else fail("$m isn't available in secur-ify")
         }

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Policy
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Dns
@@ -54,9 +55,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.zr.securify.R
 import com.zr.securify.core.App
 
 private class Offer(val icon: ImageVector, val color: Color, val title: String, val line: String)
@@ -69,6 +72,7 @@ private val offers = listOf(
     Offer(Icons.Rounded.Dns, Color(0xFF2F9BD6), "Encrypted DNS", "Private site look-ups"),
     Offer(Icons.Rounded.LocationOff, Color(0xFFF2A33A), "Location you choose", "A place you pick, not yours"),
     Offer(Icons.Rounded.VerticalSplit, Color(0xFF3D7BFF), "Split panes", "Up to four pages at once"),
+    Offer(Icons.Rounded.AccountCircle, Color(0xFFD6457B), "Profiles", "Work and home, kept apart"),
     Offer(Icons.Rounded.Download, Color(0xFF5B8C5A), "Fast downloads", "Pause and resume any time"),
     Offer(Icons.Rounded.Dashboard, Color(0xFF7A5CFF), "Your own home", "Widgets, shortcuts, photos"),
     Offer(Icons.Rounded.Restore, Color(0xFF7A8499), "Nothing left behind", "No history from secure tabs"),
@@ -160,7 +164,7 @@ private fun Hero() {
             )
             .height(220.dp),
     ) {
-        // Rings spreading out from the shield.
+        // Rings spreading out from the mark.
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2, size.height * 0.4f)
             for (i in 0 until 3) {
@@ -177,13 +181,8 @@ private fun Hero() {
             for ((x, y) in dots) drawCircle(Color.White.copy(alpha = 0.18f), 5.dp.toPx(), Offset(size.width * x, size.height * y))
         }
         Column(Modifier.fillMaxSize().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-            Box(
-                Modifier.size(76.dp).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Shield, null, Modifier.size(44.dp), tint = Color.White)
-            }
-            Spacer(Modifier.height(14.dp))
+            Icon(painterResource(R.drawable.ic_mark), null, Modifier.size(80.dp), tint = Color.White)
+            Spacer(Modifier.height(10.dp))
             Text("secur-ify", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(
                 "A private browser that forgets on purpose",

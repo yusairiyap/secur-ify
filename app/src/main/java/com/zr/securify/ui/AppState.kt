@@ -40,8 +40,9 @@ class AppState(
     internal val menuSpots = HashMap<String, androidx.compose.ui.geometry.Rect>()
     val saved by lazy { com.zr.securify.data.SavedPages(activity) }
 
-    /** Panes whose bars have slid away while their page scrolls down. */
-    val barsAway = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    /** How far each pane's bars have slid away while its page scrolls down. */
+    private val slides = HashMap<String, com.zr.securify.browser.BarSlide>()
+    fun slide(paneId: String) = slides.getOrPut(paneId) { com.zr.securify.browser.BarSlide() }
 
     /** Pictures of panes that just closed, fading out where they were. */
     val ghosts = androidx.compose.runtime.mutableStateListOf<PaneGhost>()
@@ -81,6 +82,7 @@ class AppState(
     val photos get() = (activity as com.zr.securify.MainActivity).photos
     val docFiles get() = (activity as com.zr.securify.MainActivity).docFiles
     val google get() = (activity as com.zr.securify.MainActivity).google
+    val sync get() = (activity as com.zr.securify.MainActivity).sync
 }
 
 val LocalApp = staticCompositionLocalOf<AppState> { error("No app state") }

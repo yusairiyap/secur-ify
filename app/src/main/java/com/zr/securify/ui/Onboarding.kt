@@ -56,7 +56,6 @@ import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.SwipeDown
 import androidx.compose.material.icons.rounded.TouchApp
@@ -79,12 +78,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.zr.securify.R
 import com.zr.securify.core.App
 import com.zr.securify.core.SearchEngines
 import com.zr.securify.core.isTablet
@@ -190,7 +194,7 @@ private fun StepPage(title: String, line: String? = null, content: @Composable C
 
 /** A soft shape with [petals] bumps that slowly turns, with something in the middle. */
 @Composable
-private fun Bloom(moving: Boolean, petals: Int, icon: ImageVector) {
+private fun Bloom(moving: Boolean, petals: Int, picture: Painter, pictureSize: Dp = 84.dp) {
     val c = App.colors
     val pop = remember { Animatable(0.6f) }
     LaunchedEffect(moving) { if (moving) pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 220f)) else pop.snapTo(0.8f) }
@@ -219,7 +223,7 @@ private fun Bloom(moving: Boolean, petals: Int, icon: ImageVector) {
             drawPath(flower(size.minDimension * (0.40f + 0.03f * b), 0.09f, -turn), Brush.linearGradient(listOf(c.secondary, c.primary)), alpha = 0.22f)
             drawPath(flower(size.minDimension * 0.33f, 0.07f + 0.03f * b, turn), Brush.linearGradient(listOf(c.primary, c.secondary)))
         }
-        Icon(icon, null, Modifier.size(84.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }, tint = Color.White)
+        Icon(picture, null, Modifier.size(pictureSize).graphicsLayer { scaleX = pop.value; scaleY = pop.value }, tint = Color.White)
     }
 }
 
@@ -230,7 +234,7 @@ private fun Welcome(moving: Boolean) {
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Bloom(moving, 9, Icons.Rounded.Shield)
+        Bloom(moving, 9, painterResource(R.drawable.ic_mark), 104.dp)
         Spacer(Modifier.height(20.dp))
         Text("secur-ify", style = MaterialTheme.typography.displaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         Text(
@@ -315,7 +319,7 @@ private fun LayoutStep() {
         }
         Spacer(Modifier.height(24.dp))
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            BigSwitch(Icons.Rounded.SwipeDown, "Hide bars while scrolling", s.hideBarsOnScroll) { v -> s.update { hideBarsOnScroll = v }; if (!v) app.barsAway.clear() }
+            BigSwitch(Icons.Rounded.SwipeDown, "Hide bars while scrolling", s.hideBarsOnScroll) { v -> s.update { hideBarsOnScroll = v } }
         }
     }
 }
@@ -403,7 +407,7 @@ private fun Ready(moving: Boolean) {
         Modifier.widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Bloom(moving, 6, Icons.Rounded.Check)
+        Bloom(moving, 6, rememberVectorPainter(Icons.Rounded.Check))
         Text("You're all set", Modifier.padding(top = 12.dp, bottom = 20.dp), style = MaterialTheme.typography.headlineMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for ((icon, text) in listOf(

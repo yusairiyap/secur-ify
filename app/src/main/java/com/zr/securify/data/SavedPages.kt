@@ -10,12 +10,15 @@ import java.io.File
 class SavedPage(val id: String, val url: String, val title: String, val time: Long, val size: Long)
 
 /** Pages saved for reading without internet. The list is a small file beside the pages themselves. */
-class SavedPages(context: Context) {
-    private val dir = File(context.filesDir, "saved")
-    private val index = File(dir, "index.json")
+class SavedPages(private val context: Context) {
+    private val dir get() = File(com.zr.securify.core.Profiles.dirOf(context, com.zr.securify.core.Shared.PAGES), "saved")
+    private val index get() = File(dir, "index.json")
     val list = mutableStateListOf<SavedPage>()
 
-    init { list.addAll(read(runCatching { index.readText() }.getOrNull()).filter { file(it.id).isFile }) }
+    init { reload() }
+
+    /** Reads the list again, after sharing it started or stopped. */
+    fun reload() { list.clear(); list.addAll(read(runCatching { index.readText() }.getOrNull()).filter { file(it.id).isFile }) }
 
     fun file(id: String) = File(dir, "$id.mht")
 

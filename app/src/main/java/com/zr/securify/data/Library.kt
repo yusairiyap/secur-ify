@@ -83,21 +83,28 @@ class Library(private val sp: SavedPrefs) {
         private set
 
     fun load() {
-        bookmarks.clear(); bookmarks.addAll(read("bookmarks"))
-        folders.clear(); folders.addAll(sp.getString("bookmarkFolders")?.let { BookmarkFolder.listFromJson(it) } ?: emptyList())
-        // A bookmark whose folder is gone goes back to the top level.
-        val ids = folders.map { it.id }.toSet()
-        if (bookmarks.any { it.folder.isNotEmpty() && it.folder !in ids }) {
-            bookmarks.replaceAll { if (it.folder.isNotEmpty() && it.folder !in ids) it.copy(folder = "") else it }
-        }
-        history.clear(); history.addAll(read("history"))
-        shortcuts.clear()
-        shortcuts.addAll(if (sp.contains("shortcuts")) read("shortcuts") else defaults)
+        reload()
         openTabs = sp.getStringList("openTabs") ?: emptyList()
         openLayout = sp.getString("openLayout") ?: ""
         lastStartUnfinished = sp.getBool("starting") ?: false
         sp.edit { putBool("starting", true) }
     }
+
+    /** Reads everything but the open tabs again, after sharing some of it started or stopped, or another device changed it. */
+    fun reload() {
+        bookmarks.become(read("bookmarks"))
+        folders.become(sp.getString("bookmarkFolders")?.let { BookmarkFolder.listFromJson(it) } ?: emptyList())
+        // A bookmark whose folder is gone goes back to the top level.
+        val ids = folders.map { it.id }.toSet()
+        if (bookmarks.any { it.folder.isNotEmpty() && it.folder !in ids }) {
+            bookmarks.replaceAll { if (it.folder.isNotEmpty() && it.folder !in ids) it.copy(folder = "") else it }
+        }
+        history.become(read("history"))
+        shortcuts.become(if (sp.contains("shortcuts")) read("shortcuts") else defaults)
+    }
+
+    /** Only when it's different, so a list that's on the screen isn't drawn again for nothing. */
+    private fun <T> MutableList<T>.become(now: List<T>) { if (this != now) { clear(); addAll(now) } }
 
     fun markStarted() = sp.edit { putBool("starting", false) }
 

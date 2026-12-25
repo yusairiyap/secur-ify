@@ -22,6 +22,7 @@ import com.zr.securify.data.IconCache
 import com.zr.securify.data.Library
 import com.zr.securify.data.Settings
 import com.zr.securify.ui.dropLink
+import com.zr.securify.ui.takeSynced
 import com.zr.securify.ui.AppState
 import com.zr.securify.ui.BrowserScreen
 import com.zr.securify.ui.LocalApp
@@ -49,6 +50,10 @@ class MainActivity : ComponentActivity() {
     lateinit var google: com.zr.securify.core.GoogleBackup
         private set
 
+    /** Keeps this device and the others the same, when that's turned on. */
+    lateinit var sync: com.zr.securify.core.SyncRunner
+        private set
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Diag.init(this)
         enableEdgeToEdge(
@@ -56,8 +61,12 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        val prefs = SavedPrefs(this)
-        google = com.zr.securify.core.GoogleBackup(this, prefs)
+        com.zr.securify.core.Profiles.load(this)
+        val prefs = com.zr.securify.core.Profiles.prefs(this)
+        // The Google account and the diagnostics log are the same in every profile.
+        val shared = SavedPrefs(this)
+        google = com.zr.securify.core.GoogleBackup(this, shared)
+        sync = com.zr.securify.core.SyncRunner(applicationContext, google) { app?.takeSynced(it) }
         val settings = Settings(prefs).apply { load() }
         // In a desktop window, draw the title bar ourselves so the tabs can sit in it, when that's turned on.
         if (android.os.Build.VERSION.SDK_INT >= 35) {
@@ -66,7 +75,7 @@ class MainActivity : ComponentActivity() {
         }
         com.zr.securify.core.AppLock.start(this, settings)
         val library = Library(prefs).apply { load() }
-        Diagnostics.load(this, prefs)
+        Diagnostics.load(this, shared)
         Diag.enabled = Diagnostics.enabled
         com.zr.securify.core.LastExit.look(this)
         IconCache.init(this)
@@ -90,6 +99,7 @@ class MainActivity : ComponentActivity() {
 
         window.decorView.setOnDragListener(::onDrag)
         h.linkDrag = ::linkDrag
+        h.slide = { tab -> model.paneOfTab(tab)?.let { app?.slide(it) } }
         h.covered = { x, y, right -> app?.ui?.covers(x, y, right) == true }
 
         setContent {
@@ -127,7 +137,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             kotlinx.coroutines.delay(8000)
             runCatching {
-                val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.zr.securify.core.BackupData.export(this@MainActivity) }
+                val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.zr.securify.core.BackupData.export(this@MainActivity).json }
                 g.upload(json, interactive = false)
             }
                 .onFailure { com.zr.securify.Diag.log("warn", "backup", "Daily backup failed: ${it.message}") }
@@ -172,6 +182,7 @@ class MainActivity : ComponentActivity() {
 
     /** A second tap while a screen is still opening isn't for what's under it. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        sync.touch()
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) dropping = app?.ui?.early(ev.eventTime) == true
         return dropping || super.dispatchTouchEvent(ev)
     }
@@ -215,6 +226,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         app?.let { com.zr.securify.core.AppLock.shown(this, it.settings) }
         host?.resumeAll()
+        sync.start()
     }
 
     /** In the background with memory getting short: what's only for looks goes first. */
@@ -229,9 +241,11 @@ class MainActivity : ComponentActivity() {
         host?.pauseAll()
         // The app can be swiped away from here, so the pane layout is saved now.
         app?.model?.saveLayoutNow()
+        sync.stop()
     }
 
-        override fun onDestroy() {
+    override fun onDestroy() {
+        sync.close()
         app?.reader?.voice?.close()
         app?.model?.dispose()
         host?.dispose()

@@ -241,7 +241,6 @@ class BrowserHost(val activity: Activity) {
             "translateLink" -> { tab(call)?.translateLink(); result.success(null) }
             "inspectHeld" -> { tab(call)?.inspectHeld(); result.success(null) }
             "pageSize" -> { tab(call)?.setPageSize(call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0); result.success(null) }
-            "showBars" -> { tab(call)?.showBars(); result.success(null) }
             "reload" -> { tab(call)?.reload(); result.success(null) }
             "stop" -> { tab(call)?.webView?.stopLoading(); result.success(null) }
             "navState" -> result.success(tab(call)?.navState())
@@ -557,7 +556,7 @@ class BrowserHost(val activity: Activity) {
         val store = try { ProfileStore.getInstance() } catch (e: Exception) { return }
         val inUse = tabs.values.mapNotNull { it.profile }.toSet()
         val old = store.allProfileNames
-            .filter { it.startsWith(TabHolder.SECURE_PREFIX) && it !in inUse }
+            .filter { (it.startsWith(TabHolder.SECURE_PREFIX) && it !in inUse) || HomeJar.orphan(it) }
             .toMutableList()
         fun next() {
             val name = old.removeFirstOrNull() ?: return
@@ -838,6 +837,9 @@ class BrowserHost(val activity: Activity) {
      * the right one or another. Android hands mouse buttons to the page even then. Set by the activity.
      */
     var covered: ((x: Float, y: Float, right: Boolean) -> Boolean)? = null
+
+    /** The bars over a tab's page, while a pane shows it. Set by the activity. */
+    var slide: (tab: String) -> com.zr.securify.browser.BarSlide? = { null }
 
     /**
      * The app left the screen: every page stops its timers and scripts, so open

@@ -15,16 +15,23 @@ import java.io.ObjectInputStream
  * Every read is type-safe: a key saved with another type by an older version
  * is skipped and the default kept, never a crash.
  */
-class SavedPrefs(private val sp: SharedPreferences) {
+class SavedPrefs(
+    private val sp: SharedPreferences,
+    /** Where what all profiles share is kept, and which keys that goes for right now. */
+    private val common: SharedPreferences? = null,
+    private val shared: (String) -> Boolean = { false },
+) {
 
+    /** The first profile's, which also keep what all profiles share. */
     constructor(context: Context) : this(context.getSharedPreferences(FILE, Context.MODE_PRIVATE))
 
     private fun k(key: String) = PREFIX + key
+    private fun of(key: String) = if (common != null && shared(key)) common else sp
 
-    fun contains(key: String) = sp.contains(k(key))
+    fun contains(key: String) = of(key).contains(k(key))
 
     /** The raw value, decoded: Boolean, Long, Double, String or List<String>. */
-    fun get(key: String): Any? = decode(sp.all[k(key)])
+    fun get(key: String): Any? = decode(of(key).all[k(key)])
 
     fun getBool(key: String): Boolean? = get(key) as? Boolean
 
@@ -53,22 +60,30 @@ class SavedPrefs(private val sp: SharedPreferences) {
     @Suppress("UNCHECKED_CAST")
     fun getStringList(key: String): List<String>? = (get(key) as? List<*>)?.mapNotNull { it as? String }
 
+    /** Waits until what was saved is on the phone, for right before the app stops. */
+    fun flush() { sp.edit().commit(); common?.edit()?.commit() }
+
     fun edit(block: Editor.() -> Unit) {
-        val e = Editor(sp.edit())
+        val e = Editor()
         e.block()
-        e.raw.apply()
+        e.apply()
     }
 
-    inner class Editor(val raw: SharedPreferences.Editor) {
-        fun putBool(key: String, v: Boolean) { raw.putBoolean(k(key), v) }
-        fun putString(key: String, v: String) { raw.putString(k(key), v) }
-        fun putInt(key: String, v: Int) { raw.putLong(k(key), v.toLong()) }
-        fun putLong(key: String, v: Long) { raw.putLong(k(key), v) }
-        fun putDouble(key: String, v: Double) { raw.putString(k(key), DOUBLE_PREFIX + v.toString()) }
+    inner class Editor internal constructor() {
+        private val own = lazy { sp.edit() }
+        private val all = lazy { common!!.edit() }
+        private fun raw(key: String): SharedPreferences.Editor = if (of(key) === sp) own.value else all.value
+        internal fun apply() { for (e in listOf(own, all)) if (e.isInitialized()) e.value.apply() }
+
+        fun putBool(key: String, v: Boolean) { raw(key).putBoolean(k(key), v) }
+        fun putString(key: String, v: String) { raw(key).putString(k(key), v) }
+        fun putInt(key: String, v: Int) { raw(key).putLong(k(key), v.toLong()) }
+        fun putLong(key: String, v: Long) { raw(key).putLong(k(key), v) }
+        fun putDouble(key: String, v: Double) { raw(key).putString(k(key), DOUBLE_PREFIX + v.toString()) }
         fun putStringList(key: String, v: List<String>) {
-            raw.putString(k(key), JSON_LIST_PREFIX + JSONArray(v).toString())
+            raw(key).putString(k(key), JSON_LIST_PREFIX + JSONArray(v).toString())
         }
-        fun remove(key: String) { raw.remove(k(key)) }
+        fun remove(key: String) { raw(key).remove(k(key)) }
     }
 
     companion object {

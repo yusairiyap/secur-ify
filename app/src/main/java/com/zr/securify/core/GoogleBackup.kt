@@ -1,6 +1,5 @@
 package com.zr.securify.core
 
-import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +44,20 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
     var auto by mutableStateOf(prefs.getBool(KEY_AUTO) ?: false)
         private set
 
+    /** Keep this device and the others the same (see [SyncRunner]). */
+    var sync by mutableStateOf(prefs.getBool(KEY_SYNC) ?: false)
+        private set
+
+    /** When it last checked with Drive and all was the same (ms), or 0. */
+    var lastSync by mutableStateOf(prefs.getLong(KEY_SYNCED) ?: 0L)
+
+    fun changeSync(on: Boolean) {
+        sync = on
+        prefs.edit { putBool(KEY_SYNC, on) }
+    }
+
+    fun keepLastSync() { if (lastSync != prefs.getLong(KEY_SYNCED)) prefs.edit { putLong(KEY_SYNCED, lastSync) } }
+
     /** Something is going on: signing in, backing up or restoring. */
     var busy by mutableStateOf<String?>(null)
 
@@ -78,7 +91,7 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
             throw Failure(explain(e))
         }
         if (!result.hasResolution()) return result.accessToken ?: throw Failure("Google didn't give a sign-in key. Try again.")
-        if (!interactive) throw Failure("Google wants you to sign in again. Open Settings > Backup and tap Sign in.")
+        if (!interactive) throw Failure("Google wants you to sign in again. Open Settings > Sync and backup and try from there.")
         val pending = result.pendingIntent ?: throw Failure("Google sign-in couldn't start.")
         val token = suspendCancellableCoroutine<String?> { c ->
             waitConsent?.let { if (it.isActive) it.resume(null) }
@@ -109,7 +122,55 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
             runCatching { http("POST", "https://oauth2.googleapis.com/revoke?token=" + URLEncoder.encode(old, "UTF-8"), null, ByteArray(0), "application/x-www-form-urlencoded") }
         }
         account = null
-        prefs.edit { remove(KEY_ACCOUNT) }
+        lastSync = 0
+        changeSync(false)
+        prefs.edit { remove(KEY_ACCOUNT); remove(KEY_SYNCED) }
+        withContext(Dispatchers.IO) { SyncEngine.forget(activity) }
+    }
+
+    /** Lets [block] use the synced files, off the main thread. */
+    suspend fun <T> synced(interactive: Boolean, block: suspend (SyncStore) -> T): T = withToken(interactive) { block(Files(it)) }
+
+    /** The synced files in the same private folder. Their names all start with "sync-". */
+    private inner class Files(private val t: String) : SyncStore {
+        private val fields = "id,name,md5Checksum,size,createdTime"
+
+        private fun entry(o: JSONObject) = SyncStore.Entry(
+            o.getString("id"), o.optString("name"), o.optString("md5Checksum"), o.optString("size").toLongOrNull() ?: 0,
+            runCatching { java.time.Instant.parse(o.optString("createdTime")).toEpochMilli() }.getOrDefault(0),
+        )
+
+        private fun ask(method: String, url: String, body: ByteArray? = null, type: String? = null, override: String? = null): ByteArray {
+            val (code, got) = send(method, url, t, body, type, override, keep = true)
+            check(code, if (code in 200..299) "" else got.toString(Charsets.UTF_8))
+            return got
+        }
+
+        override fun list(): List<SyncStore.Entry> {
+            val out = ArrayList<SyncStore.Entry>()
+            var page = ""
+            do {
+                val o = JSONObject(ask("GET", "$API/files?spaces=appDataFolder&pageSize=1000&fields=nextPageToken,files($fields)$page").toString(Charsets.UTF_8))
+                o.optJSONArray("files")?.let { a -> for (i in 0 until a.length()) entry(a.getJSONObject(i)).let { if (it.name.startsWith("sync-")) out += it } }
+                page = o.optString("nextPageToken").let { if (it.isEmpty()) "" else "&pageToken=" + URLEncoder.encode(it, "UTF-8") }
+            } while (page.isNotEmpty())
+            return out
+        }
+
+        override fun get(id: String) = ask("GET", "$API/files/$id?alt=media")
+
+        override fun put(name: String, bytes: ByteArray, id: String?): SyncStore.Entry {
+            val type = "application/octet-stream"
+            if (id != null) return entry(JSONObject(ask("POST", "$UPLOAD/files/$id?uploadType=media&fields=$fields", bytes, type, override = "PATCH").toString(Charsets.UTF_8)))
+            val (body, kind) = multipart(name, bytes, type)
+            return entry(JSONObject(ask("POST", "$UPLOAD/files?uploadType=multipart&fields=$fields", body, kind).toString(Charsets.UTF_8)))
+        }
+
+        override fun delete(id: String) {
+            val (code, got) = send("DELETE", "$API/files/$id", t, keep = true)
+            // Another device can have been first.
+            if (code != 404) check(code, got.toString(Charsets.UTF_8))
+        }
     }
 
     /** What's in Drive now: when it was made and on which device, or null when there's none. */
@@ -121,13 +182,8 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
             val id = findFile(t)
             val bytes = json.toByteArray(Charsets.UTF_8)
             val (code, body) = if (id == null) {
-                val boundary = "sf" + System.nanoTime()
-                val meta = JSONObject().put("name", FILE_NAME).put("parents", org.json.JSONArray().put("appDataFolder")).toString()
-                val multipart = buildString {
-                    append("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n")
-                    append("--$boundary\r\nContent-Type: application/json\r\n\r\n")
-                }.toByteArray() + bytes + "\r\n--$boundary--\r\n".toByteArray()
-                http("POST", "$UPLOAD/files?uploadType=multipart", t, multipart, "multipart/related; boundary=$boundary")
+                val (all, type) = multipart(FILE_NAME, bytes, "application/json")
+                http("POST", "$UPLOAD/files?uploadType=multipart", t, all, type)
             } else {
                 // HttpURLConnection can't send PATCH, so Google's method override is used.
                 http("POST", "$UPLOAD/files/$id?uploadType=media", t, bytes, "application/json", override = "PATCH")
@@ -148,7 +204,7 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
     }
 
     /** Runs [block] with a key, trying once more with a fresh key if Google says the old one ran out. */
-    private suspend fun <T> withToken(interactive: Boolean, block: (String) -> T): T {
+    private suspend fun <T> withToken(interactive: Boolean, block: suspend (String) -> T): T {
         val first = token(interactive)
         return try {
             withContext(Dispatchers.IO) { block(first) }
@@ -209,9 +265,23 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
         const val KEY_ACCOUNT = "googleAccount"
         const val KEY_LAST = "backupLast"
         const val KEY_AUTO = "backupAuto"
+        const val KEY_SYNC = "syncOn"
+        const val KEY_SYNCED = "syncLast"
+
+        /** A new file with its name, in one go, and the type that goes with it. */
+        private fun multipart(name: String, bytes: ByteArray, type: String): Pair<ByteArray, String> {
+            val boundary = "sf" + System.nanoTime()
+            val meta = JSONObject().put("name", name).put("parents", org.json.JSONArray().put("appDataFolder")).toString()
+            val head = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: $type\r\n\r\n"
+            return head.toByteArray() + bytes + "\r\n--$boundary--\r\n".toByteArray() to "multipart/related; boundary=$boundary"
+        }
 
         /** One request straight to Google (not through Tor or a proxy). Returns the code and the text it sent back. */
-        fun http(method: String, url: String, token: String?, body: ByteArray? = null, type: String? = null, override: String? = null): Pair<Int, String> {
+        fun http(method: String, url: String, token: String?, body: ByteArray? = null, type: String? = null, override: String? = null): Pair<Int, String> =
+            send(method, url, token, body, type, override).let { (code, got) -> code to got.toString(Charsets.UTF_8) }
+
+        /** [keep] leaves the connection open for the next request, which saves setting up a new one every few seconds. */
+        private fun send(method: String, url: String, token: String?, body: ByteArray? = null, type: String? = null, override: String? = null, keep: Boolean = false): Pair<Int, ByteArray> {
             val c = URL(url).openConnection() as HttpURLConnection
             try {
                 c.requestMethod = method
@@ -227,10 +297,9 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
                 }
                 val code = c.responseCode
                 val stream = if (code in 200..299) c.inputStream else c.errorStream
-                val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-                return code to text
+                return code to (stream?.use { it.readBytes() } ?: ByteArray(0))
             } finally {
-                c.disconnect()
+                if (!keep) c.disconnect()
             }
         }
     }
@@ -240,136 +309,4 @@ private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { c
     addOnSuccessListener { if (c.isActive) c.resume(it) }
     addOnFailureListener { e -> if (c.isActive) c.resumeWith(Result.failure(e)) }
     addOnCanceledListener { if (c.isActive) c.resumeWith(Result.failure(java.util.concurrent.CancellationException("cancelled"))) }
-}
-
-/** What goes in a backup: every saved setting, bookmark and history entry, but not open tabs. */
-object BackupData {
-    /** Kept per phone: open tabs, the pane layout and the backup's own account and times. */
-    private val SKIP = setOf(
-        "openTabs", "openLayout", "starting",
-        GoogleBackup.KEY_ACCOUNT, GoogleBackup.KEY_LAST, GoogleBackup.KEY_AUTO,
-    )
-
-    private fun sp(context: Context) = context.getSharedPreferences(SavedPrefs.FILE, Context.MODE_PRIVATE)
-
-    private fun keep(raw: String): Boolean = raw.startsWith(SavedPrefs.PREFIX) && raw.removePrefix(SavedPrefs.PREFIX) !in SKIP
-
-    /** Files a setting points to (the home background, widget photos, shortcut pictures). */
-    private fun filesIn(context: Context, values: Collection<Any?>): List<java.io.File> {
-        val dir = context.filesDir.absolutePath
-        val re = Regex(Regex.escape(dir) + "/[^\"\\\\\\s,}\\]]+")
-        val out = LinkedHashSet<java.io.File>()
-        for (v in values) {
-            val text = (v as? String)?.replace("\\/", "/") ?: continue
-            for (m in re.findAll(text)) {
-                val f = java.io.File(m.value)
-                if (f.isFile && f.length() in 1..MAX_FILE) out += f
-            }
-        }
-        return out.toList()
-    }
-
-    private const val MAX_FILE = 15L shl 20
-    private const val MAX_TOTAL = 40L shl 20
-
-    fun export(context: Context): String {
-        val entries = JSONObject()
-        val all = sp(context).all.filterKeys { keep(it) }
-        for ((k, v) in all) {
-            if (v == null) continue
-            val e = when (v) {
-                is String -> JSONObject().put("t", "s").put("v", v)
-                is Boolean -> JSONObject().put("t", "b").put("v", v)
-                is Long -> JSONObject().put("t", "l").put("v", v)
-                is Int -> JSONObject().put("t", "i").put("v", v)
-                is Float -> JSONObject().put("t", "f").put("v", v.toDouble())
-                is Set<*> -> JSONObject().put("t", "set").put("v", org.json.JSONArray(v.map { it.toString() }))
-                else -> null
-            } ?: continue
-            entries.put(k, e)
-        }
-        // The pictures the home screen uses go in too, so it looks the same after a restore.
-        val files = JSONObject()
-        var total = 0L
-        for (f in filesIn(context, all.values)) {
-            if (total + f.length() > MAX_TOTAL) break
-            total += f.length()
-            files.put(f.name, android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP))
-        }
-        return JSONObject()
-            .put("app", "secur-ify")
-            .put("version", 2)
-            .put("time", System.currentTimeMillis())
-            .put("build", com.zr.securify.BuildConfig.BUILD_NUMBER)
-            .put("device", (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim())
-            .put("filesDir", context.filesDir.absolutePath)
-            .put("prefs", entries)
-            .put("files", files)
-            .toString()
-    }
-
-    class Info(
-        val time: Long, val device: String, val bookmarks: Int, val history: Int,
-        val shortcuts: Int = 0, val widgets: Int = 0, val pictures: Int = 0, val background: Boolean = false,
-    ) {
-        /** What's in it, in a few words, like "12 bookmarks, 300 history entries, 8 home shortcuts". */
-        fun summary(): String = buildList {
-            add("$bookmarks bookmarks")
-            add("$history history entries")
-            if (shortcuts > 0) add("$shortcuts home shortcuts")
-            if (widgets > 0) add("$widgets home widgets")
-            if (background) add("your home background")
-        }.joinToString(", ")
-    }
-
-    fun describe(json: String): Info? = runCatching {
-        val o = JSONObject(json)
-        if (o.optString("app") != "secur-ify") return null
-        val p = o.getJSONObject("prefs")
-        fun text(key: String) = p.optJSONObject(SavedPrefs.PREFIX + key)?.optString("v")
-        fun count(key: String): Int {
-            val s = text(key) ?: return 0
-            return runCatching { org.json.JSONArray(s).length() }.getOrDefault(0)
-        }
-        val widgets = maxOf(count("homeLayout"), count("homeLayoutWide"))
-        Info(
-            o.optLong("time"), o.optString("device"), count("bookmarks"), count("history"),
-            shortcuts = count("shortcuts"), widgets = widgets,
-            pictures = o.optJSONObject("files")?.length() ?: 0,
-            background = !text("homeBackground").isNullOrBlank(),
-        )
-    }.getOrNull()
-
-    /** Replaces this phone's settings, bookmarks and history with [json]. Returns false if it isn't a secur-ify backup. */
-    fun import(context: Context, json: String): Boolean {
-        val o = runCatching { JSONObject(json) }.getOrNull() ?: return false
-        if (o.optString("app") != "secur-ify") return false
-        val p = o.optJSONObject("prefs") ?: return false
-        // Pictures first, then every path in the settings is pointed at where they are on this phone.
-        val here = context.filesDir.absolutePath
-        val there = o.optString("filesDir").ifBlank { here }
-        o.optJSONObject("files")?.let { files ->
-            for (name in files.keys()) {
-                if (name.contains('/') || name.startsWith(".")) continue
-                runCatching { java.io.File(context.filesDir, name).writeBytes(android.util.Base64.decode(files.getString(name), android.util.Base64.NO_WRAP)) }
-            }
-        }
-        fun moved(v: String): String = if (there == here) v else v.replace(there, here).replace(there.replace("/", "\\/"), here.replace("/", "\\/"))
-        val sp = sp(context)
-        val e = sp.edit()
-        for (k in sp.all.keys) if (keep(k)) e.remove(k)
-        for (k in p.keys()) {
-            if (!keep(k)) continue
-            val item = p.optJSONObject(k) ?: continue
-            when (item.optString("t")) {
-                "s" -> e.putString(k, moved(item.optString("v")))
-                "b" -> e.putBoolean(k, item.optBoolean("v"))
-                "l" -> e.putLong(k, item.optLong("v"))
-                "i" -> e.putInt(k, item.optInt("v"))
-                "f" -> e.putFloat(k, item.optDouble("v").toFloat())
-                "set" -> item.optJSONArray("v")?.let { a -> e.putStringSet(k, (0 until a.length()).map { a.optString(it) }.toSet()) }
-            }
-        }
-        return e.commit()
-    }
 }

@@ -32,8 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -53,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -63,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.zr.securify.R
 import com.zr.securify.core.App
 import com.zr.securify.core.UrlUtil
 import com.zr.securify.data.IconCache
@@ -101,7 +101,7 @@ fun SiteIcon(url: String, size: Dp = 20.dp, image: ImageBitmap? = null, title: S
     }
 }
 
-/** The secur-ify mark: a shield in the brand gradient. */
+/** The secur-ify mark, two tabs with a ticked shield on the front one, in the theme's colour. Its shape comes from tools/icon.py, like the launcher icon. */
 @Composable
 fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
     val c = App.colors
@@ -109,10 +109,10 @@ fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
         Modifier
             .shadow(size * 0.2f, RoundedCornerShape(size * 0.3f), ambientColor = c.primary.copy(alpha = 0.25f), spotColor = c.primary.copy(alpha = 0.25f))
             .size(size)
-            .background(if (secure) c.secureGradient else c.brandGradient, RoundedCornerShape(size * 0.3f)),
+            .background(if (secure) c.secureGradient else c.markGradient, RoundedCornerShape(size * 0.3f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(if (secure) Icons.Rounded.Shield else Icons.Outlined.Shield, null, tint = Color.White, modifier = Modifier.size(size * 0.58f))
+        Icon(painterResource(R.drawable.ic_mark), null, tint = Color.White, modifier = Modifier.size(size * 0.7f))
     }
 }
 
@@ -212,7 +212,11 @@ suspend fun Ui.confirm(
     title: String, text: String? = null, yes: String = "OK", no: String = "Cancel", danger: Boolean = false,
     icon: ImageVector = if (danger) Icons.Outlined.DeleteOutline else Icons.Rounded.QuestionMark,
 ): Boolean = dialog<Boolean>(tapOutside = true) {
-    AskCard(icon, title, text, yes, { close(true) }, no, { close(false) }, danger = danger)
+    // Beside the picture there's room for two lines. More goes under it, so none of it is cut off.
+    val long = text != null && text.length > 80
+    AskCard(icon, title, text.takeIf { !long }, yes, { close(true) }, no, { close(false) }, danger = danger, content = if (!long) null else ({
+        androidx.compose.material3.Text(text!!, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+    }))
 } == true
 
 /** Asks for a line of text; null when they cancel. */
