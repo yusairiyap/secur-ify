@@ -71,12 +71,18 @@ object BackupData {
         }
     }
 
+    /** [v] with every path that starts with [there] starting with [here]. */
+    private fun moved(v: String, there: String, here: String): String =
+        if (there == here) v else v.replace(there, here).replace(there.replace("/", "\\/"), here.replace("/", "\\/"))
+
     /** A finished backup, and how many pictures and videos were too big for it. */
     class Made(val json: String, val leftOut: Int)
 
     fun export(context: Context): Made {
         val people = Profiles.list.toList().ifEmpty { listOf(ProfileList.first) }
-        val saved = people.associate { p -> p.id to sp(context, p.id).all.filterKeys { keep(it) } }
+        // What they share goes in with the first profile's, where an older secur-ify looks for it.
+        val common = Profiles.sharedPrefs(context).all.filterKeys { keep(it) }
+        val saved = people.associate { p -> p.id to sp(context, p.id).all.filterKeys { keep(it) }.let { if (p.id == ProfileList.FIRST) it + common else it } }
         // The pictures the home screen uses go in too, so it looks the same after a restore. Small ones
         // first, so one long video in a profile doesn't take the room of everyone's pictures.
         val files = people.flatMap { p -> filesIn(context, p.id, saved.getValue(p.id).values).map { p.id to it } }
@@ -88,8 +94,9 @@ object BackupData {
             total += f.length()
             packed.getOrPut(id) { JSONObject() }.put(f.name, Base64.encodeToString(f.readBytes(), Base64.NO_WRAP))
         }
+        val sharedDir = Profiles.sharedDir(context).path
         fun fill(o: JSONObject, id: String): JSONObject = o
-            .put("prefs", pack(saved.getValue(id)))
+            .put("prefs", pack(saved.getValue(id).mapValues { (_, v) -> if (v is String) moved(v, sharedDir, context.filesDir.path) else v }))
             .put("files", packed[id] ?: JSONObject())
             .put("ads", pack(ads(context, id).all))
         val o = JSONObject()
@@ -100,6 +107,7 @@ object BackupData {
             .put("device", (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim())
             .put("filesDir", context.filesDir.absolutePath)
             .put("open", Profiles.openId)
+            .put("shared", Shared.write(Profiles.shared))
         fill(o, ProfileList.FIRST)
         o.put("profiles", JSONArray(people.map { p -> ProfileList.toJson(p).also { if (p.id != ProfileList.FIRST) fill(it, p.id) } }))
         return Made(o.toString(), leftOut)
@@ -145,20 +153,22 @@ object BackupData {
         if (o.optString("app") != "secur-ify") return null
         o.getJSONObject("prefs")
         val inside = parts(o)
+        val shared = Shared.read(o.optJSONArray("shared"))
+        fun has(x: JSONObject, what: Shared, key: String) = count((if (what in shared) o else x).getJSONObject("prefs"), key)
         val all = if (inside.isEmpty()) listOf(o.getJSONObject("prefs")) else inside.map { it.second.getJSONObject("prefs") }
         Info(
             o.optLong("time"), o.optString("device"), all.sumOf { count(it, "bookmarks") }, all.sumOf { count(it, "history") },
             shortcuts = all.sumOf { count(it, "shortcuts") },
             widgets = all.sumOf { maxOf(count(it, "homeLayout"), count(it, "homeLayoutWide")) },
             background = all.any { !text(it, "homeBackground").isNullOrBlank() },
-            profiles = inside.map { (p, x) -> x.getJSONObject("prefs").let { Inside(p, count(it, "bookmarks"), count(it, "history")) } },
+            profiles = inside.map { (p, x) -> Inside(p, has(x, Shared.BOOKMARKS, "bookmarks"), has(x, Shared.HISTORY, "history")) },
             open = o.optString("open", ProfileList.FIRST),
         )
     }.getOrNull()
 
     /**
      * Puts back everything in [json]: every profile in it, over the one with the same ID here.
-     * Profiles only this phone has are left alone. [open] is the one to start with. A backup from
+     * Profiles only this phone has are left alone. What the backup's profiles shared is shared after it. [open] is the one to start with. A backup from
      * before there were profiles goes into the open one. Returns false if it isn't a secur-ify backup.
      */
     fun import(context: Context, json: String, open: String? = null): Boolean {
@@ -166,11 +176,15 @@ object BackupData {
         if (o.optString("app") != "secur-ify" || o.optJSONObject("prefs") == null) return false
         val there = o.optString("filesDir").ifBlank { context.filesDir.absolutePath }
         val inside = parts(o)
-        if (inside.isEmpty()) return restore(context, Profiles.openId, o, there, Profiles.dir(context).absolutePath)
+        if (inside.isEmpty()) return restore(context, Profiles.openId, o, there, Profiles.dir(context).absolutePath).also { if (it) Sharing.handOver(context, Profiles.openId) }
+        // Everyone gets a copy of what's shared here first, so the ones only this phone has lose nothing.
+        // Saved pages aren't in a backup and stay the way they are.
+        for (what in Profiles.shared - Shared.PAGES) if (!Sharing.stop(context, what, Profiles.list.map { it.id })) return false
         // Each profile's folder has the same name on every phone, so only the way to it changes.
         for ((p, part) in inside) if (!restore(context, p.id, part, there, context.filesDir.absolutePath)) return false
         val all = ProfileList.read(ProfileList.write(ProfileList.merge(Profiles.list, inside.map { it.first })))
         val first = listOf(open, o.optString("open"), Profiles.openId).firstOrNull { id -> all.any { it.id == id } } ?: ProfileList.FIRST
+        for (what in Shared.read(o.optJSONArray("shared"))) Sharing.start(context, what, all.map { it.id })
         return Profiles.replace(context, all, first)
     }
 
@@ -184,11 +198,10 @@ object BackupData {
                 runCatching { File(dir, name).writeBytes(Base64.decode(files.getString(name), Base64.NO_WRAP)) }
             }
         }
-        fun moved(v: String): String = if (there == here) v else v.replace(there, here).replace(there.replace("/", "\\/"), here.replace("/", "\\/"))
         val sp = sp(context, id)
         val e = sp.edit()
         for (k in sp.all.keys) if (keep(k)) e.remove(k)
-        unpack(prefs, e, ::keep, ::moved)
+        unpack(prefs, e, ::keep) { moved(it, there, here) }
         from.optJSONObject("ads")?.let { ads(context, id).edit().clear().also { a -> unpack(it, a, { true }, { v -> v }) }.commit() }
         return e.commit()
     }

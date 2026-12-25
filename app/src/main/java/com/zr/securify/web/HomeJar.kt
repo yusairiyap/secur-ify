@@ -6,6 +6,7 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import com.zr.securify.core.ProfileList
 import com.zr.securify.core.Profiles
+import com.zr.securify.core.Shared
 
 /**
  * Where the normal tabs of the open profile keep cookies and site data, so being signed in to a site
@@ -15,7 +16,7 @@ object HomeJar {
     private const val PREFIX = "user_"
 
     val name: String
-        get() = if (Profiles.openId == ProfileList.FIRST || !Features.multiProfile) TabHolder.DEFAULT_PROFILE else PREFIX + Profiles.openId
+        get() = if (Profiles.openId == ProfileList.FIRST || Shared.SIGNINS in Profiles.shared || !Features.multiProfile) TabHolder.DEFAULT_PROFILE else PREFIX + Profiles.openId
 
     /** Has to come before anything else is done with [wv]. */
     fun wear(wv: WebView) {
