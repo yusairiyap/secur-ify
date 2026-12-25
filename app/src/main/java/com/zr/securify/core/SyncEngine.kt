@@ -390,7 +390,7 @@ class SyncEngine(
          * Only the switch for these is synced: the pages and sign-ins themselves stay on each device.
          * Under a name of their own, as a secur-ify from before that would take them for removed.
          */
-        private val ASIDE = listOf(Shared.PAGES, Shared.SIGNINS)
+        private val ASIDE = Shared.STAYS
         /** What couldn't be switched here, for want of room. The others needn't switch back for that. */
         private val stuck = java.util.Collections.synchronizedSet(HashSet<Shared>())
         /** How often a device says it's still there. */

@@ -19,6 +19,9 @@ enum class Shared(val id: String, val keys: List<String> = emptyList()) {
     SIGNINS("signins");
 
     companion object {
+        /** Never leaves the device. Between devices only the choice to share it is synced. */
+        val STAYS = listOf(PAGES, SIGNINS)
+
         fun read(text: String?): Set<Shared> = read(runCatching { JSONArray(text ?: "[]") }.getOrNull())
         fun read(a: JSONArray?): Set<Shared> = if (a == null) emptySet() else (0 until a.length()).mapNotNull { i -> entries.firstOrNull { it.id == a.optString(i) } }.toSet()
         fun write(set: Set<Shared>): JSONArray = JSONArray(set.map { it.id })
