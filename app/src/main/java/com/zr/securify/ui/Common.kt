@@ -212,7 +212,11 @@ suspend fun Ui.confirm(
     title: String, text: String? = null, yes: String = "OK", no: String = "Cancel", danger: Boolean = false,
     icon: ImageVector = if (danger) Icons.Outlined.DeleteOutline else Icons.Rounded.QuestionMark,
 ): Boolean = dialog<Boolean>(tapOutside = true) {
-    AskCard(icon, title, text, yes, { close(true) }, no, { close(false) }, danger = danger)
+    // Beside the picture there's room for two lines. More goes under it, so none of it is cut off.
+    val long = text != null && text.length > 80
+    AskCard(icon, title, text.takeIf { !long }, yes, { close(true) }, no, { close(false) }, danger = danger, content = if (!long) null else ({
+        androidx.compose.material3.Text(text!!, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+    }))
 } == true
 
 /** Asks for a line of text; null when they cancel. */

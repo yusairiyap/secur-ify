@@ -6,8 +6,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -115,14 +125,20 @@ private fun AppState.firstUsed(): Boolean = Profiles.prefs(activity, ProfileList
 /** Asks, then joins the others, whose profiles are [there], or starts when nobody syncs yet. False when they'd rather not. */
 internal suspend fun AppState.joinSync(there: List<BrowserProfile>?): Boolean {
     val g = google
-    if (!ui.confirm(
-            if (there == null) "Keep your devices in sync?" else "Join your other devices?",
-            "Every profile's settings, bookmarks, history and home page go through a private folder in your Google Drive" +
-                (if (there == null) ". Turn it on on your other devices too. " else ", and theirs come here. ") +
-                "Open tabs, site sign-ins, extensions and saved pages stay on each device.",
-            yes = if (there == null) "Turn on" else "Join", no = "Not now", icon = Icons.Rounded.Sync,
-        )
-    ) return false
+    val go = ui.dialog<Boolean>(tapOutside = true) {
+        AskCard(
+            Icons.Rounded.Sync, if (there == null) "Keep your devices in sync?" else "Join your other devices?", "Through a private folder in your Google Drive",
+            if (there == null) "Turn on" else "Join", { close(true) }, "Not now", { close(false) },
+        ) {
+            Kinds("The same everywhere", listOf(
+                Icons.Outlined.Bookmarks to "Bookmarks", Icons.Rounded.History to "History", Icons.Rounded.Home to "Home page", Icons.Rounded.Settings to "Settings", Icons.Rounded.AccountCircle to "Profiles",
+            ), Modifier)
+            Kinds("Stays on each device", listOf(
+                Icons.Rounded.Tab to "Open tabs", Icons.Rounded.Password to "Site sign-ins", Icons.Rounded.Extension to "Extensions", Icons.Rounded.OfflinePin to "Saved pages", Icons.Rounded.Lock to "App lock",
+            ), Modifier.padding(top = 10.dp))
+        }
+    }
+    if (go != true) return false
     // What a locked profile has goes nowhere without its lock.
     val locked = Profiles.others.firstOrNull { Profiles.prefs(activity, it.id).getBool("lockApp") == true }
     if (locked != null && !AppLock.ask(activity, "Sync ${locked.name} too")) return false

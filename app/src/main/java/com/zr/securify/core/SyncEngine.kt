@@ -356,6 +356,8 @@ class SyncEngine(
             // A week, as another device may have sent its picture before saying what it's for.
             val old = mine && name !in used && list.all { clock() - it.made > 7 * DAY }
             if (left || old) list.forEach { store.delete(it.id) }
+            // Two devices sent the same picture at once.
+            else if (mine) list.drop(1).forEach { store.delete(it.id) }
         }
         for (id in gone) for (p in listOf(MAIN, HISTORY)) File(folder, "${name(id, p)}.json").delete()
     }
