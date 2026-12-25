@@ -7,6 +7,7 @@ app/src/main/java/com/zr/securify/
     Theme.kt                Light and dark themes, accent colours
     Url.kt                  Address bar input to URL, search engines, DNS providers
     Profiles.kt             The profiles, and where each one keeps its files
+    Sharing.kt              What profiles have together, and merging it
     BackupData.kt           What a backup holds: every profile
     SavedPrefs.kt           Settings storage, reads what the Flutter version saved
     Diagnostics.kt          Timestamped log shown in Settings, Diagnostics
