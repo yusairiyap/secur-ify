@@ -24,6 +24,7 @@ jobs:
           mkdir -p out/raw
           (tools/shots.sh '*ScreensTestProfiles*' 2>&1; echo "profiles: $?"; grep -E "^(e|w): .*(Sync|Google|Backup|Main|Sharing|Profiles|SavedP|BackupData|Library|ScreensTest)|FAILED|Error|Exception|at com.zr" "$SHOTS_WORK/log" | head -80; tail -c 2500 "$SHOTS_WORK/log") | tee out/log.txt || true
           cp "$SHOTS_WORK"/pictures/profiles-* out/raw/ || true
+          (find "$SHOTS_WORK" -name 'TEST-*ScreensTestProfiles*.xml' | xargs grep -hE 'AssertionError|Exception|Error:|ScreensTest.kt|com.zr.securify.core' | head -40) >> out/log.txt || true
           (./gradlew --console=plain testDebugUnitTest > ut.log 2>&1; echo "unit tests: $?"; grep -E "^e: |FAILED|^BUILD" -A4 ut.log | head -30) | tee -a out/log.txt || true
           rm -f ut.log
 

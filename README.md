@@ -19,7 +19,7 @@ A browser that minds its own business. Read the news in one tab, open a **secure
 
 ## What you can do
 
-- 👥 **Keep work and home apart.** Give each its own profile, with its own bookmarks, settings and sign-ins, or share the parts you want everywhere. A backup holds them all.
+- 👥 **Keep work and home apart.** Give each its own profile, with its own bookmarks, settings and sign-ins, or share the parts you want everywhere. They can stay in sync between your devices.
 - 🕵️ **Go private with one tap.** A secure tab keeps its own cookies, goes through Tor and leaves no history. Tap the broom and it starts over as someone new.
 - 🧹 **Browse without the noise.** Ads, trackers, pop-ups and many video ads are stopped before you see them. Pick how strict to be, or add your own lists.
 - 🪟 **See more than one page.** Split the screen in two, or in up to eight on a tablet. Drag a tab, a link or a bookmark to where you want it.
@@ -32,7 +32,7 @@ A browser that minds its own business. Read the news in one tab, open a **secure
 - 🔒 **Lend your phone without worry.** Lock the app, or only the secure tabs, with your fingerprint, face or PIN.
 - 🛠️ **Tinker.** Developer tools on the device itself, keyboard shortcuts, and Chrome extensions and userscripts (both still in beta).
 
-Moving to a new phone? Back everything up to your own Google Drive or to a file, and bring it back there.
+Moving to a new phone? Turn on sync and it has your bookmarks and settings in seconds, through your own Google Drive. You can also back everything up there or to a file, and bring it back whenever you like.
 
 ## Good to know
 
