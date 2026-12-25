@@ -50,12 +50,14 @@ import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.ButtonDefaults
@@ -201,7 +203,11 @@ private fun AppState.share(what: Shared, on: Boolean) = ui.launch {
     val name = look.title.lowercase()
     val jar = what == Shared.SIGNINS
     val first = Profiles.list.firstOrNull { it.id == ProfileList.FIRST }?.name.orEmpty()
-    val also = if (google.sync) " Your other devices do the same." else ""
+    val also = when {
+        !google.sync -> ""
+        what in Shared.STAYS -> " Your other devices get the switch, not the $name."
+        else -> " Your other devices do the same."
+    }
     val ok = if (on) ui.confirm(
         "Share $name?",
         (if (jar) "Every profile is signed in where $first is. secur-ify starts again."
@@ -344,8 +350,26 @@ fun ProfilesPage(onBack: (() -> Unit)?) {
             val apart = com.zr.securify.web.Features.multiProfile
             val choices = Shared.entries.filter { apart || it != Shared.SIGNINS }
             val several = Profiles.others.isNotEmpty() || Profiles.shared.isNotEmpty()
-            if (several) SettingsGroup("Share between profiles") {
+            if (several && !app.google.sync) SettingsGroup("Share between profiles") {
                 for (s in choices) lookOf(s).let { l -> SwitchRow(l.icon, l.title, l.help, s in Profiles.shared) { on -> app.share(s, on) } }
+            }
+            // With sync on, a switch that's on everywhere could look like everything behind it travels too.
+            if (several && app.google.sync) {
+                val (stay, go) = choices.partition { it in Shared.STAYS }
+                SettingsGroup("Share between profiles") {
+                    Place(Icons.Rounded.Sync, "Synced to all your devices")
+                    for (s in go) lookOf(s).let { l -> SwitchRow(l.icon, l.title, l.help, s in Profiles.shared) { on -> app.share(s, on) } }
+                }
+                SettingsGroup {
+                    Place(Icons.Rounded.PhoneAndroid, "Stays on each device")
+                    for (s in stay) lookOf(s).let { l ->
+                        val on = s in Profiles.shared
+                        SettingRow(
+                            l.icon, l.title, subtitle = if (s == Shared.PAGES) "Your other devices don't get them" else "You sign in on each device",
+                            onTap = { app.share(s, !on) }, help = l.help, on = on,
+                        ) { AppSwitch(on) { app.share(s, it) } }
+                    }
+                }
             }
             Kinds("Each has its own", listOf(Icons.Rounded.Settings to "Settings", Icons.Rounded.Home to "Home page", Icons.Rounded.Tab to "Open tabs", Icons.Rounded.Extension to "Extensions") +
                 if (several) emptyList() else choices.filter { it != Shared.SHORTCUTS }.map { s -> lookOf(s).let { it.icon to it.title } })
@@ -354,6 +378,17 @@ fun ProfilesPage(onBack: (() -> Unit)?) {
             ))
             Spacer(Modifier.navigationBarsPadding())
         }
+    }
+}
+
+/** Where the things under it are kept. */
+@Composable
+private fun Place(icon: ImageVector, text: String) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(cs.secondaryContainer).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(20.dp), tint = cs.onSecondaryContainer) }
+        Spacer(Modifier.width(16.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = cs.onSecondaryContainer)
     }
 }
 

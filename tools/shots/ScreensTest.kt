@@ -1197,13 +1197,12 @@ class ScreensTestProfiles : ScreensBase() {
             app.ui.launch { app.joinSync(listOf(BrowserProfile("main", "Sam", ProfileList.COLORS[2], "face"), BrowserProfile("x1", "Study", ProfileList.COLORS[3], "school"))) }; idle(1500)
             rule.onAllNodesWithText("Join").onFirst().performClick(); shotAll("$n-sync-own", 1500); app.ui.closeAll(); idle()
         }
-        app.google.changeSync(false)
         app.settings.update { showHelp = true; themeMode = 1 }
         com.zr.securify.core.Sharing.start(act, Shared.BOOKMARKS, Profiles.list.map { it.id }); com.zr.securify.core.Sharing.start(act, Shared.HISTORY, Profiles.list.map { it.id }); app.library.reload(); idle()
         app.openProfiles(); shot("profiles-$name-light-share", 2500)
         rule.onAllNodesWithText("Saved pages").onFirst().performClick(); shotAll("profiles-$name-light-share-ask", 1500); app.ui.closeAll(); idle()
         app.settings.update { showHelp = false; themeMode = 2 }
-        app.openProfiles(); shot("profiles-$name-dark-share", 2500); app.ui.closeAll(); idle()
+        app.openProfiles(); shot("profiles-$name-dark-share", 2500); app.ui.closeAll(); idle(); app.google.changeSync(false)
         shadowOf(act.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true); app.settings.update { lockApp = true }
         AppLock::class.java.getDeclaredMethod("setApp", Boolean::class.java).apply { isAccessible = true }.invoke(AppLock, true)
         shotAll("profiles-$name-lock", 1500)
