@@ -36,7 +36,7 @@ uninstall before they can update. Key files are listed in `.gitignore`.
 
 ### Google backup set-up
 
-Backup uses Google Play services sign-in and the Drive API's private app folder
+Sync and backup use Google Play services sign-in and the Drive API's private app folder
 (`drive.appdata` scope). It needs, once, in a Google Cloud project:
 
 1. The Google Drive API turned on.

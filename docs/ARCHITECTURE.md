@@ -9,6 +9,10 @@ app/src/main/java/com/zr/securify/
     Profiles.kt             The profiles, and where each one keeps its files
     Sharing.kt              What profiles have together, and merging it
     BackupData.kt           What a backup holds: every profile
+    GoogleBackup.kt         Google sign-in, and the app's private folder in Google Drive
+    SyncDoc.kt              What devices have in common, and joining two versions of it
+    SyncEngine.kt           One round of sync: what changed here, what changed there
+    SyncRunner.kt           When a round runs: only while the app is on the screen
     SavedPrefs.kt           Settings storage, reads what the Flutter version saved
     Diagnostics.kt          Timestamped log shown in Settings, Diagnostics
     Photos.kt               Android's photo picker for the home screen
