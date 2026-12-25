@@ -83,6 +83,15 @@ class Library(private val sp: SavedPrefs) {
         private set
 
     fun load() {
+        reload()
+        openTabs = sp.getStringList("openTabs") ?: emptyList()
+        openLayout = sp.getString("openLayout") ?: ""
+        lastStartUnfinished = sp.getBool("starting") ?: false
+        sp.edit { putBool("starting", true) }
+    }
+
+    /** Reads everything but the open tabs again, after sharing some of it started or stopped. */
+    fun reload() {
         bookmarks.clear(); bookmarks.addAll(read("bookmarks"))
         folders.clear(); folders.addAll(sp.getString("bookmarkFolders")?.let { BookmarkFolder.listFromJson(it) } ?: emptyList())
         // A bookmark whose folder is gone goes back to the top level.
@@ -93,10 +102,6 @@ class Library(private val sp: SavedPrefs) {
         history.clear(); history.addAll(read("history"))
         shortcuts.clear()
         shortcuts.addAll(if (sp.contains("shortcuts")) read("shortcuts") else defaults)
-        openTabs = sp.getStringList("openTabs") ?: emptyList()
-        openLayout = sp.getString("openLayout") ?: ""
-        lastStartUnfinished = sp.getBool("starting") ?: false
-        sp.edit { putBool("starting", true) }
     }
 
     fun markStarted() = sp.edit { putBool("starting", false) }

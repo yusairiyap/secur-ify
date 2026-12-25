@@ -117,7 +117,7 @@ class Photos(private val activity: ComponentActivity) {
                 } ?: return@runCatching null
                 val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
                 val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-                val file = File(Profiles.dir(activity), "${prefix}_${System.currentTimeMillis()}.${if (png) "png" else "jpg"}")
+                val file = File(if (prefix == "shortcut") Profiles.dirOf(activity, Shared.SHORTCUTS) else Profiles.dir(activity), "${prefix}_${System.currentTimeMillis()}.${if (png) "png" else "jpg"}")
                 FileOutputStream(file).use { out ->
                     sized.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 88, out)
                 }

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Pets
@@ -88,6 +90,8 @@ import com.zr.securify.core.AppLock
 import com.zr.securify.core.BrowserProfile
 import com.zr.securify.core.ProfileList
 import com.zr.securify.core.Profiles
+import com.zr.securify.core.Shared
+import com.zr.securify.core.Sharing
 import com.zr.securify.data.Ink
 import com.zr.securify.data.ThemeArea
 import kotlinx.coroutines.Dispatchers
@@ -171,13 +175,55 @@ fun ProfileCard(selected: Boolean, small: Boolean, onTap: () -> Unit) {
 /** Opens another profile. The app starts again with that profile's files. */
 fun AppState.switchProfile(id: String) = ui.launch {
     if (id == Profiles.openId || Profiles.list.none { it.id == id }) return@launch
-    if (model.activeDownloads.isNotEmpty() && !ui.confirm(
-            "Switch now?", "It stops the download that's running. You can carry on with it after.", yes = "Switch", icon = Icons.Rounded.Download,
-        )
-    ) return@launch
+    if (!mayRestart("Switch")) return@launch
     model.saveLayoutNow()
     withContext(Dispatchers.IO) { Profiles.openNext(activity, id) }
     restartApp()
+}
+
+/** Starting again stops downloads, so it asks when one is running. */
+private suspend fun AppState.mayRestart(yes: String): Boolean = model.activeDownloads.isEmpty() || ui.confirm(
+    "$yes now?", "It stops the download that's running. You can carry on with it after.", yes = yes, icon = Icons.Rounded.Download,
+)
+
+private class SharedLook(val icon: ImageVector, val title: String, val help: String)
+
+private fun lookOf(s: Shared) = when (s) {
+    Shared.BOOKMARKS -> SharedLook(Icons.Outlined.Bookmarks, "Bookmarks", "With their folders")
+    Shared.HISTORY -> SharedLook(Icons.Rounded.History, "History", "Pages and earlier searches")
+    Shared.SHORTCUTS -> SharedLook(Icons.Rounded.Apps, "Home shortcuts", "The sites on your home page")
+    Shared.PAGES -> SharedLook(Icons.Rounded.OfflinePin, "Saved pages", "The ones kept for offline")
+    Shared.SIGNINS -> SharedLook(Icons.Rounded.Password, "Site sign-ins", "Everyone uses the first profile's")
+}
+
+/** Shares [what] between all profiles, or gives each its own again. */
+private fun AppState.share(what: Shared, on: Boolean) = ui.launch {
+    val look = lookOf(what)
+    val name = look.title.lowercase()
+    val jar = what == Shared.SIGNINS
+    val first = Profiles.list.firstOrNull { it.id == ProfileList.FIRST }?.name.orEmpty()
+    val ok = if (on) ui.confirm(
+        "Share $name?",
+        if (jar) "Every profile is signed in where $first is. secur-ify starts again."
+        else "Everyone's are put together, and all ${Profiles.list.size} profiles see them.",
+        yes = "Share", icon = look.icon,
+    ) else ui.confirm(
+        "Stop sharing $name?",
+        if (jar) "Each profile goes back to its own. secur-ify starts again." else "Each profile keeps a copy of them all.",
+        yes = "Stop sharing", icon = look.icon,
+    )
+    if (!ok) return@launch
+    // What a locked profile has isn't shown to the others without its lock.
+    val locked = Profiles.others.firstOrNull { Profiles.prefs(activity, it.id).getBool("lockApp") == true }
+    if (on && locked != null && !AppLock.ask(activity, "Share what ${locked.name} has")) return@launch
+    if (jar && !mayRestart("Restart")) return@launch
+    // The open profile's own order leads.
+    val ids = listOf(Profiles.openId) + Profiles.others.map { it.id }
+    val done = withContext(Dispatchers.IO) { if (on) Sharing.start(activity, what, ids) else Sharing.stop(activity, what, ids) }
+    if (!done) { ui.notify("There isn't enough room on the phone", look.icon, tone = NoticeTone.BAD); return@launch }
+    if (jar) { model.saveLayoutNow(); restartApp(); return@launch }
+    if (what == Shared.PAGES) saved.reload() else library.reload()
+    ui.notify(if (on) "${look.title} are shared now".replace("History are", "History is") else "Each profile has its own $name now", look.icon, tone = NoticeTone.GOOD)
 }
 
 /** The quick way to another profile, from the menu. */
@@ -210,7 +256,7 @@ private fun AppState.changeProfile(p: BrowserProfile) = ui.launch {
 private suspend fun AppState.deleteProfile(p: BrowserProfile) {
     // A profile someone locked isn't anybody else's to throw away.
     if (Profiles.prefs(activity, p.id).getBool("lockApp") == true && !AppLock.ask(activity, "Delete ${p.name}")) return
-    if (!ui.confirm("Delete ${p.name}?", "Its settings, bookmarks, history and sign-ins are gone for good.", yes = "Delete", danger = true)) return
+    if (!ui.confirm("Delete ${p.name}?", if (Profiles.shared.isEmpty()) "Its settings, bookmarks, history and sign-ins are gone for good." else "All it has of its own is gone for good. What you share stays.", yes = "Delete", danger = true)) return
     if (Profiles.remove(activity, p.id)) ui.notify("${p.name} deleted", Icons.Outlined.DeleteOutline)
 }
 
@@ -293,11 +339,18 @@ fun ProfilesPage(onBack: (() -> Unit)?) {
                 for (p in Profiles.others) ProfileRow(p, { app.switchProfile(p.id) }) { app.changeProfile(p) }
                 if (Profiles.list.size < ProfileList.MOST) SettingRow(Icons.Rounded.Add, "Add a profile", help = "Starts fresh, with its own setup", onTap = { app.addProfile() })
             }
-            Kinds("Each has its own", listOf(
-                Icons.Rounded.Settings to "Settings", Icons.Outlined.Bookmarks to "Bookmarks", Icons.Rounded.History to "History",
-                Icons.Rounded.Home to "Home page", Icons.Rounded.Tab to "Open tabs", Icons.Rounded.Password to "Sign-ins", Icons.Rounded.Extension to "Extensions",
+            // An old WebView can't keep sign-ins apart, so there's nothing to choose.
+            val apart = com.zr.securify.web.Features.multiProfile
+            val choices = Shared.entries.filter { apart || it != Shared.SIGNINS }
+            val several = Profiles.others.isNotEmpty() || Profiles.shared.isNotEmpty()
+            if (several) SettingsGroup("Share between profiles") {
+                for (s in choices) lookOf(s).let { l -> SwitchRow(l.icon, l.title, l.help, s in Profiles.shared) { on -> app.share(s, on) } }
+            }
+            Kinds("Each has its own", listOf(Icons.Rounded.Settings to "Settings", Icons.Rounded.Home to "Home page", Icons.Rounded.Tab to "Open tabs", Icons.Rounded.Extension to "Extensions") +
+                if (several) emptyList() else choices.filter { it != Shared.SHORTCUTS }.map { s -> lookOf(s).let { it.icon to it.title } })
+            Kinds("Always shared", listOfNotNull(
+                Icons.Rounded.Download to "Downloads", Icons.Rounded.CloudSync to "Backup", if (apart) null else Icons.Rounded.Password to "Site sign-ins",
             ))
-            Kinds("Shared", listOf(Icons.Rounded.Download to "Downloads", Icons.Rounded.CloudSync to "Backup"))
             Spacer(Modifier.navigationBarsPadding())
         }
     }
@@ -308,7 +361,7 @@ fun ProfilesPage(onBack: (() -> Unit)?) {
 private fun bookmarksIn(p: BrowserProfile): Int? {
     val app = LocalApp.current
     if (p.id == Profiles.openId) return app.library.bookmarks.size
-    val n by produceState<Int?>(null, p.id) {
+    val n by produceState<Int?>(null, p.id, Profiles.shared) {
         value = withContext(Dispatchers.IO) { runCatching { org.json.JSONArray(Profiles.prefs(app.activity, p.id).getString("bookmarks") ?: "[]").length() }.getOrDefault(0) }
     }
     return n

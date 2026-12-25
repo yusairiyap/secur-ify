@@ -9,6 +9,8 @@ import com.zr.securify.core.BackupData
 import com.zr.securify.core.BrowserProfile
 import com.zr.securify.core.ProfileList
 import com.zr.securify.core.Profiles
+import com.zr.securify.core.Shared
+import androidx.compose.ui.test.onAllNodesWithText
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.layout.onSizeChanged
@@ -1181,6 +1183,12 @@ class ScreensTestProfiles : ScreensBase() {
             app.ui.launch { app.askRestore(json, BackupData.describe(json)!!, found = false) }; shotAll("$n-restore", 1500); app.ui.closeAll(); idle()
             app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.BACKUP) { close() } } }; shot("$n-backup", 1500); app.ui.closeAll(); idle()
         }
+        app.settings.update { showHelp = true; themeMode = 1 }
+        com.zr.securify.core.Sharing.start(act, Shared.BOOKMARKS, Profiles.list.map { it.id }); com.zr.securify.core.Sharing.start(act, Shared.HISTORY, Profiles.list.map { it.id }); app.library.reload(); idle()
+        app.openProfiles(); shot("profiles-$name-light-share", 2500)
+        rule.onAllNodesWithText("Saved pages").onFirst().performClick(); shotAll("profiles-$name-light-share-ask", 1500); app.ui.closeAll(); idle()
+        app.settings.update { showHelp = false; themeMode = 2 }
+        app.openProfiles(); shot("profiles-$name-dark-share", 2500); app.ui.closeAll(); idle()
         shadowOf(act.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true); app.settings.update { lockApp = true }
         AppLock::class.java.getDeclaredMethod("setApp", Boolean::class.java).apply { isAccessible = true }.invoke(AppLock, true)
         shotAll("profiles-$name-lock", 1500)
@@ -1190,6 +1198,41 @@ class ScreensTestProfiles : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tablet() = tour("tablet")
 
     private fun count(id: String) = org.json.JSONArray(Profiles.prefs(act, id).getString("bookmarks") ?: "[]").length()
+
+    /** Sharing puts everyone's together, a backup and an older one keep that right, and stopping leaves each a copy. */
+    @Test @Config(sdk = [35]) fun sharing() {
+        start(false); people(); val ids = listOf("main", "work1", "kids1"); val share = com.zr.securify.core.Sharing
+        fun same(want: List<Int>, why: String) = org.junit.Assert.assertEquals(why, want, ids.map(::count))
+        val photo = File(Profiles.dir(act, "work1"), "shortcut_1.png").apply { writeBytes(ByteArray(700) { 5 }) }
+        Profiles.prefs(act, "work1").edit { putString("shortcuts", com.zr.securify.data.SiteLink.listToJson(listOf(com.zr.securify.data.SiteLink("Desk", "https://desk.test/", 1, photo.path)))) }
+        for ((id, words) in listOf("main" to "mine", "work1" to "at work")) File(Profiles.dir(act, id), "saved").apply {
+            mkdirs(); File(this, "p1.mht").writeText(words)
+            File(this, "index.json").writeText(com.zr.securify.data.SavedPages.write(listOf(com.zr.securify.data.SavedPage("p1", "https://$id.test/", words, 1, 4))))
+        }
+        app.saved.reload()
+        for (w in Shared.entries) org.junit.Assert.assertTrue("$w", share.start(act, w, ids))
+        app.library.reload(); app.saved.reload()
+        same(listOf(51, 51, 51), "all see everyone's"); org.junit.Assert.assertEquals(51, app.library.bookmarks.size)
+        org.junit.Assert.assertFalse("nothing is left behind", act.getSharedPreferences(Profiles.prefsFile("work1"), 0).contains("flutter.bookmarks")); org.junit.Assert.assertFalse(photo.exists())
+        org.junit.Assert.assertEquals(setOf("mine", "at work"), app.saved.list.map { app.saved.file(it.id).readText() }.toSet())
+        fun desk(id: String) = com.zr.securify.data.SiteLink.listFromJson(Profiles.prefs(act, id).getString("shortcuts")!!).first { it.title == "Desk" }.icon!!
+        org.junit.Assert.assertEquals(700L, File(desk("kids1")).length())
+        app.library.toggleBookmark("New", "https://new.test/"); same(listOf(52, 52, 52), "and what's added after")
+        // On another tablet with a profile of its own, which gets what's shared and loses nothing.
+        val made = BackupData.export(act).json
+        org.junit.Assert.assertEquals(listOf(52, 52, 52), BackupData.describe(made)!!.profiles.map { it.bookmarks }); org.junit.Assert.assertEquals(52, BackupData.describe(made)!!.bookmarks)
+        for (w in Shared.entries) org.junit.Assert.assertTrue(share.stop(act, w, ids))
+        same(listOf(52, 52, 52), "each keeps a copy"); org.junit.Assert.assertEquals(setOf(700L), ids.map { File(desk(it)).length() }.toSet()); org.junit.Assert.assertEquals(3, ids.map(::desk).toSet().size)
+        for (id in ids) org.junit.Assert.assertTrue(File(Profiles.dir(act, id), "saved/index.json").isFile)
+        Profiles.prefs(act, "work1").edit { putString("bookmarks", "[]") }; same(listOf(52, 0, 52), "apart again")
+        Profiles.put(act, BrowserProfile("trip1", "Trip", ProfileList.COLORS[5], "travel")); Profiles.prefs(act, "trip1").edit { putString("bookmarks", marks(3, "trip")) }
+        org.junit.Assert.assertTrue(BackupData.import(act, made)); Profiles.load(act)
+        org.junit.Assert.assertEquals(Shared.entries.toSet(), Profiles.shared); same(listOf(55, 55, 55), "shared again after a restore, with Trip's own"); org.junit.Assert.assertEquals(55, count("trip1"))
+        org.junit.Assert.assertEquals(700L, File(desk("trip1")).length())
+        // One from before there were profiles replaces what's shared.
+        val old = JSONObject(made).apply { remove("profiles"); remove("open"); remove("shared"); put("version", 2) }
+        org.junit.Assert.assertTrue(BackupData.import(act, old.toString())); same(listOf(52, 52, 52), "an old backup")
+    }
 
     @Test @Config(sdk = [35]) fun backupBringsAllBack() {
         start(false); people()

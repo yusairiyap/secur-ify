@@ -72,12 +72,20 @@ object ProfileList {
  * is in files with its ID in their name. The open one is set when the app starts, so switching
  * starts the app again.
  *
- * Shared by all: downloads, the Google account backups go to, and the diagnostics log.
+ * Shared by all: downloads, the Google account backups go to, the diagnostics log, and what they
+ * chose to share (see [Sharing]).
  */
 object Profiles {
     val list = mutableStateListOf<BrowserProfile>()
     var openId by mutableStateOf(ProfileList.FIRST)
         private set
+
+    /** What all profiles have together. Changed by [Sharing] alone. */
+    var shared by mutableStateOf(emptySet<Shared>())
+        private set
+    @Volatile private var sharedKeys = emptySet<String>()
+
+    private fun nowShared(set: Set<Shared>) { sharedKeys = set.flatMap { it.keys }.toSet(); shared = set }
 
     val open: BrowserProfile get() = list.firstOrNull { it.id == openId } ?: ProfileList.first
     val others: List<BrowserProfile> get() = list.filter { it.id != openId }
@@ -90,6 +98,7 @@ object Profiles {
         list.clear()
         list.addAll(got)
         openId = sp(context).getString("open", null)?.takeIf { id -> got.any { it.id == id } } ?: ProfileList.FIRST
+        nowShared(Shared.read(sp(context).getString("shared", null)))
     }
 
     // ---- Where a profile keeps things ----
@@ -99,7 +108,15 @@ object Profiles {
 
     fun prefsFile(id: String = openId): String = if (id == ProfileList.FIRST) SavedPrefs.FILE else "profile_$id"
 
-    fun prefs(context: Context, id: String = openId) = SavedPrefs(context.getSharedPreferences(prefsFile(id), Context.MODE_PRIVATE))
+    fun prefs(context: Context, id: String = openId) =
+        SavedPrefs(context.getSharedPreferences(prefsFile(id), Context.MODE_PRIVATE), sharedPrefs(context)) { it in sharedKeys }
+
+    /** What's shared. A profile's own names all start with "profile_", so this can't be one. */
+    fun sharedPrefs(context: Context) = context.getSharedPreferences("shared_items", Context.MODE_PRIVATE)
+    fun sharedDir(context: Context): File = File(context.filesDir, "shared_items").apply { mkdirs() }
+
+    /** Where the files of [what] are now: with everyone's, or with the open profile's. */
+    fun dirOf(context: Context, what: Shared): File = if (what in shared) sharedDir(context) else dir(context)
 
     /** Its pictures, scripts, extensions and saved pages. */
     fun dir(context: Context, id: String = openId): File =
@@ -125,6 +142,11 @@ object Profiles {
 
     /** The profile the next start opens. */
     fun openNext(context: Context, id: String) { if (list.any { it.id == id }) sp(context).edit().putString("open", id).commit() }
+
+    internal fun setShared(context: Context, set: Set<Shared>) {
+        sp(context).edit().putString("shared", Shared.write(set).toString()).commit()
+        nowShared(set)
+    }
 
     /** What a restore brought. */
     fun replace(context: Context, all: List<BrowserProfile>, open: String): Boolean =
