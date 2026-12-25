@@ -1,0 +1,81 @@
+ScreensTestTools > barsFollowPhone FAILED
+    java.lang.IllegalStateException at ScreensTest.kt:189
+
+2 tests completed, 1 failed
+--
+> Task :app:testDebugUnitTest FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1798157127256.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/secur-ify/shots/project/build/reports/problems/problems-report.html
+--
+* What went wrong:
+Execution failed for task ':app:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///home/runner/work/secur-ify/shots/project/app/build/reports/tests/testDebugUnitTest/index.html
+
+--
+BUILD FAILED in 2m 19s
+31 actionable tasks: 23 executed, 8 from cache
+Pictures in /home/runner/work/secur-ify/shots/pictures, whole log in /home/runner/work/secur-ify/shots/log
+bars: 1
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+w: file:///home/runner/work/secur-ify/shots/project/app/src/main/java/com/zr/securify/ui/BrowserScreen.kt:312:72 Expression is unused.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/main/java/com/zr/securify/ui/BrowserScreen.kt:319:106 Expression is unused.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/main/java/com/zr/securify/ui/BrowserScreen.kt:319:148 Expression is unused.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/main/java/com/zr/securify/ui/BrowserScreen.kt:323:72 Expression is unused.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/main/java/com/zr/securify/ui/PaneView.kt:197:13 Condition is always 'true'.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/main/java/com/zr/securify/web/TabHolder.kt:406:62 'static field REQUESTED_WITH_HEADER_ALLOW_LIST: String' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/main/java/com/zr/securify/web/TabHolder.kt:408:31 'static fun setRequestedWithHeaderOriginAllowList(p0: WebSettings, p1: (Mutable)Set<String!>): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/main/java/com/zr/securify/web/TabHolder.kt:1045:62 'static field REQUESTED_WITH_HEADER_ALLOW_LIST: String' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/main/java/com/zr/securify/web/TabHolder.kt:1046:31 'static fun setRequestedWithHeaderOriginAllowList(p0: WebSettings, p1: (Mutable)Set<String!>): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:84:37 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:84:37 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:95:37 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:95:37 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:707:37 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:707:37 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:730:41 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:730:41 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1104:151 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1104:151 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1232:30 Java type mismatch: inferred type is 'String?', but 'String' was expected.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1301:9 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1301:9 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1343:9 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1343:9 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+ScreensTestTools > barsFollowPhone FAILED
+    java.lang.IllegalStateException at ScreensTest.kt:189
+> Task :app:testDebugUnitTest FAILED
+BUILD FAILED in 2m 19s
+ on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1232:30 Java type mismatch: inferred type is 'String?', but 'String' was expected.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1301:9 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1301:9 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1343:9 Wrapping the left-hand side of assignments in parentheses, labels or annotations is not allowed. This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-70507.
+w: file:///home/runner/work/secur-ify/shots/project/app/src/test/java/com/zr/securify/ScreensTest.kt:1343:9 Annotations on block-level expressions are parsed differently depending on the presence of a new line. Add a new line after the annotations to annotate the entire expression.
+
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+
+> Task :app:testDebugUnitTest
+
+ScreensTestTools > barsFollowPhone FAILED
+    java.lang.IllegalStateException at ScreensTest.kt:189
+
+2 tests completed, 1 failed
+
+> Task :app:testDebugUnitTest FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1798157127256.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/secur-ify/shots/project/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///home/runner/work/secur-ify/shots/project/app/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+BUILD FAILED in 2m 19s
+31 actionable tasks: 23 executed, 8 from cache
