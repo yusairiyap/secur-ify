@@ -1,0 +1,3 @@
+sent [(sync-main-history, 5736)]
+files [(sync-index, 277), (sync-pic-main-home_1.jpg, 900), (sync-main-main, 2059), (sync-main-history, 5736), (sync-pic-work1-shortcut_1.png, 700), (sync-work1-main, 782), (sync-trip1-main, 105)]
+full round 12 ms, quiet round 242 us
