@@ -385,9 +385,9 @@ private fun ProfileRow(p: BrowserProfile, onOpen: () -> Unit, onEdit: () -> Unit
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Kinds(title: String, list: List<Pair<ImageVector, String>>) {
+internal fun Kinds(title: String, list: List<Pair<ImageVector, String>>, modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(modifier.fillMaxWidth()) {
         Text(title, Modifier.padding(start = 12.dp, top = 6.dp, bottom = 10.dp), style = MaterialTheme.typography.titleSmall, color = cs.primary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((icon, name) in list) Row(
