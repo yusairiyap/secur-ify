@@ -1186,7 +1186,7 @@ class ScreensTestProfiles : ScreensBase() {
         // Signed in, with sync on and a second device.
         fun set(on: Any, what: String, type: Class<*>, v: Any?) = on.javaClass.getDeclaredMethod("set$what", type).apply { isAccessible = true }.invoke(on, v)
         set(app.google, "Account", String::class.java, "sam@example.com"); app.google.lastSync = System.currentTimeMillis()
-        val devices = listOf(com.zr.securify.core.SyncDevice("a", "Sam's phone", "main", 0, true), com.zr.securify.core.SyncDevice("b", "Living room tablet", "kids1", 0, false))
+        val devices = listOf(com.zr.securify.core.SyncDevice("a", "Sam's phone", "main", 0, true), com.zr.securify.core.SyncDevice("b", "Living room tablet", "kids1", System.currentTimeMillis() - 420_000, false))
         for (dark in listOf(false, true)) {
             val n = "profiles-$name-${if (dark) "dark" else "light"}"
             app.settings.update { themeMode = if (dark) 2 else 1 }
@@ -1330,6 +1330,15 @@ class ScreensTestProfiles : ScreensBase() {
         // The one that's open isn't taken away under someone's hands: it comes back for all.
         Profiles.openNext(a, "trip1"); Profiles.load(a); on(b) { Profiles.remove(b, "trip1") }; both(); both(); org.junit.Assert.assertTrue(on(b) { Profiles.list.any { it.id == "trip1" } }); same(listOf("Beach"), marks(b, "trip1"), "with all it had")
         Profiles.openNext(a, "main"); Profiles.load(a)
+
+        // The switches for saved pages and sign-ins go along too, also when the other device was the first to sync without them.
+        for (id in listOf("main", "work1")) File(Profiles.dir(b, id), "saved").apply { mkdirs(); File(this, "p1.mht").writeText(id); File(this, "index.json").writeText(com.zr.securify.data.SavedPages.write(listOf(com.zr.securify.data.SavedPage("p1", "https://$id.test/", id, 1, 4)))) }
+        both(); same(emptySet<Shared>(), Profiles.shared, "nobody chose yet")
+        for (w in listOf(Shared.PAGES, Shared.SIGNINS)) share.start(a, w, Profiles.list.map { it.id }); round(b); both()
+        same(setOf(Shared.PAGES, Shared.SIGNINS), Profiles.shared, "still on here"); same(setOf(Shared.PAGES, Shared.SIGNINS), on(b) { Profiles.shared }, "and on there")
+        same(2, com.zr.securify.data.SavedPages.read(File(Profiles.sharedDir(b), "saved/index.json").readText()).size, "with the pages it had itself")
+        on(b) { for (w in listOf(Shared.PAGES, Shared.SIGNINS)) share.stop(b, w, Profiles.list.map { it.id }) }; both(); same(emptySet<Shared>(), Profiles.shared, "off here too"); same(emptySet<Shared>(), on(b) { Profiles.shared }, "off there")
+        org.junit.Assert.assertTrue(com.zr.securify.core.SyncEngine.devices(a).all { now - it.seen < com.zr.securify.core.SyncEngine.SEEN + 60_000 })
 
         // Two that start at the same moment make two of everything. The next round makes it one.
         for ((id, f) in drive.files.toList()) drive.files["x$id"] = PretendDrive.F(f.name, f.bytes, f.made + 1); add(b, "main", "Late"); both()

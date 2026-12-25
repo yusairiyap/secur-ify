@@ -216,7 +216,7 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String = when 
     SettingsPage.DOWNLOADS -> "${s.downloadThreads} at once"
     SettingsPage.BACKUP -> when {
         app.google.account == null -> "Not signed in"
-        app.google.sync -> if (app.sync.problem != null) "Sync is waiting" else "In sync"
+        app.google.sync -> if (app.sync.problem != null) "Sync is waiting" else if (app.google.lastSync > 0) "Synced ${clockTime(app.activity, app.google.lastSync)}" else "In sync"
         app.google.lastBackup > 0 -> backupTime(app.google.lastBackup)
         else -> "Ready"
     }

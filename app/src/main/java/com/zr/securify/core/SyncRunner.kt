@@ -44,6 +44,7 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
     private var dirty = true
     private var seen: String? = null
     private var ran = 0L
+    private var whole = 0L
     private var touched = 0L
     private var failed = 0
     /** Set while a round writes: that isn't a change to tell the others about. */
@@ -126,13 +127,15 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
 
     /** One round now. Returns whether it worked; [problem] says why not. */
     suspend fun round(interactive: Boolean = false): Boolean = one.withLock {
-        val was = seen.takeIf { !dirty }
+        // Now and then a whole round, so the others can see when this one was last here.
+        val was = seen.takeIf { !dirty && SystemClock.elapsedRealtime() - whole < SyncEngine.SEEN }
         dirty = false; due = 0
         try {
             // Only shown when there's something to it, or the page would flicker every few seconds.
             val show = scope.launch { delay(600); working = true }
             try {
                 seen = google.synced(interactive) { store -> engine(store).round(was) }
+                if (was == null) whole = SystemClock.elapsedRealtime()
                 devices = withContext(Dispatchers.IO) { SyncEngine.devices(context) }
             } finally { show.cancel(); working = false }
             google.lastSync = System.currentTimeMillis()
