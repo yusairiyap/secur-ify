@@ -174,8 +174,9 @@ class ScreensTestTools : ScreensBase() {
             app.settings.update { bottomBar = bottom }
             m.newTab(secure = false, url = "https://a.test/").title = "A test page"; idle(1500)
             val s = app.slide(m.focusedPane); fun box() = act.window.decorView.findViewWithTag<android.view.View>(m.focusedTab.id)!!
-            val sizes = ArrayList<Int>(); var last = box().height; val short = last; val first = box()
-            fun look() { idle(100); val h = box().height; if (h != last) { last = h; sizes.add(h) } }
+            val sizes = ArrayList<Int>(); var last = box().height; val short = last; val pad = Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
+            // Nothing is laid out here until something draws it.
+            fun look() { idle(100); act.window.decorView.draw(pad); val h = box().height; if (h != last) { last = h; sizes.add(h) } }
             val total = s.top + if (bottom) s.bottom else 0
             check(s.top > 0 && s.allowed)
             var y = 600f; s.down(y); s.scrolled(5, 500, 9000, 0); y -= 5; s.move(y, false, 9000, 8, 0); s.scrolled(5, 505, 9000, 0)
@@ -185,8 +186,7 @@ class ScreensTestTools : ScreensBase() {
             repeat(4) { y -= s.top / 8f; s.move(y, false, 9000, 8, 0); look() }
             s.up(0f, 50, android.os.SystemClock.uptimeMillis()); repeat(5) { look() }; shot("$name-$bottom-gone", 100)
             check(sizes == listOf(short + total)) { "One new size on the way out, not $sizes from $short by $total" }
-            app.showBars(m.focusedPane); repeat(25) { look() }; shot("$name-$bottom-back", 100)
-            File(System.getProperty("shots"), "bars-why-$name-$bottom.txt").writeText("$sizes short $short total $total roomy ${s.roomy} same ${first === box()} attached ${first.isAttachedToWindow} wanted ${first.isLayoutRequested} parent ${(box().parent as android.view.View).height} ${(box().parent as android.view.View).isLayoutRequested}\n")
+            app.showBars(m.focusedPane); repeat(12) { look() }; shot("$name-$bottom-back", 100)
             check(sizes == listOf(short + total, short)) { "One new size once they're back, not $sizes" }
         }
     }
