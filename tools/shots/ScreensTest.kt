@@ -1274,7 +1274,7 @@ class ScreensTestProfiles : ScreensBase() {
     @Test @Config(sdk = [35]) fun syncsTwoDevices() {
         start(false); people()
         val a: android.content.Context = act; val b: android.content.Context = Other(act, File(act.cacheDir, "other").apply { deleteRecursively() })
-        val drive = PretendDrive(); var now = 1_800_000_000_000L; drive.time = { now }
+        val drive = PretendDrive(); var now = System.currentTimeMillis() - 600_000; drive.time = { now }
         fun has(id: String, key: String, on: android.content.Context) = Profiles.prefs(on, id).getString(key)
         fun <T> on(c: android.content.Context, what: () -> T): T { Profiles.load(c); return what().also { Profiles.load(a) } }
         fun round(c: android.content.Context, seen: String? = null): String = on(c) { now += 1000; kotlinx.coroutines.runBlocking { com.zr.securify.core.SyncEngine(c, drive, applied = { if (c === a) app.takeSynced(it) }, clock = { now }).round(seen) } }
@@ -1341,7 +1341,7 @@ class ScreensTestProfiles : ScreensBase() {
         // What a full one weighs.
         for (i in 1..500) app.library.addHistory("A page with a title of ordinary length, number $i", "https://www.example$i.com/articles/2026/a-story-about-something-$i"); idle()
         drive.sent.clear(); val t0 = System.nanoTime(); val s = round(a); val full = (System.nanoTime() - t0) / 1_000_000; val t1 = System.nanoTime(); round(a, s); val idle = (System.nanoTime() - t1) / 1_000
-        pages.resolve("profiles-sync.txt").writeText("sent ${drive.sent}\nfiles ${drive.files.values.map { it.name to it.bytes.size }}\nfull round $full ms, quiet round $idle us\n")
+        File(System.getProperty("shots"), "profiles-sync.txt").writeText("sent ${drive.sent}\nfiles ${drive.files.values.map { it.name to it.bytes.size }}\nfull round $full ms, quiet round $idle us\n")
 
         // A first profile that's someone else's becomes one of its own, with all it had.
         val had = marks(b, "main"); on(b) { val p = Profiles.splitFirst(b); same(had, com.zr.securify.data.SiteLink.listFromJson(has(p.id, "bookmarks", b)!!).map { it.title }, "moved"); same(null, has("main", "bookmarks", b), "empty now"); val f = File(has(p.id, "homeBackground", b)!!); org.junit.Assert.assertTrue("$f", f.length() == 900L && p.id in f.path) }
