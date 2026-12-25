@@ -66,7 +66,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -256,7 +255,8 @@ private fun AppState.changeProfile(p: BrowserProfile) = ui.launch {
 private suspend fun AppState.deleteProfile(p: BrowserProfile) {
     // A profile someone locked isn't anybody else's to throw away.
     if (Profiles.prefs(activity, p.id).getBool("lockApp") == true && !AppLock.ask(activity, "Delete ${p.name}")) return
-    if (!ui.confirm("Delete ${p.name}?", if (Profiles.shared.isEmpty()) "Its settings, bookmarks, history and sign-ins are gone for good." else "All it has of its own is gone for good. What you share stays.", yes = "Delete", danger = true)) return
+    val what = if (Profiles.shared.isEmpty()) "Its settings, bookmarks, history and sign-ins are gone for good" else "All it has of its own is gone for good, and what you share stays"
+    if (!ui.confirm("Delete ${p.name}?", what + if (google.sync) ". Your other devices lose it too." else ".", yes = "Delete", danger = true)) return
     if (Profiles.remove(activity, p.id)) ui.notify("${p.name} deleted", Icons.Outlined.DeleteOutline)
 }
 
@@ -349,25 +349,12 @@ fun ProfilesPage(onBack: (() -> Unit)?) {
             Kinds("Each has its own", listOf(Icons.Rounded.Settings to "Settings", Icons.Rounded.Home to "Home page", Icons.Rounded.Tab to "Open tabs", Icons.Rounded.Extension to "Extensions") +
                 if (several) emptyList() else choices.filter { it != Shared.SHORTCUTS }.map { s -> lookOf(s).let { it.icon to it.title } })
             Kinds("Always shared", listOfNotNull(
-                Icons.Rounded.Download to "Downloads", Icons.Rounded.CloudSync to "Backup", if (apart) null else Icons.Rounded.Password to "Site sign-ins",
+                Icons.Rounded.Download to "Downloads", Icons.Rounded.CloudSync to "Sync and backup", if (apart) null else Icons.Rounded.Password to "Site sign-ins",
             ))
             Spacer(Modifier.navigationBarsPadding())
         }
     }
 }
-
-/** How many bookmarks a profile that isn't open has, read from its file. */
-@Composable
-private fun bookmarksIn(p: BrowserProfile): Int? {
-    val app = LocalApp.current
-    if (p.id == Profiles.openId) return app.library.bookmarks.size
-    val n by produceState<Int?>(null, p.id, Profiles.shared) {
-        value = withContext(Dispatchers.IO) { runCatching { org.json.JSONArray(Profiles.prefs(app.activity, p.id).getString("bookmarks") ?: "[]").length() }.getOrDefault(0) }
-    }
-    return n
-}
-
-private fun bookmarkCount(n: Int?): String? = when (n) { null -> null; 0 -> "No bookmarks yet"; 1 -> "1 bookmark"; else -> "%,d bookmarks".format(n) }
 
 @Composable
 private fun OpenProfile(p: BrowserProfile, onEdit: () -> Unit) {
@@ -383,8 +370,7 @@ private fun OpenProfile(p: BrowserProfile, onEdit: () -> Unit) {
         }
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
-            Text(p.name, style = MaterialTheme.typography.headlineSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(bookmarkCount(bookmarksIn(p)) ?: "", style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = 0.85f))
+            Text(p.name, style = MaterialTheme.typography.headlineSmall, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onEdit) { Icon(Icons.Rounded.Edit, "Edit profile", tint = ink) }
     }
@@ -392,7 +378,7 @@ private fun OpenProfile(p: BrowserProfile, onEdit: () -> Unit) {
 
 @Composable
 private fun ProfileRow(p: BrowserProfile, onOpen: () -> Unit, onEdit: () -> Unit) {
-    SettingRow(null, p.name, subtitle = bookmarkCount(bookmarksIn(p)), onTap = onOpen, art = { ProfileFace(p, 44.dp) }) {
+    SettingRow(null, p.name, onTap = onOpen, art = { ProfileFace(p, 44.dp) }) {
         IconButton(onEdit) { Icon(Icons.Rounded.Edit, "Edit ${p.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }

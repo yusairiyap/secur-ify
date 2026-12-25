@@ -1183,6 +1183,21 @@ class ScreensTestProfiles : ScreensBase() {
             app.ui.launch { app.askRestore(json, BackupData.describe(json)!!, found = false) }; shotAll("$n-restore", 1500); app.ui.closeAll(); idle()
             app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.BACKUP) { close() } } }; shot("$n-backup", 1500); app.ui.closeAll(); idle()
         }
+        // Signed in, with sync on and a second device.
+        fun set(on: Any, what: String, type: Class<*>, v: Any?) = on.javaClass.getDeclaredMethod("set$what", type).apply { isAccessible = true }.invoke(on, v)
+        set(app.google, "Account", String::class.java, "sam@example.com"); app.google.lastSync = System.currentTimeMillis()
+        val devices = listOf(com.zr.securify.core.SyncDevice("a", "Sam's phone", "main", 0, true), com.zr.securify.core.SyncDevice("b", "Living room tablet", "kids1", 0, false))
+        for (dark in listOf(false, true)) {
+            val n = "profiles-$name-${if (dark) "dark" else "light"}"
+            app.settings.update { themeMode = if (dark) 2 else 1 }
+            app.google.changeSync(false); app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.BACKUP) { close() } } }; shot("$n-sync-off", 1500)
+            app.google.changeSync(true); set(app.sync, "Devices", List::class.java, devices); shot("$n-sync", 1500); app.ui.closeAll(); idle()
+            app.openSettings(); shot("$n-sync-settings", 1500); app.ui.closeAll(); idle()
+            app.ui.launch { app.joinSync(null) }; shotAll("$n-sync-ask", 1500); app.ui.closeAll(); idle()
+            app.ui.launch { app.joinSync(listOf(BrowserProfile("main", "Sam", ProfileList.COLORS[2], "face"), BrowserProfile("x1", "Study", ProfileList.COLORS[3], "school"))) }; idle(1500)
+            rule.onAllNodesWithText("Join").onFirst().performClick(); shotAll("$n-sync-own", 1500); app.ui.closeAll(); idle()
+        }
+        app.google.changeSync(false)
         app.settings.update { showHelp = true; themeMode = 1 }
         com.zr.securify.core.Sharing.start(act, Shared.BOOKMARKS, Profiles.list.map { it.id }); com.zr.securify.core.Sharing.start(act, Shared.HISTORY, Profiles.list.map { it.id }); app.library.reload(); idle()
         app.openProfiles(); shot("profiles-$name-light-share", 2500)
@@ -1232,6 +1247,104 @@ class ScreensTestProfiles : ScreensBase() {
         // One from before there were profiles replaces what's shared.
         val old = JSONObject(made).apply { remove("profiles"); remove("open"); remove("shared"); put("version", 2) }
         org.junit.Assert.assertTrue(BackupData.import(act, old.toString())); same(listOf(52, 52, 52), "an old backup")
+    }
+
+    /** Drive, as a list in memory, and what went through it. */
+    private class PretendDrive : com.zr.securify.core.SyncStore {
+        class F(val name: String, var bytes: ByteArray, val made: Long, var n: Int = 0)
+        val files = LinkedHashMap<String, F>(); var lists = 0; var gets = 0; val sent = ArrayList<Pair<String, Int>>(); var time = { 0L }
+        private fun entry(id: String) = files.getValue(id).let { com.zr.securify.core.SyncStore.Entry(id, it.name, "$id-${it.n}", it.bytes.size.toLong(), it.made) }
+        override fun list() = files.keys.map(::entry).also { lists++ }
+        override fun get(id: String) = files.getValue(id).bytes.also { gets++ }
+        override fun put(name: String, bytes: ByteArray, id: String?): com.zr.securify.core.SyncStore.Entry { sent += name to bytes.size; val to = id ?: "f${files.size + sent.size}"; val f = files.getOrPut(to) { F(name, bytes, time()) }; f.bytes = bytes; f.n++; return entry(to) }
+        override fun delete(id: String) { files.remove(id) }
+    }
+
+    /** A second phone with its own files, in the same simulator. */
+    private class Other(base: android.content.Context, private val home: File) : android.content.ContextWrapper(base) {
+        override fun getApplicationContext() = this
+        override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences("other_$name", mode)
+        override fun deleteSharedPreferences(name: String) = super.deleteSharedPreferences("other_$name")
+        override fun getFilesDir() = File(home, "files").apply { mkdirs() }
+        override fun getNoBackupFilesDir() = File(home, "none").apply { mkdirs() }
+        override fun getCacheDir() = File(home, "cache").apply { mkdirs() }
+    }
+
+    /** Two devices that change the same profiles end up the same, whoever goes first, and nothing gets lost. */
+    @Test @Config(sdk = [35]) fun syncsTwoDevices() {
+        start(false); people()
+        val a: android.content.Context = act; val b: android.content.Context = Other(act, File(act.cacheDir, "other").apply { deleteRecursively() })
+        val drive = PretendDrive(); var now = 1_800_000_000_000L; drive.time = { now }
+        fun has(id: String, key: String, on: android.content.Context) = Profiles.prefs(on, id).getString(key)
+        fun <T> on(c: android.content.Context, what: () -> T): T { Profiles.load(c); return what().also { Profiles.load(a) } }
+        fun round(c: android.content.Context, seen: String? = null): String = on(c) { now += 1000; kotlinx.coroutines.runBlocking { com.zr.securify.core.SyncEngine(c, drive, applied = { if (c === a) app.takeSynced(it) }, clock = { now }).round(seen) } }
+        fun both() { round(a); round(b); round(a); round(b) }
+        fun marks(c: android.content.Context, id: String) = on(c) { com.zr.securify.data.SiteLink.listFromJson(has(id, "bookmarks", c) ?: "[]").map { it.title } }
+        fun add(c: android.content.Context, id: String, title: String) = on(c) { val l = com.zr.securify.data.SiteLink.listFromJson(has(id, "bookmarks", c) ?: "[]"); Profiles.prefs(c, id).edit { putString("bookmarks", com.zr.securify.data.SiteLink.listToJson(l + com.zr.securify.data.SiteLink(title, "https://$title.test/", 5))) } }
+        fun <T> same(want: T, got: T, why: String) = org.junit.Assert.assertEquals(why, want, got)
+
+        // One with a picture on its home page and one at a shortcut, the other nearly new.
+        val back = File(a.filesDir, "home_1.jpg").apply { writeBytes(ByteArray(900) { 3 }) }
+        app.settings.update { homeBackground = back.path; themeMode = 2 }
+        val desk = File(Profiles.dir(a, "work1"), "shortcut_1.png").apply { writeBytes(ByteArray(700) { 5 }) }
+        Profiles.prefs(a, "work1").edit { putString("shortcuts", com.zr.securify.data.SiteLink.listToJson(listOf(com.zr.securify.data.SiteLink("Desk", "https://desk.test/", 1, desk.path)))); putDouble("homeDim", 0.4) }
+        app.library.clearHistory(); for (i in 1..3) app.library.addHistory("Page $i", "https://page$i.test/"); idle()
+        on(b) { Profiles.prefs(b, "main").edit { putInt("themeMode", 1); putBool("lockApp", true); putString("history", com.zr.securify.data.SiteLink.listToJson(listOf(com.zr.securify.data.SiteLink("Theirs", "https://theirs.test/", 7)))) } }
+        add(b, "main", "OnlyB")
+        round(a); round(b)
+        same(listOf("main", "work1", "kids1"), on(b) { Profiles.list.map { it.id } }, "the profiles came")
+        same(marks(a, "work1"), marks(b, "work1"), "with their bookmarks"); same(34, marks(b, "work1").size, "all of them")
+        same(marks(a, "main") + "OnlyB", marks(b, "main"), "its own are added after")
+        same(2, on(b) { Profiles.prefs(b, "main").getInt("themeMode") }, "a new device takes over the settings"); same(true, on(b) { Profiles.prefs(b, "main").getBool("lockApp") }, "but keeps its own lock")
+        same(0.4, on(b) { Profiles.prefs(b, "work1").getDouble("homeDim") }, "numbers too")
+        val there = File(on(b) { has("main", "homeBackground", b)!! }); org.junit.Assert.assertTrue("$there", there.path.startsWith(b.filesDir.path) && there.length() == 900L)
+        val icon = File(on(b) { com.zr.securify.data.SiteLink.listFromJson(has("work1", "shortcuts", b)!!).first().icon!! }); org.junit.Assert.assertTrue("$icon", icon.path.startsWith(b.filesDir.path) && icon.length() == 700L)
+        same(4, on(b) { com.zr.securify.data.SiteLink.listFromJson(has("main", "history", b)!!).size }, "history is put together")
+
+        // Nothing changed: one question each and nothing sent.
+        both(); val quiet = round(a); val n = drive.sent.size; val g = drive.gets; val l = drive.lists
+        same(quiet, round(a, quiet), "quiet"); round(b); same(n, drive.sent.size, "nothing to send"); same(g, drive.gets, "nothing to get"); same(l + 2, drive.lists, "one question")
+
+        // Both change the same profile before either hears of it. One of them has it open.
+        app.library.toggleBookmark("FromA", "https://froma.test/"); app.library.removeBookmark(app.library.bookmarks.first { it.title == "Site 3" })
+        add(b, "main", "FromB"); on(b) { Profiles.prefs(b, "main").edit { putInt("themeMode", 1); putInt("textZoom", 120) } }
+        now += 60_000; both()
+        same(marks(a, "main"), marks(b, "main"), "the same"); org.junit.Assert.assertTrue(marks(a, "main").containsAll(listOf("FromA", "FromB")) && "Site 3" !in marks(a, "main"))
+        same(marks(a, "main"), app.library.bookmarks.map { it.title }, "on the screen at once"); same(1 to 120, app.settings.themeMode to app.settings.textZoom, "settings too"); same("FromA", app.library.bookmarks.first().title, "at the top still")
+
+        // A change made without internet is written down with its time, so a later one elsewhere wins.
+        on(b) { Profiles.prefs(b, "work1").edit { putInt("themeMode", 0) }; now += 1000; com.zr.securify.core.SyncEngine(b, drive, clock = { now }).note() }
+        Profiles.prefs(a, "work1").edit { putInt("themeMode", 1) }; both(); same(1, on(b) { Profiles.prefs(b, "work1").getInt("themeMode") }, "the later one")
+
+        // Cleared history stays cleared, and new pages come after it.
+        app.library.clearHistory(); both(); same(0, on(b) { com.zr.securify.data.SiteLink.listFromJson(has("main", "history", b)!!).size }, "cleared")
+
+        // Sharing goes along, both ways, and so do a new, a changed and a deleted profile.
+        val share = com.zr.securify.core.Sharing; val ids = listOf("main", "work1", "kids1"); val all = ids.flatMap { marks(a, it) }.toSet()
+        on(b) { share.start(b, Shared.BOOKMARKS, listOf("work1", "main", "kids1")) }; both()
+        same(setOf(Shared.BOOKMARKS), Profiles.shared, "shared here too"); same(all, marks(a, "kids1").toSet(), "all of them, once"); same(marks(a, "main"), marks(b, "main"), "in one order")
+        app.library.toggleBookmark("Together", "https://together.test/"); both(); org.junit.Assert.assertTrue("Together" in marks(b, "kids1"))
+        share.stop(a, Shared.BOOKMARKS, ids); app.library.reload(); add(a, "work1", "Apart"); both(); same(emptySet<Shared>(), on(b) { Profiles.shared }, "apart there too"); org.junit.Assert.assertTrue("Apart" in marks(b, "work1") && "Apart" !in marks(b, "main") && "Together" in marks(b, "kids1"))
+        on(b) { Profiles.put(b, BrowserProfile("trip1", "Trip", ProfileList.COLORS[5], "travel")); Profiles.put(b, BrowserProfile("work1", "Office", ProfileList.COLORS[1], "work")); Profiles.remove(b, "kids1") }; add(b, "trip1", "Beach"); both()
+        same(listOf("main", "work1", "trip1"), Profiles.list.map { it.id }, "one gone, one new"); same("Office", Profiles.list[1].name, "renamed"); same(listOf("Beach"), marks(a, "trip1"), "with what it has"); org.junit.Assert.assertTrue(drive.files.values.none { "kids1" in it.name })
+        // The one that's open isn't taken away under someone's hands: it comes back for all.
+        Profiles.openNext(a, "trip1"); Profiles.load(a); on(b) { Profiles.remove(b, "trip1") }; both(); both(); org.junit.Assert.assertTrue(on(b) { Profiles.list.any { it.id == "trip1" } }); same(listOf("Beach"), marks(b, "trip1"), "with all it had")
+        Profiles.openNext(a, "main"); Profiles.load(a)
+
+        // Two that start at the same moment make two of everything. The next round makes it one.
+        for ((id, f) in drive.files.toList()) drive.files["x$id"] = PretendDrive.F(f.name, f.bytes, f.made + 1); add(b, "main", "Late"); both()
+        same(drive.files.size, drive.files.values.map { it.name }.toSet().size, "one of each"); same(marks(a, "main"), marks(b, "main"), "and the same"); org.junit.Assert.assertTrue("Late" in marks(a, "main"))
+        // Someone emptied the folder: it's filled again and nobody loses anything.
+        val before = marks(b, "main"); drive.files.clear(); both(); same(before, marks(b, "main"), "still there"); org.junit.Assert.assertTrue(drive.files.isNotEmpty())
+        same(2, com.zr.securify.core.SyncEngine.devices(a).size, "both take part")
+
+        // What a full one weighs.
+        for (i in 1..500) app.library.addHistory("A page with a title of ordinary length, number $i", "https://www.example$i.com/articles/2026/a-story-about-something-$i"); idle()
+        drive.sent.clear(); val t0 = System.nanoTime(); val s = round(a); val full = (System.nanoTime() - t0) / 1_000_000; val t1 = System.nanoTime(); round(a, s); val idle = (System.nanoTime() - t1) / 1_000
+        pages.resolve("profiles-sync.txt").writeText("sent ${drive.sent}\nfiles ${drive.files.values.map { it.name to it.bytes.size }}\nfull round $full ms, quiet round $idle us\n")
+
+        // A first profile that's someone else's becomes one of its own, with all it had.
+        val had = marks(b, "main"); on(b) { val p = Profiles.splitFirst(b); same(had, com.zr.securify.data.SiteLink.listFromJson(has(p.id, "bookmarks", b)!!).map { it.title }, "moved"); same(null, has("main", "bookmarks", b), "empty now"); val f = File(has(p.id, "homeBackground", b)!!); org.junit.Assert.assertTrue("$f", f.length() == 900L && p.id in f.path) }
     }
 
     @Test @Config(sdk = [35]) fun backupBringsAllBack() {

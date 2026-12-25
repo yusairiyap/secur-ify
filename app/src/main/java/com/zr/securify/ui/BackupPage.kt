@@ -45,25 +45,12 @@ import java.util.Date
 fun backupTime(ms: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
 
-/** Settings > Backup: sign in with Google, back up, restore. */
+/** Settings > Sync and backup: sign in with Google, keep devices the same, back up, restore. */
 @Composable
 fun BackupGroups() {
     val app = LocalApp.current
     val g = app.google
     val cs = MaterialTheme.colorScheme
-    // Said once, on top, because it goes for the Drive and the file alike.
-    if (Profiles.list.size > 1) SettingsGroup {
-        SettingsTile {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ProfileFaces(Profiles.list, 40.dp, App.colors.pill, 4)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("All ${Profiles.list.size} profiles", style = MaterialTheme.typography.titleMedium)
-                    Text("Every backup has all of them", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                }
-            }
-        }
-    }
     SettingsGroup {
         SettingsTile {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -91,7 +78,7 @@ fun BackupGroups() {
                 Spacer(Modifier.height(16.dp))
                 Button(
                     { app.googleSignIn() },
-                    enabled = g.busy == null,
+                    enabled = g.busy == null && !g.sync,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Rounded.AccountCircle, null, Modifier.size(20.dp))
@@ -101,8 +88,20 @@ fun BackupGroups() {
             }
         }
     }
+    SyncGroup()
+    // Said once, on top of the first of the two, because it goes for the Drive and the file alike.
+    val everyone: @Composable () -> Unit = {
+        if (Profiles.list.size > 1) SettingsTile {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProfileFaces(Profiles.list, 36.dp, App.colors.pill, 4)
+                Spacer(Modifier.width(14.dp))
+                Text("Every backup has all ${Profiles.list.size} profiles", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+            }
+        }
+    }
     if (g.account != null) {
         SettingsGroup("Backup") {
+            everyone()
             SettingRow(
                 Icons.Rounded.CloudUpload, "Back up now", value = if (g.lastBackup > 0) backupTime(g.lastBackup) else null,
                 help = "To your Drive, but not over Tor",
@@ -118,13 +117,9 @@ fun BackupGroups() {
                 g.auto,
             ) { g.changeAuto(it) }
         }
-        SettingsGroup("Account") {
-            SettingRow(Icons.Rounded.AccountCircle, g.account ?: "", help = "Backups stay after you sign out") {
-                TextButton({ app.googleSignOut() }, enabled = g.busy == null) { Text("Sign out") }
-            }
-        }
     }
     SettingsGroup("Backup file") {
+        if (g.account == null) everyone()
         SettingRow(
             Icons.Rounded.SaveAlt, "Save a file", help = "No Google account needed",
             onTap = { app.saveBackupFile() },
@@ -133,6 +128,13 @@ fun BackupGroups() {
             Icons.Rounded.FileOpen, "Restore a file", help = "Replaces what's on this phone",
             onTap = { app.restoreBackupFile() },
         )
+    }
+    if (g.account != null) {
+        SettingsGroup("Account") {
+            SettingRow(Icons.Rounded.AccountCircle, g.account ?: "", help = "Backups stay after you sign out") {
+                TextButton({ app.googleSignOut() }, enabled = g.busy == null) { Text("Sign out") }
+            }
+        }
     }
 }
 
@@ -168,6 +170,13 @@ fun AppState.googleSignIn() = ui.launch {
     try {
         val email = g.signIn()
         g.busy = "Looking for a backup"
+        // Other devices already keep each other the same: joining them is better than an old copy.
+        val there = runCatching { g.synced(false) { com.zr.securify.core.SyncEngine.peek(it) } }.getOrNull()
+        if (there != null) {
+            g.busy = null
+            if (joinSync(there)) return@launch
+            g.busy = "Looking for a backup"
+        }
         val remote = runCatching { g.download(interactive = false) }.getOrNull()
         g.busy = null
         if (remote == null) {
@@ -238,7 +247,7 @@ internal suspend fun AppState.askRestore(json: String, info: BackupData.Info, fo
             var first by remember { mutableStateOf(info.open.takeIf { o -> info.profiles.any { it.profile.id == o } } ?: info.profiles.first().profile.id) }
             AskCard(Icons.Rounded.CloudDownload, "Restore ${info.profiles.size} profiles?", from, "Restore", { close(first) }, no, { close(null) }) {
                 Text(
-                    "All of them come back, over what's here." + if (stay.isEmpty()) "" else " ${stay.joinToString(" and ") { it.name }} ${if (stay.size == 1) "stays" else "stay"} as is.",
+                    "All of them come back, over what's here" + (if (google.sync) " and on your other devices." else ".") + if (stay.isEmpty()) "" else " ${stay.joinToString(" and ") { it.name }} ${if (stay.size == 1) "stays" else "stay"} as is.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text("Open first", Modifier.padding(top = 14.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -246,10 +255,11 @@ internal suspend fun AppState.askRestore(json: String, info: BackupData.Info, fo
             }
         } ?: return
     } else {
+        val also = if (google.sync) " Your other devices get it too." else ""
         val into = if (info.profiles.isEmpty() && Profiles.list.size > 1) "It replaces what's in ${Profiles.open.name}" else "It replaces what's here"
         val ok = ui.confirm(
             if (found) "Restore your backup?" else "Restore this backup?",
-            "$from, with ${info.summary()}. $into, then secur-ify restarts. Open tabs stay.",
+            "$from, with ${info.summary()}. $into, then secur-ify restarts. Open tabs stay.$also",
             yes = "Restore", no = no, icon = Icons.Rounded.CloudDownload,
         )
         if (!ok) return

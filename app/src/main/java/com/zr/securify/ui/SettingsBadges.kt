@@ -128,6 +128,7 @@ internal fun CategoryBadge(page: SettingsPage) {
             when {
                 g.busy != null -> BadgePill(null, Icons.Rounded.Sync, strong = true)
                 g.account == null -> BadgePill(null, Icons.Rounded.CloudOff, quiet = true)
+                g.sync -> if (app.sync.problem != null) BadgePill(null, Icons.Rounded.CloudOff, bad = true) else BadgePill(null, Icons.Rounded.Sync, strong = app.sync.working)
                 g.lastBackup > 0 -> BadgePill(null, Icons.Rounded.CloudDone)
             }
         }

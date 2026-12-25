@@ -44,6 +44,20 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
     var auto by mutableStateOf(prefs.getBool(KEY_AUTO) ?: false)
         private set
 
+    /** Keep this device and the others the same (see [SyncRunner]). */
+    var sync by mutableStateOf(prefs.getBool(KEY_SYNC) ?: false)
+        private set
+
+    /** When it last checked with Drive and all was the same (ms), or 0. */
+    var lastSync by mutableStateOf(prefs.getLong(KEY_SYNCED) ?: 0L)
+
+    fun changeSync(on: Boolean) {
+        sync = on
+        prefs.edit { putBool(KEY_SYNC, on) }
+    }
+
+    fun keepLastSync() { if (lastSync != prefs.getLong(KEY_SYNCED)) prefs.edit { putLong(KEY_SYNCED, lastSync) } }
+
     /** Something is going on: signing in, backing up or restoring. */
     var busy by mutableStateOf<String?>(null)
 
@@ -77,7 +91,7 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
             throw Failure(explain(e))
         }
         if (!result.hasResolution()) return result.accessToken ?: throw Failure("Google didn't give a sign-in key. Try again.")
-        if (!interactive) throw Failure("Google wants you to sign in again. Open Settings > Backup and tap Sign in.")
+        if (!interactive) throw Failure("Google wants you to sign in again. Open Settings > Sync and backup and try from there.")
         val pending = result.pendingIntent ?: throw Failure("Google sign-in couldn't start.")
         val token = suspendCancellableCoroutine<String?> { c ->
             waitConsent?.let { if (it.isActive) it.resume(null) }
@@ -108,7 +122,55 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
             runCatching { http("POST", "https://oauth2.googleapis.com/revoke?token=" + URLEncoder.encode(old, "UTF-8"), null, ByteArray(0), "application/x-www-form-urlencoded") }
         }
         account = null
-        prefs.edit { remove(KEY_ACCOUNT) }
+        lastSync = 0
+        changeSync(false)
+        prefs.edit { remove(KEY_ACCOUNT); remove(KEY_SYNCED) }
+        withContext(Dispatchers.IO) { SyncEngine.forget(activity) }
+    }
+
+    /** Lets [block] use the synced files, off the main thread. */
+    suspend fun <T> synced(interactive: Boolean, block: suspend (SyncStore) -> T): T = withToken(interactive) { block(Files(it)) }
+
+    /** The synced files in the same private folder. Their names all start with "sync-". */
+    private inner class Files(private val t: String) : SyncStore {
+        private val fields = "id,name,md5Checksum,size,createdTime"
+
+        private fun entry(o: JSONObject) = SyncStore.Entry(
+            o.getString("id"), o.optString("name"), o.optString("md5Checksum"), o.optString("size").toLongOrNull() ?: 0,
+            runCatching { java.time.Instant.parse(o.optString("createdTime")).toEpochMilli() }.getOrDefault(0),
+        )
+
+        private fun ask(method: String, url: String, body: ByteArray? = null, type: String? = null, override: String? = null): ByteArray {
+            val (code, got) = send(method, url, t, body, type, override, keep = true)
+            check(code, if (code in 200..299) "" else got.toString(Charsets.UTF_8))
+            return got
+        }
+
+        override fun list(): List<SyncStore.Entry> {
+            val out = ArrayList<SyncStore.Entry>()
+            var page = ""
+            do {
+                val o = JSONObject(ask("GET", "$API/files?spaces=appDataFolder&pageSize=1000&fields=nextPageToken,files($fields)$page").toString(Charsets.UTF_8))
+                o.optJSONArray("files")?.let { a -> for (i in 0 until a.length()) entry(a.getJSONObject(i)).let { if (it.name.startsWith("sync-")) out += it } }
+                page = o.optString("nextPageToken").let { if (it.isEmpty()) "" else "&pageToken=" + URLEncoder.encode(it, "UTF-8") }
+            } while (page.isNotEmpty())
+            return out
+        }
+
+        override fun get(id: String) = ask("GET", "$API/files/$id?alt=media")
+
+        override fun put(name: String, bytes: ByteArray, id: String?): SyncStore.Entry {
+            val type = "application/octet-stream"
+            if (id != null) return entry(JSONObject(ask("POST", "$UPLOAD/files/$id?uploadType=media&fields=$fields", bytes, type, override = "PATCH").toString(Charsets.UTF_8)))
+            val (body, kind) = multipart(name, bytes, type)
+            return entry(JSONObject(ask("POST", "$UPLOAD/files?uploadType=multipart&fields=$fields", body, kind).toString(Charsets.UTF_8)))
+        }
+
+        override fun delete(id: String) {
+            val (code, got) = send("DELETE", "$API/files/$id", t, keep = true)
+            // Another device can have been first.
+            if (code != 404) check(code, got.toString(Charsets.UTF_8))
+        }
     }
 
     /** What's in Drive now: when it was made and on which device, or null when there's none. */
@@ -120,13 +182,8 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
             val id = findFile(t)
             val bytes = json.toByteArray(Charsets.UTF_8)
             val (code, body) = if (id == null) {
-                val boundary = "sf" + System.nanoTime()
-                val meta = JSONObject().put("name", FILE_NAME).put("parents", org.json.JSONArray().put("appDataFolder")).toString()
-                val multipart = buildString {
-                    append("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n")
-                    append("--$boundary\r\nContent-Type: application/json\r\n\r\n")
-                }.toByteArray() + bytes + "\r\n--$boundary--\r\n".toByteArray()
-                http("POST", "$UPLOAD/files?uploadType=multipart", t, multipart, "multipart/related; boundary=$boundary")
+                val (all, type) = multipart(FILE_NAME, bytes, "application/json")
+                http("POST", "$UPLOAD/files?uploadType=multipart", t, all, type)
             } else {
                 // HttpURLConnection can't send PATCH, so Google's method override is used.
                 http("POST", "$UPLOAD/files/$id?uploadType=media", t, bytes, "application/json", override = "PATCH")
@@ -147,7 +204,7 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
     }
 
     /** Runs [block] with a key, trying once more with a fresh key if Google says the old one ran out. */
-    private suspend fun <T> withToken(interactive: Boolean, block: (String) -> T): T {
+    private suspend fun <T> withToken(interactive: Boolean, block: suspend (String) -> T): T {
         val first = token(interactive)
         return try {
             withContext(Dispatchers.IO) { block(first) }
@@ -208,9 +265,23 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
         const val KEY_ACCOUNT = "googleAccount"
         const val KEY_LAST = "backupLast"
         const val KEY_AUTO = "backupAuto"
+        const val KEY_SYNC = "syncOn"
+        const val KEY_SYNCED = "syncLast"
+
+        /** A new file with its name, in one go, and the type that goes with it. */
+        private fun multipart(name: String, bytes: ByteArray, type: String): Pair<ByteArray, String> {
+            val boundary = "sf" + System.nanoTime()
+            val meta = JSONObject().put("name", name).put("parents", org.json.JSONArray().put("appDataFolder")).toString()
+            val head = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: $type\r\n\r\n"
+            return head.toByteArray() + bytes + "\r\n--$boundary--\r\n".toByteArray() to "multipart/related; boundary=$boundary"
+        }
 
         /** One request straight to Google (not through Tor or a proxy). Returns the code and the text it sent back. */
-        fun http(method: String, url: String, token: String?, body: ByteArray? = null, type: String? = null, override: String? = null): Pair<Int, String> {
+        fun http(method: String, url: String, token: String?, body: ByteArray? = null, type: String? = null, override: String? = null): Pair<Int, String> =
+            send(method, url, token, body, type, override).let { (code, got) -> code to got.toString(Charsets.UTF_8) }
+
+        /** [keep] leaves the connection open for the next request, which saves setting up a new one every few seconds. */
+        private fun send(method: String, url: String, token: String?, body: ByteArray? = null, type: String? = null, override: String? = null, keep: Boolean = false): Pair<Int, ByteArray> {
             val c = URL(url).openConnection() as HttpURLConnection
             try {
                 c.requestMethod = method
@@ -226,10 +297,9 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
                 }
                 val code = c.responseCode
                 val stream = if (code in 200..299) c.inputStream else c.errorStream
-                val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-                return code to text
+                return code to (stream?.use { it.readBytes() } ?: ByteArray(0))
             } finally {
-                c.disconnect()
+                if (!keep) c.disconnect()
             }
         }
     }
