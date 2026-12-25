@@ -95,10 +95,12 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
 
     /** The app was left: what changed goes out once more, or is written down for when it's back. */
     fun stop() {
+        // A round that's cut short here starts over below.
+        val busy = one.isLocked
         loop?.cancel(); loop = null
         if (!on) return
         google.keepLastSync()
-        if (!dirty) return
+        if (!dirty && !busy) return
         scope.launch {
             if (Online.now == Online.State.ON) withTimeoutOrNull(20_000) { round() }
             else one.withLock { withContext(Dispatchers.IO) { runCatching { engine(NOTHING).note() } } }

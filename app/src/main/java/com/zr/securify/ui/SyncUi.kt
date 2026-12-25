@@ -132,10 +132,10 @@ internal suspend fun AppState.joinSync(there: List<BrowserProfile>?): Boolean {
         ) {
             Kinds("The same everywhere", listOf(
                 Icons.Outlined.Bookmarks to "Bookmarks", Icons.Rounded.History to "History", Icons.Rounded.Home to "Home page", Icons.Rounded.Settings to "Settings", Icons.Rounded.AccountCircle to "Profiles",
-            ), Modifier)
+            ), Modifier, MaterialTheme.colorScheme.surfaceContainerHighest)
             Kinds("Stays on each device", listOf(
                 Icons.Rounded.Tab to "Open tabs", Icons.Rounded.Password to "Site sign-ins", Icons.Rounded.Extension to "Extensions", Icons.Rounded.OfflinePin to "Saved pages", Icons.Rounded.Lock to "App lock",
-            ), Modifier.padding(top = 10.dp))
+            ), Modifier.padding(top = 10.dp), MaterialTheme.colorScheme.surfaceContainerHighest)
         }
     }
     if (go != true) return false
