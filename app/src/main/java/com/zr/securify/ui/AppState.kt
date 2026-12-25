@@ -82,6 +82,7 @@ class AppState(
     val photos get() = (activity as com.zr.securify.MainActivity).photos
     val docFiles get() = (activity as com.zr.securify.MainActivity).docFiles
     val google get() = (activity as com.zr.securify.MainActivity).google
+    val sync get() = (activity as com.zr.securify.MainActivity).sync
 }
 
 val LocalApp = staticCompositionLocalOf<AppState> { error("No app state") }

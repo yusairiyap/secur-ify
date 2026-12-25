@@ -118,11 +118,17 @@ private fun AdWave(busy: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** Saves new ad blocking choices, then downloads any list that's new and reads the rules again. */
+/** Saves new ad blocking choices and puts them to work. */
 private fun AppState.changeAdConfig(change: (AdLists.Config) -> AdLists.Config) {
     val ctx = activity
     val next = change(AdLists.read(ctx))
     AdLists.write(ctx, next)
+    readAds()
+}
+
+/** Downloads any list that's new and reads the rules again, after the choices changed here or on another device. */
+internal fun AppState.readAds() {
+    val ctx = activity
     adTick.intValue++
     AdWork.waiting++
     ui.launch {

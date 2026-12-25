@@ -14,9 +14,9 @@ import java.io.File
  */
 object BackupData {
     /** Kept per phone: open tabs, the pane layout and the backup's own account and times. */
-    private val SKIP = setOf(
+    internal val SKIP = setOf(
         "openTabs", "openLayout", "starting",
-        GoogleBackup.KEY_ACCOUNT, GoogleBackup.KEY_LAST, GoogleBackup.KEY_AUTO,
+        GoogleBackup.KEY_ACCOUNT, GoogleBackup.KEY_LAST, GoogleBackup.KEY_AUTO, GoogleBackup.KEY_SYNC, GoogleBackup.KEY_SYNCED,
     )
 
     private fun sp(context: Context, id: String) = context.getSharedPreferences(Profiles.prefsFile(id), Context.MODE_PRIVATE)
@@ -25,7 +25,7 @@ object BackupData {
     private fun keep(raw: String): Boolean = raw.startsWith(SavedPrefs.PREFIX) && raw.removePrefix(SavedPrefs.PREFIX) !in SKIP
 
     /** Files a setting points to (the home background, widget photos, shortcut pictures). */
-    private fun filesIn(context: Context, id: String, values: Collection<Any?>): List<File> {
+    internal fun filesIn(context: Context, id: String, values: Collection<Any?>): List<File> {
         val dir = Profiles.dir(context, id)
         val re = Regex(Regex.escape(dir.absolutePath) + "/[^\"\\\\\\s,}\\]]+")
         val out = LinkedHashSet<File>()
@@ -72,7 +72,7 @@ object BackupData {
     }
 
     /** [v] with every path that starts with [there] starting with [here]. */
-    private fun moved(v: String, there: String, here: String): String =
+    internal fun moved(v: String, there: String, here: String): String =
         if (there == here) v else v.replace(there, here).replace(there.replace("/", "\\/"), here.replace("/", "\\/"))
 
     /** A finished backup, and how many pictures and videos were too big for it. */

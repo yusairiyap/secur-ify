@@ -148,6 +148,52 @@ object Profiles {
         nowShared(set)
     }
 
+    /** The list as other devices have it. Ones that are gone there go here too, but never the open one. */
+    internal fun adopt(context: Context, want: List<BrowserProfile>) {
+        val ids = want.map { it.id }.toSet()
+        for (p in list.toList()) if (p.id !in ids) remove(context, p.id)
+        val left = list.filter { it.id !in ids }
+        list.clear()
+        list.addAll(want + left)
+        keep(context)
+    }
+
+    /**
+     * Makes what's in the first profile a profile of its own and leaves the first one empty, for a
+     * device that joins others whose first profile is someone else's.
+     */
+    fun splitFirst(context: Context): BrowserProfile {
+        val old = list.first { it.id == ProfileList.FIRST }
+        val p = old.copy(id = freshId())
+        val from = context.getSharedPreferences(prefsFile(ProfileList.FIRST), Context.MODE_PRIVATE)
+        val here = dir(context, p.id)
+        val all = from.all.filterKeys { it.startsWith(SavedPrefs.PREFIX) && it.removePrefix(SavedPrefs.PREFIX) !in BackupData.SKIP - setOf("openTabs", "openLayout") }
+        val files = BackupData.filesIn(context, ProfileList.FIRST, all.values)
+        val folders = listOf("saved", "ext").map { File(context.filesDir, it) }.filter { it.isDirectory }
+        for (f in files) f.copyTo(File(here, f.name), overwrite = true)
+        for (f in folders) f.copyRecursively(File(here, f.name), overwrite = true)
+        copy(all, context.getSharedPreferences(prefsFile(p.id), Context.MODE_PRIVATE)) { BackupData.moved(it, context.filesDir.path, here.path) }
+        copy(context.getSharedPreferences("adfilter", Context.MODE_PRIVATE).all, context.getSharedPreferences(part("adfilter", p.id), Context.MODE_PRIVATE)) { it }
+        list.add(p)
+        keep(context)
+        from.edit().apply { for (k in all.keys) remove(k) }.commit()
+        (files + folders).forEach { it.deleteRecursively() }
+        return p
+    }
+
+    private fun copy(all: Map<String, *>, to: android.content.SharedPreferences, moved: (String) -> String) {
+        val e = to.edit()
+        for ((k, v) in all) when (v) {
+            is String -> e.putString(k, moved(v))
+            is Boolean -> e.putBoolean(k, v)
+            is Long -> e.putLong(k, v)
+            is Int -> e.putInt(k, v)
+            is Float -> e.putFloat(k, v)
+            is Set<*> -> e.putStringSet(k, v.map { it.toString() }.toSet())
+        }
+        e.commit()
+    }
+
     /** What a restore brought. */
     fun replace(context: Context, all: List<BrowserProfile>, open: String): Boolean =
         sp(context).edit().putString("list", ProfileList.write(all)).putString("open", open).commit()

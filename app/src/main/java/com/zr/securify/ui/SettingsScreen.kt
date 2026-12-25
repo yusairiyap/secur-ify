@@ -192,7 +192,7 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.SPEED -> Look("Performance", Icons.Rounded.Speed, c.tone(4))
         SettingsPage.TABS -> Look("Tabs", Icons.Rounded.Tab, c.tone(5))
         SettingsPage.DOWNLOADS -> Look("Downloads", Icons.Rounded.Download, c.tone(6))
-        SettingsPage.BACKUP -> Look("Backup", Icons.Rounded.CloudSync, c.tone(8))
+        SettingsPage.BACKUP -> Look("Sync and backup", Icons.Rounded.CloudSync, c.tone(8))
         SettingsPage.DIAGNOSTICS -> Look("Diagnostics", Icons.Rounded.BugReport, c.tone(7))
     }
 }
@@ -216,6 +216,7 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String = when 
     SettingsPage.DOWNLOADS -> "${s.downloadThreads} at once"
     SettingsPage.BACKUP -> when {
         app.google.account == null -> "Not signed in"
+        app.google.sync -> if (app.sync.problem != null) "Sync is waiting" else "In sync"
         app.google.lastBackup > 0 -> backupTime(app.google.lastBackup)
         else -> "Ready"
     }
