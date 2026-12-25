@@ -185,8 +185,7 @@ class ScreensTestTools : ScreensBase() {
             repeat(4) { y -= s.top / 8f; s.move(y, false, 9000, 8, 0); look() }
             s.up(0f, 50, android.os.SystemClock.uptimeMillis()); repeat(5) { look() }; shot("$name-$bottom-gone", 100)
             check(sizes == listOf(short + total)) { "One new size on the way out, not $sizes from $short by $total" }
-            app.showBars(m.focusedPane); repeat(12) { look() }; shot("$name-$bottom-back", 100)
-            File(System.getProperty("shots"), "bars-$name-$bottom.txt").writeText("$sizes short $short total $total top ${s.top} bottom ${s.bottom} share ${s.share} goal ${s.goal} roomy ${s.roomy} quiet ${s.quiet(android.os.SystemClock.uptimeMillis())}")
+            app.showBars(m.focusedPane); repeat(25) { look() }; shot("$name-$bottom-back", 100)
             check(sizes == listOf(short + total, short)) { "One new size once they're back, not $sizes" }
         }
     }
