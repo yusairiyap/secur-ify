@@ -1154,7 +1154,7 @@ class ScreensTestMark : ScreensBase() {
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTestProfiles : ScreensBase() {
-    private fun marks(n: Int, of: String) = org.json.JSONArray((1..n).map { JSONObject().put("title", "$of $it").put("url", "https://$of$it.test/") }).toString()
+    private fun marks(n: Int, of: String) = org.json.JSONArray((1..n).map { JSONObject().put("t", "$of $it").put("u", "https://$of$it.test/") }).toString()
 
     /** Personal, with Work and Kids beside it. */
     private fun people() {
