@@ -355,6 +355,17 @@ class TabHolder(
         }
     }
 
+    // Every frame of the page, so a link inside one opens behind too. The page's own never makes room for others.
+    private var linkMain: androidx.webkit.JavaScriptReplyProxy? = null
+    private val linkFrames = ArrayDeque<androidx.webkit.JavaScriptReplyProxy>()
+    private fun greet(isMain: Boolean, frame: androidx.webkit.JavaScriptReplyProxy) {
+        if (isMain) linkMain = frame else { linkFrames += frame; if (linkFrames.size > 24) linkFrames.removeFirst() }
+        if (Prefs.linksBehind) runCatching { frame.postMessage("1") }
+    }
+
+    /** Tells the page whether a tap on a link opens it in a tab behind. */
+    fun tellLinks() { for (f in linkFrames + listOfNotNull(linkMain)) runCatching { f.postMessage(if (Prefs.linksBehind) "1" else "0") } }
+
     val currentUrl: String? get() = webView?.url ?: lastUrl
 
     /**
@@ -446,7 +457,9 @@ class TabHolder(
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, SCROLL_SCRIPT, setOf("*"))
                 // A mouse: right click menus, and middle or Ctrl clicks that open links in new tabs.
-                WebViewCompat.addWebMessageListener(wv, MOUSE_BRIDGE, setOf("*")) { _, message, _, _, _ -> onMouseMessage(message.data) }
+                WebViewCompat.addWebMessageListener(wv, MOUSE_BRIDGE, setOf("*")) { _, message, _, isMain, reply ->
+                    if (message.data?.contains("\"hello\"") == true) greet(isMain, reply) else onMouseMessage(message.data)
+                }
                 WebViewCompat.addDocumentStartJavaScript(wv, MOUSE_SCRIPT, setOf("*"))
                 // Videos: a download button on each one, and "Download video" when you hold one.
                 WebViewCompat.addWebMessageListener(wv, VIDEO_BRIDGE, setOf("*")) { _, message, _, isMain, reply ->
@@ -1744,6 +1757,21 @@ class TabHolder(
                 if (!e.isTrusted || e.button !== 0 || e.defaultPrevented || !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
                 open(e, !e.shiftKey);
               });
+              // Links open behind: every tap does what Ctrl does. Heard before the page hears it, since many sites
+              // open their links themselves. Places on this same page and downloads stay as they are.
+              var behind = false;
+              bridge.onmessage = function (m) { behind = m.data === '1'; };
+              function hello() { send({ k: 'hello' }); }
+              hello();
+              window.addEventListener('pageshow', function (e) { if (e.persisted) hello(); });
+              window.addEventListener('click', function (e) {
+                if (!behind || !e.isTrusted || e.button !== 0) return;
+                var l = link(e);
+                if (!l || (l.indexOf('#') >= 0 && l.split('#')[0] === location.href.split('#')[0])) return;
+                if (path(e).some(function (n) { return n.hasAttribute && n.hasAttribute('download'); })) return;
+                e.stopImmediatePropagation();
+                open(e, true);
+              }, true);
               window.addEventListener('dragstart', function (e) {
                 if (!mouse || !e.isTrusted) return;
                 var l = link(e), t = e.target;

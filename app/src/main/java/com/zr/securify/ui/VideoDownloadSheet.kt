@@ -160,5 +160,12 @@ fun AppState.openImageViewer(url: String, tab: BrowserTab, pane: String) = ui.la
                 ui.toast("Address copied")
             },
         ),
+        onEdit = { item ->
+            val bytes = item.load?.invoke()
+            if (bytes == null) ui.notify("Couldn't open this picture", tone = NoticeTone.BAD)
+            // The copy is in Downloads. Here only what's on the page is shown.
+            else editPhoto(com.zr.securify.core.PhotoSource(name, bytes = bytes), null)
+            null
+        },
     )
 }

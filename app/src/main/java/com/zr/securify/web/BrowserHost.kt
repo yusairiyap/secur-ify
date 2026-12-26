@@ -189,8 +189,9 @@ class BrowserHost(val activity: Activity) {
                 ))
             }
             "setPrefs" -> {
+                val behind = Prefs.linksBehind
                 call.arguments<Map<*, *>>()?.let { Prefs.update(it) }
-                tabs.values.forEach { it.applyLivePrefs() }
+                tabs.values.forEach { it.applyLivePrefs(); if (behind != Prefs.linksBehind) it.tellLinks() }
                 result.success(null)
             }
             "setNetwork" -> {
@@ -371,8 +372,11 @@ class BrowserHost(val activity: Activity) {
             "downloadFile" -> { val id = call.argument<String>("id")!!; aside(result, null) { downloads.fileOf(id) } }
             "downloadMove" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; val name = call.argument<String>("name"); if (PhoneFiles.isOne(id) || PhoneFiles.isOne(to)) files(result, false) { downloads.move(id, to, name) } else aside(result, false) { downloads.move(id, to, name) } }
             "downloadCopy" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; files(result, false) { downloads.copy(id, to) } }
+            "photoSave" -> { val id = call.argument<String>("id"); val made = java.io.File(call.argument<String>("made")!!); val name = call.argument<String>("name")!!; val mime = call.argument<String>("mime")!!; files(result, null) { downloads.saveEdit(id, made, name, mime) } }
+            "photoReplace" -> { val id = call.argument<String>("id")!!; val made = java.io.File(call.argument<String>("made")!!); files(result, false) { downloads.replaceWith(id, made) } }
             "phonePlaces" -> aside(result, null) { if (downloads.files.possible) mapOf("allowed" to downloads.files.allowed, "places" to downloads.files.places()) else null }
             "phoneLook" -> { val f = call.argument<String>("folder")!!; files(result, null) { downloads.look(f) } }
+            "phoneFind" -> { val wanted = call.argument<List<String>>("ids")!!; files(result, null) { downloads.find(wanted) } }
             "phoneAllow" -> {
                 // Not every maker has the page for one app; the list of all apps is the way round.
                 val opened = downloads.files.askIntents().any { runCatching { activity.startActivity(it) }.isSuccess }

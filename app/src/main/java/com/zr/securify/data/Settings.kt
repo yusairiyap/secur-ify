@@ -39,6 +39,8 @@ class Settings(private val sp: SavedPrefs) {
     var lastTabCloses by mutableStateOf<Boolean>(true)
     /** Links opened in a new tab stay behind the one you're reading. */
     var newTabsInBackground by mutableStateOf<Boolean>(false)
+    /** A tap on a link opens it in a tab behind the page, until it's switched off again. */
+    var linksBehind by mutableStateOf<Boolean>(false)
     var tabStrip by mutableStateOf<Boolean>(true)
     /** In a desktop window, tabs in the title bar, like Chrome. */
     var captionTabs by mutableStateOf<Boolean>(true)
@@ -80,6 +82,10 @@ class Settings(private val sp: SavedPrefs) {
     var menuLabels by mutableStateOf<Map<String, String>>(emptyMap())
     var menuHintSeen by mutableStateOf<Boolean>(false)
     var downloadSort by mutableStateOf<String>("newest")
+    /** The files panel stays beside the pages instead of over them. Tablets only. */
+    var filesPinned by mutableStateOf<Boolean>(false)
+    /** Favourite files and folders, as in [Favourites]. */
+    var favFiles by mutableStateOf<List<String>>(emptyList())
     var downloadGrid by mutableStateOf<Boolean>(true)
     var libraryGrid by mutableStateOf<Boolean>(true)
     var searchSuggestions by mutableStateOf<Boolean>(true)
@@ -295,6 +301,7 @@ class Settings(private val sp: SavedPrefs) {
             "shrinkUploads" to shrinkUploads,
             "uploadQuality" to uploadQuality,
             "forceZoom" to forceZoom,
+            "linksBehind" to linksBehind,
             "showNetErrors" to showNetErrors,
             "saveToPhone" to true,
             "downloadThreads" to downloadThreads,
@@ -399,6 +406,8 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("menuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); menuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("menuHintSeen")?.let { menuHintSeen = it }
         sp.getString("downloadSort")?.let { downloadSort = it }
+        sp.getBool("filesPinned")?.let { filesPinned = it }
+        sp.getStringList("favFiles")?.let { favFiles = it }
         sp.getBool("downloadGrid")?.let { downloadGrid = it }
         sp.getBool("libraryGrid")?.let { libraryGrid = it }
         sp.getBool("searchSuggestions")?.let { searchSuggestions = it }
@@ -429,6 +438,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("saveToPhone")?.let { saveToPhone = it }
         sp.getBool("shrinkUploads")?.let { shrinkUploads = it }
         sp.getInt("uploadQuality")?.let { uploadQuality = it }
+        sp.getBool("linksBehind")?.let { linksBehind = it }
         sp.getBool("forceZoom")?.let { forceZoom = it }
         // Turned off once when it moved to Diagnostics.
         if (sp.getBool("netErrorsMoved") == true) sp.getBool("showNetErrors")?.let { showNetErrors = it }
@@ -568,6 +578,8 @@ class Settings(private val sp: SavedPrefs) {
             putString("menuLabels", JSONObject(menuLabels).toString())
             putBool("menuHintSeen", menuHintSeen)
             putString("downloadSort", downloadSort)
+            putBool("filesPinned", filesPinned)
+            putStringList("favFiles", favFiles)
             putBool("downloadGrid", downloadGrid)
             putBool("libraryGrid", libraryGrid)
             putBool("searchSuggestions", searchSuggestions)
@@ -596,6 +608,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("saveToPhone", saveToPhone)
             putBool("shrinkUploads", shrinkUploads)
             putInt("uploadQuality", uploadQuality)
+            putBool("linksBehind", linksBehind)
             putBool("forceZoom", forceZoom)
             putBool("showNetErrors", showNetErrors)
             putBool("netErrorsMoved", true)

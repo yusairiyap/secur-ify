@@ -16,6 +16,22 @@ object FileWork {
         return Listing(files, dirs.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }))
     }
 
+    /**
+     * The newest few files in [folder] that [fits], for the pictures on a folder. When it has none itself, like
+     * DCIM, the folders in it are looked at. Doesn't go far: a folder can hold thousands.
+     */
+    fun peek(folder: File, fits: (File) -> Boolean, most: Int = 4): List<File> {
+        var level = listOf(folder)
+        repeat(3) {
+            val inside = level.mapNotNull { d -> d.listFiles()?.filter { !it.name.startsWith(".") } }.flatten()
+            // Asking each file for its date is slow, and cameras put the date in the name.
+            val some = inside.filter { fits(it) && it.isFile }.sortedByDescending { it.name }.take(300)
+            if (some.isNotEmpty()) return some.map { it to it.lastModified() }.sortedByDescending { it.second }.take(most).map { it.first }
+            level = inside.filter { it.isDirectory }.take(12)
+        }
+        return emptyList()
+    }
+
     /** Whether [f] is [folder] or somewhere in it. Phones don't tell capitals apart. */
     fun isInside(f: File, folder: File): Boolean {
         val a = f.canonicalFile.path.lowercase()

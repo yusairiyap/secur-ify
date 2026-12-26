@@ -1,5 +1,13 @@
 package com.zr.securify.ui
 
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import com.zr.securify.browser.NativeBrowser
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -140,34 +148,95 @@ internal fun Modifier.pickUp(enabled: Boolean, start: () -> Unit, move: (Offset)
     }
 }
 
-/** A folder in the downloads list, which files can be dropped on. */
+/** What can be done with a folder, for its menu. */
+internal class FolderAct(val label: String, val icon: ImageVector, val run: () -> Unit)
+
+/** A folder in the downloads list, with what's in it on the front. Files can be dropped on it. */
 @Composable
-internal fun FolderTile(name: String, info: String, grid: Boolean, hot: Boolean, onOpen: () -> Unit, onWhere: (Rect) -> Unit, onRename: () -> Unit, onMove: () -> Unit, onCopy: (() -> Unit)?, onDelete: () -> Unit) {
+internal fun FolderTile(
+    name: String, info: String, grid: Boolean, big: Boolean, hot: Boolean, starred: Boolean, inside: List<Map<String, Any?>>, native: NativeBrowser,
+    onOpen: () -> Unit, onWhere: (Rect) -> Unit, acts: List<FolderAct>,
+) {
     val cs = MaterialTheme.colorScheme
     val back by animateColorAsState(if (hot) cs.primaryContainer else cs.surfaceContainerHigh, Motion.fade(), label = "folder")
-    val big by animateFloatAsState(if (hot) 1.04f else 1f, Motion.lively(), label = "big")
+    val size by animateFloatAsState(if (hot) 1.04f else 1f, Motion.lively(), label = "big")
     var open by remember { mutableStateOf(false) }
+    @Composable
+    fun Words(modifier: Modifier) = Column(modifier) {
+        StarredName(name, starred)
+        Text(info, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    }
+    @Composable
+    fun Menu(modifier: Modifier = Modifier, icon: @Composable () -> Unit) = Box(modifier) {
+        IconButton({ open = true }) { icon() }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) {
+            for (a in acts) DropdownMenuItem({ Text(a.label) }, { open = false; a.run() }, leadingIcon = { Icon(a.icon, null) })
+        }
+    }
     Surface(
-        Modifier.fillMaxWidth().onGloballyPositioned { onWhere(it.boundsInRoot()) }.graphicsLayer { scaleX = big; scaleY = big }.padding(vertical = if (grid) 0.dp else 2.dp),
+        Modifier.fillMaxWidth().onGloballyPositioned { onWhere(it.boundsInRoot()) }.graphicsLayer { scaleX = size; scaleY = size }.padding(vertical = if (grid) 0.dp else 2.dp),
         color = back, shape = RoundedCornerShape(20.dp),
     ) {
-        Row(Modifier.combinedClickable(onClick = onOpen, onLongClick = { open = true }).heightIn(min = 60.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (hot) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(30.dp), tint = cs.primary)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(info, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            }
-            Box {
-                IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) {
-                    @Composable
-                    fun line(label: String, icon: ImageVector, run: () -> Unit) = DropdownMenuItem({ Text(label) }, { open = false; run() }, leadingIcon = { Icon(icon, null) })
-                    line("Rename", Icons.Rounded.DriveFileRenameOutline, onRename)
-                    line("Move", Icons.AutoMirrored.Rounded.DriveFileMove, onMove)
-                    if (onCopy != null) line("Copy", Icons.Rounded.ContentCopy, onCopy)
-                    line("Delete", Icons.Outlined.DeleteOutline, onDelete)
+        val touch = Modifier.combinedClickable(onClick = onOpen, onLongClick = { open = true })
+        if (grid) Column(touch) {
+            Box(Modifier.fillMaxWidth().aspectRatio(if (big) 2f else 1.05f).padding(6.dp)) {
+                Collage(inside, native, hot, 14.dp)
+                Menu(Modifier.align(Alignment.TopEnd)) {
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(if (inside.isEmpty()) cs.surfaceContainerHighest else Color(0x80000000)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.MoreHoriz, "More", Modifier.size(18.dp), tint = if (inside.isEmpty()) cs.onSurfaceVariant else Color.White)
+                    }
                 }
+            }
+            Row(Modifier.padding(start = 10.dp, end = 12.dp, top = 2.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (hot) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(22.dp), tint = cs.primary)
+                Spacer(Modifier.width(8.dp))
+                Words(Modifier.weight(1f))
+            }
+        } else Row(touch.heightIn(min = 60.dp).padding(start = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(56.dp)) {
+                Collage(inside, native, hot, 14.dp)
+                // Beside files with the same pictures, this says it's a folder.
+                if (inside.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).size(22.dp).background(back, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Folder, null, Modifier.size(16.dp), tint = cs.primary) }
+            }
+            Spacer(Modifier.width(12.dp))
+            Words(Modifier.weight(1f))
+            Menu { Icon(Icons.Rounded.MoreVert, "More") }
+        }
+    }
+}
+
+/** A name, with a star after it for a favourite. */
+@Composable
+internal fun StarredName(name: String, starred: Boolean) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+    if (starred) Icon(Icons.Rounded.Star, "Favourite", Modifier.padding(start = 4.dp).size(15.dp), tint = MaterialTheme.colorScheme.primary)
+}
+
+/** Up to four pictures or videos as one, or a plain folder when there are none. */
+@Composable
+private fun Collage(files: List<Map<String, Any?>>, native: NativeBrowser, hot: Boolean, corner: androidx.compose.ui.unit.Dp) {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(if (files.isEmpty()) cs.primary.copy(alpha = 0.1f) else Color.Transparent), contentAlignment = Alignment.Center) {
+        if (files.isEmpty()) return@Box Icon(if (hot) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.fillMaxSize(0.42f), tint = cs.primary)
+        val gap = Arrangement.spacedBy(2.dp)
+        @Composable
+        fun One(i: Int, modifier: Modifier) = Box(modifier, contentAlignment = Alignment.Center) {
+            val d = files[i]
+            androidx.compose.runtime.key(d["id"]) { FileThumb(native, d) }
+            if ((d["mime"] as? String).orEmpty().startsWith("video/")) Box(Modifier.fillMaxSize(0.36f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().background(Color(0x99000000), CircleShape))
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.fillMaxSize(0.7f), tint = Color.White)
+            }
+        }
+        // Two and three share the space as well, so there's never a hole in it.
+        Row(Modifier.fillMaxSize(), gap) {
+            Column(Modifier.weight(1f).fillMaxHeight(), gap) {
+                One(0, Modifier.weight(1f).fillMaxWidth())
+                if (files.size > 3) One(2, Modifier.weight(1f).fillMaxWidth())
+            }
+            if (files.size > 1) Column(Modifier.weight(1f).fillMaxHeight(), gap) {
+                One(1, Modifier.weight(1f).fillMaxWidth())
+                if (files.size > 2) One(if (files.size > 3) 3 else 2, Modifier.weight(1f).fillMaxWidth())
             }
         }
     }

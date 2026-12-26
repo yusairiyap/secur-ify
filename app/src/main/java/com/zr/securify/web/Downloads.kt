@@ -148,15 +148,33 @@ class Downloads(private val host: BrowserHost) {
     fun look(folder: String): Map<String, Any?>? {
         val here = files.of(folder)?.let(FileWork::list) ?: return null
         return mapOf(
-            "files" to here.files.map { f ->
-                mapOf(
-                    "id" to PhoneFiles.idOf(f), "name" to f.name, "mime" to mimeOf(f.name), "url" to "", "total" to f.length(), "received" to f.length(), "status" to "done",
-                    "time" to f.lastModified(), "phone" to true, "path" to f.path, "source" to "",
-                )
-            },
-            "folders" to here.folders.map { mapOf("name" to it.name, "count" to (it.list()?.count { n -> !n.startsWith(".") })) },
+            "files" to here.files.map(::shown),
+            "folders" to here.folders.map { mapOf("name" to it.name, "count" to countIn(it)) },
         )
     }
+
+    private fun countIn(folder: File) = folder.list()?.count { n -> !n.startsWith(".") }
+    private fun shown(f: File): Map<String, Any?> = f.length().let { size ->
+        mapOf(
+            "id" to PhoneFiles.idOf(f), "name" to f.name, "mime" to mimeOf(f.name), "url" to "", "total" to size, "received" to size, "status" to "done",
+            "time" to f.lastModified(), "phone" to true, "path" to f.path, "source" to "",
+        )
+    }
+
+    /** The newest pictures and videos in a folder on the phone, to show on it. Slow. */
+    fun peek(folder: String): List<Map<String, Any?>> = files.of(folder)
+        ?.let { d -> FileWork.peek(d, { f -> mimeOf(f.name).let { it.startsWith("image/") || it.startsWith("video/") } }) }.orEmpty().map(::shown)
+
+    /** The files and folders on the phone out of [wanted] that are still there. */
+    fun find(wanted: List<String>): Map<String, Any?> {
+        val there = wanted.mapNotNull { files.of(it)?.takeIf(File::exists) }
+        return mapOf("files" to there.filter { it.isFile }.map(::shown), "folders" to there.filter { it.isDirectory }.map { mapOf("id" to PhoneFiles.idOf(it), "count" to countIn(it)) })
+    }
+
+    /** Told on the main thread when a file or folder went somewhere else, or was deleted (null). Places are as in [com.zr.securify.data.Favourites]. */
+    var onMoved: ((from: String, to: String?) -> Unit)? = null
+    private fun gone(from: String, to: String?) { main.post { onMoved?.invoke(from, to) } }
+    private fun placeOf(path: String) = if (PhoneFiles.isOne(path)) path else com.zr.securify.data.Favourites.DOWNLOADS + path
 
     private fun nameOf(id: String) = seen(id)?.name
     private fun read(id: String): java.io.InputStream {
@@ -165,16 +183,19 @@ class Downloads(private val host: BrowserHost) {
     }
 
     /** Puts a copy of a file or folder in another folder. Either can be the downloads folder's or anywhere on the phone. */
-    fun copy(id: String, folder: String): Boolean {
+    fun copy(id: String, folder: String): Boolean = copyTo(id, folder) != null
+
+    /** As [copy], and answers with where the copy is. */
+    private fun copyTo(id: String, folder: String): String? {
         val from = files.of(id)
         if (PhoneFiles.isOne(folder)) {
-            val to = files.of(folder) ?: return false
-            if (from != null) return FileWork.copy(from, to)?.also { files.tell(it) } != null
-            val made = FileWork.spot(to, nameOf(id) ?: return false)
+            val to = files.of(folder) ?: return null
+            if (from != null) return FileWork.copy(from, to)?.also { files.tell(it) }?.let(PhoneFiles::idOf)
+            val made = FileWork.spot(to, nameOf(id) ?: return null)
             return try {
                 read(id).use { i -> made.outputStream().use { i.copyTo(it) } }
                 files.tell(made)
-                true
+                PhoneFiles.idOf(made)
             } catch (e: java.io.IOException) {
                 made.delete()
                 throw e
@@ -185,21 +206,70 @@ class Downloads(private val host: BrowserHost) {
             makeFolder(path)
             // Every one is tried, even when one before it couldn't be copied.
             // Hidden ones too: when this is a move, the folder is deleted next.
-            return (from.listFiles() ?: return false).map { copy(PhoneFiles.idOf(it), path) }.all { it }
+            return path.takeIf { (from.listFiles() ?: return null).map { copy(PhoneFiles.idOf(it), path) }.all { it } }
         }
-        val name = nameOf(id) ?: return false
-        val mime = seen(id)?.mime
+        val name = nameOf(id) ?: return null
+        return bring(folder, name, seen(id)?.mime) { read(id) }.path
+    }
+
+    /** Puts a new file in the downloads folder, under a name that's free. */
+    private fun bring(folder: String, name: String, mime: String?, open: () -> java.io.InputStream): Item {
         val taken = phone.list().files.filter { it.folder == folder }.mapTo(HashSet()) { it.name.lowercase() }
         val file = File(dir, FolderPath.join(folder, FolderPath.free(name) { it.lowercase() in taken || File(dir, FolderPath.join(folder, it)).exists() }))
         file.parentFile?.mkdirs()
-        return try {
-            read(id).use { i -> file.outputStream().use { i.copyTo(it) } }
-            add(file, typeFor(mime, file.name)).let { it.phoneCopy = copyToPhone(it) }
-            true
+        try {
+            open().use { i -> file.outputStream().use { i.copyTo(it) } }
         } catch (e: java.io.IOException) {
             file.delete()
             throw e
         }
+        return add(file, typeFor(mime, file.name)).also { it.phoneCopy = copyToPhone(it) }
+    }
+
+    /** Saves an edited picture as a new file: next to [id], or in the downloads folder when it came from a page. */
+    fun saveEdit(id: String?, made: File, name: String, mime: String): Map<String, Any?>? {
+        val from = id?.let(files::of)
+        if (from != null) {
+            val to = FileWork.copy(made, from.parentFile ?: return null, name) ?: return null
+            to.setLastModified(System.currentTimeMillis())
+            files.tell(to)
+            return mapOf("id" to PhoneFiles.idOf(to), "name" to to.name, "path" to to.path)
+        }
+        val item = bring(id?.let { items[it]?.folder ?: others[it]?.folder }.orEmpty(), name, mime) { made.inputStream() }
+        // Copying to the phone can have given it another name.
+        return mapOf("id" to item.id, "name" to item.file.name, "path" to item.file.path)
+    }
+
+    /** Puts an edited picture in the place of [id]. The old one is only gone once the new one is whole. */
+    fun replaceWith(id: String, made: File): Boolean {
+        files.of(id)?.let { f -> return swap(f, made).also { if (it) files.tell(f) } }
+        val item = items[id]?.takeIf { it.status == "done" }
+        if (item != null) {
+            val there = phone.list().files.any { it.folder == item.folder && it.name == item.file.name }
+            if (there && !phone.rewrite(item.folder, item.file.name) { made.inputStream() }) {
+                phone.rewrite(item.folder, item.file.name) { item.file.inputStream() }
+                return false
+            }
+            if (!swap(item.file, made)) return false
+            item.total = item.file.length(); item.received = item.total
+            return true
+        }
+        val other = others[id] ?: return false
+        val old = File(host.activity.cacheDir, "edit-before")
+        try {
+            read(id).use { i -> old.outputStream().use { i.copyTo(it) } }
+            if (phone.rewrite(other.folder, other.name) { made.inputStream() }) return true
+            phone.rewrite(other.folder, other.name) { old.inputStream() }
+            return false
+        } finally { old.delete() }
+    }
+
+    /** Written beside it first, so there's never half a picture under its name. */
+    private fun swap(f: File, made: File): Boolean {
+        val next = File(f.parentFile, ".${f.name}.part")
+        val ok = runCatching { made.copyTo(next, overwrite = true); next.renameTo(f) }.getOrDefault(false)
+        if (!ok) next.delete()
+        return ok
     }
 
     fun folders(): List<String> = FolderPath.all(phone.list().folders + dir.walkTopDown().filter { it.isDirectory && it != dir }.map { it.relativeTo(dir).path } + others.values.map { it.folder })
@@ -220,10 +290,16 @@ class Downloads(private val host: BrowserHost) {
             val old = if (from.isDirectory) from.walkTopDown().filter { it.isFile }.take(2000).toList() else listOf(from)
             val to = FileWork.move(from, files.of(folder) ?: return false, name ?: from.name) ?: return false
             files.tell(to, *old.toTypedArray())
+            gone(PhoneFiles.idOf(from), PhoneFiles.idOf(to))
             return true
         }
         // Between the downloads folder and the rest of the phone: the first one goes once the second is there.
-        if (PhoneFiles.isOne(id) || PhoneFiles.isOne(folder)) return copy(id, folder).also { if (it) delete(id) }
+        if (PhoneFiles.isOne(id) || PhoneFiles.isOne(folder)) {
+            val was = if (PhoneFiles.isOne(id)) id else (items[id]?.path ?: others[id]?.let { FolderPath.join(it.folder, it.name) } ?: return false)
+            gone(placeOf(was), placeOf(copyTo(id, folder) ?: return false))
+            delete(id)
+            return true
+        }
         val item = items[id]
         val other = others[id]
         val from = item?.folder ?: other?.folder ?: return false
@@ -236,13 +312,14 @@ class Downloads(private val host: BrowserHost) {
         if (from == folder) there.remove(was.lowercase())
         val to = FolderPath.free(want) { n -> n.lowercase() in there || !(from == folder && n.equals(was, true)) && File(dir, FolderPath.join(folder, n)).exists() }
         val got = phone.move(from, was, folder, to)
-        if (item == null) return got != null
+        if (item == null) return (got != null).also { if (it) gone(placeOf(FolderPath.join(from, was)), placeOf(FolderPath.join(folder, got!!))) }
         val file = File(dir, FolderPath.join(folder, got ?: to))
         file.parentFile?.mkdirs()
         if (!item.file.renameTo(file)) return false
         items.remove(id)
         main.post { notifier.cancel(id) }
         add(file, item.mime).let { it.phoneCopy = got != null || item.phoneCopy; it.source = item.source }
+        gone(placeOf(FolderPath.join(from, was)), placeOf(FolderPath.join(folder, file.name)))
         return true
     }
 
@@ -260,8 +337,10 @@ class Downloads(private val host: BrowserHost) {
                 items.remove(i.id)
                 add(File(dir, FolderPath.moved(i.path, from, to)), i.mime).let { it.phoneCopy = i.phoneCopy; it.source = i.source }
             }
+            gone(placeOf(from), placeOf(to))
             return true
         }
+        if (ok) gone(placeOf(from), placeOf(to))
         return ok
     }
 
@@ -271,6 +350,7 @@ class Downloads(private val host: BrowserHost) {
         for (i in items.values.filter { FolderPath.isInside(it.folder, path) }) delete(i.id)
         phone.deleteFolder(path)
         File(dir, path).deleteRecursively()
+        gone(placeOf(path), null)
     }
 
     /** Saves in another folder from now on. With [bring], what's in the old one goes along. Answers how many didn't. */
@@ -300,6 +380,7 @@ class Downloads(private val host: BrowserHost) {
         val to = File(item.file.parentFile, name)
         if (to.exists() || !item.file.renameTo(to)) return
         items.remove(item.id)
+        gone(placeOf(item.path), placeOf(FolderPath.join(item.folder, name)))
         add(to, item.mime).let { it.phoneCopy = item.phoneCopy; it.source = item.source }
     }
 
@@ -1045,16 +1126,17 @@ class Downloads(private val host: BrowserHost) {
             // The storage itself is never something to delete.
             if (files.places().any { it["path"] == f.path }) return
             val gone = if (f.isDirectory) f.walkTopDown().filter { it.isFile }.take(2000).toList() else listOf(f)
-            FileWork.delete(f)
+            if (FileWork.delete(f)) gone(id, null)
             files.tell(*gone.toTypedArray())
             return
         }
-        others.remove(id)?.let { phone.delete(it.folder, it.name); return }
+        others.remove(id)?.let { if (phone.delete(it.folder, it.name)) gone(placeOf(FolderPath.join(it.folder, it.name)), null); return }
         val item = items.remove(id) ?: return
         item.cancelled = true
         main.post { notifier.cancel(id) }
         if (item.status == "done") phone.delete(item.folder, item.file.name)
         item.file.delete()
+        gone(placeOf(item.path), null)
         File(item.file.path + ".part").delete()
     }
 

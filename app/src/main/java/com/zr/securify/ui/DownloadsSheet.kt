@@ -103,6 +103,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zr.securify.core.isTablet
+import com.zr.securify.data.Favourites
 import com.zr.securify.data.FolderPath
 import com.zr.securify.web.ShapeOf
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -110,6 +112,11 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -233,12 +240,20 @@ private object Kept {
     /** How far down each folder was, and what the phone's folders held, by [PaneStep.key]. */
     val spots = HashMap<String, Pair<Int, Int>>()
     val looks = mutableStateMapOf<String, FolderLook>()
+    /** The pictures on the phone's folders. */
+    val peeks = mutableStateMapOf<String, List<Dl>>()
 
-    fun clear() { kind = Kind.ALL; folder = ""; place = ""; allowed = null; places = emptyList(); own = emptyList(); ownDirs = emptyList(); spots.clear(); looks.clear() }
+    fun clear() { kind = Kind.ALL; folder = ""; place = ""; allowed = null; places = emptyList(); own = emptyList(); ownDirs = emptyList(); spots.clear(); looks.clear(); peeks.clear() }
 }
+
+/** The place that shows the favourites from everywhere. */
+private const val FAVOURITES = "*"
 
 /** The phone's storage, before it's known where that is. */
 private const val PHONE_SOON = "?"
+
+/** A file's place among the [Favourites]. */
+private fun placeOf(d: Dl) = if (com.zr.securify.web.PhoneFiles.isOne(d.id)) d.id else Favourites.DOWNLOADS + FolderPath.join(d.folder, d.name)
 
 private fun kindOf(d: Dl): Kind {
     val m = d.mime
@@ -355,6 +370,9 @@ object FileThumbs {
     }
 
     fun forget(id: String) = store.forget("$id|")
+
+    /** The pictures for the front of a folder on the phone. Waits its turn, so a long list of folders doesn't keep the card busy. */
+    internal suspend fun peek(native: NativeBrowser, folder: String) = kotlinx.coroutines.withContext(light) { native.host.downloads.peek(folder) }
 }
 
 /**
@@ -389,12 +407,13 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     val looks = Kept.looks
     var held by remember { mutableStateOf<Held?>(null) }
     val phone = place.isNotEmpty()
-    fun rootOf(place: String) = if (place.isEmpty()) ownRoot else places.firstOrNull { it["path"] == place }?.get("name") as? String ?: com.zr.securify.web.PhoneFiles.MAIN
+    val dock = LocalDock.current
+    fun rootOf(place: String) = if (place.isEmpty()) ownRoot else if (place == FAVOURITES) "Favourites" else places.firstOrNull { it["path"] == place }?.get("name") as? String ?: com.zr.securify.web.PhoneFiles.MAIN
     val root = rootOf(place)
     fun foldersAt(place: String, folder: String): List<String> = if (place.isEmpty()) ownDirs else looks["$place|$folder"]?.folders.orEmpty()
     fun filesAt(place: String, folder: String): List<Dl> = if (place.isEmpty()) own else looks["$place|$folder"]?.files.orEmpty()
     // What the rest of the app calls a folder that's open here.
-    fun fullIn(place: String, f: String) = if (place.isEmpty()) f else com.zr.securify.web.PhoneFiles.MARK + FolderPath.join(place, f).trimEnd('/')
+    fun fullIn(place: String, f: String) = if (place.isEmpty() || place == FAVOURITES) f else com.zr.securify.web.PhoneFiles.MARK + FolderPath.join(place, f).trimEnd('/')
     fun full(f: String) = fullIn(place, f)
     val selecting = picked.isNotEmpty()
     // What is being done to several files, how many are done, and how many there are.
@@ -407,7 +426,20 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         allowed = now?.get("allowed") == true
         Kept.places = found; Kept.allowed = allowed
         // The card that was open may have been taken out.
-        if (place.isNotEmpty() && found.none { it["path"] == place }) { place = found.firstOrNull()?.get("path") as? String ?: ""; folder = "" }
+        if (place.isNotEmpty() && place != FAVOURITES && found.none { it["path"] == place }) { place = found.firstOrNull()?.get("path") as? String ?: ""; folder = "" }
+    }
+
+    /** The favourites that are still there, wherever they are. */
+    suspend fun readFavourites() {
+        val all = s.favFiles
+        fun maps(l: Any?) = (l as? List<*>).orEmpty().mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } }
+        val down = maps(model.native.call("downloads")); val dirs = (model.native.call("downloadFolders") as? List<*>).orEmpty().filterIsInstance<String>()
+        own.clear(); own.addAll(down); ownDirs.clear(); ownDirs.addAll(dirs); Kept.own = down; Kept.ownDirs = dirs
+        val far = model.native.call("phoneFind", mapOf("ids" to all.filter { com.zr.securify.web.PhoneFiles.isOne(it) }.map { it.trimEnd('/') })) as? Map<*, *>
+        val counts = maps(far?.get("folders")).associate { Favourites.folder(it.id) to it["count"] as? Int } +
+            dirs.associate { d -> Favourites.folder(Favourites.DOWNLOADS + d) to down.count { it.status == "done" && FolderPath.isInside(it.folder, d) } }
+        val files = (down + maps(far?.get("files"))).associateBy(::placeOf)
+        looks["$FAVOURITES|"] = FolderLook(all.mapNotNull { files[it] }, all.filter { it in counts }, counts, closed = false)
     }
 
     /** Reads one of the phone's folders. */
@@ -420,6 +452,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     }
 
     suspend fun load() {
+        if (place == FAVOURITES) return readFavourites()
         if (place.isNotEmpty()) return read(place, folder)
         val list = model.native.call("downloads") as? List<*> ?: return
         val dirs = (model.native.call("downloadFolders") as? List<*>).orEmpty().filterIsInstance<String>()
@@ -434,6 +467,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         Kept.own = now; Kept.ownDirs = dirs
         while (place.isEmpty() && folder.isNotEmpty() && folder !in dirs) folder = FolderPath.parent(folder)
     }
+    // Seen as they come in, while this stays open beside the page.
+    if (dock != null && !phone) LaunchedEffect(model.downloadsUnseen.size) { model.downloadsUnseen.clear() }
     /** Opens a folder, or another [to] place. One gone into starts at the top; one gone back to is where it was. */
     val going = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     fun go(f: String, to: String = place) {
@@ -441,7 +476,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         going[0] = app.ui.launch {
             if (to == place && FolderPath.isInside(f, folder)) Kept.spots.remove("$to|$f")
             // Read before it's shown, so it never looks empty on the way in. A slow memory card doesn't hold it up for long.
-            if (to.isNotEmpty() && "$to|$f" !in looks) kotlinx.coroutines.withTimeoutOrNull(250) { read(to, f) }
+            if (to.isNotEmpty() && "$to|$f" !in looks) kotlinx.coroutines.withTimeoutOrNull(250) { if (to == FAVOURITES) readFavourites() else read(to, f) }
             picked.clear()
             if (to.isNotEmpty() || to != place) kind = Kind.ALL
             place = to; folder = f
@@ -451,7 +486,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     // Coming back from the phone's settings, the answer there may have changed.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { val look = app.ui.launch { findPlaces() }; onPauseOrDispose { look.cancel() } }
     // Downloads are all known at once; anywhere else a folder is read when it's opened.
-    LaunchedEffect(place, if (phone) folder else "", if (phone) allowed else null) {
+    LaunchedEffect(place, if (phone) folder else "", if (phone) allowed else null, if (place == FAVOURITES) s.favFiles else null) {
         if (place == PHONE_SOON || phone && allowed == null) return@LaunchedEffect
         load()
         if (phone) return@LaunchedEffect
@@ -534,7 +569,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         // Left out by accident, the ending comes back: without it no app would know the file.
         val end = d.name.substringAfterLast('.', "")
         val name = if (end.isEmpty() || typed.contains('.')) typed else "$typed.$end"
-        if (model.native.call("downloadMove", mapOf("id" to d.id, "folder" to full(d.folder), "name" to name)) == true) { FileThumbs.forget(d.id); load() } else failed("Couldn't rename this file")
+        if (model.native.call("downloadMove", mapOf("id" to d.id, "folder" to (if (com.zr.securify.web.PhoneFiles.isOne(d.id)) d.id.substringBeforeLast('/') else d.folder), "name" to name)) == true) { FileThumbs.forget(d.id); load() } else failed("Couldn't rename this file")
     }
     fun newFolder() = app.ui.launch { if (app.newDownloadFolder(folder, foldersAt(place, folder), ::full) != null) load() }
     fun shiftFolder(from: String, to: String) = app.ui.launch {
@@ -582,10 +617,15 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         }
     }
 
+    fun edit(d: Dl) {
+        if (aside) app.ui.launch { if (app.editFile(d) != null) load() }
+        else { close(); app.ui.launch { app.editFile(d); app.openDownloads(restore = true) } }
+    }
+
     fun source(d: Dl) {
         val url = d["source"] as? String ?: return
         if (url.isBlank()) return
-        close()
+        if (dock == null) close()
         model.newTab(url = url)
     }
 
@@ -602,7 +642,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         if (archive != null) archive = null else go(FolderPath.parent(folder))
     }
     // After the steps, so it gets the first say.
-    androidx.activity.compose.BackHandler(archive == null && selecting) { picked.clear() }
+    androidx.activity.compose.BackHandler(archive == null && selecting && dockHasBack()) { picked.clear() }
     Box(Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)).onGloballyPositioned { carry.pane = it.boundsInRoot() }) {
     steps.AnimatedContent(
         Modifier.fillMaxSize(),
@@ -623,20 +663,21 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         val place = at.place
         val folder = at.folder
         val phone = place.isNotEmpty()
+        val favourites = place == FAVOURITES
         val root = rootOf(place)
         val look = if (phone) looks[at.key] else null
-        val known = if (phone) look != null || allowed == false else ready
+        val known = if (phone) look != null || allowed == false && !favourites else ready
         val closed = look?.closed == true
         val folders = foldersAt(place, folder)
         val items = filesAt(place, folder)
         val running = items.filter { it.status == "running" || it.status == "paused" }
         val finished = items.filter { it.status != "running" && it.status != "paused" }
         // A kind of file is looked for in the folders inside this one too.
-        val here = finished.filter { FolderPath.isInside(it.folder, folder) }
+        val here = if (favourites) finished else finished.filter { FolderPath.isInside(it.folder, folder) }
         // A camera folder can hold thousands, too many to sort again each time one is picked.
-        val shown = remember(here, kind, folder, sort) { sorted(if (kind == Kind.ALL) here.filter { it.folder == folder } else here.filter { kindOf(it) == kind }, sort) }
+        val shown = remember(here, kind, folder, sort) { sorted(if (kind == Kind.ALL && !favourites) here.filter { it.folder == folder } else if (kind == Kind.ALL) here else here.filter { kindOf(it) == kind }, sort) }
         val groups = remember(shown) { shown.groupBy { groupOf(it.time) } }
-        val dirs = if (kind == Kind.ALL) FolderPath.inside(folder, folders) else emptyList()
+        val dirs = if (kind != Kind.ALL) emptyList() else if (favourites) folders else FolderPath.inside(folder, folders)
         val totalBytes = finished.filter { it.status == "done" }.sumOf { it.total }
         val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) here.size else here.count { kindOf(it) == k } }
         LaunchedEffect(single, shown) { if (single) FileThumbs.measure(model.native, shown) }
@@ -660,8 +701,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 PanelHeader(
-                    if (selecting) Icons.Rounded.Check else if (phone) Icons.Rounded.Folder else Icons.Rounded.Download,
-                    if (selecting) "${picked.size} picked" else if (phone) "Files" else "Downloads",
+                    if (selecting) Icons.Rounded.Check else if (favourites) Icons.Rounded.Star else if (phone) Icons.Rounded.Folder else Icons.Rounded.Download,
+                    if (selecting) "${picked.size} picked" else if (favourites) "Favourites" else if (phone) "Files" else "Downloads",
                     if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total })
                     else if (finished.isEmpty()) null
                     else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
@@ -677,7 +718,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                         IconButton({ askDelete(picked.toList()) }, enabled = working == null) { Icon(Icons.Outlined.DeleteOutline, "Delete picked", tint = cs.error) }
                         IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
                     } else {
-                        if (!phone || allowed == true && !closed) IconButton({ newFolder() }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
+                        if (!phone || allowed == true && !closed && !favourites) IconButton({ newFolder() }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
                         // Too easy to press by mistake where the camera keeps its photos.
                         if (!phone && shown.isNotEmpty()) IconButton({ askDelete(shown.map { it.id }) }, enabled = working == null) { Icon(Icons.Rounded.DeleteSweep, "Delete all here") }
                         if (finished.isNotEmpty()) SortButton(sort) { s.update { downloadSort = it } }
@@ -690,16 +731,26 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                     }
                 }
             }
-            if (places.isNotEmpty()) item(key = "places", span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
-                    item(key = "") { FilterPill(Icons.Rounded.Download, "Downloads", null, !phone) { if (phone) go("", "") } }
-                    for (p in places) item(key = p["path"] as String) {
-                        val path = p["path"] as String
-                        FilterPill(if (p["card"] == true) Icons.Rounded.SdCard else Icons.Rounded.Smartphone, p["name"] as? String ?: "", null, place == path) { if (place != path) go("", path) }
+            item(key = "places", span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+                        item(key = "") { FilterPill(Icons.Rounded.Download, "Downloads", null, !phone) { if (phone) go("", "") } }
+                        for (p in places) item(key = p["path"] as String) {
+                            val path = p["path"] as String
+                            FilterPill(if (p["card"] == true) Icons.Rounded.SdCard else Icons.Rounded.Smartphone, p["name"] as? String ?: "", null, place == path) { if (place != path) go("", path) }
+                        }
+                        item(key = FAVOURITES) { FilterPill(Icons.Rounded.Star, "Favourites", null, favourites) { if (!favourites) go("", FAVOURITES) } }
+                    }
+                    if (isTablet()) {
+                        val pinned = dock != null
+                        IconButton({ if (!pinned) close(); app.dock.pin(!pinned) }) {
+                            Icon(if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, if (pinned) "Unpin" else "Pin beside the page", tint = if (pinned) cs.primary else cs.onSurfaceVariant)
+                        }
+                        if (pinned) IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close", tint = cs.onSurfaceVariant) }
                     }
                 }
             }
-            if (!phone || allowed == true) item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {
+            if (!phone || allowed == true && !favourites) item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {
                 FolderCrumbs(root, folder, { go(it) }, if (phone) null else ({ app.ui.launch { if (app.changeDownloadPlace()) load() } }))
             }
             working?.let { (doing, done, all) ->
@@ -734,24 +785,50 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
             }
             // In a list each takes the whole width, like the files do.
             items(dirs, key = { "folder-$it" }) { f ->
-                val within = finished.filter { FolderPath.isInside(it.folder, f) }
+                // Where it is: a favourite one can be in Downloads or on the phone.
+                val spot = if (favourites) f.trimEnd('/') else if (phone) fullIn(place, f) else Favourites.DOWNLOADS + f
+                val far = com.zr.securify.web.PhoneFiles.isOne(spot)
+                val star = Favourites.folder(spot)
+                val within = if (far) emptyList() else own.filter { it.status == "done" && FolderPath.isInside(it.folder, spot.removePrefix(Favourites.DOWNLOADS)) }
+                if (far) LaunchedEffect(spot, look) { Kept.peeks[spot] = FileThumbs.peek(model.native, spot) }
+                val front = if (far) Kept.peeks[spot].orEmpty() else remember(within) { within.filter { it.isViewable }.sortedByDescending { it.time }.take(4) }
                 androidx.compose.runtime.DisposableEffect(f) { onDispose { carry.place(f, null, false) } }
+                val starred = star in s.favFiles
+                val acts = buildList {
+                    add(FolderAct(if (starred) "Not a favourite" else "Favourite", if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline) { s.update { favFiles = Favourites.toggle(favFiles, star) } })
+                    // Among the favourites a folder is only looked at. The rest is done where it is.
+                    if (favourites) return@buildList
+                    add(FolderAct("Rename", Icons.Rounded.DriveFileRenameOutline) { renameFolder(f) })
+                    add(FolderAct("Move", Icons.AutoMirrored.Rounded.DriveFileMove) { askMoveFolder(f) })
+                    if (phone) add(FolderAct("Copy", Icons.Rounded.ContentCopy) { hold(listOf(full(f)), copy = true) })
+                    add(FolderAct("Delete", Icons.Outlined.DeleteOutline) { deleteFolder(f) })
+                }
                 Box(Modifier.animateItem()) {
                     FolderTile(
-                        FolderPath.name(f), if (phone) look?.inside?.get(f).let { n -> if (n == null) "Closed by Android" else if (n == 0) "Empty" else if (n == 1) "1 inside" else "$n inside" } else if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}", grid, carry.on && carry.over == f,
-                        onOpen = { go(f) }, onWhere = { carry.place(f, it, false) },
-                        onRename = { renameFolder(f) }, onMove = { askMoveFolder(f) }, onCopy = if (phone) ({ hold(listOf(full(f)), copy = true) }) else null, onDelete = { deleteFolder(f) },
+                        FolderPath.name(spot).removePrefix(Favourites.DOWNLOADS),
+                        if (far) look?.inside?.get(f).let { n -> if (n == null) "Closed by Android" else if (n == 0) "Empty" else if (n == 1) "1 inside" else "$n inside" } else if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}",
+                        grid, single, carry.on && carry.over == f, starred, front, model.native,
+                        onOpen = {
+                            if (!favourites) go(f)
+                            else if (!far) go(spot.removePrefix(Favourites.DOWNLOADS), "")
+                            else {
+                                val path = spot.removePrefix(com.zr.securify.web.PhoneFiles.MARK)
+                                places.mapNotNull { it["path"] as? String }.filter { FolderPath.isInside(path, it) }.maxByOrNull { it.length }?.let { go(path.removePrefix(it).trimStart('/'), it) }
+                            }
+                        },
+                        onWhere = { if (!favourites) carry.place(f, it, false) }, acts = acts,
                     )
                 }
             }
             if (shown.isEmpty() && dirs.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    if (phone && allowed == false) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (phone && allowed == false && !favourites) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyState(Icons.Rounded.FolderOpen, "See all files on this phone", "Turn on access for secur-ify, then come back")
                         androidx.compose.material3.Button({ app.ui.launch { if (model.native.call("phoneAllow") != true) failed("Couldn't open the phone's settings") } }) { Text("Allow") }
                     }
                     else if (closed) EmptyState(Icons.Rounded.Lock, "Android keeps this folder closed")
                     else if (!known) Reading()
+                    else if (favourites) EmptyState(Icons.Rounded.StarOutline, "No favourites yet", "Star a file or folder in its menu")
                     else if (running.isEmpty()) EmptyState(if (folder.isEmpty() && !phone) Icons.Outlined.DownloadForOffline else Icons.Rounded.FolderOpen, if (folder.isEmpty() && !phone) "No downloads yet" else "Nothing in here yet")
                 }
             } else {
@@ -778,6 +855,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                         val onAction: (String, String) -> Unit = { m, id ->
                             when (m) {
                                 "openWith" -> app.openDownload(id, d.name, d.mime, choose = true)
+                                "edit" -> edit(d)
+                                "star" -> s.update { favFiles = Favourites.toggle(favFiles, placeOf(d)) }
                                 "source" -> source(d)
                                 "pick" -> toggle(id)
                                 "downloadDelete" -> askDelete(listOf(id))
@@ -815,7 +894,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                                             // Out of the panel, it's for a page or another app. Picked up from this panel's own window,
                                             // which has the touch; then the panel slides away from what's behind it.
                                             carry.end()
-                                            if (startFileDrag(dragView, app, d)) app.ui.launch { kotlinx.coroutines.delay(150); close() }
+                                            if (startFileDrag(dragView, app, d)) { if (dock == null) app.ui.launch { kotlinx.coroutines.delay(150); close() } }
                                             else failed("Couldn't pick up this file")
                                             false
                                         }
@@ -828,8 +907,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                                     },
                                 ),
                         ) {
-                            if (grid) FileCard(d, model.native, isPicked, single, tap, hold, onAction)
-                            else FileRow(d, model.native, isPicked, tap, hold, onAction)
+                            if (grid) FileCard(d, model.native, isPicked, placeOf(d) in s.favFiles, single, tap, hold, onAction)
+                            else FileRow(d, model.native, isPicked, placeOf(d) in s.favFiles, tap, hold, onAction)
                         }
                     }
                 }
@@ -837,8 +916,8 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         }
     }
         val dirs = if (kind == Kind.ALL) FolderPath.inside(folder, foldersAt(place, folder)) else emptyList()
-        HeldBar(held.takeIf { archive == null }, working != null, { putDown() }, { newFolder() }, { held = null }, Modifier.align(Alignment.BottomCenter))
-        DropTray(carry, folder, root, dirs, Modifier.align(Alignment.BottomCenter))
+        HeldBar(held.takeIf { archive == null && place != FAVOURITES }, working != null, { putDown() }, { newFolder() }, { held = null }, Modifier.align(Alignment.BottomCenter))
+        if (place != FAVOURITES) DropTray(carry, folder, root, dirs, Modifier.align(Alignment.BottomCenter))
         filesAt(place, folder).firstOrNull { it.id == carry.ids.firstOrNull() }?.let { d ->
             Box(Modifier.graphicsLayer { translationX = carry.at.x - carry.pane.left - size.width / 2; translationY = carry.at.y - carry.pane.top - size.height * 0.8f }.size(76.dp)) {
                 Surface(Modifier.padding(6.dp).fillMaxSize(), shape = RoundedCornerShape(18.dp), shadowElevation = 10.dp) { FileThumb(model.native, d) }
@@ -881,7 +960,7 @@ private fun SortButton(current: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun FileMenu(d: Dl, onAction: (String, String) -> Unit, icon: @Composable () -> Unit) {
+private fun FileMenu(d: Dl, starred: Boolean, onAction: (String, String) -> Unit, icon: @Composable () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val done = d.status == "done"
     @Composable
@@ -892,9 +971,11 @@ private fun FileMenu(d: Dl, onAction: (String, String) -> Unit, icon: @Composabl
         IconButton({ open = true }) { icon() }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) {
             if (done) row("Open with", Icons.AutoMirrored.Rounded.OpenInNew, "openWith")
+            if (done && d.isThere && d.mime.startsWith("image/")) row("Edit", Icons.Rounded.Edit, "edit")
             if (done) row("Share", Icons.Rounded.Share, "downloadShare")
             if (d.status == "failed") row(if (d["resumable"] == true) "Carry on" else "Try again", Icons.Rounded.Refresh, retryOf(d))
             if (!(d["source"] as? String).isNullOrBlank()) row("Go to its page", Icons.Rounded.Language, "source")
+            if (done) row(if (starred) "Not a favourite" else "Favourite", if (starred) Icons.Rounded.Star else Icons.Rounded.StarOutline, "star")
             if (done) row("Rename", Icons.Rounded.DriveFileRenameOutline, "rename")
             if (done) row("Move", Icons.AutoMirrored.Rounded.DriveFileMove, "move")
             if (done) row("Copy", Icons.Rounded.ContentCopy, "copy")
@@ -912,7 +993,7 @@ private fun infoOf(d: Dl) = when (d.status) {
 }
 
 @Composable
-private fun FileCard(d: Dl, native: NativeBrowser, picked: Boolean, big: Boolean, onTap: () -> Unit, onHold: () -> Unit, onAction: (String, String) -> Unit) {
+private fun FileCard(d: Dl, native: NativeBrowser, picked: Boolean, starred: Boolean, big: Boolean, onTap: () -> Unit, onHold: () -> Unit, onAction: (String, String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val done = d.status == "done"
     val back by animateColorAsState(if (picked) cs.primaryContainer else cs.surfaceContainerHigh, Motion.fade(), label = "card")
@@ -939,7 +1020,7 @@ private fun FileCard(d: Dl, native: NativeBrowser, picked: Boolean, big: Boolean
                     }
                 }
                 Box(Modifier.align(Alignment.TopEnd)) {
-                    FileMenu(d, onAction) {
+                    FileMenu(d, starred, onAction) {
                         Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.MoreHoriz, "More", Modifier.size(18.dp), tint = Color.White)
                         }
@@ -947,7 +1028,7 @@ private fun FileCard(d: Dl, native: NativeBrowser, picked: Boolean, big: Boolean
                 }
             }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)) {
-                Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                StarredName(d.name, starred)
                 Text(
                     infoOf(d), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                     color = if (done) cs.onSurfaceVariant else cs.error,
@@ -958,7 +1039,7 @@ private fun FileCard(d: Dl, native: NativeBrowser, picked: Boolean, big: Boolean
 }
 
 @Composable
-private fun FileRow(d: Dl, native: NativeBrowser, picked: Boolean, onTap: () -> Unit, onHold: () -> Unit, onAction: (String, String) -> Unit) {
+private fun FileRow(d: Dl, native: NativeBrowser, picked: Boolean, starred: Boolean, onTap: () -> Unit, onHold: () -> Unit, onAction: (String, String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val done = d.status == "done"
     val back by animateColorAsState(if (picked) cs.primaryContainer else cs.primaryContainer.copy(alpha = 0f), Motion.fade(), label = "row")
@@ -979,13 +1060,13 @@ private fun FileRow(d: Dl, native: NativeBrowser, picked: Boolean, onTap: () -> 
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            StarredName(d.name, starred)
             Text(
                 infoOf(d), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                 color = if (done) cs.onSurfaceVariant else cs.error,
             )
         }
-        FileMenu(d, onAction) { Icon(Icons.Rounded.MoreVert, "More") }
+        FileMenu(d, starred, onAction) { Icon(Icons.Rounded.MoreVert, "More") }
     }
 }
 
@@ -1233,6 +1314,9 @@ suspend fun AppState.showDownloadViewer(list: List<Map<String, Any?>>, index: In
                 openDownload(item.id, item.name, mime, choose = true)
             },
         ),
+        onEdit = { item ->
+            editFile(list.firstOrNull { it.id == item.id } ?: mapOf("id" to item.id, "name" to item.name, "path" to item.path))
+        },
     )
 }
 

@@ -402,7 +402,7 @@ class SyncEngine(
          */
         private val OWN = setOf(
             "openTabs", "openLayout", "starting", GoogleBackup.KEY_ACCOUNT, GoogleBackup.KEY_LAST, GoogleBackup.KEY_AUTO, GoogleBackup.KEY_SYNC, GoogleBackup.KEY_SYNCED,
-            "lockApp", "lockSecure", "lockAfter", "highRefresh", "refreshAdaptive", "sidePanelWidth", "gridCols", "devDock", "devShare", "openWith", "lastBookmarkFolder",
+            "lockApp", "lockSecure", "lockAfter", "highRefresh", "refreshAdaptive", "sidePanelWidth", "filesPinned", "linksBehind", "favFiles", "gridCols", "devDock", "devShare", "openWith", "lastBookmarkFolder",
             "diagEnabled", "diagDetailed", "extensions", "userScripts", "extChecked",
         )
 
