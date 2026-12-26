@@ -1924,6 +1924,29 @@ class ScreensTestDownloads : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun frontsPhone() = fronts("phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun frontsTablet() = fronts("tablet")
 
+    /** The places are chips that turn into each other on one page, small ones when the panel is, and Back from a favourite goes to the favourites. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun places() {
+        ready(); allow(); app.settings.update { filesPinned = true; sidePanelWidth = 320; themeMode = 2; favFiles = listOf("file:${disk.path}/DCIM/Camera/", "dl:Garden/") }
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); shotAll("place-narrow")
+        fun wide(n: String) = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(n) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().single().boundsInRoot.width
+        for (n in listOf("Downloads", "Phone", "Favourites")) check(wide(n) == 48f) { "$n is ${wide(n)} wide" }
+        app.settings.update { sidePanelWidth = 440 }; looked(); check(wide("Downloads") > 100f); check(wide("Phone") == 48f); shotAll("place-wide")
+        // One chip opens while the other closes, and there's never a second set of them.
+        fun over(to: String, from: String) { val seen = ArrayList<Pair<Float, Float>>(); rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(to) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().single().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; for (i in 0 until 40) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(5); seen += wide(from) to wide(to); if (i == 7) shotAll("place-$to", 0) }
+            check(seen.count { it.second > 52f && it.second < seen.last().second - 4 } >= 2) { "$to: $seen" }; check(seen.last().first == 48f) { "$from stays open: $seen" }; looked() }
+        over("Phone", "Downloads"); check(texts("DCIM").isNotEmpty() && texts("Garden").isEmpty()); over("Favourites", "Phone"); check(texts("Camera").isNotEmpty() && texts("Garden").isNotEmpty())
+        fun back() { dragOn(1100f, 780f, 0f, 2f); rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; looked() }
+        fun atFavourites() = texts("Camera").isNotEmpty() && texts("Garden").isNotEmpty() && texts("Favourites").isNotEmpty()
+        // Straight back to the favourites, from the phone, from Downloads and from deeper in.
+        click(text("Camera")); until("camera") { texts("Coast.jpg").isNotEmpty() }; looked(); back(); check(atFavourites()) { "not back at the favourites" }
+        click(text("Garden")); until("garden") { texts("Seed list.pdf").isNotEmpty() }; looked(); click(text("2026")); looked(); check(texts("Seed list.pdf").isEmpty()); back(); check(texts("Seed list.pdf").isNotEmpty()); back(); check(atFavourites()) { "not back from Garden" }
+        // Gone up by hand, it's an ordinary folder again.
+        click(text("Camera")); until("camera") { texts("Coast.jpg").isNotEmpty() }; looked(); click(text("DCIM")); looked(); check(texts("Coast.jpg").isEmpty()); back(); check(texts("Documents").isNotEmpty()) { "should be the phone" }
+        // From deep inside to another place, still on the same page.
+        click(text("DCIM")); looked(); over("Downloads", "Phone"); check(texts("Garden").isNotEmpty() && texts("Camera").isEmpty()); click(text("Garden")); until("garden") { texts("Seed list.pdf").isNotEmpty() }; looked(); back(); check(texts("Recipes").isNotEmpty())
+        app.settings.update { filesPinned = false }; app.ui.closeAll(); idle(900)
+    }
+
     /** Each state of a download has its own icon, drawn here side by side. */
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun notificationIcons() {
         start(false); shadowOf(act.application).grantPermissions("android.permission.POST_NOTIFICATIONS")

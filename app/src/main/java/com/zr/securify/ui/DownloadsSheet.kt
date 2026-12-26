@@ -218,8 +218,11 @@ private fun startFileDrag(view: android.view.View, app: AppState, d: Dl): Boolea
 /** What one of the phone's folders holds. [inside] has the folders in it and how much is in each. */
 private class FolderLook(val files: List<Dl>, val folders: List<String>, val inside: Map<String, Int?>, val closed: Boolean)
 
-/** Where the panel is: a folder in a place, and the zip file (id, name, path) that's open over it. */
-private data class PaneStep(val place: String, val folder: String, val archive: Triple<String, String, String>?) {
+/**
+ * Where the panel is: a folder in a place, and the zip file (id, name, path) that's open over it. Steps with the
+ * same [page] are drawn on one page, whose chips and files move over; to another page the panel slides.
+ */
+private data class PaneStep(val place: String, val folder: String, val archive: Triple<String, String, String>?, val page: String) {
     val key get() = "$place|$folder"
     val depth get() = (if (folder.isEmpty()) 0 else folder.count { it == '/' } + 1) + if (archive == null) 0 else 1
 }
@@ -232,6 +235,7 @@ private object Kept {
     var kind = Kind.ALL
     var folder = ""
     var place = ""
+    var door: Pair<String, String>? = null
     var root = com.zr.securify.web.PhoneFolder.USUAL
     var allowed: Boolean? = null
     var places = emptyList<Map<*, *>>()
@@ -243,7 +247,7 @@ private object Kept {
     /** The pictures on the phone's folders. */
     val peeks = mutableStateMapOf<String, List<Dl>>()
 
-    fun clear() { kind = Kind.ALL; folder = ""; place = ""; allowed = null; places = emptyList(); own = emptyList(); ownDirs = emptyList(); spots.clear(); looks.clear(); peeks.clear() }
+    fun clear() { kind = Kind.ALL; folder = ""; place = ""; door = null; allowed = null; places = emptyList(); own = emptyList(); ownDirs = emptyList(); spots.clear(); looks.clear(); peeks.clear() }
 }
 
 /** The place that shows the favourites from everywhere. */
@@ -402,6 +406,9 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     // Where the files shown are: "" for downloads, or the path of the phone's storage or a memory card.
     var place by remember { mutableStateOf(if (phoneFirst) PHONE_SOON else Kept.place) }
     var folder by remember { mutableStateOf(Kept.folder) }
+    var page by remember { mutableStateOf("$place|$folder") }
+    // The favourite folder (place and folder) that was opened from the favourites, so Back from it returns there.
+    var door by remember { mutableStateOf(Kept.door) }
     val places = remember { mutableStateListOf<Map<*, *>>().apply { addAll(Kept.places) } }
     var allowed by remember { mutableStateOf(Kept.allowed) }
     val looks = Kept.looks
@@ -471,14 +478,19 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     if (dock != null && !phone) LaunchedEffect(model.downloadsUnseen.size) { model.downloadsUnseen.clear() }
     /** Opens a folder, or another [to] place. One gone into starts at the top; one gone back to is where it was. */
     val going = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
-    fun go(f: String, to: String = place) {
+    fun pageOf(place: String, folder: String) = "$place|$folder".let { if (it == page) "$it'" else it }
+    // [across] goes over to another place on the page that's open; [through] says it's a favourite that's opened.
+    fun go(f: String, to: String = place, across: Boolean = false, through: Boolean = false) {
         going[0]?.cancel()
         going[0] = app.ui.launch {
             if (to == place && FolderPath.isInside(f, folder)) Kept.spots.remove("$to|$f")
+            if (across || through) Kept.spots.remove("$to|$f")
             // Read before it's shown, so it never looks empty on the way in. A slow memory card doesn't hold it up for long.
             if (to.isNotEmpty() && "$to|$f" !in looks) kotlinx.coroutines.withTimeoutOrNull(250) { if (to == FAVOURITES) readFavourites() else read(to, f) }
             picked.clear()
             if (to.isNotEmpty() || to != place) kind = Kind.ALL
+            if (through) door = to to f else door?.let { (p, d) -> if (p != to || !FolderPath.isInside(f, d)) door = null }
+            if (!across) page = pageOf(to, f)
             place = to; folder = f
         }
     }
@@ -631,27 +643,34 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
 
     val sort = if (sorts.containsKey(s.downloadSort)) s.downloadSort else "newest"
     val grid = s.downloadGrid
-    LaunchedEffect(kind, folder, place) { Kept.kind = kind; Kept.folder = folder; Kept.place = place.takeIf { it != PHONE_SOON } ?: "" }
+    LaunchedEffect(kind, folder, place, door) { Kept.kind = kind; Kept.door = door; Kept.folder = folder; Kept.place = place.takeIf { it != PHONE_SOON } ?: "" }
     val pinch = rememberPinchGrid("downloads", !grid, 150.dp, min = 1, onList = { l -> s.update { downloadGrid = !l } })
     val single = pinch.single
     val dragView = androidx.compose.ui.platform.LocalView.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val step = PaneStep(place, folder, archive)
+    val step = PaneStep(place, folder, archive, page)
+    val (backPlace, backFolder) = if (door == place to folder) FAVOURITES to "" else place to FolderPath.parent(folder)
     // Going into a folder or a zip slides it in over the list, and back is the same the other way, under the finger if it's swiped.
-    val steps = rememberSteps(step, if (archive != null) step.copy(archive = null) else if (folder.isNotEmpty()) step.copy(folder = FolderPath.parent(folder)) else null) {
-        if (archive != null) archive = null else go(FolderPath.parent(folder))
+    val steps = rememberSteps(step, if (archive != null) step.copy(archive = null) else if (folder.isNotEmpty()) PaneStep(backPlace, backFolder, null, pageOf(backPlace, backFolder)) else null) {
+        if (archive != null) archive = null else go(backFolder, backPlace)
     }
     // After the steps, so it gets the first say.
     androidx.activity.compose.BackHandler(archive == null && selecting && dockHasBack()) { picked.clear() }
-    Box(Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)).onGloballyPositioned { carry.pane = it.boundsInRoot() }) {
+    val measure = androidx.compose.ui.text.rememberTextMeasurer()
+    val chipText = MaterialTheme.typography.labelLarge
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val chipNames = listOf("Downloads", "Favourites") + places.map { it["name"] as? String ?: "" }
+    // What the chips take with the longest name spelled out, so it's the same whichever is picked.
+    val chipsWide = remember(chipNames, chipText, density) { with(density) { chipNames.maxOf { measure.measure(it, chipText, maxLines = 1).size.width }.toDp() } + 8.dp + 56.dp * chipNames.size - 8.dp }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.9f)).onGloballyPositioned { carry.pane = it.boundsInRoot() }) {
+    val narrow = maxWidth - 32.dp - (if (!isTablet()) 0.dp else if (dock != null) 96.dp else 48.dp) < chipsWide
     steps.AnimatedContent(
         Modifier.fillMaxSize(),
         transitionSpec = {
             if (targetState.depth == initialState.depth) fadeIn(tween(200)) togetherWith fadeOut(tween(120))
             else Motion.step(targetState.depth > initialState.depth, targetState.depth)
         },
-        // Finding out where the phone's storage is doesn't make it another page.
-        contentKey = { (if (it.place == PHONE_SOON || it.place == places.firstOrNull()?.get("path")) PHONE_SOON else it.place) + "|" + it.folder + "|" + it.archive?.first },
+        contentKey = { it.page + "|" + it.archive?.first },
     ) { at ->
         val zip = at.archive
         if (zip != null) {
@@ -682,9 +701,9 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) here.size else here.count { kindOf(it) == k } }
         LaunchedEffect(single, shown) { if (single) FileThumbs.measure(model.native, shown) }
 
-        val early = remember(at.key) { !known }
-        val gridState = remember(at.key) { (Kept.spots[at.key] ?: (0 to 0)).let { (i, o) -> androidx.compose.foundation.lazy.grid.LazyGridState(i, o) } }
-        LaunchedEffect(gridState, known) {
+        val early = remember(at.page) { !known }
+        val gridState = remember(at.page) { (Kept.spots[at.key] ?: (0 to 0)).let { (i, o) -> androidx.compose.foundation.lazy.grid.LazyGridState(i, o) } }
+        LaunchedEffect(gridState, known, at.key) {
             if (!known) return@LaunchedEffect
             // Its place in the list means nothing until there is a list.
             if (early) Kept.spots[at.key]?.let { (i, o) -> gridState.scrollToItem(i, o) }
@@ -706,7 +725,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                     if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total })
                     else if (finished.isEmpty()) null
                     else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
-                    Modifier.padding(start = 4.dp),
+                    Modifier.padding(start = 4.dp), face = place, plain = narrow,
                 ) {
                     if (selecting) {
                         IconButton({
@@ -734,12 +753,12 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
             item(key = "places", span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
-                        item(key = "") { FilterPill(Icons.Rounded.Download, "Downloads", null, !phone) { if (phone) go("", "") } }
+                        item(key = "") { FilterPill(Icons.Rounded.Download, "Downloads", null, !phone, !narrow) { if (phone) go("", "", across = true) } }
                         for (p in places) item(key = p["path"] as String) {
                             val path = p["path"] as String
-                            FilterPill(if (p["card"] == true) Icons.Rounded.SdCard else Icons.Rounded.Smartphone, p["name"] as? String ?: "", null, place == path) { if (place != path) go("", path) }
+                            FilterPill(if (p["card"] == true) Icons.Rounded.SdCard else Icons.Rounded.Smartphone, p["name"] as? String ?: "", null, place == path, !narrow) { if (place != path) go("", path, across = true) }
                         }
-                        item(key = FAVOURITES) { FilterPill(Icons.Rounded.Star, "Favourites", null, favourites) { if (!favourites) go("", FAVOURITES) } }
+                        item(key = FAVOURITES) { FilterPill(Icons.Rounded.Star, "Favourites", null, favourites, !narrow) { if (!favourites) go("", FAVOURITES, across = true) } }
                     }
                     if (isTablet()) {
                         val pinned = dock != null
@@ -751,7 +770,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                 }
             }
             if (!phone || allowed == true && !favourites) item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {
-                FolderCrumbs(root, folder, { go(it) }, if (phone) null else ({ app.ui.launch { if (app.changeDownloadPlace()) load() } }))
+                Box(Modifier.animateItem()) { FolderCrumbs(root, folder, { go(it) }, if (phone) null else ({ app.ui.launch { if (app.changeDownloadPlace()) load() } })) }
             }
             working?.let { (doing, done, all) ->
                 item(key = "deleting", span = { GridItemSpan(maxLineSpan) }) {
@@ -776,7 +795,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
             // One kind of file needs no filter.
             if (counts.count { it.key != Kind.ALL && it.value > 0 } > 1) {
                 item(key = "kinds", span = { GridItemSpan(maxLineSpan) }) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+                    LazyRow(Modifier.animateItem(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
                         for (k in Kind.entries) {
                             if (k == Kind.ALL || counts[k]!! > 0) item(key = k.name) { FilterPill(k.icon, k.label, counts[k], kind == k) { kind = k } }
                         }
@@ -810,10 +829,10 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                         grid, single, carry.on && carry.over == f, starred, front, model.native,
                         onOpen = {
                             if (!favourites) go(f)
-                            else if (!far) go(spot.removePrefix(Favourites.DOWNLOADS), "")
+                            else if (!far) go(spot.removePrefix(Favourites.DOWNLOADS), "", through = true)
                             else {
                                 val path = spot.removePrefix(com.zr.securify.web.PhoneFiles.MARK)
-                                places.mapNotNull { it["path"] as? String }.filter { FolderPath.isInside(path, it) }.maxByOrNull { it.length }?.let { go(path.removePrefix(it).trimStart('/'), it) }
+                                places.mapNotNull { it["path"] as? String }.filter { FolderPath.isInside(path, it) }.maxByOrNull { it.length }?.let { go(path.removePrefix(it).trimStart('/'), it, through = true) }
                             }
                         },
                         onWhere = { if (!favourites) carry.place(f, it, false) }, acts = acts,
