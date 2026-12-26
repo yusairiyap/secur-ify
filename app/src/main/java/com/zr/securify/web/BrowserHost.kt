@@ -263,10 +263,10 @@ class BrowserHost(val activity: Activity) {
             "find" -> { tab(call)?.webView?.findAllAsync(call.argument<String>("text") ?: ""); result.success(null) }
             "findNext" -> { tab(call)?.webView?.findNext(call.argument<Boolean>("forward") ?: true); result.success(null) }
             "clearFind" -> { tab(call)?.webView?.clearMatches(); result.success(null) }
-            "zoomIn" -> result.success(tab(call)?.zoomText(1))
-            "zoomOut" -> result.success(tab(call)?.zoomText(-1))
-            "zoomReset" -> result.success(tab(call)?.zoomText(0))
-            "zoomLevel" -> result.success(tab(call)?.zoomText(null))
+            "zoomIn" -> result.success(tab(call)?.zoomPage(1))
+            "zoomOut" -> result.success(tab(call)?.zoomPage(-1))
+            "zoomReset" -> result.success(tab(call)?.zoomPage(0))
+            "zoomLevel" -> result.success(tab(call)?.zoomPage(null))
             "capture" -> result.success(tab(call)?.capture())
             "print" -> {
                 val wv = tab(call)?.webView ?: return result.success(null)
