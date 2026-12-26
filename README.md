@@ -27,7 +27,7 @@ A browser that minds its own business. Read the news in one tab, open a **secure
 - 🏠 **Come home to something nice.** A photo or slideshow behind your shortcuts, with a clock, notes and widgets where you put them.
 - 🌍 **Read it in your language.** Hold a word, a sentence or a paragraph and the translation shows right there.
 - 📌 **Keep an eye on things.** Weather, internet speed, what's playing, a timer: 16 little widgets that sit in the toolbar or float over the page.
-- 📥 **Find your files again.** Downloads with folders, previews and drag and drop, and the rest of the phone's storage beside them.
+- 📥 **Find your files again.** Downloads with folders, previews and drag and drop, and the rest of the phone's storage beside them. Pin them next to the page, and fix a crooked photo on the spot.
 - 📖 **Read in peace.** A clean reader that can also read aloud, and whole pages saved for when there's no signal.
 - 🔒 **Lend your phone without worry.** Lock the app, or only the secure tabs, with your fingerprint, face or PIN.
 - 🛠️ **Tinker.** Developer tools on the device itself, keyboard shortcuts, and Chrome extensions and userscripts (both still in beta).

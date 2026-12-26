@@ -68,6 +68,15 @@ abstract class ScreensBase {
         for (a in listOf(0, 1)) act.dispatchKeyEvent(KeyEvent(t, t, a, code, 0, meta))
         idle()
     }
+    /**
+     * Android's native side looks its classes up once, on whichever thread needs them first. When that's a thread
+     * reading a picture, the look-up fails here and takes the whole run down, so it's done up front.
+     */
+    @org.junit.Before fun nativeSide() {
+        val f = File.createTempFile("warm", ".png"); val b = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        java.io.FileInputStream(f).use { android.graphics.BitmapFactory.decodeFileDescriptor(it.fd) }; b.copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(64)); f.delete()
+    }
     fun start(devTools: Boolean) {
         act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         app.settings.update { onboarded = true; this.devTools = devTools }
@@ -1680,7 +1689,7 @@ class ScreensTestDownloads : ScreensBase() {
     private fun oneByOne(name: String) {
         ready(); app.host.downloads.saveBytes("", "Bridge.jpg", "image/jpeg", fine(2400, 1600)); app.host.downloads.saveBytes("", "Poster.jpg", "image/jpeg", fine(900, 1500)); until("saved") { File(spot, "Poster.jpg").exists() }; idle(3500)
         app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); shotAll("one-$name-grid")
-        if (name == "tablet") { val at = texts("Lake.jpg").first().boundsInRoot.center; for (i in 0 until 6) if (app.settings.gridCols["downloads"] != 1) pinch(at.x, at.y - 40, true) } else click(named("Show one by one"))
+        if (name == "tablet") { val at = texts("Garden").first().boundsInRoot.center; for (i in 0 until 6) if (app.settings.gridCols["downloads"] != 1) pinch(at.x, at.y - 60, true) } else click(named("Show one by one"))
         check(app.settings.gridCols["downloads"] == 1 && app.settings.downloadGrid) { "columns: ${app.settings.gridCols}" }
         looked(); shotAll("one-$name")
         // As many pixels as the tile has on screen, and in its own shape.
@@ -1799,6 +1808,122 @@ class ScreensTestDownloads : ScreensBase() {
         check(app.ui.overlays.size == 1 && topOf("Shot 30.jpg") == row) { "was at $row, now ${topOf("Shot 30.jpg")}, ${app.ui.overlays.size} open" }
         swipe(top(), 1f, true); check(texts("Camera").isNotEmpty() && texts("Shot 30.jpg").isEmpty()); swipe(top(), 1f, true); swipe(top(), 1f, true); idle(900); check(app.ui.overlays.isEmpty()) { "the last Back closes the panel" }
     }
+    /** A house front seen from below: its walls lean in, for perspective to put right. */
+    private fun house(w: Int, h: Int, see: Boolean = false): ByteArray {
+        val flat = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(flat); val p = android.graphics.Paint(1); val f = w / 1200f
+        fun box(l: Float, t: Float, r: Float, b: Float, ink: Long) { p.color = ink.toInt(); c.drawRect(l * f, t * f, r * f, b * f, p) }
+        box(180f, 120f, 1020f, 900f, 0xFFE8C9A0); box(150f, 90f, 1050f, 130f, 0xFF8C5A3C)
+        for (row in 0..2) for (col in 0..4) { val x = 240f + col * 150; val y = 180f + row * 215; box(x - 8, y - 8, x + 98, y + 138, 0xFFFFF6E6); box(x, y, x + 90, y + 130, if ((row + col) % 4 == 1) 0xFFFFD98A else 0xFF3F6C8F); box(x + 42, y, x + 48, y + 130, 0xFFFFF6E6); box(x, y + 60, x + 90, y + 66, 0xFFFFF6E6) }
+        box(150f, 380f, 1050f, 392f, 0xFFB98A64); box(150f, 595f, 1050f, 607f, 0xFFB98A64)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val o = Canvas(out)
+        if (!see) { p.shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF6FA8DC.toInt(), 0xFFF6E3C5.toInt(), android.graphics.Shader.TileMode.CLAMP); o.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p); p.shader = null; p.color = 0xFF5E7F56.toInt(); o.drawRect(0f, h * 0.93f, w.toFloat(), h.toFloat(), p) }
+        val m = android.graphics.Matrix().apply { setValues(com.zr.securify.data.EditMath.perspective(com.zr.securify.data.Geometry(tiltY = 16f, rotate = 3f), w.toFloat(), h.toFloat())) }
+        o.drawBitmap(flat, m, android.graphics.Paint(3))
+        return java.io.ByteArrayOutputStream().also { out.compress(if (see) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+    }
+    private fun text(t: String) = androidx.compose.ui.test.hasText(t)
+    private fun hasOne(m: androidx.compose.ui.test.SemanticsMatcher) = rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()
+    private fun slide(title: String, to: Float) { rule.runOnUiThread { rule.onAllNodes(named(title)).fetchSemanticsNodes().first { androidx.compose.ui.semantics.SemanticsActions.SetProgress in it.config }.config[androidx.compose.ui.semantics.SemanticsActions.SetProgress].action!!.invoke(to) }; idle(300) }
+    private fun dragOn(x: Float, y: Float, dx: Float, dy: Float) { touch(0, x, y); for (i in 1..6) touch(2, x + dx * i / 6, y + dy * i / 6); touch(1, x + dx, y + dy); idle(300) }
+    private fun size(f: File) = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeFile(f.path, it) }.let { Triple(it.outWidth, it.outHeight, it.outMimeType) }
+
+    /** The picture editor, from the viewer to a saved file and back, with every tool. */
+    private fun editor(name: String) {
+        ready(); allow(); val home = File(disk, "DCIM/Camera/House.jpg").apply { writeBytes(house(1200, 960)) }; val before = home.readBytes()
+        fun d(f: File) = mapOf("id" to "file:" + f.path, "name" to f.name, "mime" to "image/jpeg", "path" to f.path)
+        app.ui.launch { app.showDownloadViewer(listOf(d(home)), 0) }; idle(1500); looked(); shotAll("edit-$name-viewer")
+        click(named("Edit")); until("editor") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }; looked(); shotAll("edit-$name-crop")
+        val at = rule.onAllNodes(named("Picture")).fetchSemanticsNodes().first().boundsInRoot
+        // The whole frame's corner, dragged in; the frame keeps its shape once it has one.
+        click(text("4:5")); shotAll("edit-$name-crop45"); click(named("Undo"))
+        click(text("Perspective")); idle(500); shotAll("edit-$name-tilt0")
+        dragOn(at.center.x, at.center.y, at.width / 8, at.height / 8); shotAll("edit-$name-tilt"); click(named("Undo")); check(!hasOne(text("-7.5°")))
+        click(text("Automatic")); click(text("Upright")); until("lined up") { !hasOne(text("Finding straight lines")) }; looked(); shotAll("edit-$name-auto")
+        click(text("Tilt")); idle(300); shotAll("edit-$name-auto-tilt")
+        click(text("Fill")); shotAll("edit-$name-fill"); click(text("Blur")); shotAll("edit-$name-blur"); click(text("Crop").let { m -> m and androidx.compose.ui.test.hasClickAction() }); idle(300)
+        click(text("Perspective")); click(text("Free")); dragOn(at.center.x - 60, at.center.y - 60, 40f, 30f); shotAll("edit-$name-free")
+        click(text("Scale")); slide("Stretch wide", 0.2f); shotAll("edit-$name-scale")
+        click(text("Adjust")); idle(300); click(text("Auto")); looked(); slide("Exposure", 0.06f); looked(); shotAll("edit-$name-adjust")
+        click(text("Looks")); looked(); shotAll("edit-$name-looks"); click(text("Vivid")); looked(); shotAll("edit-$name-look")
+        // Leaving asks first.
+        rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; idle(600); check(hasOne(text("Leave without saving?"))); shotAll("edit-$name-leave"); click(text("Keep editing")); idle(400)
+        click(text("Save")); idle(600); shotAll("edit-$name-save"); click(text("Save a copy")); val copy = File(home.parentFile, "House_edited.jpg"); until("saved") { copy.exists() && app.ui.overlays.size == 1 }; looked(); shotAll("edit-$name-saved")
+        check(home.readBytes().contentEquals(before)) { "the original changed" }; check(size(copy).third == "image/jpeg" && size(copy).first > 200) { size(copy) }
+        check(hasOne(text("House_edited.jpg"))) { "the copy should be the one shown" }
+        // Turned and put in its own place.
+        click(named("Edit")); until("again") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }; val (w, h) = size(copy).let { it.first to it.second }
+        click(text("Turn")); click(text("Save")); idle(500); click(text("Replace the original")); idle(500); click(text("Replace")); until("replaced") { size(copy).first == h && app.ui.overlays.size == 1 }; check(size(copy).second == w)
+        check(home.parentFile!!.listFiles()!!.none { it.name.endsWith(".part") } && act.cacheDir.listFiles()!!.none { it.name.startsWith("edit-") }) { "something was left behind" }
+        looked(); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun editorPhone() = editor("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun editorTablet() = editor("tablet")
+
+    /** Saving in the downloads folder, in both of its places; see-through pictures stay see-through; pictures from a page. */
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp-port-mdpi") fun editorKeeps() {
+        ready(); app.settings.update { themeMode = 2 }
+        app.host.downloads.saveBytes("", "Sign.png", "image/png", house(900, 700, see = true)); until("there") { File(spot, "Sign.png").exists() }; idle(3500)
+        fun open() { app.ui.launch { app.editFile(app.host.downloads.list().first { it["name"] == "Sign.png" }) }; until("editor") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }; looked() }
+        open(); shotAll("edit-small"); click(text("Square")); click(text("Save")); idle(500); click(text("Replace the original")); idle(500); click(text("Replace")); until("replaced") { size(File(spot, "Sign.png")) == Triple(700, 700, "image/png") }
+        until("closed") { app.ui.overlays.isEmpty() }; check(File(act.filesDir, "downloads/Sign.png").readBytes().contentEquals(File(spot, "Sign.png").readBytes())) { "the two places differ" }
+        val b = android.graphics.BitmapFactory.decodeFile(File(spot, "Sign.png").path); check(b.getPixel(2, 2) ushr 24 == 0 && b.getPixel(350, 350) ushr 24 == 255) { "it was see-through at the edge" }
+        open(); click(text("Turn")); click(text("Save")); idle(500); click(text("Save a copy")); until("copy") { File(spot, "Sign_edited.png").exists() && "/Sign_edited.png" in names() }; until("closed") { app.ui.overlays.isEmpty() }
+        // One that's only in the phone's folder, and one from a page, whose name says nothing.
+        val beds = File(spot, "Garden/2026/Beds.jpg"); app.ui.launch { app.editFile(app.host.downloads.list().first { it["name"] == "Beds.jpg" }) }; until("editor") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }
+        click(text("Turn")); click(text("Save")); idle(500); click(text("Replace the original")); idle(500); click(text("Replace")); until("beds") { size(beds).first == 380 && size(beds).second == 400 }; until("closed") { app.ui.overlays.isEmpty() }
+        val page = house(300, 240); app.ui.launch { app.editPhoto(com.zr.securify.core.PhotoSource("photo", bytes = page), null) }; until("editor") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }
+        click(text("Mirror")); click(text("Save")); idle(500); check(!hasOne(text("Replace the original"))); click(text("Save a copy")); until("from a page") { File(spot, "photo_edited.jpg").exists() }; until("closed") { app.ui.overlays.isEmpty() }
+        app.ui.launch { app.editPhoto(com.zr.securify.core.PhotoSource("x.jpg", bytes = ByteArray(50)), null) }; until("no picture") { hasOne(text("Couldn't open this picture")) }; app.ui.closeAll(); idle(900)
+    }
+
+    /** The panel pinned beside a page: the page makes room once, and Back is for the side touched last. */
+    /** Links that open in a tab behind: switched from the toolbar and from the menu, and both show which it is. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun linksBehind() {
+        ready(); app.settings.update { barButtons = listOf("linksBehind") }; app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; idle(1500); shotAll("links-off")
+        click(named("Open links behind")); idle(500); check(app.settings.linksBehind && com.zr.securify.web.Prefs.linksBehind); shotAll("links-on"); idle(6000)
+        click(named("Menu")); idle(900); shotAll("links-menu"); app.ui.closeAll(); idle(600)
+        click(named("Open links behind")); idle(500); check(!app.settings.linksBehind && !com.zr.securify.web.Prefs.linksBehind); app.ui.closeAll(); idle(600)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun pinned() {
+        ready(); allow(); for ((n, a) in listOf("a" to 0xFF2A6FB5, "b" to 0xFF2E7D4F, "c" to 0xFF5B3E8E)) File(disk, "Pictures/Trips/$n.jpg").writeBytes(picture(a.toInt(), 0xFFF2C38A.toInt()))
+        val m = app.model; m.newTab(secure = false, url = "https://a.test/").title = "A test page"; idle(1500)
+        fun page() = act.window.decorView.findViewWithTag<android.view.View>(m.focusedTab.id)!!.width
+        val pad = Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
+        act.window.decorView.draw(pad); val full = page(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); shotAll("pin-over"); check(page() == full)
+        val sizes = ArrayList<Int>(); fun look(n: Int) = repeat(n) { idle(100); act.window.decorView.draw(pad); page().let { if (it != (sizes.lastOrNull() ?: full)) sizes += it } }
+        click(named("Pin beside the page")); look(20); looked(); shotAll("pin-on"); check(app.settings.filesPinned && app.dock.open && app.ui.overlays.isEmpty()); check(sizes.size == 1 && sizes[0] < full - 300) { "one new size, not $sizes from $full" }
+        // In a folder: Back is the page's until the panel is touched.
+        click(text("Garden")); until("in") { texts("Seed list.pdf").isNotEmpty() }; looked(); check(!app.dock.hasBack)
+        dragOn(1100f, 700f, 0f, 2f); check(app.dock.hasBack); rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; looked(); check(texts("Seed list.pdf").isEmpty() && app.dock.open)
+        dragOn(300f, 400f, 0f, 2f); check(!app.dock.hasBack)
+        // A picture lies over everything and comes back to the same.
+        click(text("Lake.jpg")); idle(900); check(app.ui.overlays.size == 1); app.ui.closeAll(); looked(); check(app.dock.open && texts("Garden").isNotEmpty())
+        click(named("Phone")); until("phone") { texts("DCIM").isNotEmpty() }; looked(); shotAll("pin-phone"); app.settings.update { themeMode = 2 }; idle(1500); shotAll("pin-dark"); app.settings.update { themeMode = 1 }; idle(900)
+        sizes.clear(); sizes += page(); app.tapDownloads(); look(12); check(!app.dock.open && page() == full && sizes.size == 2) { "$sizes" }; app.tapDownloads(); look(12); check(app.dock.open && app.ui.overlays.isEmpty())
+        click(named("Unpin")); look(20); check(!app.settings.filesPinned && !app.dock.open && app.ui.overlays.size == 1 && page() == full); app.ui.closeAll(); idle(900)
+    }
+
+    /** Folders with what's in them on the front, and favourites from both places, which follow what they stand for. */
+    private fun fronts(name: String) {
+        ready(); allow(); val cam = File(disk, "DCIM/Camera"); File(cam, "House.jpg").writeBytes(house(900, 720)); File(cam, "Bridge.jpg").delete()
+        for ((d, n) in listOf("Pictures/Trips" to 1, "Pictures/Family" to 2, "Pictures/Garden" to 3, "Pictures/Work" to 0)) { File(disk, d).mkdirs(); for (i in 0 until n) File(disk, "$d/$i.jpg").writeBytes(picture(listOf(0xFFB5432A, 0xFF2A8AB5, 0xFF7A9E2E)[i].toInt(), 0xFFF2E3A8.toInt())) }
+        if (name == "phone") app.settings.update { themeMode = 2 }
+        app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; looked(); looked(); shotAll("front-$name-root")
+        click(text("Pictures")); until("in") { texts("Family").isNotEmpty() }; looked(); looked(); shotAll("front-$name"); app.settings.update { downloadGrid = false }; looked(); shotAll("front-$name-list"); app.settings.update { downloadGrid = true }; idle(900)
+        app.settings.update { favFiles = listOf("file:${disk.path}/Pictures/Family/", "file:${cam.path}/House.jpg", "dl:Garden/", "dl:Lake.jpg", "file:${disk.path}/gone.jpg") }
+        click(named("Favourites")); until("favourites") { texts("Lake.jpg").isNotEmpty() && texts("Family").isNotEmpty() }; looked(); looked(); shotAll("front-$name-favourites"); check(texts("Garden").isNotEmpty() && texts("House.jpg").isNotEmpty() && texts("gone.jpg").isEmpty())
+        // Renamed and moved, they're still favourites; deleted, they're not.
+        check(ask("downloadMove", "id" to "file:${cam.path}/House.jpg", "folder" to "file:${disk.path}/Pictures/Family", "name" to "Our house.jpg") == true); check(ask("folderMove", "folder" to "file:${disk.path}/Pictures/Family", "to" to "file:${disk.path}/Pictures/Us") == true)
+        check(ask("downloadMove", "id" to names()["/Lake.jpg"]!!["id"], "folder" to "file:${disk.path}/Pictures") == true); ask("folderDelete", "folder" to "Garden"); idle(300)
+        val now = app.settings.favFiles; check(now == listOf("file:${disk.path}/Pictures/Us/", "file:${disk.path}/Pictures/Us/Our house.jpg", "file:${disk.path}/Pictures/Lake.jpg", "file:${disk.path}/gone.jpg")) { "$now" }
+        looked(); check(texts("Us").isNotEmpty() && texts("Our house.jpg").isNotEmpty() && texts("Garden").isEmpty())
+        click(text("Us")); until("opened") { texts("0.jpg").isNotEmpty() && texts("Lake.jpg").isEmpty() }; app.settings.update { favFiles = emptyList() }; click(named("Favourites")); until("none") { texts("No favourites yet").isNotEmpty() }; looked(); shotAll("front-$name-none")
+        app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun frontsPhone() = fronts("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun frontsTablet() = fronts("tablet")
+
     /** Each state of a download has its own icon, drawn here side by side. */
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun notificationIcons() {
         start(false); shadowOf(act.application).grantPermissions("android.permission.POST_NOTIFICATIONS")
@@ -1814,12 +1939,12 @@ class ScreensTestDownloads : ScreensBase() {
     }
 
     /**
-     * An empty bit of the panel keeps its colour through a step, in and out, but for the moment the shade along the
+     * An empty bit of the panel, between the path and the filters, keeps its colour through a step, in and out, but for the moment the shade along the
      * card's edge goes over it. Android's own shadows aren't drawn here, so what those do needs a real screen.
      */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun stepsDontFlicker() {
         ready(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
-        val v = act.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val x = v.width - 14; val y = v.height - 60
+        val v = act.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val x = v.width - 14; val y = 215
         fun colour(): Int { v.draw(Canvas(b)); return b.getPixel(x, y) }
         val was = colour()
         fun watch(what: String) { val off = ArrayList<Int>(); for (i in 0 until 45) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(3); if (colour() != was) off += i }; println("OFF $what $off"); check(off.size <= 4 && off.none { it > 24 }) { "$what: another colour in frames $off" } }

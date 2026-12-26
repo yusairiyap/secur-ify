@@ -355,6 +355,17 @@ class TabHolder(
         }
     }
 
+    // Every frame of the page, so a link inside one opens behind too. The page's own never makes room for others.
+    private var linkMain: androidx.webkit.JavaScriptReplyProxy? = null
+    private val linkFrames = ArrayDeque<androidx.webkit.JavaScriptReplyProxy>()
+    private fun greet(isMain: Boolean, frame: androidx.webkit.JavaScriptReplyProxy) {
+        if (isMain) { linkMain = frame; tellZoom() } else { linkFrames += frame; if (linkFrames.size > 24) linkFrames.removeFirst() }
+        if (Prefs.linksBehind) runCatching { frame.postMessage("1") }
+    }
+
+    /** Tells the page whether a tap on a link opens it in a tab behind. */
+    fun tellLinks() { for (f in linkFrames + listOfNotNull(linkMain)) runCatching { f.postMessage(if (Prefs.linksBehind) "1" else "0") } }
+
     val currentUrl: String? get() = webView?.url ?: lastUrl
 
     /**
@@ -394,7 +405,7 @@ class TabHolder(
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            textZoom = zoomPercent
+            textZoom = Prefs.textZoom
             setGeolocationEnabled(true)
         }
         applyUserAgent(wv)
@@ -446,7 +457,9 @@ class TabHolder(
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, SCROLL_SCRIPT, setOf("*"))
                 // A mouse: right click menus, and middle or Ctrl clicks that open links in new tabs.
-                WebViewCompat.addWebMessageListener(wv, MOUSE_BRIDGE, setOf("*")) { _, message, _, _, _ -> onMouseMessage(message.data) }
+                WebViewCompat.addWebMessageListener(wv, MOUSE_BRIDGE, setOf("*")) { _, message, _, isMain, reply ->
+                    if (message.data?.contains("\"hello\"") == true) greet(isMain, reply) else onMouseMessage(message.data)
+                }
                 WebViewCompat.addDocumentStartJavaScript(wv, MOUSE_SCRIPT, setOf("*"))
                 // Videos: a download button on each one, and "Download video" when you hold one.
                 WebViewCompat.addWebMessageListener(wv, VIDEO_BRIDGE, setOf("*")) { _, message, _, isMain, reply ->
@@ -573,6 +586,8 @@ class TabHolder(
             sendRead()
             host.slide(id)?.scrolled(y - oldY, y, wv.pageBelow(), android.os.SystemClock.uptimeMillis())
         }
+        // Turned, split or beside a pinned panel: the zoom goes by the new width.
+        wv.addOnLayoutChangeListener { _, l, _, right, _, oldL, _, oldR, _ -> if (right - l != oldR - oldL) wv.post { if (webView === wv) tellZoom() } }
         val pageDrop = PageDrop(host, wv)
         wv.setOnDragListener { _, event -> pageDrop.onDrag(event) }
         refresh.addView(wv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -648,32 +663,43 @@ class TabHolder(
 
     /** Settings that change open tabs at once: pull to refresh and its colour. */
     fun applyLivePrefs() {
-        webView?.settings?.textZoom = zoomPercent
+        webView?.settings?.textZoom = Prefs.textZoom
         refresh.isEnabled = Prefs.pullToRefresh
         refresh.setColorSchemeColors(Prefs.accentColor)
     }
 
-    /** This tab's own text size from the zoom buttons; null follows Settings. */
-    private var ownZoom: Int? = null
-    private val zoomPercent get() = ownZoom ?: Prefs.textZoom
+    /** This tab's page zoom from the zoom buttons. The text size in Settings is a thing of its own, and both count. */
+    private var zoomPercent = 100
+    // Once a page was zoomed it keeps being told, as it may come back from memory at an older size.
+    private var zoomUsed = false
 
     /**
-     * Zooms the page's text, so lines wrap again to fit, unlike a pinch that
-     * only magnifies. [step] is 1 for bigger, -1 for smaller, 0 for the size in
-     * Settings (which also undoes a pinch) and null just to ask. Returns the size.
+     * Zooms the whole page: it's laid out for a narrower or wider screen and drawn to fit, so
+     * everything grows and lines wrap again, unlike a pinch that only magnifies. [step] is 1 for
+     * bigger, -1 for smaller, 0 for full size (which also undoes a pinch) and null just to ask.
+     * Returns the size.
      */
-    fun zoomText(step: Int?): Int {
+    fun zoomPage(step: Int?): Int {
         when {
             step == null -> return zoomPercent
-            step > 0 -> ownZoom = ZOOM_STEPS.firstOrNull { it > zoomPercent } ?: zoomPercent
-            step < 0 -> ownZoom = ZOOM_STEPS.lastOrNull { it < zoomPercent } ?: zoomPercent
+            step > 0 -> zoomPercent = ZOOM_STEPS.firstOrNull { it > zoomPercent } ?: zoomPercent
+            step < 0 -> zoomPercent = ZOOM_STEPS.lastOrNull { it < zoomPercent } ?: zoomPercent
             else -> {
-                ownZoom = null
+                zoomPercent = 100
                 webView?.let { var n = 0; while (n++ < 30 && it.zoomOut()) {} }
             }
         }
-        webView?.settings?.textZoom = zoomPercent
+        if (zoomPercent != 100) zoomUsed = true
+        tellZoom()
         return zoomPercent
+    }
+
+    /** Lays the open page out for the zoom and the room it has now. */
+    private fun tellZoom() {
+        val wv = webView ?: return
+        if (!zoomUsed || wv.width <= 0) return
+        val room = wv.width / wv.resources.displayMetrics.density
+        wv.evaluateJavascript("$ZOOM_SCRIPT(${zoomPercent / 100f},$room,${Prefs.forceZoom})", null)
     }
 
     /** The page being opened, and what went wrong with it if it failed. WebView then has its own error page open. */
@@ -1744,6 +1770,21 @@ class TabHolder(
                 if (!e.isTrusted || e.button !== 0 || e.defaultPrevented || !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
                 open(e, !e.shiftKey);
               });
+              // Links open behind: every tap does what Ctrl does. Heard before the page hears it, since many sites
+              // open their links themselves. Places on this same page and downloads stay as they are.
+              var behind = false;
+              bridge.onmessage = function (m) { behind = m.data === '1'; };
+              function hello() { send({ k: 'hello' }); }
+              hello();
+              window.addEventListener('pageshow', function (e) { if (e.persisted) hello(); });
+              window.addEventListener('click', function (e) {
+                if (!behind || !e.isTrusted || e.button !== 0) return;
+                var l = link(e);
+                if (!l || (l.indexOf('#') >= 0 && l.split('#')[0] === location.href.split('#')[0])) return;
+                if (path(e).some(function (n) { return n.hasAttribute && n.hasAttribute('download'); })) return;
+                e.stopImmediatePropagation();
+                open(e, true);
+              }, true);
               window.addEventListener('dragstart', function (e) {
                 if (!mouse || !e.isTrusted) return;
                 var l = link(e), t = e.target;
@@ -1775,6 +1816,55 @@ class TabHolder(
             })();
         """.trimIndent()
 
+        /**
+         * Zooms a page by its viewport: (zoom, width of the page's room in CSS pixels, pinching always allowed).
+         * It keeps what the page asked for, which may come or change later, and works from that.
+         */
+        val ZOOM_SCRIPT = """
+            (function(z, room, pinch){
+              var S = window.__sfzm;
+              if (!S) {
+                S = { asked: new Map(), ours: new Map(), n: 0 };
+                try { Object.defineProperty(window, '__sfzm', { value: S }); } catch (e) { return; }
+                S.apply = function () {
+                  var all = document.querySelectorAll('meta[name="viewport" i]'), m = all[all.length - 1];
+                  if (!m) {
+                    // Without one, a page is laid out 980 wide. It may still be on its way while loading.
+                    if (document.readyState === 'loading' || !document.head) return;
+                    m = document.createElement('meta'); m.name = 'viewport'; m.content = 'width=980'; document.head.appendChild(m);
+                  }
+                  var now = m.getAttribute('content') || '';
+                  if (now !== S.ours.get(m)) S.asked.set(m, now);
+                  var asked = S.asked.get(m), w = /(^|[\s,;])width\s*=\s*([\d.]+)/i.exec(asked);
+                  var base = w && +w[2] > 0 ? +w[2] : S.room;
+                  var wide = Math.max(1, Math.round(base / S.z)), scale = S.room / wide;
+                  var text = 'width=' + wide + ', initial-scale=' + scale.toFixed(4);
+                  // Pages can't go below a quarter unless they say so.
+                  if (scale < 0.25) text += ', minimum-scale=' + (scale - 0.001).toFixed(4);
+                  if (!S.pinch && /user-scalable\s*=\s*(no|0)/i.test(asked)) text += ', user-scalable=no';
+                  if (now === text) return;
+                  S.ours.set(m, text);
+                  // What's at the top stays there.
+                  var root = document.scrollingElement, el = root && root.scrollTop > 0 ? document.elementFromPoint(innerWidth / 2, 1) : null;
+                  var top = el ? el.getBoundingClientRect() : null, part = top && top.height ? -top.top / top.height : 0;
+                  m.setAttribute('content', text);
+                  if (el) requestAnimationFrame(function () { requestAnimationFrame(function () {
+                    var r = el.getBoundingClientRect(); if (el.isConnected && r.height) window.scrollBy({ top: r.top + part * r.height, behavior: 'instant' });
+                  }); });
+                };
+                // A page that insists on its own size gets its way in the end.
+                new MutationObserver(function (rs) {
+                  for (var i = 0; i < rs.length; i++) {
+                    var r = rs[i], hit = r.type === 'attributes' ? r.target.nodeName === 'META' : [].some.call(r.addedNodes, function (n) { return n.nodeName === 'META' || (n.nodeName === 'HEAD'); });
+                    if (hit) { if (S.n++ < 40) S.apply(); return; }
+                  }
+                }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['content'] });
+                document.addEventListener('DOMContentLoaded', function () { S.apply(); });
+              }
+              S.z = z; S.room = room; S.pinch = pinch; S.n = 0;
+              S.apply();
+            })
+        """.trimIndent()
         val FORCE_ZOOM_SCRIPT = """
             (function(){
               function fix() {

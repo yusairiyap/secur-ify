@@ -187,7 +187,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
         "home" -> IconButton(onClick = { model.goHome(tab) }, enabled = !tab.showHome) {
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
-        "downloads" -> DownloadsBarButton(fg) { app.openDownloads() }
+        "downloads" -> DownloadsBarButton(fg) { app.tapDownloads() }
         "zoom" -> {
             // The menu's zoom line on its own, right under the button.
             val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return

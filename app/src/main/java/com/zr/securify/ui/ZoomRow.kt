@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 /**
  * Zoom as one line of the page menu: minus, the size now, plus. The menu stays
  * open so you can watch the page change, and tapping the size puts it back to
- * the one in Settings.
+ * full size.
  *
  * With [onRename] it only shows itself, for the menu's edit mode: a tap on the name renames it, and the buttons rest.
  */
@@ -54,7 +54,7 @@ fun ZoomRow(entry: MenuEntry, tab: BrowserTab, modifier: Modifier = Modifier, on
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val usual = app.settings.textZoom
+    val usual = 100
     var percent by remember(tab.id) { mutableStateOf(usual) }
     fun zoom(method: String) {
         scope.launch { (app.model.native.call(method, mapOf("id" to tab.id)) as? Int)?.let { percent = it } }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.FlipToBack
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.zr.securify.browser.BrowserTab
@@ -62,6 +63,7 @@ object MenuItems {
         MenuDef("savedPages", Icons.Rounded.OfflinePin, "Saved pages"),
         MenuDef("translate", Icons.Rounded.Translate, "Translate", "Type or paste something to translate"),
         MenuDef("share", Icons.Outlined.Share, "Share", "When a page is open"),
+        MenuDef("linksBehind", Icons.Rounded.FlipToBack, "Open links behind", "Tapped links wait in a tab behind"),
         MenuDef("desktop", Icons.Outlined.DesktopWindows, "Desktop site"),
         MenuDef("dark", Icons.Outlined.DarkMode, "Dark mode", "Light or dark for the app"),
         MenuDef("zoom", Icons.Rounded.ZoomIn, "Zoom", "When a page is open"),
@@ -123,6 +125,7 @@ object MenuItems {
                 "savedPages" -> e { app.openSavedPages(tab) }
                 "lockSecure" -> if (!settings.lockSecure) null else e(active = com.zr.securify.core.AppLock.secure) { com.zr.securify.core.AppLock.lockSecure(app.activity) }
                 "translate" -> e { app.openTranslator(tab) }
+                "linksBehind" -> e(active = settings.linksBehind) { app.toggleLinksBehind() }
                 "desktop" -> e(active = tab.desktop) { model.setDesktop(tab, !tab.desktop) }
                 "dark" -> settings.darkNow.let { dark ->
                     e(active = dark) {

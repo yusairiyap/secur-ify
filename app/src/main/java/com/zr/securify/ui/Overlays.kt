@@ -535,7 +535,7 @@ private fun PopCard(content: @Composable () -> Unit) {
 @Composable
 fun sidePanelsOn(): Boolean = LocalApp.current.settings.sidePanels && isTablet()
 
-private val SideMin = 320.dp
+internal val SideMin = 320.dp
 
 /**
  * A panel as a rounded pane that slides in on the right, or the left. Drag its inner edge to

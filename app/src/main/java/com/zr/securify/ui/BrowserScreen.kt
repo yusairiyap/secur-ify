@@ -168,7 +168,7 @@ fun BrowserScreen() {
             .windowInsetsPadding(if (model.immersive) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { keyboardComing, keyboardIn ->
-            Column(Modifier.fillMaxSize()) {
+            WithDock { Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
                     PaneGhostLayer()
@@ -190,7 +190,7 @@ fun BrowserScreen() {
                     Box(Modifier.overPage(slide).graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { ThemedArea(ThemeArea.BOTTOM) { BottomToolbar() } }
                 }
                 if (!model.immersive) NavigationBarSpace()
-            }
+            } }
         }
     }
     }
