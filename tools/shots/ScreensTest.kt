@@ -2240,7 +2240,8 @@ class ScreensTestDownloads : ScreensBase() {
         ready(); val up = com.zr.securify.web.UploadPicture
         // Grain, like a camera's: flat colours are smaller as PNG and would rightly be left alone.
         val r = java.util.Random(4); val photo = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888)
-        photo.setPixels(IntArray(600 * 400) { i -> fun v(b: Int) = (b + r.nextInt(24)).coerceIn(0, 255); android.graphics.Color.rgb(v(i % 600 / 3), v(i / 600 / 2), v(90)) }, 0, 600, 0, 0, 600, 400)
+        fun v(b: Int) = (b + r.nextInt(24)).coerceIn(0, 255)
+        photo.setPixels(IntArray(600 * 400) { i -> android.graphics.Color.rgb(v(i % 600 / 3), v(i / 600 / 2), v(90)) }, 0, 600, 0, 0, 600, 400)
         fun file(b: Bitmap, f: Bitmap.CompressFormat, q: Int) = java.io.ByteArrayOutputStream().also { b.compress(f, q, it) }.toByteArray()
         val jpg = file(photo, Bitmap.CompressFormat.JPEG, 98); val png = file(photo, Bitmap.CompressFormat.PNG, 100)
         fun jpeg(b: ByteArray) = b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()
