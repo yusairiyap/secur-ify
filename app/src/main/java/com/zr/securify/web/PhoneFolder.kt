@@ -29,6 +29,8 @@ sealed class PhoneFolder(protected val context: Context) {
     abstract val label: String
     /** For the phone's own Files app. */
     abstract val shown: Uri
+    /** Where it really is, when that's known. The panel's phone side can come to it that way too. */
+    abstract val home: File?
 
     abstract fun list(): Listing
     /** Saves a file and answers with the name it got, or null when it couldn't. */
@@ -91,6 +93,7 @@ sealed class PhoneFolder(protected val context: Context) {
 class SavedByApp(context: Context) : PhoneFolder(context) {
     override val label = USUAL
     override val shown get() = usual
+    override val home get() = root
     private val all = MediaStore.Downloads.EXTERNAL_CONTENT_URI
     @Suppress("DEPRECATION")
     private val root get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "secur-ify")
@@ -190,6 +193,11 @@ class Picked(context: Context, private val tree: Uri) : PhoneFolder(context) {
         }
     }
     override val shown: Uri get() = uri(rootId)
+    override val home: File? get() {
+        if (tree.authority != "com.android.externalstorage.documents" || ':' !in rootId) return null
+        val card = rootId.substringBefore(':')
+        return File(if (card == "primary") Environment.getExternalStorageDirectory() else File("/storage", card), rootId.substringAfter(':'))
+    }
 
     private class Row(val id: String, val name: String, val mime: String, val size: Long, val time: Long) { val dir get() = mime == Document.MIME_TYPE_DIR }
     private val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)

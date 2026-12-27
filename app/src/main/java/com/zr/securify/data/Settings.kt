@@ -73,6 +73,8 @@ class Settings(private val sp: SavedPrefs) {
     var menuOrder by mutableStateOf<List<String>>(emptyList())
     /** The buttons after the address bar, in order. */
     var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload", "resetIdentity", "pageMedia"))
+    /** The user's buttons on the left of the address bar, after the first one, in order. */
+    var barLeft by mutableStateOf<List<String>>(emptyList())
     /** What the button before the address bar does: site, home or back. */
     var barLead by mutableStateOf("site")
 
@@ -399,8 +401,9 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("siteIcons")?.let { siteIcons = it }
         sp.getStringList("menuOrder")?.let { menuOrder = it }
         sp.getStringList("barButtons")?.let { barButtons = it }
+        sp.getStringList("barLeft")?.let { barLeft = it }
         // The "Save from page" button joins the top bar once, for people who had their own buttons before it existed.
-        if (sp.getBool("pageMediaAdded") != true && "pageMedia" !in barButtons) {
+        if (sp.getBool("pageMediaAdded") != true && "pageMedia" !in barButtons + barLeft) {
             val at = barButtons.indexOf("reload").takeIf { it >= 0 }?.plus(1) ?: barButtons.size
             barButtons = barButtons.toMutableList().apply { add(at, "pageMedia") }
         }
@@ -411,7 +414,7 @@ class Settings(private val sp: SavedPrefs) {
             if (r >= 0 && m >= 0 && m == r - 1) barButtons = barButtons.toMutableList().apply { removeAt(m); add(r, "pageMedia") }
         }
         // Reset identity used to live in the reload slot in secure tabs; it gets its own button, right after reload.
-        if (sp.getBool("resetSplit") != true && "resetIdentity" !in barButtons) {
+        if (sp.getBool("resetSplit") != true && "resetIdentity" !in barButtons + barLeft) {
             val r = barButtons.indexOf("reload")
             if (r >= 0) barButtons = barButtons.toMutableList().apply { add(r + 1, "resetIdentity") }
         }
@@ -591,6 +594,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("siteIcons", siteIcons)
             putStringList("menuOrder", menuOrder)
             putStringList("barButtons", barButtons)
+            putStringList("barLeft", barLeft)
             putBool("pageMediaAdded", true)
             putBool("pageMediaMoved", true)
             putBool("resetSplit", true)

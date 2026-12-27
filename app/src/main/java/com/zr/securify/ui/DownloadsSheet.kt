@@ -59,6 +59,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.triStateToggleable
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -72,6 +74,7 @@ import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -167,18 +170,20 @@ private val Dl.folder get() = this["folder"] as? String ?: ""
 private val Dl.isThere get() = this["path"] != null || this["uri"] != null
 
 /**
- * Starts a system drag of a finished download, with a card of its picture (or
- * its kind) and its name under your finger, like zrGallery's. Returns false
+ * Starts a system drag of finished downloads, with a card of the first one's picture (or
+ * its kind) and its name, or how many there are, under your finger, like zrGallery's. Returns false
  * when it couldn't start.
  */
-private fun startFileDrag(view: android.view.View, app: AppState, d: Dl): Boolean {
-    val uri = app.model.native.host.downloads.contentUri(d.id) ?: return false
-    val clip = android.content.ClipData(d.name, arrayOf(d.mime.ifEmpty { "application/octet-stream" }), android.content.ClipData.Item(uri))
+private fun startFileDrag(view: android.view.View, app: AppState, files: List<Dl>): Boolean {
+    val there = files.mapNotNull { f -> app.model.native.host.downloads.contentUri(f.id)?.let { f to it } }
+    val d = there.firstOrNull()?.first ?: return false
+    val count = there.size
+    val clip = com.zr.securify.web.OwnFiles.clip(if (count == 1) d.name else "$count files", there.map { (f, uri) -> f.mime.ifEmpty { "application/octet-stream" } to uri })
     val thumb = FileThumbs.store.find("${d.id}|")
     val pic = thumb?.let { runCatching { it.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false) }.getOrNull() }
     val density = view.resources.displayMetrics.density
     val accent = look(d.mime).second.toArgb()
-    val label = if (d.name.length > 24) d.name.take(21) + "..." else d.name
+    val label = if (count > 1) "$count files" else if (d.name.length > 24) d.name.take(21) + "..." else d.name
     val shadow = object : android.view.View.DragShadowBuilder(view) {
         val card = 112 * density
         val pad = 18 * density
@@ -193,6 +198,14 @@ private fun startFileDrag(view: android.view.View, app: AppState, d: Dl): Boolea
             val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
             val r = 18 * density
             val rect = android.graphics.RectF(pad, pad, pad + card, pad + card)
+            // More cards look out from behind it.
+            for (i in minOf(count - 1, 2) downTo 1) {
+                canvas.save()
+                canvas.rotate(i * 5f, rect.centerX(), rect.bottom)
+                p.color = if (i == 1) 0xFFE4E6EC.toInt() else 0xFFC9CDD8.toInt()
+                canvas.drawRoundRect(android.graphics.RectF(rect).apply { inset(2 * density, 2 * density) }, r, r, p)
+                canvas.restore()
+            }
             p.color = android.graphics.Color.argb(70, 0, 0, 0)
             canvas.drawRoundRect(android.graphics.RectF(rect).apply { offset(0f, 4 * density) }, r, r, p)
             p.color = android.graphics.Color.WHITE
@@ -230,7 +243,8 @@ private fun startFileDrag(view: android.view.View, app: AppState, d: Dl): Boolea
             canvas.drawText(label, w / 2f, pill.centerY() - (p.ascent() + p.descent()) / 2, p)
         }
     }
-    return view.startDragAndDrop(clip, shadow, null, android.view.View.DRAG_FLAG_GLOBAL or android.view.View.DRAG_FLAG_GLOBAL_URI_READ)
+    // Android refuses a drag of more addresses than it can pass on at once.
+    return runCatching { view.startDragAndDrop(clip, shadow, null, android.view.View.DRAG_FLAG_GLOBAL or android.view.View.DRAG_FLAG_GLOBAL_URI_READ) }.getOrDefault(false)
 }
 
 /** What one of the phone's folders holds. [inside] has the folders in it and how much is in each. */
@@ -468,7 +482,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     val cs = MaterialTheme.colorScheme
     // A panel opened afresh starts at the top; one that's come back to is as it was.
     remember { if (!restore) Kept.clear(FilesPane(if (phoneFirst) PHONE_SOON else "").apply { archive = startArchive }) }
-    val carry = remember { Carry() }
+    val carry = remember { Carry { id -> Kept.panes.firstOrNull { it.id == id }?.address } }
     val dock = LocalDock.current
     val shelf = remember { FilesShelf(app) }
     // Seen as they come in, while this stays open beside the page.
@@ -528,7 +542,10 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
         }
         carry.what?.let { d ->
             Box(Modifier.graphicsLayer { translationX = carry.at.x - carry.pane.left - size.width / 2; translationY = carry.at.y - carry.pane.top - size.height * 0.8f }.size(76.dp)) {
-                Surface(Modifier.padding(6.dp).fillMaxSize(), shape = RoundedCornerShape(18.dp), shadowElevation = 10.dp) { FileThumb(model.native, d) }
+                Surface(Modifier.padding(6.dp).fillMaxSize(), shape = RoundedCornerShape(18.dp), shadowElevation = 10.dp) {
+                    if (d.isNotEmpty()) FileThumb(model.native, d)
+                    else Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Folder, null, Modifier.size(34.dp), tint = cs.primary) }
+                }
                 if (carry.ids.size > 1) Box(Modifier.align(Alignment.TopEnd).size(26.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
                     Text("${carry.ids.size}", style = MaterialTheme.typography.labelMedium, color = cs.onPrimary)
                 }
@@ -766,11 +783,18 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
 
     /** Moves files and folders to a folder, given by its address: it can be another pane's. */
     fun moveTo(ids: List<String>, there: String) = app.ui.launch {
-        val missed = goods(ids).count { !put(it, there, copy = false) }
+        val all = goods(ids)
+        var missed = 0
+        if (all.size > 1) working = Triple("Moving", 0, all.size)
+        all.forEachIndexed { i, id ->
+            if (!put(id, there, copy = false)) missed++
+            if (all.size > 1) working = Triple("Moving", i + 1, all.size)
+        }
+        working = null
         picked.clear()
         load()
         if (missed > 0) failed(if (missed == 1) "One couldn't be moved" else "$missed couldn't be moved")
-        else app.ui.notify("Moved to ${shelf.nameOf(there)}", Icons.AutoMirrored.Rounded.DriveFileMove, tone = NoticeTone.GOOD)
+        else app.ui.notify("Moved ${if (all.size > 1) "${all.size} " else ""}to ${shelf.nameOf(there)}", Icons.AutoMirrored.Rounded.DriveFileMove, tone = NoticeTone.GOOD)
     }
     fun moveToNew(ids: List<String>) = app.ui.launch { app.newDownloadFolder(folder, foldersAt(place, folder), ::full)?.let { moveTo(ids, full(it)) } }
     fun hold(ids: List<String>, copy: Boolean) { if (ids.isNotEmpty()) Kept.held = Held(goods(ids), copy); picked.clear() }
@@ -1015,6 +1039,46 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
             add(FolderAct("Delete ${ids.size}", Icons.Outlined.DeleteOutline) { askDelete(ids) })
             add(FolderAct("Stop picking", Icons.Rounded.Close) { picked.clear() })
         }
+        /**
+         * Lets a file, or a folder as [DIR] and its path, be carried to another folder or pane. All that's picked
+         * goes along when it's one of them. Files can go on to a page or another app; folders stay in the panel.
+         */
+        fun Modifier.carried(id: String, what: Dl, on: Boolean) = graphicsLayer { alpha = if (carry.from == pane.id && id in carry.ids) 0.4f else 1f }.pickUp(
+            on && working == null,
+            start = {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                val ids = if (id in picked) picked.toList() else listOf(id)
+                carry.begin(ids, what, pane.id, ids.filter { it.startsWith(DIR) }.map { full(it.removePrefix(DIR)) })
+            },
+            move = { at ->
+                val files = if (carry.pane.contains(at)) emptyList() else carry.ids.toSet().let { ids -> items.filter { it.id in ids } }
+                if (files.isEmpty()) {
+                    if (carry.move(at)) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    true
+                } else {
+                    // Out of the panel, it's for a page or another app. Picked up from this panel's own window,
+                    // which has the touch; then the panel slides away from what's behind it.
+                    val stay = carry.ids.size - files.size
+                    carry.end()
+                    // The one under the finger goes on top.
+                    if (startFileDrag(dragView, app, files.sortedByDescending { it.id == id })) {
+                        if (stay > 0) app.ui.toast(if (stay == 1) "The folder stays here" else "The folders stay here")
+                        if (dock == null) app.ui.launch { kotlinx.coroutines.delay(150); closeAll() }
+                    } else failed(if (files.size == 1) "Couldn't pick up this file" else "Couldn't pick up these files")
+                    false
+                }
+            },
+            end = { dropped ->
+                val spot = carry.over
+                val ids = carry.ids
+                val outside = !carry.pane.contains(carry.at)
+                carry.end()
+                // Dropped on the empty part of another pane, it goes to the folder that's open there.
+                val to = if (spot?.to == Carry.HERE) Kept.panes.firstOrNull { it.id == spot.pane }?.address else spot?.to
+                if (dropped && outside) app.ui.toast("Folders can't be dragged out, but files can")
+                else if (dropped && to == Carry.NEW) moveToNew(ids) else if (dropped && to != null && to != full(folder)) moveTo(ids, to)
+            },
+        )
         fun viewActs(): List<FolderAct> = buildList {
             if (canPut) add(FolderAct("New folder", Icons.Rounded.CreateNewFolder) { newFolder() })
             if (canPut && held2 != null) add(FolderAct(if (held2.copy) "Copy ${held2.ids.size} here" else "Move ${held2.ids.size} here", if (held2.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove) { putDown() })
@@ -1175,7 +1239,8 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     add(FolderAct("Pick", Icons.Rounded.CheckCircleOutline) { toggle(DIR + f) })
                     add(FolderAct("Delete", Icons.Outlined.DeleteOutline) { deleteFolder(f) })
                 }
-                Box(Modifier.animateItem()) {
+                // Among the favourites a folder is only looked at.
+                Box(Modifier.animateItem().carried(DIR + f, emptyMap(), !favourites)) {
                     FolderTile(
                         FolderPath.name(spot).removePrefix(Favourites.DOWNLOADS),
                         if (far) look?.inside?.get(f).let { n -> if (n == null) "Closed by Android" else if (n == 0) "Empty" else if (n == 1) "1 inside" else "$n inside" } else if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}",
@@ -1187,7 +1252,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                             else shelf.whereIs(spot)?.let { (p, inside) -> go(inside, p, through = true) }
                         },
                         onWhere = { target?.let { t -> carry.place(t, it, false) } },
-                        acts = if (DIR + f in picked && picked.size > 1) groupActs() else acts,
+                        acts = if (DIR + f in picked && picked.size > 1) groupActs() else acts, carried = carry.from == pane.id && DIR + f in carry.ids,
                     )
                 }
             }
@@ -1214,6 +1279,11 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                                 .padding(start = 4.dp, top = 8.dp, bottom = 4.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            androidx.compose.animation.AnimatedVisibility(selecting, enter = fadeIn() + androidx.compose.animation.expandHorizontally(Motion.move()), exit = fadeOut() + androidx.compose.animation.shrinkHorizontally(Motion.move())) {
+                                GroupTick(g, list.count { it.id in picked }, list.size) { all ->
+                                    if (all) picked.addAll(list.map { it.id }.filter { it !in picked }) else list.forEach { picked.remove(it.id) }
+                                }
+                            }
                             Text(g, style = MaterialTheme.typography.titleSmall, color = cs.primary)
                             Spacer(Modifier.width(8.dp))
                             Text("${list.size}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -1247,40 +1317,12 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                                 d.status == "failed" -> actLater(retryOf(d), d.id)
                             }
                         }
-                        // Hold to pick. Holding a picked file drags it into another app.
-                        val hold: () -> Unit = { toggle(d.id) }
+                        // Hold to pick. One that's picked stays so, to be carried off with the others; a tap lets go of it.
+                        val hold: () -> Unit = { if (!isPicked) toggle(d.id) }
                         // A finished download fades in and the others slide aside for it.
                         Box(
                             Modifier.animateItem(fadeInSpec = tween(350), placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))
-                                .graphicsLayer { alpha = if (d.id in carry.ids) 0.4f else 1f }
-                                .pickUp(
-                                    d.status == "done",
-                                    start = {
-                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                        carry.begin(if (d.id in picked) picked.toList() else listOf(d.id), d, pane.id)
-                                    },
-                                    move = { at ->
-                                        if (carry.pane.contains(at)) {
-                                            if (carry.move(at)) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                            true
-                                        } else {
-                                            // Out of the panel, it's for a page or another app. Picked up from this panel's own window,
-                                            // which has the touch; then the panel slides away from what's behind it.
-                                            carry.end()
-                                            if (startFileDrag(dragView, app, d)) { if (dock == null) app.ui.launch { kotlinx.coroutines.delay(150); close() } }
-                                            else failed("Couldn't pick up this file")
-                                            false
-                                        }
-                                    },
-                                    end = { dropped ->
-                                        val spot = carry.over
-                                        val ids = carry.ids
-                                        carry.end()
-                                        // Dropped on the empty part of another pane, it goes to the folder that's open there.
-                                        val to = if (spot?.to == Carry.HERE) Kept.panes.firstOrNull { it.id == spot.pane }?.address else spot?.to
-                                        if (dropped && to == Carry.NEW) moveToNew(ids) else if (dropped && to != null && to != full(folder)) moveTo(ids, to)
-                                    },
-                                ),
+                                .carried(d.id, d, d.status == "done"),
                         ) {
                             if (grid) FileCard(d, model.native, isPicked, starred, single, small, tap, hold, acts)
                             else FileRow(d, model.native, isPicked, starred, tiny, tap, hold, acts)
@@ -1334,6 +1376,24 @@ private fun Reading() = Box(Modifier.fillMaxWidth().padding(32.dp), contentAlign
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(300); slow = true }
     if (slow) androidx.compose.material3.CircularProgressIndicator()
+}
+
+/** Picks everything under a heading like "Last 7 days", or lets go of it when all of it is picked. A dash shows that some are. */
+@Composable
+private fun GroupTick(name: String, picked: Int, of: Int, onPick: (all: Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val all = picked == of
+    val back by animateColorAsState(if (picked > 0) cs.primary else cs.primary.copy(alpha = 0f), Motion.fade(), label = "tick")
+    Box(
+        Modifier.padding(end = 6.dp).size(36.dp).clip(CircleShape)
+            .triStateToggleable(if (all) ToggleableState.On else if (picked > 0) ToggleableState.Indeterminate else ToggleableState.Off, role = androidx.compose.ui.semantics.Role.Checkbox) { onPick(!all) }
+            .semantics { contentDescription = "Pick all of $name" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(22.dp).background(back, CircleShape).border(2.dp, if (picked > 0) cs.primary else cs.onSurfaceVariant, CircleShape), contentAlignment = Alignment.Center) {
+            if (picked > 0) Icon(if (all) Icons.Rounded.Check else Icons.Rounded.Remove, null, Modifier.size(15.dp), tint = cs.onPrimary)
+        }
+    }
 }
 
 /** What brings a failed download back: carrying on where it stopped, or starting over. */

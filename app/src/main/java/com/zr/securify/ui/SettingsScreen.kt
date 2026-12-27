@@ -722,7 +722,7 @@ private fun PageGroups(page: SettingsPage) {
                     "Sideways: next tab. Down: all tabs", s.swipeTabs,
                 ) { v -> s.update { swipeTabs = v } }
                 SettingRow(
-                    Icons.Rounded.Tune, "Top bar buttons", help = "The buttons beside the address", value = s.barButtons.count { BarButtons.byId(it) != null }.let { if (it == 0) "None" else "$it" },
+                    Icons.Rounded.Tune, "Top bar buttons", help = "The buttons beside the address", value = (s.barLeft + s.barButtons).count { BarButtons.byId(it) != null }.let { if (it == 0) "None" else "$it" },
                     onTap = { app.editTopBar() },
                 )
                 SettingRow(

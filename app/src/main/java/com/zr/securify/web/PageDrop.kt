@@ -1,8 +1,11 @@
 package com.zr.securify.web
 
+import android.content.ClipData
+import android.content.ClipDescription
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.view.DragAndDropPermissions
@@ -10,6 +13,24 @@ import android.view.DragEvent
 import android.webkit.WebView
 import org.json.JSONObject
 import kotlin.concurrent.thread
+
+/** Files dragged out of the app's own panel, which a page of the app knows as such. */
+object OwnFiles {
+    private const val MARK = "com.zr.securify.files"
+
+    /** The [files], each with its type, as something to drag. */
+    fun clip(label: String, files: List<Pair<String, Uri>>): ClipData =
+        ClipData(label, Array(files.size) { files[it].first }, ClipData.Item(files[0].second)).apply {
+            for (f in files.drop(1)) addItem(ClipData.Item(f.second))
+            description.extras = PersistableBundle().apply { putBoolean(MARK, true) }
+        }
+
+    fun isOne(what: ClipDescription?) = what?.extras?.getBoolean(MARK) == true
+
+    /** The type of the [i]th file. Other apps may give one for all, or only a kind like "image" with a star. */
+    fun typeOf(clip: ClipData, i: Int): String? =
+        clip.description.takeIf { it.mimeTypeCount == clip.itemCount }?.getMimeType(i)?.takeIf { '*' !in it }
+}
 
 /**
  * Pictures and files dragged in from another app onto a page. The page gets
@@ -52,6 +73,7 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
 
     private fun isFileDrag(event: DragEvent): Boolean {
         val desc = event.clipDescription ?: return false
+        if (OwnFiles.isOne(desc)) return true
         for (i in 0 until desc.mimeTypeCount) {
             val mime = desc.getMimeType(i)
             if (mime !in TEXT_TYPES && !mime.startsWith("text/")) return true
@@ -68,10 +90,10 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
         for (i in 0 until clip.itemCount) {
             val uri = clip.getItemAt(i).uri ?: continue
             if (uri.scheme != "content" && uri.scheme != "file") continue
-            val mime = if (i < clip.description.mimeTypeCount) clip.description.getMimeType(i) else null
-            uris += uri to mime
+            uris += uri to OwnFiles.typeOf(clip, i)
         }
         if (uris.isEmpty()) return
+        val own = OwnFiles.isOne(clip.description)
         val permissions: DragAndDropPermissions? = host.activity.requestDragAndDropPermissions(event)
         // Physical pixels inside the WebView; the page script turns them into CSS pixels.
         val x = event.x
@@ -81,32 +103,33 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
             var total = 0L
             val files = uris.map { (uri, mime) ->
                 var name = uri.lastPathSegment?.substringAfterLast('/') ?: "dropped"
+                var size = 0L
                 try {
-                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                        if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                        if (!c.moveToFirst()) return@use
+                        c.getColumnIndex(OpenableColumns.DISPLAY_NAME).let { if (it >= 0 && !c.isNull(it)) name = c.getString(it) }
+                        c.getColumnIndex(OpenableColumns.SIZE).let { if (it >= 0 && !c.isNull(it)) size = c.getLong(it) }
                     }
                 } catch (_: Exception) {}
                 val type = mime ?: resolver.getType(uri) ?: "application/octet-stream"
-                val bytes = try {
-                    resolver.openInputStream(uri)?.use { input ->
-                        val data = input.readBytes()
-                        total += data.size
-                        data.takeIf { total <= MAX_BYTES }
-                    }
+                // One that's too big leaves the room to the others.
+                val bytes = if (total + size > MAX_BYTES) null else try {
+                    resolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { total + it.size <= MAX_BYTES }?.also { total += it.size }
                 } catch (_: Exception) {
                     null
                 }
                 val jpg = if (bytes != null && Prefs.webpToJpg) runCatching { ToJpg.make(bytes) }.getOrNull() else null
                 if (jpg != null) Dropped(uri, ToJpg.nameOf(name), "image/jpeg", jpg, type) else Dropped(uri, name, type, bytes)
             }
-            main.post { deliver(files, x, y, permissions) }
+            main.post { deliver(files, x, y, permissions, own) }
         }
     }
 
-    private fun deliver(files: List<Dropped>, x: Float, y: Float, permissions: DragAndDropPermissions?) {
+    private fun deliver(files: List<Dropped>, x: Float, y: Float, permissions: DragAndDropPermissions?, own: Boolean) {
         val ready = files.filter { it.bytes != null }
         if (ready.isEmpty() || webView.parent == null) {
-            saveToFiles(files, permissions, "Saved")
+            if (own) { permissions?.release(); say("${if (files.size == 1) "This file is" else "These files are"} too big to drop on a page") }
+            else saveToFiles(files, permissions, "Saved")
             return
         }
         val id = "d" + System.nanoTime()
@@ -128,8 +151,15 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
         main.postDelayed({
             webView.evaluateJavascript(dropScript(id, x, y)) { result ->
                 val r = result?.trim('"') ?: ""
-                if (r == "page" || r == "input") {
+                val left = files.size - ready.size
+                if (r == "page" || r == "input" || r == "one") {
                     permissions?.release()
+                    if (r == "one") say("This page takes one file here, so it got ${ready[0].name}")
+                    else if (left > 0) say(if (left == 1) "1 file was too big to drop on a page" else "$left files were too big to drop on a page")
+                } else if (own) {
+                    // They're in the panel already, so there's nothing to save.
+                    permissions?.release()
+                    say("This page doesn't take dropped files")
                 } else {
                     saveToFiles(files, permissions, "This page doesn't take dropped files. Saved")
                 }
@@ -137,13 +167,15 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
         }, 150)
     }
 
+    private fun say(text: String) = host.emitGlobal("toast", mapOf("text" to text))
+
     private fun saveToFiles(files: List<Dropped>, permissions: DragAndDropPermissions?, lead: String) {
         thread(name = "page-drop-save") {
             val names = files.mapNotNull { host.downloads.importUri(it.uri, it.was) }
             permissions?.release()
             if (names.isEmpty()) return@thread
             val what = if (names.size == 1) names[0] else "${names.size} files"
-            host.emitGlobal("toast", mapOf("text" to "$lead $what to Downloads"))
+            say("$lead $what to Downloads")
         }
     }
 
@@ -173,7 +205,7 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
           var el=t.el,inp=null;
           if(el.tagName==='INPUT'&&el.type==='file')inp=el;
           else if(el.closest){var lab=el.closest('label');if(lab&&lab.control&&lab.control.type==='file')inp=lab.control;}
-          if(inp){inp.files=dt.files;inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));return 'input';}
+          if(inp){var one=dt.files.length>1&&!inp.multiple;if(one){var d=new DataTransfer();d.items.add(dt.files[0]);dt=d;}inp.files=dt.files;inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));return one?'one':'input';}
           return 'no';})();
     """.trimIndent()
 
