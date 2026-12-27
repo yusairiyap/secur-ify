@@ -296,7 +296,10 @@ private fun Said(f: Facts) {
     val clipboard = LocalClipboardManager.current
     if (f.ip.isNotEmpty()) Text(
         f.ip,
-        Modifier.combinedClickable(onClick = {}, onLongClick = {
+        Modifier.rightHold {
+            clipboard.setText(AnnotatedString(f.ip))
+            app.ui.toast("Copied ${f.ip}")
+        }.combinedClickable(onClick = {}, onLongClick = {
             clipboard.setText(AnnotatedString(f.ip))
             app.ui.toast("Copied ${f.ip}")
         }),

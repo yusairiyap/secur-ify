@@ -218,7 +218,7 @@ fun LookCard(look: ThemeLook, name: String, picked: Boolean, onHold: (() -> Unit
     val outer = RoundedCornerShape(corner.coerceIn(0.dp, 40.dp))
     Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(0.66f).clip(outer)
+            Modifier.fillMaxWidth().aspectRatio(0.66f).clip(outer).rightHold(onHold)
                 .combinedClickable(
                     onClickLabel = name,
                     onLongClick = onHold?.let { h -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); h() } },

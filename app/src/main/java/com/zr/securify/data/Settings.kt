@@ -124,6 +124,11 @@ class Settings(private val sp: SavedPrefs) {
     var showNetErrors by mutableStateOf<Boolean>(false)
     /** How many connections a big download uses at once. */
     var downloadThreads by mutableStateOf<Int>(4)
+    /** Shows each download's details before it starts. */
+    var downloadAsk by mutableStateOf<Boolean>(true)
+    /** Puts each kind of file in a folder of its own, and the folders picked for them, by [FileKind.key]. */
+    var kindSort by mutableStateOf<Boolean>(false)
+    var kindPlaces by mutableStateOf<Map<String, String>>(emptyMap())
     /** File type (like "application/pdf") to the app that always opens it, as "package/class". */
     var openWith by mutableStateOf<Map<String, String>>(emptyMap())
     var darkPages by mutableStateOf<Boolean>(false)
@@ -235,6 +240,8 @@ class Settings(private val sp: SavedPrefs) {
     var showBadges by mutableStateOf<Boolean>(true)
     /** The right pane's width in dp, as last dragged. */
     var sidePanelWidth by mutableStateOf<Int>(SIDE_PANEL_WIDTH)
+    /** The width of the files pinned beside the page. 0 is the same as [sidePanelWidth]. */
+    var dockWidth by mutableStateOf<Int>(0)
     /** How sharp picture and video previews are: "light", "balanced" or "sharp". */
     var thumbQuality by mutableStateOf<String>("balanced")
     /** The setup guide has been seen (or skipped). */
@@ -305,6 +312,8 @@ class Settings(private val sp: SavedPrefs) {
             "showNetErrors" to showNetErrors,
             "saveToPhone" to true,
             "downloadThreads" to downloadThreads,
+            "downloadAsk" to downloadAsk,
+            "kindFolders" to FileKind.folders(kindSort, kindPlaces),
             "videoDownload" to videoDownload,
             "videoButton" to videoButton,
             "videoButtonFullscreen" to videoButtonFullscreen,
@@ -443,6 +452,9 @@ class Settings(private val sp: SavedPrefs) {
         // Turned off once when it moved to Diagnostics.
         if (sp.getBool("netErrorsMoved") == true) sp.getBool("showNetErrors")?.let { showNetErrors = it }
         sp.getInt("downloadThreads")?.let { downloadThreads = it }
+        sp.getBool("downloadAsk")?.let { downloadAsk = it }
+        sp.getBool("kindSort")?.let { kindSort = it }
+        sp.getString("kindPlaces")?.let { raw -> runCatching { val o = JSONObject(raw); kindPlaces = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("darkPages")?.let { darkPages = it }
         sp.getInt("textZoom")?.let { textZoom = it }
@@ -528,6 +540,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("showHelp")?.let { showHelp = it }
         sp.getBool("showBadges")?.let { showBadges = it }
         sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
+        sp.getInt("dockWidth")?.let { dockWidth = it }
         sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
         // The guide is for new people: anyone with saved settings already knows their way around.
         onboarded = sp.getBool("onboarded") ?: sp.contains("themeMode")
@@ -613,6 +626,9 @@ class Settings(private val sp: SavedPrefs) {
             putBool("showNetErrors", showNetErrors)
             putBool("netErrorsMoved", true)
             putInt("downloadThreads", downloadThreads)
+            putBool("downloadAsk", downloadAsk)
+            putBool("kindSort", kindSort)
+            putString("kindPlaces", JSONObject(kindPlaces).toString())
             putString("openWith", JSONObject(openWith).toString())
             putBool("darkPages", darkPages)
             putInt("textZoom", textZoom)
@@ -687,6 +703,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("showHelp", showHelp)
             putBool("showBadges", showBadges)
             putInt("sidePanelWidth", sidePanelWidth)
+            putInt("dockWidth", dockWidth)
             putString("thumbQuality", thumbQuality)
             putBool("onboarded", onboarded)
         }

@@ -320,7 +320,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 )
                 "done" -> ui.notify(
                     name,
-                    detail = fileSize((e["total"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (e["received"] as? Number)?.toLong() ?: 0L).let { if (it == "0 B") "Downloaded" else "Downloaded · $it" },
+                    detail = fileSize((e["total"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (e["received"] as? Number)?.toLong() ?: 0L).let { if (it == "0 B") "Downloaded" else "Downloaded · $it" } + ((e["folder"] as? String)?.takeIf { it.isNotEmpty() }?.let { " · ${com.zr.securify.data.FolderPath.name(it)}" } ?: ""),
                     icon = Icons.Rounded.Check, download = id,
                     tone = NoticeTone.GOOD, long = true,
                     actions = listOf("Open" to { openDownloadHere(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
@@ -331,6 +331,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 )
             }
         }
+        "downloadAsk" -> askDownload(e)
         "downloadFailed" -> ui.notify("This file can't be saved", tone = NoticeTone.BAD)
         "crashed" -> ui.notify("The page crashed and was reloaded", Icons.Rounded.Refresh)
         "toast" -> ui.toast(e["text"] as? String ?: "")

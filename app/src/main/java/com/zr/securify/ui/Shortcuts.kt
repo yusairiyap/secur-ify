@@ -20,6 +20,10 @@ private fun keyName(k: Int): String = when (k) {
     KeyEvent.KEYCODE_TAB -> "Tab"
     KeyEvent.KEYCODE_DPAD_LEFT -> "←"
     KeyEvent.KEYCODE_DPAD_RIGHT -> "→"
+    KeyEvent.KEYCODE_FORWARD_DEL -> "Delete"
+    KeyEvent.KEYCODE_DEL -> "Backspace"
+    KeyEvent.KEYCODE_ENTER -> "Enter"
+    KeyEvent.KEYCODE_ESCAPE -> "Esc"
     KeyEvent.KEYCODE_MOVE_HOME -> "Home"
     KeyEvent.KEYCODE_EQUALS -> "+"
     KeyEvent.KEYCODE_MINUS -> "-"
@@ -93,3 +97,34 @@ enum class Shortcut(val group: String, val label: String, vararg val combos: Com
         }
     }
 }
+
+/**
+ * What a keyboard does in the files panel, once it's what was touched last. These come before the
+ * browser's own there, so F5 looks at the folder again and not at the page.
+ */
+enum class FileKey(val label: String, vararg val combos: Combo) {
+    ALL("Pick everything", ctrl(KeyEvent.KEYCODE_A)),
+    DELETE("Delete what's picked", Combo(KeyEvent.KEYCODE_FORWARD_DEL), Combo(KeyEvent.KEYCODE_FORWARD_DEL, shift = true)),
+    COPY("Copy", ctrl(KeyEvent.KEYCODE_C)),
+    CUT("Move", ctrl(KeyEvent.KEYCODE_X)),
+    PASTE("Put it here", ctrl(KeyEvent.KEYCODE_V)),
+    RENAME("Rename", Combo(KeyEvent.KEYCODE_F2)),
+    OPEN("Open", Combo(KeyEvent.KEYCODE_ENTER), Combo(KeyEvent.KEYCODE_NUMPAD_ENTER)),
+    UP("Up one folder", Combo(KeyEvent.KEYCODE_DEL), alt(KeyEvent.KEYCODE_DPAD_UP), alt(KeyEvent.KEYCODE_DPAD_LEFT)),
+    NEW_FOLDER("New folder", ctrlShift(KeyEvent.KEYCODE_N)),
+    REFRESH("Look again", Combo(KeyEvent.KEYCODE_F5), ctrl(KeyEvent.KEYCODE_R)),
+    STOP("Stop picking", Combo(KeyEvent.KEYCODE_ESCAPE)),
+    ;
+
+    companion object {
+        fun of(key: Int, ctrl: Boolean, shift: Boolean, alt: Boolean): FileKey? = Combo(key, ctrl, shift, alt).let { c -> entries.firstOrNull { c in it.combos } }
+    }
+}
+
+/** The files panel, as the keyboard sees it. */
+class FileKeys(
+    /** Whether the keys are for the panel: nothing lies over it, and beside the page it was touched last. */
+    val mine: () -> Boolean,
+    /** Does it, and answers whether there was anything to do. */
+    val run: (FileKey) -> Boolean,
+)

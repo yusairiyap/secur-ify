@@ -130,7 +130,7 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
         val chosen = found.filter { it.url in picked }
         val pics = chosen.filter { !it.video }
         val vids = chosen.filter { it.video }
-        pics.forEach { f -> app.model.native.tab("download", tab.id, mapOf("url" to f.url)) }
+        pics.forEach { f -> app.model.native.tab("download", tab.id, mapOf("url" to f.url, "ask" to (pics.size == 1))) }
         val title = tab.title.ifBlank { UrlUtil.host(tab.url) }.ifBlank { "video" }
         // Each video is saved in the best version the page offers.
         if (vids.isNotEmpty()) app.ui.launch {
@@ -252,7 +252,7 @@ private fun MediaCard(f: Found, thumb: ImageBitmap?, picked: Boolean, onTap: () 
         color = if (picked) cs.primaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp),
         border = if (picked) BorderStroke(2.dp, cs.primary) else null,
     ) {
-        Column(Modifier.combinedClickable(onClick = onTap, onLongClick = onHold)) {
+        Column(Modifier.rightHold(onHold).combinedClickable(onClick = onTap, onLongClick = onHold)) {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(1.05f)
                     .background(Brush.linearGradient(listOf(color.copy(alpha = 0.85f), color.copy(alpha = 0.55f)))),

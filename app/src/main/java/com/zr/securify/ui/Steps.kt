@@ -18,17 +18,17 @@ import kotlinx.coroutines.launch
  * Steps inside a panel, like folders or a zip file, for an AnimatedContent with [Motion.step]. A back
  * swipe already pulls [back] into view under the finger; letting go finishes the step with [onBack],
  * and moving the finger back puts everything where it was. With no [back] the gesture is left to
- * whatever is around it, which closes the panel.
+ * whatever is around it, which closes the panel. So it is when it isn't [mine], but another pane's.
  */
 @Composable
-fun <T> rememberSteps(now: T, back: T?, onBack: () -> Unit): Transition<T> {
+fun <T> rememberSteps(now: T, back: T?, mine: Boolean = true, onBack: () -> Unit): Transition<T> {
     val state = remember { SeekableTransitionState(now) }
     val run = rememberCoroutineScope()
     val here by rememberUpdatedState(now)
     val behind by rememberUpdatedState(back)
     val done by rememberUpdatedState(onBack)
     LaunchedEffect(now) { if (state.currentState != now || state.targetState != now) state.animateTo(now) }
-    PredictiveBackHandler(enabled = back != null && dockHasBack()) { progress ->
+    PredictiveBackHandler(enabled = back != null && mine && dockHasBack()) { progress ->
         try {
             progress.collect { e -> behind?.let { state.seekTo((e.progress * PULL).coerceIn(0f, 1f), it) } }
             done()

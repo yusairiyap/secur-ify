@@ -446,9 +446,9 @@ private fun EmptyFolder(searching: Boolean, inFolder: Boolean) {
 }
 
 @Composable
-private fun FolderMenu(f: BookmarkFolder, icon: @Composable () -> Unit) {
+private fun FolderMenu(f: BookmarkFolder, state: androidx.compose.runtime.MutableState<Boolean>, icon: @Composable () -> Unit) {
     val app = LocalApp.current
-    var open by remember { mutableStateOf(false) }
+    var open by state
     Box {
         IconButton({ open = true }) { icon() }
         DropdownMenu(open, { open = false }) {
@@ -486,10 +486,11 @@ private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, onO
         if (subs > 0) add("$subs ${if (subs == 1) "folder" else "folders"}")
         add("$n ${if (n == 1) "bookmark" else "bookmarks"}")
     }.joinToString(" · ")
+    val menu = remember { mutableStateOf(false) }
     val ring = if (highlight) Modifier.border(2.dp, cs.primary, RoundedCornerShape(if (grid) 18.dp else 16.dp)) else Modifier
     if (grid) {
         Surface(color = if (highlight) cs.primaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp), modifier = ring) {
-            Column(Modifier.clickable(onClick = onOpen)) {
+            Column(Modifier.rightHold { menu.value = true }.clickable(onClick = onOpen)) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(1.25f)
                         .background(Brush.linearGradient(listOf(App.colors.primary.copy(alpha = 0.55f), App.colors.secondary.copy(alpha = 0.35f)))),
@@ -497,7 +498,7 @@ private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, onO
                 ) {
                     Icon(Icons.Rounded.Folder, null, Modifier.size(64.dp), tint = Color.White.copy(alpha = 0.92f))
                     Box(Modifier.align(Alignment.TopEnd)) {
-                        FolderMenu(f) {
+                        FolderMenu(f, menu) {
                             Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.MoreHoriz, "More", Modifier.size(18.dp), tint = Color.White)
                             }
@@ -514,6 +515,7 @@ private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, onO
         Row(
             Modifier.fillMaxWidth().then(ring).clip(RoundedCornerShape(16.dp))
                 .background(if (highlight) cs.primaryContainer else Color.Transparent)
+                .rightHold { menu.value = true }
                 .clickable(onClick = onOpen)
                 .padding(start = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -527,7 +529,7 @@ private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, onO
                 Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                 Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
-            FolderMenu(f) { Icon(Icons.Rounded.MoreVert, "More") }
+            FolderMenu(f, menu) { Icon(Icons.Rounded.MoreVert, "More") }
         }
     }
 }

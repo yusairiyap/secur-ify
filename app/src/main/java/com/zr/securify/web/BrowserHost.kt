@@ -363,9 +363,12 @@ class BrowserHost(val activity: Activity) {
                 val t = tab(call)
                 val url = call.argument<String>("url")!!
                 downloads.start(t?.id ?: "", url, t?.webView?.settings?.userAgentString, null, null, -1,
-                    t?.cookieFor(url))
+                    t?.cookieFor(url), ask = call.argument<Boolean>("ask") != false)
                 result.success(null)
             }
+            // Asked before it started: go ahead under this name and in this folder, or leave it.
+            "downloadTake" -> result.success(downloads.take(call.argument<String>("id")!!, call.argument<String>("name")!!, call.argument<String>("folder")))
+            "downloadLeave" -> { downloads.leave(call.argument<String>("id")!!); result.success(null) }
             // The phone's folder is slow to read, so all of these run off the main thread.
             "downloads" -> aside(result, emptyList<Any>()) { downloads.list() }
             "downloadFolders" -> aside(result, emptyList<String>()) { downloads.folders() }
@@ -386,6 +389,7 @@ class BrowserHost(val activity: Activity) {
             }
             "folderMake" -> { val f = call.argument<String>("folder")!!; aside(result, false) { downloads.makeFolder(f) } }
             "folderMove" -> { val f = call.argument<String>("folder")!!; val to = call.argument<String>("to")!!; aside(result, false) { downloads.moveFolder(f, to) } }
+            "folderPut" -> { val f = call.argument<String>("folder")!!; val to = call.argument<String>("to")!!; val copy = call.argument<Boolean>("copy") == true; files(result, false) { downloads.putFolder(f, to, copy) } }
             "folderDelete" -> { val f = call.argument<String>("folder")!!; aside(result, null) { downloads.deleteFolder(f) } }
             "downloadThumb" -> downloads.thumbnail(call.argument<String>("id")!!, call.argument<Int>("size") ?: 256) {
                 result.success(it)

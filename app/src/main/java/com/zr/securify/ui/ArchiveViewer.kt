@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Lock
@@ -232,6 +234,8 @@ private fun Crumb(text: String, current: Boolean, onTap: () -> Unit) {
 @Composable
 private fun NodeRow(n: Node, busy: Boolean, onTap: () -> Unit, onHold: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val spot = remember { MenuSpot() }
+    Box(Modifier.fillMaxWidth().rightMenu(spot)) {
     Row(
         Modifier.fillMaxWidth().combinedClickable(onClick = onTap, onLongClick = onHold).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -255,5 +259,10 @@ private fun NodeRow(n: Node, busy: Boolean, onTap: () -> Unit, onHold: () -> Uni
         }
         if (n.locked) Icon(Icons.Outlined.Lock, "Locked with a password", Modifier.size(18.dp), tint = cs.onSurfaceVariant)
         if (n.dir) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+    }
+    SpotMenu(spot) {
+        androidx.compose.material3.DropdownMenuItem({ Text("Open") }, { spot.close(); onTap() }, leadingIcon = { Icon(if (n.dir) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.OpenInNew, null) })
+        if (!n.dir) androidx.compose.material3.DropdownMenuItem({ Text("Open with") }, { spot.close(); onHold() }, leadingIcon = { Icon(Icons.Rounded.Apps, null) })
+    }
     }
 }

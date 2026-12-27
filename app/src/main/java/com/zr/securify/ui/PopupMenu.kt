@@ -193,6 +193,7 @@ fun FloatingRow(
             .padding(horizontal = 6.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (active) cs.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .rightHold(onLongClick.takeIf { enabled })
             .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
             .then(touch)
             .heightIn(min = 44.dp)

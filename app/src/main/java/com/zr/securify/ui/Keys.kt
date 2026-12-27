@@ -45,7 +45,26 @@ class KeyDesk(private val app: AppState) {
         return took
     }
 
+    /** The files panel, while there is one. */
+    var files: FileKeys? = null
+
+    /** A key for the files panel, which may be in a window of its own. */
+    private fun forFiles(e: KeyEvent): Boolean {
+        val f = files?.takeIf { it.mine() } ?: return false
+        if (e.isMetaPressed) return false
+        val k = FileKey.of(e.keyCode, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed) ?: return false
+        return e.repeatCount > 0 || f.run(k)
+    }
+
+    /** As [onKey], for the files panel in a window of its own: only what's meant for files. */
+    fun onFileKey(e: KeyEvent): Boolean {
+        if (e.action == KeyEvent.ACTION_UP) return taken.remove(e.keyCode)
+        if (e.action != KeyEvent.ACTION_DOWN) return false
+        return forFiles(e).also { if (it) taken.add(e.keyCode) else taken.remove(e.keyCode) }
+    }
+
     private fun down(e: KeyEvent): Boolean {
+        if (forFiles(e)) return true
         val covered = ui.overlays.any { !it.closing }
         if (e.keyCode == KeyEvent.KEYCODE_ESCAPE && e.hasNoModifiers()) {
             // Goes back one step, so a page inside Settings closes before Settings does.
@@ -180,9 +199,12 @@ class KeyDesk(private val app: AppState) {
     /** Ctrl and the wheel changes the text size of the page under the mouse. */
     fun onWheel(e: MotionEvent): Boolean {
         if (e.actionMasked != MotionEvent.ACTION_SCROLL || e.metaState and KeyEvent.META_CTRL_ON == 0 || ui.overlays.isNotEmpty()) return false
+        // Over the files beside the page it changes the size of their grid.
+        val at = androidx.compose.ui.geometry.Offset(e.x, e.y)
+        if (app.dock.open && app.dock.at.contains(at)) return false
         val by = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (by == 0f) return false
-        val pane = app.drag.paneAt(androidx.compose.ui.geometry.Offset(e.x, e.y))?.first ?: model.focusedPane
+        val pane = app.drag.paneAt(at)?.first ?: model.focusedPane
         zoom(model.tabInPane(pane), if (by > 0) "zoomIn" else "zoomOut")
         return true
     }
@@ -192,12 +214,13 @@ class KeyDesk(private val app: AppState) {
 fun AppState.openShortcuts() = ui.launch {
     ui.sheet<Unit> {
         Panel(Icons.Rounded.Keyboard, "Keyboard shortcuts") {
-            for ((group, list) in Shortcut.entries.filter { !it.dev || settings.devTools }.groupBy { it.group }) {
+            val groups = Shortcut.entries.filter { !it.dev || settings.devTools }.groupBy { it.group }.mapValues { (_, l) -> l.map { it.label to it.combos.first().text } }
+            for ((group, list) in groups + ("Files panel" to FileKey.entries.map { it.label to it.combos.first().text })) {
                 Text(group, Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                for (s in list) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(s.label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                for ((label, keys) in list) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        s.combos.first().text,
+                        keys,
                         Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 9.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelMedium,
                     )

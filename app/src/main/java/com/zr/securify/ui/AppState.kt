@@ -41,6 +41,9 @@ class AppState(
     internal val menuSpots = HashMap<String, androidx.compose.ui.geometry.Rect>()
     val saved by lazy { com.zr.securify.data.SavedPages(activity) }
 
+    /** Downloads that wait to be looked at before they start. */
+    val asks = androidx.compose.runtime.mutableStateListOf<Map<String, Any?>>()
+
     /** How far each pane's bars have slid away while its page scrolls down. */
     private val slides = HashMap<String, com.zr.securify.browser.BarSlide>()
     fun slide(paneId: String) = slides.getOrPut(paneId) { com.zr.securify.browser.BarSlide() }

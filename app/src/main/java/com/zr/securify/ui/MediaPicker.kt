@@ -598,7 +598,7 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
     val ms = (d["duration"] as? Number)?.toLong() ?: 0L
     val pad by animateDpAsState(if (isSelected) 10.dp else 0.dp, Motion.lively(), label = "tilePad")
     val corner by animateDpAsState(if (isSelected) 24.dp else 8.dp, Motion.lively(), label = "tileCorner")
-    Box(Modifier.aspectRatio(1f).combinedClickable(onClick = onTap, onLongClick = onPreview)) {
+    Box(Modifier.aspectRatio(1f).rightHold(onPreview).combinedClickable(onClick = onTap, onLongClick = onPreview)) {
         Box(Modifier.fillMaxSize().padding(pad.coerceAtLeast(0.dp)).clip(RoundedCornerShape(corner.coerceAtLeast(0.dp)))) {
             if (uri != null) MediaThumb(native, uri) else FileThumb(native, d)
         }

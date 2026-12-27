@@ -207,7 +207,7 @@ private fun EntryTile(entry: DiagEntry, open: Boolean, onTap: () -> Unit, onCopy
         color = App.colors.pill,
     ) {
         Row(
-            Modifier
+            Modifier.rightHold(onCopy)
                 .combinedClickable(onClick = { if (entry.detail != null) onTap() }, onLongClick = onCopy)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {

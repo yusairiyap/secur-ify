@@ -1833,6 +1833,7 @@ class ScreensTestDownloads : ScreensBase() {
         fail = 1; got = null; app.ui.scope.launch { got = store.fetch(app.model.native, "z", 100) }; idle(300); check(got == null && store.again("z") == 1)
         app.ui.scope.launch { got = store.fetch(app.model.native, "z", 100) }; idle(900); check(got === pic && store.again("z") == null)
         // A picture a server called a plain file.
+        app.settings.update { downloadAsk = false }; app.model.applyPrefs()
         app.host.downloads.start("", "data:application/octet-stream;base64," + android.util.Base64.encodeToString(picture(0xFF2A6FB5.toInt(), 0xFFF2C38A.toInt()), android.util.Base64.NO_WRAP), null, "attachment; filename=\"Vague.jpg\"", "application/octet-stream", -1, null)
         until("vague") { names()["/Vague.jpg"]?.get("status") == "done" }; check(names()["/Vague.jpg"]!!["mime"] == "image/jpeg") { names()["/Vague.jpg"].toString() }
         check(app.host.downloads.preview("Vague.jpg", 256, false) != null)
@@ -2025,6 +2026,93 @@ class ScreensTestDownloads : ScreensBase() {
         sizes.clear(); sizes += page(); app.tapDownloads(); look(12); check(!app.dock.open && page() == full && sizes.size == 2) { "$sizes" }; app.tapDownloads(); look(12); check(app.dock.open && app.ui.overlays.isEmpty())
         click(named("Unpin")); look(20); check(!app.settings.filesPinned && !app.dock.open && app.ui.overlays.size == 1 && page() == full); app.ui.closeAll(); idle(900)
     }
+
+    /** The mouse: a button pressed and let go, or the wheel turned by [turn]. */
+    private fun mouse(x: Float, y: Float, button: Int = android.view.MotionEvent.BUTTON_PRIMARY, meta: Int = 0, turn: Float = 0f) {
+        val now = android.os.SystemClock.uptimeMillis(); val v = app.activity.window.decorView
+        val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE })
+        val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f; if (turn != 0f) setAxisValue(android.view.MotionEvent.AXIS_VSCROLL, turn) })
+        fun e(what: Int, held: Int) = android.view.MotionEvent.obtain(now, android.os.SystemClock.uptimeMillis(), what, 1, p, c, meta, held, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)
+        if (turn != 0f) { act.dispatchGenericMotionEvent(e(android.view.MotionEvent.ACTION_SCROLL, 0)); idle(500); return }
+        v.dispatchTouchEvent(e(android.view.MotionEvent.ACTION_DOWN, button)); idle(50); v.dispatchTouchEvent(e(android.view.MotionEvent.ACTION_UP, 0)); idle(700)
+    }
+    private fun at(t: String) = texts(t).first().boundsInRoot.center
+    private val right = android.view.MotionEvent.BUTTON_SECONDARY
+    private val ctrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+    /** Android tells that something in its folders changed. */
+    private fun changed() { act.contentResolver.notifyChange(android.provider.MediaStore.Files.getContentUri("external"), null) }
+
+    /** Files beside the page with a mouse and a keyboard: menus, two panes, a picture in one of them, picking and the keys. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun panes() {
+        ready(); allow(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900)
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
+        at("Lake.jpg").let { mouse(it.x, it.y, right) }; shotAll("mouse-menu"); check(hasOne(text("View in this pane")) && hasOne(text("Rename")))
+        click(text("View in this pane")); looked(); shotAll("mouse-viewer"); check(app.ui.overlays.isEmpty() && texts("Garden").isEmpty() && texts("Lake.jpg").isNotEmpty()) { "the picture should be in the pane" }
+        app.dock.hasBack = true; key(KeyEvent.KEYCODE_ESCAPE); looked(); check(texts("Garden").isNotEmpty())
+        // A folder opened under the one it's in.
+        at("Garden").let { mouse(it.x, it.y, right) }; click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked(); shotAll("panes-two")
+        check(texts("Lake.jpg").isNotEmpty() && texts("Recipes").isNotEmpty())
+        val edge = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot; dragOn(edge.center.x, edge.center.y, 0f, 40f); looked(); shotAll("panes-sized")
+        val now = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot; check(now.center.y in edge.center.y + 15..edge.center.y + 42) { "$edge then $now" }
+        // What somebody else puts there shows by itself.
+        File(spot, "Garden/Aphids.txt").writeText("x"); changed(); until("new file") { texts("Aphids.txt").isNotEmpty() }
+        // Carried from one pane to the empty room of the other.
+        val from = at("Lake.jpg"); touch(0, from.x, from.y); idle(700); val room = now.bottom + 60
+        for (i in 1..8) touch(2, from.x + i, from.y + 5f * i); for (i in 1..8) touch(2, from.x + 8 + (1100f - from.x - 8) * i / 8, from.y + 40 + (room - from.y - 40) * i / 8); idle(400); shotAll("panes-carry"); touch(1, 1100f, room)
+        until("dropped") { File(spot, "Garden/Lake.jpg").exists() }; check(!File(spot, "Lake.jpg").exists()); looked()
+        // A picture in the lower one leaves the upper one alone.
+        click(text("Lake.jpg")); idle(900); check(app.ui.overlays.size == 1); app.ui.closeAll(); looked()
+        at("Lake.jpg").let { mouse(it.x, it.y, right) }; click(text("View in this pane")); looked(); shotAll("panes-viewer"); check(texts("Recipes").isNotEmpty() && texts("Seed list.pdf").isEmpty()); key(KeyEvent.KEYCODE_ESCAPE); looked(); check(texts("Seed list.pdf").isNotEmpty())
+        click(named("Close this pane")); looked(); check(texts("Seed list.pdf").isEmpty() && texts("Recipes").isNotEmpty())
+        // Files and folders picked with Ctrl, then the keys.
+        at("Hills.jpg").let { mouse(it.x, it.y, meta = ctrl) }; at("Recipes").let { mouse(it.x, it.y, meta = ctrl) }; check(hasOne(text("2 picked"))); shotAll("mouse-picked"); check(app.ui.overlays.isEmpty())
+        key(KeyEvent.KEYCODE_ESCAPE); check(!hasOne(text("2 picked"))); key(KeyEvent.KEYCODE_A, ctrl); check(hasOne(text("4 picked"))) { "all: " + listOf("3 picked", "5 picked", "2 picked").filter { hasOne(text(it)) } }
+        key(KeyEvent.KEYCODE_ESCAPE); at("Hills.jpg").let { mouse(it.x, it.y, meta = ctrl) }; at("Recipes").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_C, ctrl); check(hasOne(text("2 to copy"))); at("Garden").let { mouse(it.x, it.y) }; looked(); key(KeyEvent.KEYCODE_V, ctrl)
+        until("copied") { File(spot, "Garden/Hills.jpg").exists() && File(spot, "Garden/Recipes").isDirectory }; check(File(spot, "Hills.jpg").exists() && File(spot, "Recipes").isDirectory); looked()
+        key(KeyEvent.KEYCODE_DEL); looked(); check(texts("Seed list.pdf").isEmpty() && app.model.focusedTab.url == "https://a.test/")
+        at("Hills.jpg").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_F2); check(app.ui.overlays.size == 1); app.ui.closeAll(); looked()
+        at("Recipes").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_FORWARD_DEL); check(hasOne(text("Delete 2 files and folders?"))); shotAll("mouse-delete"); click(text("Delete")); until("gone") { !File(spot, "Hills.jpg").exists() && !File(spot, "Recipes").exists() }; looked()
+        // Ctrl and the wheel changes the grid, not the page.
+        val g = at("Garden"); val zoom = app.settings.gridCols["downloads"]; mouse(g.x, g.y, meta = ctrl, turn = -1f); mouse(g.x, g.y, meta = ctrl, turn = -1f); val more = app.settings.gridCols["downloads"]!!; check(more > (zoom ?: 2)) { "$zoom then $more" }; looked(); shotAll("mouse-grid-small")
+        mouse(g.x, g.y, meta = ctrl, turn = 1f); check(app.settings.gridCols["downloads"] == more - 1)
+        // As thin as it gets, with panes in it.
+        app.settings.update { gridCols = emptyMap(); dockWidth = 150 }; looked(); shotAll("panes-thin"); app.settings.update { downloadGrid = false; themeMode = 2 }; looked(); shotAll("panes-thin-list"); app.settings.update { downloadGrid = true; dockWidth = 220 }; looked(); shotAll("panes-220")
+        click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); shotAll("panes-thin-menu")
+        app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
+    }
+
+    /** The same on a phone, where the panel is a window of its own. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun panesPhone() {
+        ready(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
+        click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); shotAll("panes-phone-menu"); click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked(); shotAll("panes-phone")
+        app.settings.update { themeMode = 2 }; looked(); shotAll("panes-phone-dark"); app.ui.closeAll(); idle(900)
+    }
+
+    /** The wheel in the viewer: bigger where the mouse is, and along the strip of pictures. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun wheel() {
+        ready(); allow(); for (i in 10..59) File(disk, "DCIM/Camera/Shot $i.jpg").writeBytes(picture(0xFF000000.toInt() or (i * 40503 * 77), 0xFFF2C38A.toInt()))
+        app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Bridge.jpg").isNotEmpty() || texts("Shot 59.jpg").isNotEmpty() }; looked()
+        val one = texts("Bridge.jpg").ifEmpty { texts("Shot 59.jpg") }.first(); mouse(one.boundsInRoot.center.x, one.boundsInRoot.center.y); idle(900); looked(); shotAll("wheel-0"); check(app.ui.overlays.any { it.kind == OverlayKind.SCREEN })
+        mouse(400f, 300f, turn = 1f); mouse(400f, 300f, turn = 1f); mouse(400f, 300f, turn = 1f); shotAll("wheel-in"); for (i in 0 until 6) mouse(400f, 300f, turn = -1f); shotAll("wheel-out")
+        for (i in 0 until 8) mouse(640f, 760f, turn = -1f); looked(); shotAll("wheel-strip"); mouse(640f, 400f, right); shotAll("wheel-menu"); app.ui.closeAll(); idle(900)
+    }
+
+    /** A download shows what it is first, takes another name, and goes to the folder for its kind. */
+    private fun asks(name: String) {
+        ready(); fun go(n: String, mime: String, body: ByteArray) = rule.runOnUiThread { app.host.downloads.start("", "data:$mime;base64," + android.util.Base64.encodeToString(body, android.util.Base64.NO_WRAP), null, "attachment; filename=\"$n\"", mime, -1, null) }
+        go("IMG_2071.jpg", "image/jpeg", fine(1200, 800)); until("asked") { hasOne(text("1200 × 800")) }; looked(); shotAll("ask-$name"); check(!File(spot, "IMG_2071.jpg").exists() && names()["/IMG_2071.jpg"] == null)
+        rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString("Bridge at dawn")) }; idle(300); shotAll("ask-$name-named")
+        click(text("Download")); until("saved") { File(spot, "Bridge at dawn.jpg").exists() }; idle(900); check(app.ui.overlays.isEmpty() && app.asks.isEmpty()); check(size(File(spot, "Bridge at dawn.jpg")).first == 1200)
+        // Several at once share one panel, and closing it starts none of them.
+        go("a.zip", "application/zip", ByteArray(90_000)); go("b.pdf", "application/pdf", ByteArray(3_000)); until("two") { hasOne(text("Download 2 files?")) }; looked(); shotAll("ask-$name-two"); app.ui.closeAll(); looked(); check(app.asks.isEmpty() && names().keys.none { it == "/a.zip" || it == "/b.pdf" })
+        // Folders by kind, and no question once that's off.
+        app.settings.update { kindSort = true; downloadAsk = false; themeMode = 2 }; app.model.applyPrefs(); go("c.zip", "application/zip", ByteArray(900)); go("d.png", "image/png", picture(1, 2)); until("sorted") { File(spot, "Zip files/c.zip").exists() && File(spot, "Pictures/d.png").exists() }; check(app.ui.overlays.isEmpty() && "Zip files/c.zip" in names()) { names().keys }
+        app.settings.update { downloadAsk = true }; app.model.applyPrefs(); go("e.zip", "application/zip", ByteArray(2_400_000)); until("asked again") { hasOne(text("Zip files")) }; looked(); shotAll("ask-$name-dark"); click(text("Download")); until("in its folder") { File(spot, "Zip files/e.zip").exists() }; idle(900)
+        check(File(act.filesDir, "downloads").listFiles()!!.none { it.name.endsWith(".part") }) { "something was left behind" }
+        app.settings.update { kindSort = false }; app.model.applyPrefs(); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun asksPhone() = asks("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun asksTablet() = asks("tablet")
 
     /** Folders with what's in them on the front, and favourites from both places, which follow what they stand for. */
     private fun fronts(name: String) {

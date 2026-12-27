@@ -121,7 +121,7 @@ fun AddonButton(a: Addon, size: Dp, tab: BrowserTab, touch: Dp = size + 8.dp, ba
     val dim = a is Ext && !app.host.ext.enabled(a, tab.id) || !app.host.ext.runs(a, tab.secure)
     Box(
         // The light under a finger is round by itself; clipping here would cut the number off.
-        Modifier.size(touch).onGloballyPositioned { at = it.boundsInWindow() }
+        Modifier.size(touch).onGloballyPositioned { at = it.boundsInWindow() }.rightHold(onHold ?: { app.showAddon(a) })
             .combinedClickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, androidx.compose.material3.ripple(bounded = false, radius = touch / 2), role = Role.Button, onLongClick = onHold ?: { app.showAddon(a) }, onClick = { onTap(at) })
             .semantics { contentDescription = a.name + if (text.isEmpty()) "" else ", $text" },
         contentAlignment = Alignment.Center,
@@ -382,7 +382,7 @@ private fun OverlayScope.AddonMenu(at: Rect?) {
     if (ExtShelf.empty) EmptyState(Icons.Rounded.Extension, "No extensions yet", "Get them from the Chrome store", Modifier.offset(y = (-16).dp))
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 10.dp), maxItemsInEachRow = 4) {
         for (e in ExtShelf.exts) Column(
-            Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).combinedClickable(role = Role.Button, onLongClick = { close(); app.showAddon(e) }, onClick = { close(); app.tapAddon(e, at) }).padding(vertical = 8.dp, horizontal = 4.dp),
+            Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).rightHold { close(); app.showAddon(e) }.combinedClickable(role = Role.Button, onLongClick = { close(); app.showAddon(e) }, onClick = { close(); app.tapAddon(e, at) }).padding(vertical = 8.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AddonButton(e, 40.dp, tab, 52.dp, onHold = { close(); app.showAddon(e) }) { close(); app.tapAddon(e, at ?: it) }
