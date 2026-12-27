@@ -23,7 +23,7 @@ object Prefs {
     @Volatile var pullToRefresh = true
     @Volatile var shrinkUploads = true
     @Volatile var uploadQuality = 75
-    /** WebP pictures go to pages as JPG. */
+    /** WebP and AVIF pictures go to pages as JPG. */
     @Volatile var webpToJpg = true
     @Volatile var forceZoom = false
     @Volatile var showNetErrors = false

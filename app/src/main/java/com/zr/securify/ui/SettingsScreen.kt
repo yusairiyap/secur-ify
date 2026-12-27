@@ -651,7 +651,7 @@ private fun PageGroups(page: SettingsPage) {
                         Icons.Rounded.HighQuality, "Smaller picture quality", s.uploadQuality.toFloat(), 30f..95f, 12, help = "Lower: smaller files, less detail", show = { "${it.toInt()}%" },
                     ) { v -> prefs { uploadQuality = v.toInt() } }
                 }
-                SwitchRow(Icons.Rounded.Image, "WebP pictures as JPG", "Many sites don't take WebP. Moving ones go as they are", s.webpToJpg) { v -> prefs { webpToJpg = v } }
+                SwitchRow(Icons.Rounded.Image, "WebP and AVIF as JPG", "Many sites don't take them. Moving ones go as they are", s.webpToJpg) { v -> prefs { webpToJpg = v } }
                 SwitchRow(
                     Icons.Rounded.SdStorage, "File sizes in the picker",
                     "On each picture you can upload", s.pickerSizes,

@@ -58,10 +58,20 @@ class FolderPathTest {
 
     @Test fun `webp is known by what's in the file`() {
         fun file(kind: String, flags: Int) = "RIFF".toByteArray() + ByteArray(4) + "WEBP$kind".toByteArray() + ByteArray(4) + byteArrayOf(flags.toByte()) + ByteArray(11)
-        val w = com.zr.securify.web.WebpToJpg
+        val w = com.zr.securify.web.ToJpg
         assertTrue(w.isWebp(file("VP8 ", 0))); assertFalse(w.isWebp("RIFF1234WAVEfmt ".toByteArray())); assertFalse(w.isWebp(ByteArray(3)))
         assertTrue(w.moves(file("VP8X", 0x12))); assertFalse(w.moves(file("VP8X", 0x10))); assertFalse(w.moves(file("VP8 ", 0x02)))
         assertEquals("Cat.jpg", w.nameOf("Cat.webp")); assertEquals("Cat.jpg", w.nameOf("Cat.png")); assertEquals("cat.jpg", w.nameOf("cat"))
+    }
+
+    @Test fun `avif is known by what's in the file`() {
+        fun file(vararg kinds: String): ByteArray { val k = kinds.first().toByteArray() + ByteArray(4) + kinds.drop(1).joinToString("").toByteArray(); return byteArrayOf(0, 0, 0, (8 + k.size).toByte()) + "ftyp".toByteArray() + k + "\u0000\u0000\u0000\u0010metaavif".toByteArray() }
+        val w = com.zr.securify.web.ToJpg
+        assertTrue(w.takes(file("avif", "avif", "mif1", "miaf"))); assertFalse(w.moves(file("avif", "avif", "mif1")))
+        assertTrue(w.takes(file("mif1", "miaf", "avif")))
+        assertTrue(w.takes(file("avis", "avis", "msf1"))); assertTrue(w.moves(file("avis", "avis", "msf1")))
+        // HEIC and MP4 start the same way, and what's after the first box doesn't count.
+        assertFalse(w.takes(file("heic", "mif1", "heic"))); assertFalse(w.takes(file("isom", "mp41"))); assertFalse(w.takes(ByteArray(6)))
     }
 
     @Test fun `each kind of file has its folder`() {
