@@ -1,1 +1,1 @@
-com.zr.securify.ScreensTestTools.stirs*
+*ScreensTestMark.*
