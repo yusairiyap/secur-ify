@@ -2103,6 +2103,10 @@ class ScreensTestDownloads : ScreensBase() {
         go("IMG_2071.jpg", "image/jpeg", fine(1200, 800)); until("asked") { hasOne(text("1200 × 800")) }; looked(); shotAll("ask-$name"); check(!File(spot, "IMG_2071.jpg").exists() && names()["/IMG_2071.jpg"] == null)
         rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString("Bridge at dawn")) }; idle(300); shotAll("ask-$name-named")
         click(text("Download")); until("saved") { File(spot, "Bridge at dawn.jpg").exists() }; idle(900); check(app.ui.overlays.isEmpty() && app.asks.isEmpty()); check(size(File(spot, "Bridge at dawn.jpg")).first == 1200)
+        // The name typed last, with the date and time, once that's ticked.
+        go("IMG_2072.jpg", "image/jpeg", fine(900, 600)); until("asked for another") { hasOne(text("900 × 600")) }; check(hasOne(text("IMG_2072.jpg")) && app.settings.lastName == "Bridge at dawn" && !app.settings.nameAgain) { app.settings.lastName }
+        click(text("Use the last name")); looked(); shotAll("ask-$name-again"); click(text("Download")); until("saved again") { spot.listFiles()!!.any { Regex("Bridge at dawn \\d{4}-\\d\\d-\\d\\d \\d\\d-\\d\\d-\\d\\d\\.jpg").matches(it.name) } }; idle(900); check(app.settings.nameAgain && app.settings.lastName == "Bridge at dawn")
+        app.settings.update { nameAgain = false }
         // Several at once share one panel, and closing it starts none of them.
         go("a.zip", "application/zip", ByteArray(90_000)); go("b.pdf", "application/pdf", ByteArray(3_000)); until("two") { hasOne(text("Download 2 files?")) }; looked(); shotAll("ask-$name-two"); app.ui.closeAll(); looked(); check(app.asks.isEmpty() && names().keys.none { it == "/a.zip" || it == "/b.pdf" })
         // Folders by kind, and no question once that's off.
@@ -2110,6 +2114,18 @@ class ScreensTestDownloads : ScreensBase() {
         app.settings.update { downloadAsk = true }; app.model.applyPrefs(); go("e.zip", "application/zip", ByteArray(2_400_000)); until("asked again") { hasOne(text("Zip files")) }; looked(); shotAll("ask-$name-dark"); click(text("Download")); until("in its folder") { File(spot, "Zip files/e.zip").exists() }; idle(900)
         check(File(act.filesDir, "downloads").listFiles()!!.none { it.name.endsWith(".part") }) { "something was left behind" }
         app.settings.update { kindSort = false }; app.model.applyPrefs(); app.ui.closeAll(); idle(900)
+    }
+    /** WebP goes to pages as JPG, with white where it was see-through, unless that's off or it moves. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun webpUploads() {
+        ready(); val b = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888); Canvas(b).drawRect(30f, 0f, 60f, 40f, android.graphics.Paint().apply { color = 0xFFCC2020.toInt() })
+        val webp = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }.toByteArray(); check(com.zr.securify.web.WebpToJpg.isWebp(webp))
+        app.host.downloads.saveBytes("", "Leaf.webp", "image/webp", webp); app.host.downloads.saveBytes("", "Lake.png", "image/png", house(90, 70, see = true)); until("saved") { File(spot, "Leaf.webp").exists() && File(spot, "Lake.png").exists() }; idle(900)
+        (androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
+        fun sent(jpg: Boolean): List<Pair<String?, ByteArray>> { var r: List<android.net.Uri>? = null; app.host.media.shrinkForUpload(listOf("Leaf.webp", "Lake.png").map { app.host.downloads.contentUri(it)!! }, shrink = false, jpg = jpg) { r = it }; until("ready") { r != null }; return r!!.map { u -> u.lastPathSegment to act.contentResolver.openInputStream(u)!!.use { it.readBytes() } } }
+        val (leaf, lake) = sent(true); check(leaf.first!!.endsWith("Leaf.jpg") && leaf.second[0] == 0xFF.toByte() && leaf.second[1] == 0xD8.toByte()) { leaf.first!! }; check(lake.first!!.endsWith("Lake.png"))
+        val out = android.graphics.BitmapFactory.decodeByteArray(leaf.second, 0, leaf.second.size); check(out.width == 60 && out.height == 40); val p = out.getPixel(5, 20); check(android.graphics.Color.red(p) > 245 && android.graphics.Color.green(p) > 245 && android.graphics.Color.blue(p) > 245) { Integer.toHexString(p) }; check(android.graphics.Color.red(out.getPixel(50, 20)) > 150)
+        check(sent(false)[0].second.contentEquals(webp)) { "it should go as it is" }; check(com.zr.securify.web.Prefs.webpToJpg)
+        app.settings.update { webpToJpg = false }; app.model.applyPrefs(); check(!com.zr.securify.web.Prefs.webpToJpg); app.settings.update { webpToJpg = true }; app.model.applyPrefs(); app.ui.closeAll(); idle(900)
     }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun asksPhone() = asks("phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun asksTablet() = asks("tablet")

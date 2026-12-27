@@ -23,6 +23,8 @@ object Prefs {
     @Volatile var pullToRefresh = true
     @Volatile var shrinkUploads = true
     @Volatile var uploadQuality = 75
+    /** WebP pictures go to pages as JPG. */
+    @Volatile var webpToJpg = true
     @Volatile var forceZoom = false
     @Volatile var showNetErrors = false
     @Volatile var accentColor = 0xFF3D7BFF.toInt()
@@ -61,6 +63,7 @@ object Prefs {
         (map["kindFolders"] as? Map<*, *>)?.let { m -> kindFolders = m.entries.associate { it.key.toString() to it.value.toString() } }
         (map["pullToRefresh"] as? Boolean)?.let { pullToRefresh = it }
         (map["shrinkUploads"] as? Boolean)?.let { shrinkUploads = it }
+        (map["webpToJpg"] as? Boolean)?.let { webpToJpg = it }
         (map["uploadQuality"] as? Number)?.let { uploadQuality = it.toInt() }
         (map["forceZoom"] as? Boolean)?.let { forceZoom = it }
         (map["showNetErrors"] as? Boolean)?.let { showNetErrors = it }

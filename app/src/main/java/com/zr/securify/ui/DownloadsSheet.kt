@@ -1179,7 +1179,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     FolderTile(
                         FolderPath.name(spot).removePrefix(Favourites.DOWNLOADS),
                         if (far) look?.inside?.get(f).let { n -> if (n == null) "Closed by Android" else if (n == 0) "Empty" else if (n == 1) "1 inside" else "$n inside" } else if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}",
-                        grid, single, small, low, carry.on && target != null && carry.over == target, DIR + f in picked, starred, front, model.native,
+                        grid, single, if (grid) small else tiny, low, carry.on && target != null && carry.over == target, DIR + f in picked, starred, front, model.native,
                         onOpen = {
                             if (!favourites && pickClick(DIR + f)) Unit
                             else if (!favourites && selecting) toggle(DIR + f)

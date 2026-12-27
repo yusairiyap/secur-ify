@@ -215,14 +215,14 @@ internal fun FolderTile(
                 Spacer(Modifier.width(8.dp))
                 Words(Modifier.weight(1f))
             }
-        } else Row(touch.heightIn(min = 60.dp).padding(start = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp)) {
-                Collage(inside, native, hot, 14.dp)
+        } else Row(touch.heightIn(min = if (small) 44.dp else 60.dp).padding(start = if (small) 4.dp else 8.dp, top = if (small) 4.dp else 6.dp, bottom = if (small) 4.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(if (small) 36.dp else 56.dp)) {
+                Collage(inside, native, hot, if (small) 10.dp else 14.dp)
                 if (picked) PickedMark(Modifier.align(Alignment.TopStart))
                 // Beside files with the same pictures, this says it's a folder.
                 if (inside.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).size(22.dp).background(back, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Folder, null, Modifier.size(16.dp), tint = cs.primary) }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(if (small) 8.dp else 12.dp))
             Words(Modifier.weight(1f))
             Menu { Icon(Icons.Rounded.MoreVert, "More") }
         }

@@ -198,26 +198,39 @@ class MediaLibrary(private val activity: Activity) {
     /**
      * Pictures picked for a page, saved again at the quality set in Settings so
      * they upload smaller. GIFs, videos and anything that wouldn't get smaller
-     * go as they are.
+     * go as they are. With [jpg], WebP pictures go as JPG.
      */
-    fun shrinkForUpload(uris: List<Uri>, shrink: Boolean = Prefs.shrinkUploads, done: (List<Uri>) -> Unit) {
-        if (!shrink || uris.isEmpty()) return done(uris)
+    fun shrinkForUpload(uris: List<Uri>, shrink: Boolean = Prefs.shrinkUploads, jpg: Boolean = Prefs.webpToJpg, done: (List<Uri>) -> Unit) {
+        if (!shrink && !jpg || uris.isEmpty()) return done(uris)
         work.execute {
             val dir = File(activity.cacheDir, "shared").apply { mkdirs() }
             val old = System.currentTimeMillis() - 3_600_000
             dir.listFiles()?.forEach { if (it.name.startsWith("upload_") && it.lastModified() < old) it.delete() }
-            val out = uris.map { u -> runCatching { shrink(u, dir) }.getOrNull() ?: u }
+            val out = uris.map { u -> (if (shrink) runCatching { shrink(u, dir, jpg) }.getOrNull() else null) ?: (if (jpg) runCatching { asJpg(u, dir) }.getOrNull() else null) ?: u }
             main.post { done(out) }
         }
     }
 
-    private fun shrink(u: Uri, dir: File): Uri? {
+    private fun asJpg(u: Uri, dir: File): Uri? {
+        val cr = activity.contentResolver
+        val head = ByteArray(WebpToJpg.HEAD)
+        cr.openInputStream(u)?.use { it.read(head) } ?: return null
+        if (!WebpToJpg.isWebp(head) || WebpToJpg.moves(head)) return null
+        val made = WebpToJpg.make(cr.openInputStream(u)?.use { it.readBytes() } ?: return null) ?: return null
+        val file = File(dir, "upload_${System.nanoTime()}_${cleanName(u)}.jpg")
+        file.writeBytes(made)
+        return FileProvider.getUriForFile(activity, activity.packageName + ".files", file)
+    }
+
+    private fun cleanName(u: Uri) = (queryName(u) ?: "picture").substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._ -]"), "_").take(60)
+
+    private fun shrink(u: Uri, dir: File, jpg: Boolean): Uri? {
         val cr = activity.contentResolver
         val mime = cr.getType(u) ?: return null
         if (!mime.startsWith("image/") || mime == "image/gif" || mime == "image/svg+xml") return null
         val originalSize = runCatching { cr.openAssetFileDescriptor(u, "r")?.use { it.length } }.getOrNull() ?: -1L
         var alpha = false
-        val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, u)) { decoder, info, _ ->
+        var bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, u)) { decoder, info, _ ->
             val long = maxOf(info.size.width, info.size.height)
             if (long > 4096) {
                 val k = 4096f / long
@@ -226,7 +239,10 @@ class MediaLibrary(private val activity: Activity) {
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
         alpha = bmp.hasAlpha() && mime == "image/png"
-        val base = (queryName(u) ?: "picture").substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._ -]"), "_").take(60)
+        // It would become a WebP, which is what isn't wanted then.
+        if (alpha && jpg) { bmp.recycle(); return null }
+        if (!alpha) bmp = WebpToJpg.onWhite(bmp)
+        val base = cleanName(u)
         val file = File(dir, "upload_${System.nanoTime()}_$base." + if (alpha) "webp" else "jpg")
         try {
             file.outputStream().use {

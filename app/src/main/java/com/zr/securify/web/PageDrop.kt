@@ -59,7 +59,8 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
         return false
     }
 
-    private class Dropped(val uri: Uri, val name: String, val mime: String, val bytes: ByteArray?)
+    /** [was] is the type of the file itself, which is what's kept when the page doesn't take it. */
+    private class Dropped(val uri: Uri, val name: String, val mime: String, val bytes: ByteArray?, val was: String = mime)
 
     private fun drop(event: DragEvent) {
         val clip = event.clipData ?: return
@@ -95,7 +96,8 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
                 } catch (_: Exception) {
                     null
                 }
-                Dropped(uri, name, type, bytes)
+                val jpg = if (bytes != null && Prefs.webpToJpg) runCatching { WebpToJpg.make(bytes) }.getOrNull() else null
+                if (jpg != null) Dropped(uri, WebpToJpg.nameOf(name), "image/jpeg", jpg, type) else Dropped(uri, name, type, bytes)
             }
             main.post { deliver(files, x, y, permissions) }
         }
@@ -137,7 +139,7 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
 
     private fun saveToFiles(files: List<Dropped>, permissions: DragAndDropPermissions?, lead: String) {
         thread(name = "page-drop-save") {
-            val names = files.mapNotNull { host.downloads.importUri(it.uri, it.mime) }
+            val names = files.mapNotNull { host.downloads.importUri(it.uri, it.was) }
             permissions?.release()
             if (names.isEmpty()) return@thread
             val what = if (names.size == 1) names[0] else "${names.size} files"
