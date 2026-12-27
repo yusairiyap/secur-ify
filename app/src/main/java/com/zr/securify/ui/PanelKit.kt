@@ -56,9 +56,10 @@ import kotlin.math.sin
 /**
  * A panel's name, a few words about it, and its buttons. When [face] changes, the picture and the name fade into
  * the next ones; any other change shows at once. A [plain] one has no picture, for where the name needs the room.
+ * With [words] the name and what's about it are drawn by those instead, as [HeaderName] and [HeaderDetail].
  */
 @Composable
-fun PanelHeader(icon: ImageVector, title: String, detail: String? = null, modifier: Modifier = Modifier, lead: (@Composable () -> Unit)? = null, face: Any = Unit, plain: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
+fun PanelHeader(icon: ImageVector, title: String, detail: String? = null, modifier: Modifier = Modifier, lead: (@Composable () -> Unit)? = null, face: Any = Unit, plain: Boolean = false, words: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         // No change of size: the room for the name differs with the buttons, and it would slide about while it fades.
         val turn = androidx.compose.animation.ContentTransform(fadeIn(Motion.fade()), fadeOut(Motion.fade()), sizeTransform = null)
@@ -66,18 +67,24 @@ fun PanelHeader(icon: ImageVector, title: String, detail: String? = null, modifi
             if (lead != null) lead() else AnimatedContent(face to icon, transitionSpec = { turn }, contentKey = { it.first }, label = "face") { SettingIcon(it.second, on = true, size = 44.dp) }
             Spacer(Modifier.width(14.dp))
         }
-        AnimatedContent(Triple(face, title, detail), Modifier.weight(1f), transitionSpec = { turn }, contentAlignment = Alignment.CenterStart, contentKey = { it.first }, label = "name") { (_, name, about) ->
+        if (words != null) Box(Modifier.weight(1f)) { words() }
+        else AnimatedContent(Triple(face, title, detail), Modifier.weight(1f), transitionSpec = { turn }, contentAlignment = Alignment.CenterStart, contentKey = { it.first }, label = "name") { (_, name, about) ->
             Column(Modifier.fillMaxWidth()) {
-                Text(name, style = if (plain) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!about.isNullOrEmpty()) Text(
-                    about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                HeaderName(name, plain)
+                if (!about.isNullOrEmpty()) HeaderDetail(about)
             }
         }
         actions()
     }
 }
+
+@Composable
+fun HeaderName(name: String, plain: Boolean = false) =
+    Text(name, style = if (plain) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+@Composable
+fun HeaderDetail(about: String) =
+    Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 /**
  * A whole panel: its header stays put while [content] scrolls under it. As a pane beside the page

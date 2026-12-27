@@ -1,6 +1,7 @@
 package com.zr.securify.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -18,6 +19,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
@@ -701,6 +703,10 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
     fun foldersAt(place: String, folder: String) = shelf.foldersAt(place, folder)
     fun filesAt(place: String, folder: String) = shelf.filesAt(place, folder)
     fun full(f: String) = fullIn(place, f)
+    fun finishedAt(at: PaneStep) = filesAt(at.place, at.folder).filter { it.status != "running" && it.status != "paused" }
+    /** A kind of file is looked for in the folders inside this one too. */
+    fun hereAt(at: PaneStep) = finishedAt(at).let { all -> if (at.place == FAVOURITES) all else all.filter { FolderPath.isInside(it.folder, at.folder) } }
+    fun ofKind(at: PaneStep, here: List<Dl>) = if (kind != Kind.ALL) here.filter { kindOf(it) == kind } else if (at.place == FAVOURITES) here else here.filter { it.folder == at.folder }
     val selecting = picked.isNotEmpty()
     // What is being done to several files, how many are done, and how many there are.
     var working by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
@@ -974,29 +980,130 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
     ) {
     // How much of it can be shown: small panes leave out what isn't needed to find a file.
     val tiny = maxWidth < 280.dp
+    // The buttons for what's picked leave no room for a picture beside how many there are.
+    val tight = maxWidth < 440.dp
     val side = if (tiny) 8.dp else 16.dp
     val gap = if (tiny) 8.dp else 12.dp
     val small = grid && (maxWidth - side * 2 + gap) / pinch.columns - gap < 104.dp
     val narrow = maxWidth - 32.dp - (if (!isTablet()) 0.dp else if (dock != null) 96.dp else 48.dp) < chipsWide
-    steps.AnimatedContent(
-        Modifier.fillMaxSize(),
-        transitionSpec = {
-            if (targetState.depth == initialState.depth) fadeIn(tween(200)) togetherWith fadeOut(tween(120))
-            else Motion.step(targetState.depth > initialState.depth, targetState.depth)
-        },
-        contentKey = { it.page + "|" + it.archive?.first + "|" + (it.viewing?.let(System::identityHashCode) ?: "") },
-    ) { at ->
-        at.viewing?.let { v ->
-            PaneViewer(v, stepCard(ThemeArea.DOWNLOADS).fillMaxSize(), onClose = { pane.viewing = null }, onChange = { load() }, onFull = { d -> pane.viewing = null; open(d, v.list) })
-            return@AnimatedContent
+    // What's above the files stays where it is, while they scroll and while a folder opens or closes. In a low pane, or on
+    // a phone held sideways, only the name and the buttons do, or there would be no room for the files.
+    val flows = low || maxHeight < 400.dp
+    val favourites = place == FAVOURITES
+    val folders = foldersAt(place, folder)
+    val finished = finishedAt(step)
+    val shown = ofKind(step, hereAt(step))
+    val closed = phone && looks[pane.key]?.closed == true
+    // Inside a folder of a low pane only its name and a way back show, not where it is or what kinds there are.
+    val bare = low && folder.isNotEmpty()
+
+    /** For everything that's picked, when one of several is right clicked. */
+    fun groupActs() = buildList {
+        val ids = picked.toList()
+        add(FolderAct("Move ${ids.size}", Icons.AutoMirrored.Rounded.DriveFileMove) { askMove(ids) })
+        add(FolderAct("Copy ${ids.size}", Icons.Rounded.ContentCopy) { hold(ids, copy = true) })
+        add(FolderAct("Delete ${ids.size}", Icons.Outlined.DeleteOutline) { askDelete(ids) })
+        add(FolderAct("Stop picking", Icons.Rounded.Close) { picked.clear() })
+    }
+    fun viewActs(): List<FolderAct> = buildList {
+        if (canPut) add(FolderAct("New folder", Icons.Rounded.CreateNewFolder) { newFolder() })
+        if (canPut && held2 != null) add(FolderAct(if (held2.copy) "Copy ${held2.ids.size} here" else "Move ${held2.ids.size} here", if (held2.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove) { putDown() })
+        if (finished.isNotEmpty() || folders.isNotEmpty()) add(FolderAct(if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one", if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda) { pinch.next() })
+        if (shown.isNotEmpty()) add(FolderAct("Pick all", Icons.Rounded.SelectAll) { pane.keys?.invoke(FileKey.ALL) })
+        if (!phone && shown.isNotEmpty()) add(FolderAct("Delete all here", Icons.Rounded.DeleteSweep) { askDelete(shown.map { it.id }) })
+        if (Kept.panes.size < Kept.MOST) add(FolderAct("Split below", Icons.Rounded.HorizontalSplit) { shelf.split(pane, pane.place, pane.folder) })
+        if (!alone) add(FolderAct("Close this pane", Icons.Rounded.Close) { close() })
+    }
+
+    /** The panel's or the folder's name, and what's in it. It goes along with the files on a step, also under the finger. */
+    @Composable
+    fun Words() = Column(Modifier.fillMaxWidth()) {
+        val named = { at: PaneStep -> if (!alone && at.folder.isNotEmpty()) FolderPath.name(at.folder) else if (at.place == FAVOURITES) "Favourites" else if (at.place.isNotEmpty()) "Files" else "Downloads" }
+        steps.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = { if (named(initialState) == named(targetState)) Motion.still else Motion.slip(targetState.depth - initialState.depth) }, contentKey = { named(it) }) { at -> HeaderName(named(at), narrow || !alone) }
+        steps.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = { if (initialState.key == targetState.key) Motion.still else Motion.slip(targetState.depth - initialState.depth) }, contentKey = { it.key }) { at ->
+            // Under a folder's name, what's in that folder.
+            val all = if (!alone && at.folder.isNotEmpty()) hereAt(at) else finishedAt(at)
+            if (all.isNotEmpty()) HeaderDetail(if (tiny) "${all.size}" else "${all.size} ${if (all.size == 1) "file" else "files"} · ${fileSize(all.sumOf { if (it.status == "done") it.total else 0L })}")
         }
-        val zip = at.archive
-        if (zip != null) {
-            val (id, name, path) = zip
-            ArchivePanel(id, name, path, onClose = { archive = null }, stepCard(ThemeArea.DOWNLOADS).fillMaxSize(), here = archive?.first == id && mine)
-            return@AnimatedContent
+    }
+
+    @Composable
+    fun Top() = Row(verticalAlignment = Alignment.CenterVertically) {
+        if (bare && !selecting) IconButton({ go(backFolder, backPlace) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Up one folder") }
+        PanelHeader(
+            if (selecting) Icons.Rounded.Check else if (favourites) Icons.Rounded.Star else if (phone) Icons.Rounded.Folder else Icons.Rounded.Download,
+            if (selecting) "${picked.size} picked" else "", if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total }).takeIf { picked.any { p -> !p.startsWith(DIR) } } else null,
+            Modifier.weight(1f).padding(start = 4.dp), face = place, plain = narrow || !alone || selecting && tight, words = if (selecting) null else ({ Words() }),
+        ) {
+            if (selecting && tiny) {
+                IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
+                ActsButton(groupActs().dropLast(1) + FolderAct("Pick all", Icons.Rounded.SelectAll) { pane.keys?.invoke(FileKey.ALL) })
+            } else if (selecting) {
+                IconButton({
+                    val all = shown.map { it.id }
+                    if (picked.containsAll(all)) picked.clear() else { picked.clear(); picked.addAll(all) }
+                }) { Icon(Icons.Rounded.SelectAll, "Pick all") }
+                IconButton({ askMove(picked.toList()) }) { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, "Move picked") }
+                IconButton({ hold(picked.toList(), copy = true) }) { Icon(Icons.Rounded.ContentCopy, "Copy picked") }
+                IconButton({ askDelete(picked.toList()) }, enabled = working == null) { Icon(Icons.Outlined.DeleteOutline, "Delete picked", tint = cs.error) }
+                IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
+            } else {
+                if (!tiny) {
+                    if (!phone || allowed == true && !closed && !favourites) IconButton({ newFolder() }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
+                    // Too easy to press by mistake where the camera keeps its photos.
+                    if (!phone && alone) IconButton({ askDelete(shown.map { it.id }) }, enabled = working == null && shown.isNotEmpty()) { Icon(Icons.Rounded.DeleteSweep, "Delete all here") }
+                    // These stay in a folder with no files too, or the ones beside them would jump on the way in and out.
+                    SortButton(sort) { s.update { downloadSort = it } }
+                    if (alone) IconButton({ pinch.next() }) {
+                        Icon(
+                            if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda,
+                            if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one",
+                        )
+                    }
+                }
+                if (tiny || !alone) ActsButton(
+                    viewActs() + (if (!tiny || finished.isEmpty()) emptyList() else sorts.filterKeys { it != sort }.map { (k, v) -> FolderAct(v.first, v.second) { s.update { downloadSort = k } } }) +
+                        (if (!tiny && !bare || dock == null || !first) emptyList() else listOf(FolderAct("Unpin", Icons.Rounded.PushPin) { app.dock.pin(false) })),
+                )
+                if (!alone && !first) IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close this pane") }
+                else if ((tiny || bare) && dock != null) IconButton({ closeAll() }) { Icon(Icons.Rounded.Close, "Close", tint = cs.onSurfaceVariant) }
+            }
         }
-        // This page's own, not where the panel is by now: during a step two pages show.
+    }
+
+    @Composable
+    fun Places() = Row(verticalAlignment = Alignment.CenterVertically) {
+        @Composable
+        fun Place(icon: ImageVector, name: String, to: String) {
+            val spot = remember { MenuSpot() }
+            Box(Modifier.rightMenu(spot)) {
+                FilterPill(icon, name, null, place == to, !narrow) { if (place != to) go("", to, across = true) }
+                SpotMenu(spot) { Acts(listOf(FolderAct("Open", icon) { if (pane.place != to || pane.folder.isNotEmpty()) go("", to, across = true) }, FolderAct("Open below", Icons.Rounded.HorizontalSplit) { shelf.split(pane, to, "") })) { spot.close() } }
+            }
+        }
+        LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+            item(key = "") { Place(Icons.Rounded.Download, "Downloads", "") }
+            for (p in places) item(key = p["path"] as String) { Place(if (p["card"] == true) Icons.Rounded.SdCard else Icons.Rounded.Smartphone, p["name"] as? String ?: "", p["path"] as String) }
+            item(key = FAVOURITES) { Place(Icons.Rounded.Star, "Favourites", FAVOURITES) }
+        }
+        if (isTablet() && first && !tiny) {
+            val pinned = dock != null
+            IconButton({ if (!pinned) closeAll(); app.dock.pin(!pinned) }) {
+                Icon(if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, if (pinned) "Unpin" else "Pin beside the page", tint = if (pinned) cs.primary else cs.onSurfaceVariant)
+            }
+            if (pinned) IconButton({ closeAll() }) { Icon(Icons.Rounded.Close, "Close", tint = cs.onSurfaceVariant) }
+        }
+    }
+
+    @Composable
+    fun Crumbs(at: PaneStep) {
+        if (at.place.isEmpty() || allowed == true && at.place != FAVOURITES) FolderCrumbs(rootOf(at.place), at.folder, { go(it) }, if (at.place.isNotEmpty() || tiny) null else ({ app.ui.launch { if (app.changeDownloadPlace()) load() } }))
+    }
+
+    /** The files of one folder. During a step two of them show. */
+    @Composable
+    fun androidx.compose.animation.AnimatedVisibilityScope.Files(at: PaneStep) {
+        // This page's own, not where the panel is by now.
         val place = at.place
         val folder = at.folder
         val phone = place.isNotEmpty()
@@ -1008,11 +1115,9 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         val folders = foldersAt(place, folder)
         val items = filesAt(place, folder)
         val running = items.filter { it.status == "running" || it.status == "paused" }
-        val finished = items.filter { it.status != "running" && it.status != "paused" }
-        // A kind of file is looked for in the folders inside this one too.
-        val here = if (favourites) finished else finished.filter { FolderPath.isInside(it.folder, folder) }
+        val here = hereAt(at)
         // A camera folder can hold thousands, too many to sort again each time one is picked.
-        val shown = remember(here, kind, folder, sort) { sorted(if (kind == Kind.ALL && !favourites) here.filter { it.folder == folder } else if (kind == Kind.ALL) here else here.filter { kindOf(it) == kind }, sort) }
+        val shown = remember(here, kind, folder, sort) { sorted(ofKind(at, here), sort) }
         val groups = remember(shown) { shown.groupBy { groupOf(it.time) } }
         val order = if (sort == "oldest") groupNames.reversed() else groupNames
         val dirs = if (kind != Kind.ALL) emptyList() else if (favourites) folders else FolderPath.inside(folder, folders)
@@ -1031,14 +1136,6 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
             if (!mods[0] && !mods[1]) return false
             toggle(id)
             return true
-        }
-        /** For everything that's picked, when one of several is right clicked. */
-        fun groupActs() = buildList {
-            val ids = picked.toList()
-            add(FolderAct("Move ${ids.size}", Icons.AutoMirrored.Rounded.DriveFileMove) { askMove(ids) })
-            add(FolderAct("Copy ${ids.size}", Icons.Rounded.ContentCopy) { hold(ids, copy = true) })
-            add(FolderAct("Delete ${ids.size}", Icons.Outlined.DeleteOutline) { askDelete(ids) })
-            add(FolderAct("Stop picking", Icons.Rounded.Close) { picked.clear() })
         }
         // Drawn with the mouse from an empty spot. What it touches joins what was picked already.
         val box = remember(at.page) { PickBox() }
@@ -1083,16 +1180,6 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                 else if (dropped && to == Carry.NEW) moveToNew(ids) else if (dropped && to != null && to != full(folder)) moveTo(ids, to)
             },
         )
-        fun viewActs(): List<FolderAct> = buildList {
-            if (canPut) add(FolderAct("New folder", Icons.Rounded.CreateNewFolder) { newFolder() })
-            if (canPut && held2 != null) add(FolderAct(if (held2.copy) "Copy ${held2.ids.size} here" else "Move ${held2.ids.size} here", if (held2.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove) { putDown() })
-            if (finished.isNotEmpty() || folders.isNotEmpty()) add(FolderAct(if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one", if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda) { pinch.next() })
-            if (shown.isNotEmpty()) add(FolderAct("Pick all", Icons.Rounded.SelectAll) { pane.keys?.invoke(FileKey.ALL) })
-            if (!phone && shown.isNotEmpty()) add(FolderAct("Delete all here", Icons.Rounded.DeleteSweep) { askDelete(shown.map { it.id }) })
-            if (Kept.panes.size < Kept.MOST) add(FolderAct("Split below", Icons.Rounded.HorizontalSplit) { shelf.split(pane, pane.place, pane.folder) })
-            if (!alone) add(FolderAct("Close this pane", Icons.Rounded.Close) { close() })
-        }
-
         val early = remember(at.page) { !known }
         val gridState = remember(at.page) { (pane.spots[at.key] ?: (0 to 0)).let { (i, o) -> androidx.compose.foundation.lazy.grid.LazyGridState(i, o) } }
         LaunchedEffect(gridState, known, at.key) {
@@ -1101,106 +1188,26 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
             if (early) pane.spots[at.key]?.let { (i, o) -> gridState.scrollToItem(i, o) }
             snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }.collect { pane.spots[at.key] = it }
         }
+        // Shows that there's more of the list above it.
+        val edge by animateFloatAsState(if (gridState.canScrollBackward) 1f else 0f, tween(160), label = "edge")
         LazyVerticalGrid(
             pinch.cells(150.dp),
-            stepCard(ThemeArea.DOWNLOADS).fillMaxSize().pinchGrid(pinch).pickBox(box, gridState, { boxed[0] = picked.toList() }) { now ->
+            stepCard(ThemeArea.DOWNLOADS).fillMaxSize().drawWithContent {
+                drawContent()
+                if (edge > 0f) drawRect(cs.outlineVariant.copy(alpha = edge), size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()))
+            }.pinchGrid(pinch).pickBox(box, gridState, { boxed[0] = picked.toList() }) { now ->
                 val was = boxed[0]
                 picked.removeAll { it !in now && it !in was }
                 picked.addAll(now.filter { it !in picked })
             },
             state = gridState,
             userScrollEnabled = !pinch.pinching && !carry.on,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = side, end = side, bottom = if (held != null) 104.dp else 24.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = side, end = side, top = 4.dp, bottom = if (held != null) 104.dp else 24.dp),
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalArrangement = Arrangement.spacedBy(if (grid) gap else 4.dp),
         ) {
-            // Inside a folder of a low pane only its name and a way back show, not where it is or what kinds there are.
-            val bare = low && folder.isNotEmpty()
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bare && !selecting) IconButton({ go(backFolder, backPlace) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Up one folder") }
-                PanelHeader(
-                    if (selecting) Icons.Rounded.Check else if (favourites) Icons.Rounded.Star else if (phone) Icons.Rounded.Folder else Icons.Rounded.Download,
-                    if (selecting) "${picked.size} picked" else if (!alone && folder.isNotEmpty()) FolderPath.name(folder) else if (favourites) "Favourites" else if (phone) "Files" else "Downloads",
-                    if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total }).takeIf { picked.any { p -> !p.startsWith(DIR) } }
-                    else {
-                        // Under a folder's name, what's in that folder.
-                        val all = if (!alone && folder.isNotEmpty()) here else finished
-                        if (all.isEmpty()) null else if (tiny) "${all.size}" else "${all.size} ${if (all.size == 1) "file" else "files"} · ${fileSize(all.sumOf { if (it.status == "done") it.total else 0L })}"
-                    },
-                    Modifier.weight(1f).padding(start = 4.dp), face = place, plain = narrow || !alone,
-                ) {
-                    if (selecting && tiny) {
-                        IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
-                        ActsButton(groupActs().dropLast(1) + FolderAct("Pick all", Icons.Rounded.SelectAll) { pane.keys?.invoke(FileKey.ALL) })
-                    } else if (selecting) {
-                        IconButton({
-                            val all = shown.map { it.id }
-                            if (picked.containsAll(all)) picked.clear() else { picked.clear(); picked.addAll(all) }
-                        }) { Icon(Icons.Rounded.SelectAll, "Pick all") }
-                        IconButton({ askMove(picked.toList()) }) { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, "Move picked") }
-                        IconButton({ hold(picked.toList(), copy = true) }) { Icon(Icons.Rounded.ContentCopy, "Copy picked") }
-                        IconButton({ askDelete(picked.toList()) }, enabled = working == null) { Icon(Icons.Outlined.DeleteOutline, "Delete picked", tint = cs.error) }
-                        IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
-                    } else {
-                        if (!tiny) {
-                            if (!phone || allowed == true && !closed && !favourites) IconButton({ newFolder() }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
-                            // Too easy to press by mistake where the camera keeps its photos.
-                            if (!phone && shown.isNotEmpty() && alone) IconButton({ askDelete(shown.map { it.id }) }, enabled = working == null) { Icon(Icons.Rounded.DeleteSweep, "Delete all here") }
-                            if (finished.isNotEmpty()) SortButton(sort) { s.update { downloadSort = it } }
-                            if ((finished.isNotEmpty() || folders.isNotEmpty()) && alone) IconButton({ pinch.next() }) {
-                                Icon(
-                                    if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda,
-                                    if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one",
-                                )
-                            }
-                        }
-                        if (tiny || !alone) ActsButton(
-                            viewActs() + (if (!tiny || finished.isEmpty()) emptyList() else sorts.filterKeys { it != sort }.map { (k, v) -> FolderAct(v.first, v.second) { s.update { downloadSort = k } } }) +
-                                (if (!tiny && !bare || dock == null || !first) emptyList() else listOf(FolderAct("Unpin", Icons.Rounded.PushPin) { app.dock.pin(false) })),
-                        )
-                        if (!alone && !first) IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close this pane") }
-                        else if ((tiny || bare) && dock != null) IconButton({ closeAll() }) { Icon(Icons.Rounded.Close, "Close", tint = cs.onSurfaceVariant) }
-                    }
-                }
-                }
-            }
-            if (!bare) item(key = "places", span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    @Composable
-                    fun Place(icon: ImageVector, name: String, to: String) {
-                        val spot = remember { MenuSpot() }
-                        Box(Modifier.rightMenu(spot)) {
-                            FilterPill(icon, name, null, place == to, !narrow) { if (place != to) go("", to, across = true) }
-                            SpotMenu(spot) { Acts(listOf(FolderAct("Open", icon) { if (pane.place != to || pane.folder.isNotEmpty()) go("", to, across = true) }, FolderAct("Open below", Icons.Rounded.HorizontalSplit) { shelf.split(pane, to, "") })) { spot.close() } }
-                        }
-                    }
-                    LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
-                        item(key = "") { Place(Icons.Rounded.Download, "Downloads", "") }
-                        for (p in places) item(key = p["path"] as String) { Place(if (p["card"] == true) Icons.Rounded.SdCard else Icons.Rounded.Smartphone, p["name"] as? String ?: "", p["path"] as String) }
-                        item(key = FAVOURITES) { Place(Icons.Rounded.Star, "Favourites", FAVOURITES) }
-                    }
-                    if (isTablet() && first && !tiny) {
-                        val pinned = dock != null
-                        IconButton({ if (!pinned) closeAll(); app.dock.pin(!pinned) }) {
-                            Icon(if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, if (pinned) "Unpin" else "Pin beside the page", tint = if (pinned) cs.primary else cs.onSurfaceVariant)
-                        }
-                        if (pinned) IconButton({ closeAll() }) { Icon(Icons.Rounded.Close, "Close", tint = cs.onSurfaceVariant) }
-                    }
-                }
-            }
-            if (!low && (!phone || allowed == true && !favourites)) item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.animateItem()) { FolderCrumbs(root, folder, { go(it) }, if (phone || tiny) null else ({ app.ui.launch { if (app.changeDownloadPlace()) load() } })) }
-            }
-            working?.let { (doing, done, all) ->
-                item(key = "deleting", span = { GridItemSpan(maxLineSpan) }) {
-                    Column(Modifier.animateItem().fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-                        Text("$doing $done of $all", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        Spacer(Modifier.height(4.dp))
-                        WavyProgress(if (all > 0) done / all.toFloat() else 1f, moving = done < all, color = if (doing == "Deleting") cs.error else cs.primary, track = (if (doing == "Deleting") cs.error else cs.primary).copy(alpha = 0.18f))
-                    }
-                }
-            }
+            if (flows && !(low && folder.isNotEmpty())) item(key = "places", span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.animateItem()) { Places() } }
+            if (flows && !low) item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.animateItem()) { Crumbs(at) } }
             items(running, key = { "r" + it.id }, span = { GridItemSpan(maxLineSpan) }) { d ->
                 Box(Modifier.animateItem(fadeInSpec = tween(300), placementSpec = Motion.move())) {
                     RunningCard(
@@ -1338,6 +1345,54 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     }
                 }
             }
+        }
+    }
+
+    steps.AnimatedContent(
+        Modifier.fillMaxSize(),
+        transitionSpec = {
+            if (targetState.depth == initialState.depth) fadeIn(tween(200)) togetherWith fadeOut(tween(120))
+            else Motion.step(targetState.depth > initialState.depth, targetState.depth)
+        },
+        // A zip and the viewer have a top of their own, so they slide over all of it. The folders are all one page here.
+        contentKey = { if (it.viewing != null) "view " + System.identityHashCode(it.viewing) else if (it.archive != null) it.page + "|" + it.archive.first else "" },
+    ) whole@{ over ->
+        over.viewing?.let { v ->
+            PaneViewer(v, stepCard(ThemeArea.DOWNLOADS).fillMaxSize(), onClose = { pane.viewing = null }, onChange = { load() }, onFull = { d -> pane.viewing = null; open(d, v.list) })
+            return@whole
+        }
+        val zip = over.archive
+        if (zip != null) {
+            val (id, name, path) = zip
+            ArchivePanel(id, name, path, onClose = { archive = null }, stepCard(ThemeArea.DOWNLOADS).fillMaxSize(), here = archive?.first == id && mine)
+            return@whole
+        }
+        Column(stepCard(ThemeArea.DOWNLOADS).fillMaxSize()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = side)) {
+                Top()
+                if (!flows) {
+                    Places()
+                    steps.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = { if (initialState.key == targetState.key) Motion.still else Motion.slip(0) }, contentKey = { it.key }) { Crumbs(it) }
+                }
+                val doing = remember { arrayOf(Triple("", 0, 0)) }.also { was -> working?.let { was[0] = it } }[0]
+                AnimatedVisibility(working != null) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+                        Text("${doing.first} ${doing.second} of ${doing.third}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        val ink = if (doing.first == "Deleting") cs.error else cs.primary
+                        WavyProgress(if (doing.third > 0) doing.second / doing.third.toFloat() else 1f, moving = doing.second < doing.third, color = ink, track = ink.copy(alpha = 0.18f))
+                    }
+                }
+            }
+            steps.AnimatedContent(
+                Modifier.fillMaxWidth().weight(1f),
+                transitionSpec = {
+                    if (targetState.page == initialState.page) Motion.still
+                    else if (targetState.depth == initialState.depth) fadeIn(tween(200)) togetherWith fadeOut(tween(120))
+                    else Motion.step(targetState.depth > initialState.depth, targetState.depth)
+                },
+                contentKey = { it.page },
+            ) { Files(it) }
         }
     }
         if (ring > 0f) Box(Modifier.fillMaxSize().padding(4.dp).border(3.dp, cs.primary.copy(alpha = ring), RoundedCornerShape(24.dp)))
