@@ -980,6 +980,8 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
     ) {
     // How much of it can be shown: small panes leave out what isn't needed to find a file.
     val tiny = maxWidth < 280.dp
+    // The buttons for what's picked leave no room for a picture beside how many there are.
+    val tight = maxWidth < 440.dp
     val side = if (tiny) 8.dp else 16.dp
     val gap = if (tiny) 8.dp else 12.dp
     val small = grid && (maxWidth - side * 2 + gap) / pinch.columns - gap < 104.dp
@@ -1031,7 +1033,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         PanelHeader(
             if (selecting) Icons.Rounded.Check else if (favourites) Icons.Rounded.Star else if (phone) Icons.Rounded.Folder else Icons.Rounded.Download,
             if (selecting) "${picked.size} picked" else "", if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total }).takeIf { picked.any { p -> !p.startsWith(DIR) } } else null,
-            Modifier.weight(1f).padding(start = 4.dp), face = place, plain = narrow || !alone || selecting && maxWidth < 440.dp, words = if (selecting) null else ({ Words() }),
+            Modifier.weight(1f).padding(start = 4.dp), face = place, plain = narrow || !alone || selecting && tight, words = if (selecting) null else ({ Words() }),
         ) {
             if (selecting && tiny) {
                 IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
