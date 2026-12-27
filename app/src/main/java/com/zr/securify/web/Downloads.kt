@@ -3,6 +3,7 @@ package com.zr.securify.web
 import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -16,6 +17,7 @@ import android.view.View
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import androidx.core.content.FileProvider
+import com.zr.securify.data.FileKind
 import com.zr.securify.data.FileWork
 import com.zr.securify.data.FolderPath
 import com.zr.securify.net.LocalProxy
@@ -69,6 +71,10 @@ class Downloads(private val host: BrowserHost) {
         var speed = 0L
         var resumed = false
         var referer: String? = null
+        /** The folder it goes to once it's in, when one was picked for it. */
+        var goal: String? = null
+        /** The file itself, when it came in already while its size was looked up. */
+        @Volatile var got: File? = null
         /** A video made of many parts (HLS or DASH): what to fetch and how to join it. */
         var video: VideoGrab.Choice? = null
         fun toMap(): Map<String, Any?> = mapOf(
@@ -143,6 +149,9 @@ class Downloads(private val host: BrowserHost) {
 
     /** Many servers call every file a plain download. Its name knows better, and without a type a picture would get no preview. */
     private fun typeFor(told: String?, name: String) = told?.takeIf { it.isNotBlank() && it.substringBefore(';').trim().lowercase() !in VAGUE } ?: mimeOf(name)
+    /** The first part of a picture, which says how many pixels it has, and the most that's fetched before it's wanted. */
+    private val LOOK_SOME get() = 256 * 1024L
+    private val LOOK_MOST get() = 12 * 1024 * 1024L
     private val VAGUE get() = setOf("application/octet-stream", "binary/octet-stream", "application/x-download", "application/download", "application/force-download", "application/x-octet-stream", "*/*")
 
     // ---- The file browser: files anywhere on the phone, by the id "file:" and a path ----
@@ -438,30 +447,168 @@ class Downloads(private val host: BrowserHost) {
     private fun ready(id: String): Ready? = if (PhoneFiles.isOne(id)) files.of(id)?.takeIf { it.isFile }?.let { Ready(fileUri(it), it.name, mimeOf(it.name)) } else items[id]?.takeIf { it.status == "done" }?.let { Ready(uriOf(it), it.file.name, it.mime) }
         ?: others[id]?.let { Ready(it.uri, it.name, typeOf(it)) }
 
-    fun start(tabId: String, url: String, userAgent: String?, disposition: String?, mime: String?, length: Long, cookie: String?) {
-        notifier.askPermission()
+    /** A download that hasn't begun: it waits for the person to have a look at it. */
+    private class Want(
+        val id: String, val url: String, val userAgent: String?, val cookie: String?, val disposition: String?,
+        val source: String, val proxyKey: String, var name: String, var mime: String, @Volatile var total: Long,
+    ) {
+        /** Image hosts often refuse a file unless the request says which page it came from. */
+        val referer get() = source.ifEmpty { null }
+        @Volatile var width = 0
+        @Volatile var height = 0
+        /** Whether its size and shape are still being looked up. */
+        @Volatile var looking = false
+        /** A picture that came in whole while its size was looked up, so it needn't come twice. */
+        @Volatile var got: File? = null
+        @Volatile var left = false
+    }
+    private val wants = ConcurrentHashMap<String, Want>()
+    private val wantIds = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Starts a download, or shows what it is first when that's on and [ask] doesn't say otherwise. */
+    fun start(tabId: String, url: String, userAgent: String?, disposition: String?, mime: String?, length: Long, cookie: String?, ask: Boolean = true) {
         if (url.startsWith("blob:")) {
             host.emit(tabId, "downloadFailed", mapOf("reason" to "blob"))
             return
         }
         // Told "just a file", Android would call photo.jpg photo.bin.
-        val guessed = URLUtil.guessFileName(url, disposition, mime?.takeIf { it.substringBefore(';').trim().lowercase() !in VAGUE })
-        val file = uniqueFile(guessed)
-        val item = Item(file.name, file, typeFor(mime, file.name), url, length, 0, "running")
+        val name = URLUtil.guessFileName(url, disposition, mime?.takeIf { it.substringBefore(';').trim().lowercase() !in VAGUE })
         val holder = host.tabs[tabId]
-        item.source = holder?.currentUrl?.takeIf { it.startsWith("http") } ?: ""
-        // Image hosts often refuse a file unless the request says which page it came from.
-        item.referer = item.source.ifEmpty { null }
-        item.userAgent = userAgent
-        item.cookie = cookie
-        // Same Tor circuits as the tab the download came from.
-        item.proxyKey = holder?.proxyKey ?: TabHolder.SHARED_KEY
-        items[item.id] = item
-        emit(item)
-        launch(item)
+        val w = Want(
+            "want${wantIds.incrementAndGet()}", url, userAgent, cookie, disposition,
+            holder?.currentUrl?.takeIf { it.startsWith("http") } ?: "",
+            // Same Tor circuits as the tab the download came from.
+            holder?.proxyKey ?: TabHolder.SHARED_KEY, name, typeFor(mime, name), length,
+        )
+        if (ask && Prefs.downloadAsk) {
+            wants[w.id] = w
+            // Asking a server about a file it only gives out once would use it up, so that's for pictures, which
+            // come in whole, and for what's only an address so far.
+            w.looking = w.url.startsWith("data:") || FileKind.of(w.name, w.mime) == FileKind.PICTURES || mime == null
+            tell(w)
+            if (w.looking) lookAt(w)
+        } else begin(w, name, null)
         // A new tab that only opened to start this download can close again.
         val tell = { host.emit(tabId, "downloadStarted", mapOf("empty" to (host.tabs[tabId]?.showsNoPage ?: false))) }
         if (Looper.myLooper() == Looper.getMainLooper()) tell() else main.post { tell() }
+    }
+
+    private fun begin(w: Want, name: String, folder: String?) {
+        notifier.askPermission()
+        val file = uniqueFile(name)
+        val item = Item(file.name, file, typeFor(w.mime, file.name), w.url, w.total, 0, "running")
+        item.source = w.source
+        item.referer = w.referer
+        item.userAgent = w.userAgent
+        item.cookie = w.cookie
+        item.proxyKey = w.proxyKey
+        item.goal = folder
+        item.got = w.got
+        items[item.id] = item
+        emit(item)
+        launch(item)
+    }
+
+    private fun tell(w: Want) = main.post {
+        if (wants[w.id] === w) host.emitGlobal("downloadAsk", mapOf(
+            "id" to w.id, "name" to w.name, "mime" to w.mime, "total" to w.total, "url" to w.url, "source" to w.source,
+            "width" to w.width, "height" to w.height, "looking" to w.looking, "picture" to (w.got != null),
+        ))
+    }
+
+    /** Goes ahead with a download that was asked about. [folder] null leaves that to the kind of file it is. */
+    fun take(id: String, name: String, folder: String?): Boolean {
+        val w = wants.remove(id) ?: return false
+        w.left = true
+        begin(w, name, folder)
+        return true
+    }
+
+    /** Forgets a download that was asked about. */
+    fun leave(id: String) {
+        val w = wants.remove(id) ?: return
+        w.left = true
+        w.got?.let { f -> pool.execute { f.delete() } }
+    }
+
+    /** The picture of a download that's asked about, small. */
+    fun lookOf(id: String, px: Int): Bitmap? = wants[id]?.got?.let { f ->
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        var by = 1
+        while (minOf(o.outWidth, o.outHeight) / (by * 2) >= px) by *= 2
+        BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = by })
+    }
+
+    /** Finds out how big a file is, what it's called, and how many pixels a picture has. */
+    private fun lookAt(w: Want) = pool.execute {
+        val part = File(dir, ".${w.id}.part")
+        LocalProxy.loginName.set(w.proxyKey)
+        try {
+            if (w.url.startsWith("data:")) part.writeBytes(dataOf(w.url).also { w.total = it.size.toLong() })
+            else {
+                val conn = open(w.url, w.userAgent, w.cookie, w.referer, w.proxyKey)
+                try {
+                    val type = conn.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() !in VAGUE }
+                    val says = w.disposition ?: conn.getHeaderField("Content-Disposition")
+                    if (type != null) w.mime = type
+                    if (type != null || says != null) w.name = URLUtil.guessFileName(w.url, says, type ?: w.mime.takeIf { it !in VAGUE })
+                    if (conn.contentLengthLong > 0) w.total = conn.contentLengthLong
+                    if (FileKind.of(w.name, w.mime) != FileKind.PICTURES) return@execute
+                    tell(w)
+                    conn.inputStream.use { input ->
+                        part.outputStream().use { out ->
+                            val buf = ByteArray(32 * 1024)
+                            var had = 0L
+                            // The shape is in the first part of a file. The rest comes along unless it's a lot.
+                            val most = if (w.total > LOOK_MOST) LOOK_SOME else LOOK_MOST
+                            while (true) {
+                                if (w.left) return@execute
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                had += n
+                                if (w.width == 0 && had >= LOOK_SOME) { shapeOf(part, w); if (w.width > 0) tell(w) }
+                                if (had > most) return@execute
+                            }
+                            w.total = had
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            shapeOf(part, w)
+            if (FileKind.of(w.name, w.mime) == FileKind.PICTURES) w.got = part
+        } catch (e: Exception) {
+            // It's only not known then. Trying to download it will say what's wrong.
+            if (e !is java.io.IOException) com.zr.securify.Diag.error("download", "Looking at a file before its download failed", e)
+        } finally {
+            LocalProxy.loginName.remove()
+            w.looking = false
+            if (w.got == null || w.left && wants[w.id] !== w && items.values.none { it.got === part }) { w.got = null; part.delete() }
+            tell(w)
+        }
+    }
+
+    private fun shapeOf(f: File, w: Want) {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        if (o.outWidth > 0 && o.outHeight > 0) { w.width = o.outWidth; w.height = o.outHeight }
+    }
+
+    private fun dataOf(url: String): ByteArray {
+        val comma = url.indexOf(',')
+        val body = url.substring(comma + 1)
+        return if (url.substring(5, comma).endsWith(";base64")) Base64.decode(body, Base64.DEFAULT) else Uri.decode(body).toByteArray()
+    }
+
+    /** Puts a file that just came in where it's meant to be: the folder picked for it, or the one for its kind. */
+    private fun settle(item: Item) {
+        val to = item.goal ?: Prefs.kindFolders[FileKind.of(item.file.name, item.mime).key].orEmpty()
+        if (to.isEmpty() || !makeFolder(to)) return
+        val file = File(dir, FolderPath.join(to, FolderPath.free(item.file.name) { File(dir, FolderPath.join(to, it)).exists() }))
+        if (item.file.renameTo(file)) { item.file = file; item.folder = to }
     }
 
     /** Saves bytes the app already has, like a frame taken from a video, as a finished download. */
@@ -477,6 +624,7 @@ class Downloads(private val host: BrowserHost) {
             try {
                 file.writeBytes(bytes)
                 item.received = item.total
+                settle(item)
                 item.status = "done"
                 item.phoneCopy = copyToPhone(item)
             } catch (e: Exception) {
@@ -772,12 +920,13 @@ class Downloads(private val host: BrowserHost) {
     private fun run(item: Item) {
         val part = File(item.file.path + ".part")
         try {
-            if (item.url.startsWith("data:")) {
-                val comma = item.url.indexOf(',')
-                val meta = item.url.substring(5, comma)
-                val body = item.url.substring(comma + 1)
-                val bytes = if (meta.endsWith(";base64")) Base64.decode(body, Base64.DEFAULT)
-                else Uri.decode(body).toByteArray()
+            val got = item.got
+            item.got = null
+            if (got != null && got.renameTo(part)) {
+                item.total = part.length()
+                item.received = item.total
+            } else if (item.url.startsWith("data:")) {
+                val bytes = dataOf(item.url)
                 part.writeBytes(bytes)
                 item.total = bytes.size.toLong()
                 item.received = item.total
@@ -825,6 +974,7 @@ class Downloads(private val host: BrowserHost) {
                 }
             }
             if (!part.renameTo(item.file)) throw java.io.IOException("could not save")
+            settle(item)
             item.status = "done"
             item.speed = 0
             item.phoneCopy = copyToPhone(item)

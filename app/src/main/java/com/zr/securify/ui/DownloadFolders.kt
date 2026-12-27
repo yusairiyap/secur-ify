@@ -376,10 +376,10 @@ internal suspend fun AppState.newDownloadFolder(parent: String, all: List<String
 }
 
 /** Lets the person pick one of the folders in the downloads folder, or make one. "" is the downloads folder itself. */
-internal suspend fun AppState.pickDownloadFolder(root: String, all: List<String>, current: String, except: String? = null): String? {
+internal suspend fun AppState.pickDownloadFolder(root: String, all: List<String>, current: String, except: String? = null, title: String = "Move to"): String? {
     val list = all.filter { except == null || !FolderPath.isInside(it, except) }
     val to = ui.pick(
-        "Move to", Icons.AutoMirrored.Rounded.DriveFileMove,
+        title, Icons.AutoMirrored.Rounded.DriveFileMove,
         listOf(Choice(Carry.NEW, "New folder") { SettingIcon(Icons.Rounded.CreateNewFolder) }, Choice("", root) { SettingIcon(Icons.Rounded.FolderSpecial) }) +
             list.map { f -> Choice(f, FolderPath.name(f), FolderPath.parent(f).ifEmpty { null }) { SettingIcon(Icons.Rounded.Folder) } },
         current,

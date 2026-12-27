@@ -363,9 +363,12 @@ class BrowserHost(val activity: Activity) {
                 val t = tab(call)
                 val url = call.argument<String>("url")!!
                 downloads.start(t?.id ?: "", url, t?.webView?.settings?.userAgentString, null, null, -1,
-                    t?.cookieFor(url))
+                    t?.cookieFor(url), ask = call.argument<Boolean>("ask") != false)
                 result.success(null)
             }
+            // Asked before it started: go ahead under this name and in this folder, or leave it.
+            "downloadTake" -> result.success(downloads.take(call.argument<String>("id")!!, call.argument<String>("name")!!, call.argument<String>("folder")))
+            "downloadLeave" -> { downloads.leave(call.argument<String>("id")!!); result.success(null) }
             // The phone's folder is slow to read, so all of these run off the main thread.
             "downloads" -> aside(result, emptyList<Any>()) { downloads.list() }
             "downloadFolders" -> aside(result, emptyList<String>()) { downloads.folders() }

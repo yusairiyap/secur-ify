@@ -16,6 +16,10 @@ object Prefs {
     @Volatile var blockPopups = true
     @Volatile var saveToPhone = true
     @Volatile var downloadThreads = 4
+    /** Shows what a download is, and asks for its name, before it starts. */
+    @Volatile var downloadAsk = true
+    /** The folder for each kind of file, by [com.zr.securify.data.FileKind.key]. Any other goes to the downloads folder itself. */
+    @Volatile var kindFolders: Map<String, String> = emptyMap()
     @Volatile var pullToRefresh = true
     @Volatile var shrinkUploads = true
     @Volatile var uploadQuality = 75
@@ -53,6 +57,8 @@ object Prefs {
         (map["blockPopups"] as? Boolean)?.let { blockPopups = it }
         (map["saveToPhone"] as? Boolean)?.let { saveToPhone = it }
         (map["downloadThreads"] as? Number)?.let { downloadThreads = it.toInt() }
+        (map["downloadAsk"] as? Boolean)?.let { downloadAsk = it }
+        (map["kindFolders"] as? Map<*, *>)?.let { m -> kindFolders = m.entries.associate { it.key.toString() to it.value.toString() } }
         (map["pullToRefresh"] as? Boolean)?.let { pullToRefresh = it }
         (map["shrinkUploads"] as? Boolean)?.let { shrinkUploads = it }
         (map["uploadQuality"] as? Number)?.let { uploadQuality = it.toInt() }

@@ -130,7 +130,7 @@ private fun OverlayScope.PageMediaSheet(tab: BrowserTab) {
         val chosen = found.filter { it.url in picked }
         val pics = chosen.filter { !it.video }
         val vids = chosen.filter { it.video }
-        pics.forEach { f -> app.model.native.tab("download", tab.id, mapOf("url" to f.url)) }
+        pics.forEach { f -> app.model.native.tab("download", tab.id, mapOf("url" to f.url, "ask" to (pics.size == 1))) }
         val title = tab.title.ifBlank { UrlUtil.host(tab.url) }.ifBlank { "video" }
         // Each video is saved in the best version the page offers.
         if (vids.isNotEmpty()) app.ui.launch {

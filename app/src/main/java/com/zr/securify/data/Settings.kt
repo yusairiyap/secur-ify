@@ -124,6 +124,11 @@ class Settings(private val sp: SavedPrefs) {
     var showNetErrors by mutableStateOf<Boolean>(false)
     /** How many connections a big download uses at once. */
     var downloadThreads by mutableStateOf<Int>(4)
+    /** Shows each download's details before it starts. */
+    var downloadAsk by mutableStateOf<Boolean>(true)
+    /** Puts each kind of file in a folder of its own, and the folders picked for them, by [FileKind.key]. */
+    var kindSort by mutableStateOf<Boolean>(false)
+    var kindPlaces by mutableStateOf<Map<String, String>>(emptyMap())
     /** File type (like "application/pdf") to the app that always opens it, as "package/class". */
     var openWith by mutableStateOf<Map<String, String>>(emptyMap())
     var darkPages by mutableStateOf<Boolean>(false)
@@ -307,6 +312,8 @@ class Settings(private val sp: SavedPrefs) {
             "showNetErrors" to showNetErrors,
             "saveToPhone" to true,
             "downloadThreads" to downloadThreads,
+            "downloadAsk" to downloadAsk,
+            "kindFolders" to FileKind.folders(kindSort, kindPlaces),
             "videoDownload" to videoDownload,
             "videoButton" to videoButton,
             "videoButtonFullscreen" to videoButtonFullscreen,
@@ -445,6 +452,9 @@ class Settings(private val sp: SavedPrefs) {
         // Turned off once when it moved to Diagnostics.
         if (sp.getBool("netErrorsMoved") == true) sp.getBool("showNetErrors")?.let { showNetErrors = it }
         sp.getInt("downloadThreads")?.let { downloadThreads = it }
+        sp.getBool("downloadAsk")?.let { downloadAsk = it }
+        sp.getBool("kindSort")?.let { kindSort = it }
+        sp.getString("kindPlaces")?.let { raw -> runCatching { val o = JSONObject(raw); kindPlaces = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("darkPages")?.let { darkPages = it }
         sp.getInt("textZoom")?.let { textZoom = it }
@@ -616,6 +626,9 @@ class Settings(private val sp: SavedPrefs) {
             putBool("showNetErrors", showNetErrors)
             putBool("netErrorsMoved", true)
             putInt("downloadThreads", downloadThreads)
+            putBool("downloadAsk", downloadAsk)
+            putBool("kindSort", kindSort)
+            putString("kindPlaces", JSONObject(kindPlaces).toString())
             putString("openWith", JSONObject(openWith).toString())
             putBool("darkPages", darkPages)
             putInt("textZoom", textZoom)

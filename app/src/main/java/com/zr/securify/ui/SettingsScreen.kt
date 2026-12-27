@@ -76,6 +76,8 @@ import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.MoreVert
@@ -860,6 +862,16 @@ private fun PageGroups(page: SettingsPage) {
                     help = "Other apps see these",
                     onTap = { ui.launch { if (app.changeDownloadPlace()) look() } },
                 )
+                SwitchRow(Icons.Rounded.FactCheck, "Ask before each download", "Shows its size and lets you change the name", s.downloadAsk) { v -> prefs { downloadAsk = v } }
+            }
+            SettingsGroup("Folders by kind") {
+                SwitchRow(Icons.Rounded.CreateNewFolder, "A folder for each kind", "Off: all in the downloads folder", s.kindSort) { v -> prefs { kindSort = v } }
+                if (s.kindSort) for (k in com.zr.securify.data.FileKind.entries) {
+                    val to = s.kindPlaces[k.key] ?: k.folder
+                    SettingRow(kindIcon(k), k.label, value = to.ifEmpty { "Downloads" }.substringAfterLast('/'), onTap = {
+                        ui.launch { app.pickKindFolder(to)?.let { f -> prefs { kindPlaces = kindPlaces + (k.key to f) } } }
+                    })
+                }
             }
             SettingsGroup("Videos") {
                 SwitchRow(
