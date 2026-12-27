@@ -51,7 +51,7 @@ class BrowserHost(val activity: Activity) {
 
     /** Extensions and userscripts. */
     val ext = com.zr.securify.ext.ExtHost(this)
-    private val media = MediaLibrary(activity)
+    internal val media = MediaLibrary(activity)
     private var chooserIntent: Intent? = null
 
     private var nextRequest = 1
