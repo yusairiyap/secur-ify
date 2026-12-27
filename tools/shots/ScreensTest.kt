@@ -187,9 +187,9 @@ class ScreensTestTools : ScreensBase() {
         }, android.widget.FrameLayout.LayoutParams(-1, -1)); box.invalidate()
     }
     /**
-     * A link opened behind: a small card goes from the finger into the counter, which counts only then. With a tab strip
-     * the card stays by the link and the tab opens at the strip's end, moving no other. Opened in front, the card opens
-     * out into the page, never showing the home page.
+     * On a phone, a link opened behind sends a small card from the finger into the counter, which counts only then, and
+     * one opened in front opens out from the card, never showing the home page. On a tablet nothing moves over the page:
+     * the tab opens at the strip's end, moving no other, and a page in front is there at once.
      */
     private fun linkTab(name: String, strip: Boolean, mode: Int = 1) {
         start(false); app.settings.update { themeMode = mode }; val m = app.model; val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; t.arriving = false; idle(6000); app.ui.closeAll(); idle(); article(t.id, 0xFF7FA8F5.toInt())
@@ -207,13 +207,13 @@ class ScreensTestTools : ScreensBase() {
             if (i in listOf(4, 8, 12, 16, 22, 28, 34, 40)) shot("link-$name-behind${i / 10}${i % 10}", 0)
         }
         println("LINK $name way ${way.map { "${it.x.toInt()},${it.y.toInt()}" }} air $air wide ${wide.map { it.toInt() }}")
-        check(way.size > 15 && kotlin.math.abs(way.first().x - x) < 8 && kotlin.math.abs(way.first().y - y) < 40) { "should start at the finger: ${way.firstOrNull()} for $x $y" }
+        if (strip) check(way.isEmpty()) { "no card on a tablet" } else check(way.size > 15 && kotlin.math.abs(way.first().x - x) < 8 && kotlin.math.abs(way.first().y - y) < 40) { "should start at the finger: ${way.firstOrNull()} for $x $y" }
         check(way.zipWithNext().all { (p, q) -> (q - p).getDistance() < 80f }) { "no jumps on the way" }; check(m.focusedTab.id == t.id)
-        if (strip) { check(way.all { it.y > y - 80 }) { "stays by the link" }; check(air < 12); check(app.drag.stripTabs[b.id]!!.second.width > 90f) }
+        if (strip) { check(air == 0); check(app.drag.stripTabs[b.id]!!.second.width > 90f) }
         else { check(air in 20..45) { "in the air until frame $air" }; check(texts("3").isNotEmpty()) { "counted once it lands" } }
         idle(1500); check(app.flights.list.isEmpty()); shot("link-$name-landed")
         tap(x, y); val f = m.newTab(secure = false, url = "https://shop.test/item", opener = t.id)
-        frames(40) { i -> check(texts("Good morning").isEmpty() && texts("Good evening").isEmpty() && texts("Good night").isEmpty() && texts("Good afternoon").isEmpty()) { "home in frame $i" }; if (i in listOf(3, 5, 7, 9, 12, 16, 24)) shot("link-$name-front${i / 10}${i % 10}", 0) }
+        frames(40) { i -> check(texts("Good morning").isEmpty() && texts("Good evening").isEmpty() && texts("Good night").isEmpty() && texts("Good afternoon").isEmpty()) { "home in frame $i" }; if (strip && i == 2) check(m.justOpened == null) { "there at once" }; if (i in listOf(3, 5, 7, 9, 12, 16, 24)) shot("link-$name-front${i / 10}${i % 10}", 0) }
         shot("link-$name-arriving", 400); check(texts("shop.test").isNotEmpty()); article(f.id, 0xFFFFB07C.toInt()); f.arriving = false; idle(900); check(m.justOpened == null); shot("link-$name-open")
         // Two quickly after each other: the last one wins and nothing is left half open.
         tap(x, y); m.newTab(secure = false, url = "https://one.test/", opener = t.id); frames(5) {}; val last = m.newTab(secure = false, url = "https://two.test/", opener = t.id); idle(2000); check(m.focusedTab.id == last.id && m.justOpened == null); shot("link-$name-two")
@@ -233,7 +233,10 @@ class ScreensTestTools : ScreensBase() {
             }
             println("LINK $name widths $widths"); check(widths.zipWithNext().all { (p, q) -> q <= p && p - q < 14 }) { "they give way smoothly: $widths" }
             repeat(6) { m.newTab(secure = false, url = "https://past$it.test/", show = false, opener = t.id); idle(900) }; shot("link-$name-many")
-            m.newTab(secure = false, url = "https://end.test/", show = false, opener = t.id); idle(500); shot("link-$name-end", 0)
+            m.newTab(secure = false, url = "https://end.test/", show = false, opener = t.id); idle(500); shot("link-$name-end", 0); idle(1500); check(app.flights.lit.isEmpty())
+            // Without the strip the counter takes it in, still with no card.
+            app.settings.update { tabStrip = false }; idle(900); val had = m.tabs.size
+            m.newTab(secure = false, url = "https://none.test/", show = false, opener = t.id); frames(3) {}; check(app.flights.list.isEmpty() && app.flights.lit.isEmpty()); idle(600); check(texts("${had + 1}").isNotEmpty()) { "counted" }; shot("link-$name-nostrip")
         }
     }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun linkTabDark() = linkTab("dark", false, 2)

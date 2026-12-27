@@ -77,6 +77,8 @@ fun BrowserScreen() {
         if (!app.settings.onboarded && app.activity.intent?.action != android.content.Intent.ACTION_VIEW) app.openSetupGuide()
     }
     // Closing the only tab closes the app, with a fresh tab ready for next time.
+    val tablet = com.zr.securify.core.isTablet()
+    androidx.compose.runtime.SideEffect { app.flights.tablet = tablet }
     LaunchedEffect(Unit) {
         model.onBackgroundTab = {
             // The bars slide back if scrolling had hidden them, so the tab can be seen landing.

@@ -22,8 +22,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.currentCoroutineContext
 
 /**
- * How a new tab moves. It's always the same small card with the site's icon, made at the link: in front it opens
- * out into the page, and behind it goes into the tab counter. Times and curves are close to Chrome's.
+ * How a new tab moves on phones. It's always the same small card with the site's icon, made at the link: in front it
+ * opens out into the page, and behind it goes into the tab counter. Times and curves are close to Chrome's.
  */
 object TabMotion {
     /** The card's side, its corners and the icon on it, and the icon once the card is the whole page, in dp. */
@@ -34,7 +34,6 @@ object TabMotion {
 
     const val OPEN = 360
     const val FLY = 560
-    const val HOP = 420
 
     /** How far into the flight the card reaches the counter. What's left is it going in. */
     const val LANDS = 0.8f
@@ -74,11 +73,6 @@ object TabMotion {
     }
 
     fun flyAlpha(t: Float): Float = part(t, 0f, 0.08f) * (1f - part(t, LANDS + 0.04f, 1f))
-
-    /** Where there's a tab strip the tab itself opens up there, so the card only lifts off the link towards it. */
-    fun hop(from: Offset, up: Float, t: Float) = Offset(from.x, from.y - up * SETTLING.transform(t.coerceIn(0f, 1f)))
-    fun hopSize(t: Float): Float = 0.4f + 0.6f * SETTLING.transform(part(t, 0f, 0.27f))
-    fun hopAlpha(t: Float): Float = part(t, 0f, 0.1f) * (1f - part(t, 0.5f, 1f))
 }
 
 /**

@@ -41,11 +41,9 @@ class TabMotionTest {
         for ((a, b) in steps.zipWithNext()) {
             assertTrue((TabMotion.arc(from, to, b) - TabMotion.arc(from, to, a)).getDistance() < 45f)
             assertTrue(kotlin.math.abs(TabMotion.flySize(b) - TabMotion.flySize(a)) < 0.12f)
-            assertTrue(kotlin.math.abs(TabMotion.hopSize(b) - TabMotion.hopSize(a)) < 0.12f)
         }
         assertEquals("seen until it has landed", 1f, TabMotion.flyAlpha(TabMotion.LANDS), 0.001f)
         assertEquals(0f, TabMotion.flyAlpha(1f), 0.001f)
-        assertEquals(0f, TabMotion.hopAlpha(1f), 0.001f)
     }
 
     /** A phone that's busy for a fifth of a second makes the motion later, not shorter. */

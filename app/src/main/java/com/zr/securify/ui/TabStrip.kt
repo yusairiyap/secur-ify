@@ -191,6 +191,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
                 kotlinx.coroutines.delay(ADDING.toLong())
                 val last = model.tabsIn(paneId).lastIndex
                 if (state.layoutInfo.visibleItemsInfo.any { i -> i.index == last }) return@collectLatest
+                app.flights.lit.clear()
                 edge.animateTo(1f, androidx.compose.animation.core.tween(120))
                 edge.animateTo(0f, androidx.compose.animation.core.tween(800))
             }
@@ -271,7 +272,8 @@ private fun StripTab(paneId: String, tab: BrowserTab, width: Dp, active: Boolean
     // Opened behind, it's lit up for a moment, to be seen at the edge of your eye.
     val glow = remember(tab.id) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(tab.id) {
-        androidx.compose.runtime.snapshotFlow { app.flights.landed(tab.id) }.first { it }
+        androidx.compose.runtime.snapshotFlow { tab.id in app.flights.lit }.first { it }
+        app.flights.lit.remove(tab.id)
         glow.animateTo(1f, androidx.compose.animation.core.tween(150))
         glow.animateTo(0f, androidx.compose.animation.core.tween(900))
     }
