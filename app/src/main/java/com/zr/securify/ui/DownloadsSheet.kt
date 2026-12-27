@@ -39,6 +39,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.createChildTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -677,6 +678,7 @@ private fun PaneEdge(above: FilesPane, below: FilesPane, all: List<FilesPane>, h
 private val LeastPane = 96.dp
 
 /** One pane: a folder's files, the inside of a zip, or a picture that's looked at right here. A [low] one keeps its room for the files. */
+@OptIn(androidx.compose.animation.core.ExperimentalTransitionApi::class)
 @Composable
 private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: Boolean, alone: Boolean, low: Boolean, close: () -> Unit, closeAll: () -> Unit) {
     val app = LocalApp.current
@@ -917,6 +919,8 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         else if (folder.isNotEmpty()) PaneStep(backPlace, backFolder, null, pageOf(backPlace, backFolder)) else null,
         mine,
     ) { up() }
+    // Only the folders of it. To and from a zip or the viewer nothing changes here, so what lies under those stays still.
+    val level = steps.createChildTransition(label = "folders") { it.copy(archive = null, viewing = null) }
     // After the steps, so it gets the first say.
     androidx.activity.compose.BackHandler(archive == null && pane.viewing == null && selecting && mine && dockHasBack()) { picked.clear() }
 
@@ -1018,8 +1022,8 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
     fun Words() = Column(Modifier.fillMaxWidth()) {
         val named = { at: PaneStep -> if (!alone && at.folder.isNotEmpty()) FolderPath.name(at.folder) else if (at.place == FAVOURITES) "Favourites" else if (at.place.isNotEmpty()) "Files" else "Downloads" }
         val slip: androidx.compose.animation.AnimatedContentTransitionScope<PaneStep>.() -> androidx.compose.animation.ContentTransform = { Motion.slip(targetState.depth - initialState.depth) }
-        steps.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = slip, contentKey = { named(it) }) { at -> HeaderName(named(at), narrow || !alone) }
-        steps.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = slip, contentKey = { it.key }) { at ->
+        level.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = slip, contentKey = { named(it) }) { at -> HeaderName(named(at), narrow || !alone) }
+        level.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = slip, contentKey = { it.key }) { at ->
             // Under a folder's name, what's in that folder.
             val all = if (!alone && at.folder.isNotEmpty()) hereAt(at) else finishedAt(at)
             if (all.isNotEmpty()) HeaderDetail(if (tiny) "${all.size}" else "${all.size} ${if (all.size == 1) "file" else "files"} · ${fileSize(all.sumOf { if (it.status == "done") it.total else 0L })}")
@@ -1371,7 +1375,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                 Top()
                 if (!flows) {
                     Places()
-                    steps.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = { Motion.slip(0) }, contentKey = { it.key }) { Crumbs(it) }
+                    level.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = { Motion.slip(0) }, contentKey = { it.key }) { Crumbs(it) }
                 }
                 val doing = remember { arrayOf(Triple("", 0, 0)) }.also { was -> working?.let { was[0] = it } }[0]
                 AnimatedVisibility(working != null) {
@@ -1383,7 +1387,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     }
                 }
             }
-            steps.AnimatedContent(
+            level.AnimatedContent(
                 Modifier.fillMaxWidth().weight(1f),
                 transitionSpec = {
                     if (targetState.depth == initialState.depth) fadeIn(tween(200)) togetherWith fadeOut(tween(120))
