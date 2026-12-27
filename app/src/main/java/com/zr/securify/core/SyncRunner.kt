@@ -24,7 +24,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Keeps this device and the others the same while secur-ify is on the screen. Google Drive can only
  * tell a web server about a change, not a phone, so this asks: every few seconds while the person is
- * busy here, less when they aren't, and not at all once the app is left. Asking is one small request.
+ * busy here, less when they aren't or on mobile data, and not at all once the app is left. Asking is one small request.
  */
 class SyncRunner(private val context: Context, private val google: GoogleBackup, private val applied: (Set<String>) -> Unit) {
     /** What's in the way, in words for the person, or null. */
@@ -56,7 +56,7 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
         dirty = true
         val now = SystemClock.elapsedRealtime()
         // Pages follow each other quickly, and nobody waits for the last one on another device.
-        val at = if (key == "history") maxOf(now + 5_000, ran + 30_000) else maxOf(now + 2_000, ran + 6_000)
+        val at = if (key == "history") maxOf(now + 5_000, ran + (if (metered) SLOW else 30_000)) else maxOf(now + 2_000, ran + 6_000)
         due = if (due == 0L) at else minOf(due, at)
     }
     private var watched = emptyList<SharedPreferences>()
@@ -85,14 +85,17 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
                     delay(1_000)
                     val now = SystemClock.elapsedRealtime()
                     if (Online.now != Online.State.ON) { failed = 0; continue }
-                    if (if (failed > 0) now - from > minOf(15_000L shl (failed - 1).coerceAtMost(5), 300_000L) else (due in 1..now || now - from >= every(now))) break
+                    if (if (failed > 0) now - from > minOf(15_000L shl (failed - 1).coerceAtMost(5), 300_000L) else (due in 1..now || now - from >= QUICK && now - from >= every(now))) break
                 }
             }
         }
     }
 
     private fun every(now: Long): Long =
-        if (now - touched < 90_000 && context.getSystemService(PowerManager::class.java)?.isPowerSaveMode != true) 12_000 else 60_000
+        pace(now - touched < 90_000, context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true, metered)
+
+    /** On mobile data, or a hotspot that counts as it. */
+    private val metered get() = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true
 
     /** The app was left: what changed goes out once more, or is written down for when it's back. */
     fun stop() {
@@ -122,7 +125,7 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
         context, store,
         main = { block -> withContext(Dispatchers.Main) { writing = true; try { block() } finally { writing = false } } },
         applied = applied,
-        thrifty = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true,
+        thrifty = metered,
     )
 
     /** One round now. Returns whether it worked; [problem] says why not. */
@@ -157,6 +160,14 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
         } finally {
             ran = SystemClock.elapsedRealtime()
         }
+    }
+
+    companion object {
+        private const val QUICK = 12_000L
+        private const val SLOW = 60_000L
+
+        /** How long between two looks. Each one wakes the phone's mobile connection, which then stays awake for a while. */
+        fun pace(busy: Boolean, saver: Boolean, metered: Boolean): Long = if (busy && !saver && !metered) QUICK else SLOW
     }
 
     private object NOTHING : SyncStore {
