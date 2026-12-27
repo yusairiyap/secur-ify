@@ -52,7 +52,7 @@ class KeysTest {
     fun aTurnedWheelGlidesTheSameOnAnyScreen() {
         val g = com.zr.securify.ui.Glide
         fun after(frame: Long) = generateSequence(0L to 1f) { (t, left) -> t + frame to left * (1f - g.share(frame)) }.first { it.first >= 100_000_000L }.second
-        assertEquals(after(16_666_667L), after(8_333_333L), 0.02f)
+        assertEquals(after(20_000_000L), after(10_000_000L), 0.001f)
         assertEquals(0f, g.share(0L), 0f)
         assertTrue(g.share(16_666_667L) in 0.2f..0.4f)
     }

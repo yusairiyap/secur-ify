@@ -253,7 +253,7 @@ private class Viewing(val list: List<Dl>, val index: Int)
  * and has to look untouched.
  */
 @Stable
-private class FilesPane(place: String = "", folder: String = "") {
+private class FilesPane(place: String = "", folder: String = "", grows: Boolean = false) {
     val id = next++
     // Where the files shown are: "" for downloads, or the path of the phone's storage or a memory card.
     var place by mutableStateOf(place)
@@ -270,7 +270,9 @@ private class FilesPane(place: String = "", folder: String = "") {
     /** Its share of the panel's height, beside the other panes'. */
     var share by mutableFloatStateOf(1f)
     /** From 0 to 1 as it opens, and back as it closes. */
-    val grown = androidx.compose.animation.core.Animatable(1f)
+    val grown = androidx.compose.animation.core.Animatable(if (grows) 0f else 1f)
+    /** On its way out: it goes once it has given its room back. */
+    var leaving by mutableStateOf(false)
     val key get() = "$place|$folder"
     /** Does what a key press asks for, and answers whether there was anything to do. */
     var keys: ((FileKey) -> Boolean)? = null
@@ -312,7 +314,7 @@ private object Kept {
     /** Opens another pane under [from]. It takes half of its room. */
     fun split(from: FilesPane, place: String, folder: String): FilesPane? {
         if (panes.size >= MOST) return null
-        val made = FilesPane(place, folder)
+        val made = FilesPane(place, folder, grows = true)
         from.share /= 2
         made.share = from.share
         panes.add(panes.indexOf(from) + 1, made)
@@ -509,10 +511,14 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
             val all = Kept.panes.toList()
             all.forEachIndexed { i, pane ->
                 androidx.compose.runtime.key(pane.id) {
+                    LaunchedEffect(pane.leaving) {
+                        pane.grown.animateTo(if (pane.leaving) 0f else 1f, Motion.move())
+                        if (pane.leaving) shelf.gone(pane)
+                    }
                     if (i > 0) PaneEdge(all[i - 1], pane, all, high)
                     // Grows out of the edge under the pane above it, which gives way at the same pace.
                     Box(Modifier.fillMaxWidth().weight((pane.share * pane.grown.value).coerceAtLeast(0.0001f)).clipToBounds()) {
-                        PaneFiles(pane, shelf, carry, first = i == 0, alone = all.size == 1, close = { app.ui.launch { shelf.shut(pane) } }, closeAll = { close() })
+                        PaneFiles(pane, shelf, carry, first = i == 0, alone = all.size == 1, close = { shelf.shut(pane) }, closeAll = { close() })
                     }
                 }
             }
@@ -605,14 +611,14 @@ private class FilesShelf(private val app: AppState) {
 
     /** Opens [folder] of [place] in a pane under [from]. */
     fun split(from: FilesPane, place: String, folder: String) {
-        val made = Kept.split(from, place, folder) ?: return app.ui.toast("Three panes is the most")
-        app.ui.launch { made.grown.snapTo(0f); made.grown.animateTo(1f, Motion.move()) }
+        Kept.split(from, place, folder) ?: app.ui.toast("Three panes is the most")
     }
 
     /** Closes a pane, and gives its room to the ones that stay. */
-    suspend fun shut(pane: FilesPane) {
+    fun shut(pane: FilesPane) { if (Kept.panes.count { !it.leaving } > 1) pane.leaving = true }
+
+    fun gone(pane: FilesPane) {
         if (Kept.panes.size < 2) return
-        pane.grown.animateTo(0f, Motion.move())
         // Shared out as it was, so nothing moves when it's taken away.
         Kept.panes.remove(pane)
         if (Kept.touched === pane) Kept.touched = null
