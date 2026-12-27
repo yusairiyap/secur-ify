@@ -31,6 +31,8 @@ object Prefs {
     @Volatile var videoPeek = false
     @Volatile var protectAllTabs = false
     @Volatile var strictPopups = true
+    /** A tap on a link opens it in a tab behind the page. */
+    @Volatile var linksBehind = false
     @Volatile var devTools = false
     /** What holding text does: "button" adds Translate to its menu, "auto" translates at once, "off" neither. */
     @Volatile var translate = "button"
@@ -65,6 +67,7 @@ object Prefs {
         (map["videoPeek"] as? Boolean)?.let { videoPeek = it }
         (map["protectAllTabs"] as? Boolean)?.let { protectAllTabs = it }
         (map["strictPopups"] as? Boolean)?.let { strictPopups = it }
+        (map["linksBehind"] as? Boolean)?.let { linksBehind = it }
         (map["devTools"] as? Boolean)?.let { devTools = it }
         (map["translate"] as? String)?.let { translate = it }
         (map["translateSecure"] as? Boolean)?.let { translateSecure = it }

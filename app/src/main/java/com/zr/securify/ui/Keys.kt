@@ -153,7 +153,7 @@ class KeyDesk(private val app: AppState) {
             BOOKMARK -> if (page && tab.url.startsWith("http")) app.toggleBookmarkFor(tab)
             BOOKMARKS -> app.openLibrary(tab, 0)
             HISTORY -> if (tab.secure) ui.toast("Secure tabs keep no history") else app.openLibrary(tab, 1)
-            DOWNLOADS -> app.openDownloads()
+            DOWNLOADS -> app.tapDownloads()
             SETTINGS -> app.openSettings()
             HELP -> app.openShortcuts()
             DEV_TOOLS -> if (page) app.dev.toggle(tab) else ui.toast("Open a page first")

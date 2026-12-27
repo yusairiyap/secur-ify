@@ -46,6 +46,8 @@ class BrowserHost(val activity: Activity) {
     val downloads = Downloads(this)
     /** Pictures of earlier pages, shared by all tabs. */
     val pastShots = PastShots<android.graphics.Bitmap>(12)
+    /** The last tapped page, kept only if the tap leads to another. */
+    var tapShot: TapShot? = null
 
     /** Extensions and userscripts. */
     val ext = com.zr.securify.ext.ExtHost(this)
@@ -189,8 +191,9 @@ class BrowserHost(val activity: Activity) {
                 ))
             }
             "setPrefs" -> {
+                val behind = Prefs.linksBehind
                 call.arguments<Map<*, *>>()?.let { Prefs.update(it) }
-                tabs.values.forEach { it.applyLivePrefs() }
+                tabs.values.forEach { it.applyLivePrefs(); if (behind != Prefs.linksBehind) it.tellLinks() }
                 result.success(null)
             }
             "setNetwork" -> {
@@ -262,10 +265,10 @@ class BrowserHost(val activity: Activity) {
             "find" -> { tab(call)?.webView?.findAllAsync(call.argument<String>("text") ?: ""); result.success(null) }
             "findNext" -> { tab(call)?.webView?.findNext(call.argument<Boolean>("forward") ?: true); result.success(null) }
             "clearFind" -> { tab(call)?.webView?.clearMatches(); result.success(null) }
-            "zoomIn" -> result.success(tab(call)?.zoomText(1))
-            "zoomOut" -> result.success(tab(call)?.zoomText(-1))
-            "zoomReset" -> result.success(tab(call)?.zoomText(0))
-            "zoomLevel" -> result.success(tab(call)?.zoomText(null))
+            "zoomIn" -> result.success(tab(call)?.zoomPage(1))
+            "zoomOut" -> result.success(tab(call)?.zoomPage(-1))
+            "zoomReset" -> result.success(tab(call)?.zoomPage(0))
+            "zoomLevel" -> result.success(tab(call)?.zoomPage(null))
             "capture" -> result.success(tab(call)?.capture())
             "print" -> {
                 val wv = tab(call)?.webView ?: return result.success(null)
@@ -371,8 +374,11 @@ class BrowserHost(val activity: Activity) {
             "downloadFile" -> { val id = call.argument<String>("id")!!; aside(result, null) { downloads.fileOf(id) } }
             "downloadMove" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; val name = call.argument<String>("name"); if (PhoneFiles.isOne(id) || PhoneFiles.isOne(to)) files(result, false) { downloads.move(id, to, name) } else aside(result, false) { downloads.move(id, to, name) } }
             "downloadCopy" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; files(result, false) { downloads.copy(id, to) } }
+            "photoSave" -> { val id = call.argument<String>("id"); val made = java.io.File(call.argument<String>("made")!!); val name = call.argument<String>("name")!!; val mime = call.argument<String>("mime")!!; files(result, null) { downloads.saveEdit(id, made, name, mime) } }
+            "photoReplace" -> { val id = call.argument<String>("id")!!; val made = java.io.File(call.argument<String>("made")!!); files(result, false) { downloads.replaceWith(id, made) } }
             "phonePlaces" -> aside(result, null) { if (downloads.files.possible) mapOf("allowed" to downloads.files.allowed, "places" to downloads.files.places()) else null }
             "phoneLook" -> { val f = call.argument<String>("folder")!!; files(result, null) { downloads.look(f) } }
+            "phoneFind" -> { val wanted = call.argument<List<String>>("ids")!!; files(result, null) { downloads.find(wanted) } }
             "phoneAllow" -> {
                 // Not every maker has the page for one app; the list of all apps is the way round.
                 val opened = downloads.files.askIntents().any { runCatching { activity.startActivity(it) }.isSuccess }

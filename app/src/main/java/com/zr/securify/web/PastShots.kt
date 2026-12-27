@@ -1,5 +1,8 @@
 package com.zr.securify.web
 
+/** A page as it was when it was tapped. */
+class TapShot(val tab: String, val at: Int, val time: Long, val shot: android.graphics.Bitmap)
+
 /**
  * What earlier pages looked like, for going back. One limit for all tabs together: a picture is a
  * megabyte or two, so a few for each of many tabs would add up. The ones not used longest go first.

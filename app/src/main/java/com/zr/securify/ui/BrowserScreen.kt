@@ -14,6 +14,7 @@ import com.zr.securify.core.LocalBaseTheme
 import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.rounded.Check
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import android.net.Uri
@@ -80,56 +81,60 @@ fun BrowserScreen() {
         model.onBackgroundTab = {
             // The bars slide back if scrolling had hidden them, so the tab can be seen landing.
             app.showBars(model.ownerOf(it))
-            app.flights.launch(it)
+            app.flights.launch(it, model.ownerOf(it))
         }
     }
     LaunchedEffect(Unit) { model.onLastTabClosed = { if (app.settings.lastTabCloses) app.activity.finish() } }
 
     // Only hold Back when the browser has a use for it, so leaving the app
     // keeps Android's predictive back animation.
-    // A back swipe that steps back in a page's history shows the page easing
-    // away as the finger moves, like Android's own back animation.
+    // On a page the swipe moves it aside, over what Back goes to.
     val backScope = rememberCoroutineScope()
     PredictiveBackHandler(enabled = ui.overlays.isEmpty() && model.canHandleBack) { progress ->
         val tab = model.focusedTab
         // Back on a page with no history goes to the home page, so the swipe shows it.
         val peek = !model.fullscreen && !tab.findOpen && !tab.showHome
         val kind = model.backKind(tab)
-        val home = kind == "home"
-        val peekAt = model.focusedPane
-        // The earlier page's name (or the tab a link came from), shown behind the page
-        // while swiping and on the cover while it loads.
-        val prev = when {
-            !peek || home -> null
-            kind == "opener" -> model.openerOf(tab)?.let { it.title to it.url }
-            else -> (runCatching { model.native.call("backItem", mapOf("id" to tab.id)) }.getOrNull() as? Map<*, *>)?.let {
-                (it["title"] as? String).orEmpty() to (it["url"] as? String).orEmpty()
-            }
-        }
-        app.backPeek.earlier = prev
-        app.backPeek.shot = if (peek && kind == "history") app.host.tabs[tab.id]?.backShot()?.asImageBitmap() else null
-        try {
-            progress.collect { e ->
-                if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT, home)
-            }
-            val shot = app.backPeek.shot
-            if (shot != null) {
-                backScope.launch {
-                    app.backPeek.leave()
-                    tab.backShot = shot
-                    tab.backTo = prev ?: ("" to "")
-                    model.handleBack()
-                    app.backPeek.rest()
+        val opener = if (kind == "opener") model.openerOf(tab) else null
+        if (peek) {
+            // The earlier page (or the tab a link came from) shows behind this one, and stays up while it loads.
+            val prev = when (kind) {
+                "home" -> null
+                "opener" -> opener?.let { it.title to it.url }
+                else -> (runCatching { model.native.call("backItem", mapOf("id" to tab.id)) }.getOrNull() as? Map<*, *>)?.let {
+                    (it["title"] as? String).orEmpty() to (it["url"] as? String).orEmpty()
                 }
-                return@PredictiveBackHandler
             }
-            if (peek && kind == "history") tab.backTo = prev ?: ("" to "")
-            if (!model.handleBack()) app.activity.moveTaskToBack(true)
-            backScope.launch { app.backPeek.settle(committed = true) }
-        } catch (c: CancellationException) {
-            backScope.launch { app.backPeek.settle(committed = false) }
-            throw c
+            val shot = when (kind) {
+                "history" -> app.host.tabs[tab.id]?.backShot()
+                "opener" -> opener?.let { app.host.tabs[it.id]?.lastLook() }
+                else -> null
+            }?.asImageBitmap()
+            app.backPeek.begin(model.focusedPane, prev, shot, if (kind == "home") tab else opener?.takeIf { it.showHome })
+            // Going home leaves the page where it is, so that can slide off itself.
+            val picture = if (kind == "home") null else app.pageNow(model.focusedPane)
+            try {
+                progress.collect { e -> app.backPeek.follow(e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT) }
+            } catch (c: CancellationException) {
+                app.backPeek.cancel(backScope)
+                throw c
+            }
+            app.backPeek.leave(backScope, picture) {
+                val to = if (kind == "history") tab else opener?.takeIf { !it.showHome }
+                if (to != null) { to.backShot = shot; to.backTo = prev ?: ("" to "") }
+                if (opener != null) { TabDraw.slid.add(tab.id); TabDraw.ready[opener.id] = false }
+                model.handleBack()
+                // A tab that's still open has nothing to load: it only has to be drawn again.
+                if (opener != null && to?.created == true) backScope.launch {
+                    kotlinx.coroutines.withTimeoutOrNull(900) { androidx.compose.runtime.snapshotFlow { TabDraw.ready[to.id] == true }.first { it } }
+                    kotlinx.coroutines.delay(48)
+                    to.backTo = null
+                }
+            }
+            return@PredictiveBackHandler
         }
+        progress.collect { }
+        if (!model.handleBack()) app.activity.moveTaskToBack(true)
     }
 
     val strip = anyTabStrip()
@@ -168,7 +173,7 @@ fun BrowserScreen() {
             .windowInsetsPadding(if (model.immersive) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { keyboardComing, keyboardIn ->
-            Column(Modifier.fillMaxSize()) {
+            WithDock { Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
                     PaneGhostLayer()
@@ -190,7 +195,7 @@ fun BrowserScreen() {
                     Box(Modifier.overPage(slide).graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { ThemedArea(ThemeArea.BOTTOM) { BottomToolbar() } }
                 }
                 if (!model.immersive) NavigationBarSpace()
-            }
+            } }
         }
     }
     }

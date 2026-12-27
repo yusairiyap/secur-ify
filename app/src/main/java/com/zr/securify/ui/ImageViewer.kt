@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zr.securify.core.Upright
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -123,8 +125,10 @@ suspend fun AppState.showViewer(
     onDelete: (suspend (String) -> Unit)? = null,
     pickLabel: String? = null,
     actions: List<ViewerAction> = emptyList(),
+    /** Opens the editor on a picture, and answers with what was saved. */
+    onEdit: (suspend (ViewerItem) -> PhotoSaved?)? = null,
 ): Int? = ui.screen(Enter.FADE, transparent = true) {
-    ImageViewer(items, initial, onShare, onOpenElsewhere, onDelete, pickLabel, actions)
+    ImageViewer(items, initial, onShare, onOpenElsewhere, onDelete, pickLabel, actions, onEdit)
 }
 
 private const val DRAG_CLOSE = 1
@@ -142,6 +146,7 @@ fun OverlayScope.ImageViewer(
     onDelete: (suspend (String) -> Unit)?,
     pickLabel: String?,
     actions: List<ViewerAction> = emptyList(),
+    onEdit: (suspend (ViewerItem) -> PhotoSaved?)? = null,
 ) {
     val items = remember { mutableStateListOf<ViewerItem>().apply { addAll(source) } }
     val pager = rememberPagerState(initialPage = initial.coerceIn(0, (source.size - 1).coerceAtLeast(0))) { items.size }
@@ -156,6 +161,8 @@ fun OverlayScope.ImageViewer(
     val index = pager.currentPage.coerceIn(0, items.size - 1)
     val item = items[index]
     val fade = (1f - abs(drag.value) / 500f).coerceIn(0f, 1f)
+    // How often each picture was changed here, so it's read again.
+    val edits = remember { mutableStateMapOf<String, Int>() }
     fun zoomOf(it: ViewerItem) = zooms.getOrPut(it.id) { MediaZoomState(8f) }
 
     fun dismissDrag(dy: Float) { scope.launch { drag.snapTo(dy) } }
@@ -165,6 +172,22 @@ fun OverlayScope.ImageViewer(
     suspend fun remove(it: ViewerItem) {
         items.remove(it)
         if (items.isEmpty()) close()
+    }
+
+    fun edit(it: ViewerItem) = scope.launch {
+        val saved = onEdit?.invoke(it) ?: return@launch
+        val copy = saved.copy
+        if (copy == null) {
+            stripCache.remove(it.id)
+            zoomOf(it).reset()
+            locks[it.id] = false
+            edits[it.id] = (edits[it.id] ?: 0) + 1
+        } else {
+            // The copy goes beside the picture it was made from, and is what you see.
+            val at = items.indexOf(it) + 1
+            items.add(at, copy)
+            pager.scrollToPage(at)
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fade))) {
@@ -190,7 +213,7 @@ fun OverlayScope.ImageViewer(
                     controlsLift = if (items.size > 1) 76.dp else 0.dp,
                 )
             } else {
-                ZoomImage(it, zoomOf(it), onTap = { chrome = !chrome }, onLock = { l -> locks[it.id] = l }, onDismissDrag = ::dismissDrag, onDismissEnd = ::dismissEnd)
+                ZoomImage(it, edits[it.id] ?: 0, zoomOf(it), onTap = { chrome = !chrome }, onLock = { l -> locks[it.id] = l }, onDismissDrag = ::dismissDrag, onDismissEnd = ::dismissEnd)
             }
         }
         AnimatedVisibility(chrome && drag.value == 0f, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
@@ -211,6 +234,7 @@ fun OverlayScope.ImageViewer(
                             Icon(Icons.AutoMirrored.Rounded.RotateRight, "Turn right", tint = Color.White)
                         }
                     }
+                    if (onEdit != null && !item.video) IconButton({ edit(item) }) { Icon(Icons.Rounded.Edit, "Edit", tint = Color.White) }
                     if (onShare != null) IconButton({ onShare(item.id) }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
                     val more = onOpenElsewhere != null || onDelete != null || actions.isNotEmpty() || !item.video
                     if (more) Box {
@@ -271,7 +295,7 @@ fun OverlayScope.ImageViewer(
                 }
                 Spacer(Modifier.weight(1f))
                 if (items.size > 1) {
-                    FileStrip(items, index, Modifier.navigationBarsPadding().padding(bottom = if (pickLabel != null) 0.dp else 12.dp)) { i ->
+                    FileStrip(items, index, edits, Modifier.navigationBarsPadding().padding(bottom = if (pickLabel != null) 0.dp else 12.dp)) { i ->
                         scope.launch { pager.animateScrollToPage(i) }
                     }
                 }
@@ -309,7 +333,10 @@ internal suspend fun decodeViewerItem(context: Context, item: ViewerItem, maxSid
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val bmp = if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) else BitmapFactory.decodeFile(item.path, opts)
+        // Phone photos are often saved sideways, with a note saying which way is up.
+        val bmp = Upright.decode({ bytes?.inputStream() ?: File(item.path!!).inputStream() }) {
+            if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) else BitmapFactory.decodeFile(item.path, opts)
+        }
         bmp?.asImageBitmap()
     }.getOrNull()
 }
@@ -318,6 +345,7 @@ internal suspend fun decodeViewerItem(context: Context, item: ViewerItem, maxSid
 @Composable
 private fun ZoomImage(
     item: ViewerItem,
+    version: Int,
     zoom: MediaZoomState,
     onTap: () -> Unit,
     onLock: (Boolean) -> Unit,
@@ -339,7 +367,7 @@ private fun ZoomImage(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxSide = with(LocalDensity.current) { max(maxWidth.toPx(), maxHeight.toPx()).toInt() * 2 }
-        LaunchedEffect(item.id) {
+        LaunchedEffect(item.id, version) {
             image = decodeViewerItem(context, item, maxSide.coerceAtLeast(1024))
             done = true
         }
@@ -373,7 +401,7 @@ private fun ZoomImage(
 
 /** Small previews of every file in the viewer, along the bottom. Tap one to go to it. */
 @Composable
-private fun FileStrip(list: List<ViewerItem>, current: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+private fun FileStrip(list: List<ViewerItem>, current: Int, edits: Map<String, Int>, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
     val context = LocalContext.current
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(current) {
@@ -391,8 +419,9 @@ private fun FileStrip(list: List<ViewerItem>, current: Int, modifier: Modifier =
     ) {
         items(list.size, key = { list[it].id }) { i ->
             val it = list[i]
-            var thumb by remember(it.id) { mutableStateOf(stripCache[it.id]) }
-            LaunchedEffect(it.id) {
+            val version = edits[it.id] ?: 0
+            var thumb by remember(it.id, version) { mutableStateOf(stripCache[it.id]) }
+            LaunchedEffect(it.id, version) {
                 if (thumb == null) {
                     thumb = decodeViewerItem(context, it, 240)
                     thumb?.let { b -> stripCache[it.id] = b }

@@ -28,7 +28,7 @@ fun <T> rememberSteps(now: T, back: T?, onBack: () -> Unit): Transition<T> {
     val behind by rememberUpdatedState(back)
     val done by rememberUpdatedState(onBack)
     LaunchedEffect(now) { if (state.currentState != now || state.targetState != now) state.animateTo(now) }
-    PredictiveBackHandler(enabled = back != null) { progress ->
+    PredictiveBackHandler(enabled = back != null && dockHasBack()) { progress ->
         try {
             progress.collect { e -> behind?.let { state.seekTo((e.progress * PULL).coerceIn(0f, 1f), it) } }
             done()
@@ -45,6 +45,10 @@ fun <T> rememberSteps(now: T, back: T?, onBack: () -> Unit): Transition<T> {
     }
     return rememberTransition(state, label = "steps")
 }
+
+/** In the panel pinned beside a page, Back is for whichever of the two was touched last. */
+@Composable
+internal fun dockHasBack(): Boolean = LocalDock.current?.let { it.hasBack && LocalApp.current.ui.overlays.isEmpty() } ?: true
 
 /** How much of the step a whole swipe shows. All of it would look finished before the finger lets go. */
 private const val PULL = 0.3f

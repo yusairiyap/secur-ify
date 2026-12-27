@@ -20,6 +20,8 @@ app/src/main/java/com/zr/securify/
     Settings.kt             All settings (Compose state, saved on change)
     Library.kt              Bookmarks, history, shortcuts, open tabs
     HomeLayout.kt           Home widgets on an 8 column grid
+    PhotoEdit.kt            Picture edits as plain data, and the perspective sums
+    Favourites.kt           Starred files and folders
     IconCache.kt            Site icons for shortcuts and lists
   browser/
     BrowserModel.kt         Tabs, groups, panes, focus, Tor state, events
@@ -28,7 +30,7 @@ app/src/main/java/com/zr/securify/
     Native.kt               Calls into the WebView layer
   ui/                       Every screen in Compose: browser, panes, tab switcher,
                             menu, home page and widgets, settings, library,
-                            downloads, picture viewer, photo picker, site sheet
+                            downloads, picture viewer and editor, photo picker, site sheet
   ext/                      Extensions and userscripts: store packages, the chrome.* calls
   dev/                      Developer tools: talks to the page's own debugger
   web/

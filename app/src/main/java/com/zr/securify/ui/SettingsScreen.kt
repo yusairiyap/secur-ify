@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.FlipToBack
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
@@ -829,6 +830,9 @@ private fun PageGroups(page: SettingsPage) {
         SettingsPage.TABS -> SettingsGroup {
             SwitchRow(Icons.Rounded.Tab, "Open tabs in background", "You stay on the page you were on", s.newTabsInBackground) { v ->
                 prefs { newTabsInBackground = v }
+            }
+            SwitchRow(Icons.Rounded.FlipToBack, "Open links behind", "Tapped links wait in a tab behind", s.linksBehind) { v ->
+                prefs { linksBehind = v }
             }
             SwitchRow(Icons.Rounded.Close, "Last tab closes the app", "Off: a fresh tab opens instead", s.lastTabCloses) { v ->
                 prefs { lastTabCloses = v }

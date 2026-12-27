@@ -184,6 +184,7 @@ class MainActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         sync.touch()
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) dropping = app?.ui?.early(ev.eventTime) == true
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN || ev.actionMasked == android.view.MotionEvent.ACTION_UP) app?.flights?.touched(ev.x, ev.y)
         return dropping || super.dispatchTouchEvent(ev)
     }
 
@@ -232,7 +233,7 @@ class MainActivity : ComponentActivity() {
     /** In the background with memory getting short: what's only for looks goes first. */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND) host?.pastShots?.clear()
+        if (level >= TRIM_MEMORY_BACKGROUND) host?.let { it.pastShots.clear(); it.tapShot = null }
     }
 
     override fun onStop() {

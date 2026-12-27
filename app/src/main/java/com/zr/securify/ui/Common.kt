@@ -201,6 +201,9 @@ object TabDraw {
     /** Pictures of tabs that just closed, shown in their place until the next tab has drawn. */
     val shots = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
 
+    /** Tabs that closed by a back swipe: they've slid off already, so nothing stands in for them. */
+    val slid = HashSet<String>()
+
     /** The last drawn frame of each tab's home page, kept until the tab is gone. */
     val layers = HashMap<String, androidx.compose.ui.graphics.layer.GraphicsLayer>()
 }

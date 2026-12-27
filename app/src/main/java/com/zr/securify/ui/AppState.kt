@@ -30,6 +30,7 @@ class AppState(
     val drag = TabDrag(this)
     val dev = DevTools(this)
     val keys = KeyDesk(this)
+    val dock = FilesDock(this)
     val reader = Reader(this)
     val addons = Addons(this)
     /** Where each pane's menu button is, for what hangs under the toolbar. */
@@ -48,6 +49,11 @@ class AppState(
     val ghosts = androidx.compose.runtime.mutableStateListOf<PaneGhost>()
 
     init {
+        // A favourite stays one wherever it goes.
+        host.downloads.onMoved = { from, to ->
+            val now = com.zr.securify.data.Favourites.moved(settings.favFiles, from, to)
+            if (now != settings.favFiles) settings.update { favFiles = now }
+        }
         model.beforePaneClose = { pane ->
             val r = drag.panes[pane]
             if (r != null) {
@@ -64,7 +70,7 @@ class AppState(
         // A closing tab leaves a picture of its page behind, so the pane never flashes
         // white while the tab before it draws.
         model.beforeClose = { id ->
-            host.tabs[id]?.snapshot()?.let { bmp ->
+            if (id !in TabDraw.slid) host.tabs[id]?.snapshot()?.let { bmp ->
                 TabDraw.shots[id] = bmp.asImageBitmap()
                 ui.launch {
                     kotlinx.coroutines.delay(2500)
@@ -74,7 +80,7 @@ class AppState(
         }
     }
 
-    /** A back swipe in progress that will step back in a page's history. */
+    /** A back swipe in progress on a page. */
     val backPeek = BackPeek()
     val flights = TabFlights()
 
