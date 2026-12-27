@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Downloads.stickyTablet', 'Downloads.stickyPhone', 'Downloads.stickySideways', 'Downloads.steppingTablet', 'Downloads.steppingPhone', 'Downloads.places', 'Downloads.pinned', 'Downloads.folders', 'Downloads.together', 'Downloads.panes', 'Downloads.filesTablet', 'Downloads.filesPhone', 'Downloads.pickBox']
+        of: ['Downloads.stickyPhone', 'Downloads.together', 'Downloads.filesPhone', 'Downloads.steppingPhone']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

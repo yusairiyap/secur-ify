@@ -1031,7 +1031,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         PanelHeader(
             if (selecting) Icons.Rounded.Check else if (favourites) Icons.Rounded.Star else if (phone) Icons.Rounded.Folder else Icons.Rounded.Download,
             if (selecting) "${picked.size} picked" else "", if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total }).takeIf { picked.any { p -> !p.startsWith(DIR) } } else null,
-            Modifier.weight(1f).padding(start = 4.dp), face = place, plain = narrow || !alone, words = if (selecting) null else ({ Words() }),
+            Modifier.weight(1f).padding(start = 4.dp), face = place, plain = narrow || !alone || selecting && maxWidth < 440.dp, words = if (selecting) null else ({ Words() }),
         ) {
             if (selecting && tiny) {
                 IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
