@@ -595,7 +595,22 @@ class TabHolder(
         webView = wv
     }
 
+    /** In desktop view, but on a page that's asked for as a phone. */
+    private var phoneHere = false
+
+    private fun phoneFor(url: String?) = desktop && url != null && SignInPages.asPhone(runCatching { Uri.parse(url).host }.getOrNull())
+
+    /** Says what [url] should be told this is; true when that's different from before. Not while a page loads: WebView would open that one again. */
+    private fun fitAgent(wv: WebView, url: String?): Boolean {
+        val phone = phoneFor(url)
+        if (phone == phoneHere) return false
+        phoneHere = phone
+        applyUserAgent(wv)
+        return true
+    }
+
     private fun applyUserAgent(wv: WebView) {
+        val desktop = desktop && !phoneHere
         val ua = UserAgents.build(host.activity, desktop)
         wv.settings.userAgentString = ua
         wv.settings.useWideViewPort = true
@@ -878,7 +893,10 @@ class TabHolder(
         // A tab reopened after the app restarts shows the saved copy of its page at once,
         // without waiting for the network; the next load goes back to normal.
         if (cached && !secure) webView?.settings?.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-        webView?.loadUrl(clean)
+        webView?.let {
+            if (phoneFor(clean) != phoneHere) { it.stopLoading(); fitAgent(it, clean) }
+            it.loadUrl(clean)
+        }
     }
 
     /** Turns secure mode on or off for this tab: a new WebView in the matching profile. */
@@ -899,6 +917,7 @@ class TabHolder(
 
     fun changeDesktop(value: Boolean, reload: Boolean = true) {
         desktop = value
+        phoneHere = phoneFor(webView?.url)
         webView?.let { applyUserAgent(it); applyDesktopView(it); if (reload) it.reload() }
     }
 
@@ -1487,6 +1506,16 @@ class TabHolder(
             }
             asked = url
             prepareSite(url)
+            // On the way to a sign-in page or back from one: this request already says the wrong thing, so it's made again.
+            if (phoneFor(url) != phoneHere) {
+                val to = when {
+                    shielded && Prefs.httpsOnlySecure && scheme == "http" -> "https" + url.substring(4)
+                    Prefs.stripTrackingParams && !request.isRedirect -> Prefs.stripTracking(url)
+                    else -> url
+                }
+                main.post { if (webView === view) { view.stopLoading(); fitAgent(view, to); view.loadUrl(to) } }
+                return true
+            }
             if (shielded && Prefs.httpsOnlySecure && scheme == "http") {
                 view.loadUrl("https" + url.substring(4))
                 return true
@@ -1550,6 +1579,8 @@ class TabHolder(
             lastUrl = url
             if (view.settings.cacheMode != WebSettings.LOAD_DEFAULT) view.settings.cacheMode = WebSettings.LOAD_DEFAULT
             refresh.isRefreshing = false
+            // Got here some other way, like Back or a form. Only a sign-in page is worth opening again for it.
+            if (failure == null && fitAgent(view, url) && phoneHere) view.reload()
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
             host.emit(id, "pageFinished", navState())
@@ -1847,6 +1878,8 @@ class TabHolder(
         /** Turns a phone-width viewport into a computer-width one, for desktop view. */
         val DESKTOP_SCRIPT = """
             (function(){
+              // These come as phone pages, and would be tiny.
+              if (/^accounts\.(google\.[a-z.]+|youtube\.com)$/.test(location.hostname)) return;
               var W = 1100;
               function fix(m){
                 if (!m || !m.getAttribute) return;
