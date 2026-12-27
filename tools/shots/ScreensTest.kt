@@ -209,7 +209,7 @@ class ScreensTestTools : ScreensBase() {
         println("LINK $name way ${way.map { "${it.x.toInt()},${it.y.toInt()}" }} air $air wide ${wide.map { it.toInt() }}")
         if (strip) check(way.isEmpty()) { "no card on a tablet" } else check(way.size > 15 && kotlin.math.abs(way.first().x - x) < 8 && kotlin.math.abs(way.first().y - y) < 40) { "should start at the finger: ${way.firstOrNull()} for $x $y" }
         check(way.zipWithNext().all { (p, q) -> (q - p).getDistance() < 80f }) { "no jumps on the way" }; check(m.focusedTab.id == t.id)
-        if (strip) { check(air == 0); check(wide.drop(3).all { it == wide.last() }) { "whole from the start: $wide" }; check(app.drag.stripTabs[b.id]!!.second.width > 90f) }
+        if (strip) { check(air == 0); check(app.drag.stripTabs[b.id]!!.second.width > 90f) }
         else { check(air in 20..45) { "in the air until frame $air" }; check(texts("3").isNotEmpty()) { "counted once it lands" } }
         idle(1500); check(app.flights.list.isEmpty()); shot("link-$name-landed")
         tap(x, y); val f = m.newTab(secure = false, url = "https://shop.test/item", opener = t.id)
@@ -242,6 +242,31 @@ class ScreensTestTools : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun linkTabDark() = linkTab("dark", false, 2)
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun linkTabPhone() = linkTab("phone", false)
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun linkTabTablet() = linkTab("tablet", true)
+
+    /** How many frames of [ms] change anything on the screen. An animation that never ends counts in every one. */
+    private fun stirs(ms: Int): Int {
+        var wrote = false; var n = 0; val h = androidx.compose.runtime.snapshots.Snapshot.registerGlobalWriteObserver { wrote = true }
+        repeat(ms / 16) { wrote = false; shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (wrote) n++ }
+        h.dispose(); return n
+    }
+    /** Once a new tab is there nothing keeps moving, and one opened behind goes to sleep until it's looked at. */
+    private fun rests(name: String) {
+        start(false); val m = app.model
+        fun done(t: com.zr.securify.browser.BrowserTab) { t.progress = 100; t.arriving = false }
+        val t = m.newTab(secure = false, url = "https://a.test/"); idle(200); done(t); idle(6000)
+        val before = stirs(3000)
+        val front = m.newTab(secure = false, url = "https://front.test/", opener = t.id); idle(200); done(front); val opening = stirs(2000); val opened = stirs(3000)
+        val behind = m.newTab(secure = false, url = "https://behind.test/", show = false, opener = front.id); idle(100); done(behind); val flying = stirs(2000); val flown = stirs(3000)
+        val stuck = m.newTab(secure = false, url = "https://stuck.test/", show = false, opener = front.id); idle(3000); val loading = stirs(3000); idle(20_000); val still = stirs(3000)
+        val held = app.host.tabs[behind.id]?.webView; val shown = app.host.tabs[front.id]?.webView
+        idle(12_000)
+        println("LINK $name frames that change: before $before opening $opening opened $opened behind $flying after $flown loading $loading stuck $still asleep ${held?.let { shadowOf(it).wasOnPauseCalled() }} ${shown?.let { shadowOf(it).wasOnPauseCalled() }} ${stuck.progress}")
+        check(opening in 1..100 && opened <= before + 3) { "still after opening: $opened" }; check(flown <= before + 3) { "still after one behind: $flown" }; check(still <= before + 3) { "still with a stuck page: $still" }
+        check(held != null && shadowOf(held).wasOnPauseCalled()) { "the one behind sleeps" }; check(shown != null && !shadowOf(shown).wasOnPauseCalled()) { "the one on the screen doesn't" }
+        m.showTab(behind.id, m.focusedPane); idle(1500); check(shadowOf(held).wasOnResumeCalled()) { "and wakes when it's opened" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun restsPhone() = rests("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun restsTablet() = rests("tablet")
 
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun backgroundTabPhone() = backgroundTab("bg-phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun backgroundTabTablet() = backgroundTab("bg-tablet")

@@ -367,9 +367,10 @@ private fun FaceOf(w: ToolWidget, floating: Boolean, scale: Float, wide: Boolean
 
 @Composable
 private fun SpeedFace(w: ToolWidget, floating: Boolean, scale: Float) {
-    DisposableEffect(Unit) {
+    // Only counts while the app is on the screen.
+    androidx.lifecycle.compose.LifecycleStartEffect(Unit) {
         NetMeter.acquire()
-        onDispose { NetMeter.release() }
+        onStopOrDispose { NetMeter.release() }
     }
     val cs = MaterialTheme.colorScheme
     val show = w.text("show", "both")

@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
+import androidx.lifecycle.repeatOnLifecycle
 import com.zr.securify.data.HomeItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -170,11 +171,15 @@ fun ClockView(item: HomeItem, onBg: Color, shadow: Boolean) {
     val analog = item.text("style") == "analog"
     val seconds = item.flag("seconds") || analog
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // Stands still while the app is out of sight, and is right again as it comes back.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(seconds) {
-        while (true) {
-            val t = System.currentTimeMillis()
-            delay(if (seconds) 1000 - t % 1000 else 60_000 - t % 60_000)
-            now = System.currentTimeMillis()
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                val t = System.currentTimeMillis()
+                now = t
+                delay(if (seconds) 1000 - t % 1000 else 60_000 - t % 60_000)
+            }
         }
     }
     val cal = Calendar.getInstance().apply { timeInMillis = now }

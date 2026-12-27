@@ -82,7 +82,7 @@ import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
 import com.zr.securify.core.isTablet
 
-/** How long the tabs of a full strip take to give way to a new one, in milliseconds. */
+/** How long a new tab takes to open at the end of the strip, in milliseconds. */
 private const val ADDING = 240
 
 /** Whether panes show a tab strip (tablets, unless turned off in settings). */
@@ -197,11 +197,10 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             }
         }
         val light = MaterialTheme.colorScheme.primary
-        // The tabs take only the room they need, so the + sits right after the last one. A new tab gets its
-        // whole place at once and fades in there: opening up bit by bit, it looked cut off beside its page.
+        // The tabs take only the room they need, so the + sits right after the last one.
         val stripWidth by animateDpAsState(
             (width * list.size).coerceAtMost(maxWidth - buttons - 48.dp).coerceAtLeast(0.dp),
-            if (adding) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            androidx.compose.animation.core.tween(ADDING, easing = androidx.compose.animation.core.FastOutSlowInEasing),
             label = "stripWidth",
         )
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
@@ -364,9 +363,12 @@ fun TabFace(tab: BrowserTab, active: Boolean, onClose: (() -> Unit)?, floating: 
             .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // A page that takes this long may never finish, and a turning ring keeps the whole screen drawing.
+        var slow by remember(tab.id) { mutableStateOf(false) }
+        LaunchedEffect(tab.id, tab.url, tab.loading) { slow = false; if (tab.loading) { kotlinx.coroutines.delay(20_000); slow = true } }
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
             when {
-                tab.loading && !home -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
+                tab.loading && !home && !slow -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
                 home -> Icon(Icons.Rounded.Home, null, Modifier.size(16.dp), tint = text)
                 else -> SiteIcon(tab.shownUrl, 16.dp, tab.shownIcon, tab.shownTitle, lookUp = false)
             }
