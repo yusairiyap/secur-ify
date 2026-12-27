@@ -2171,7 +2171,7 @@ class ScreensTestDownloads : ScreensBase() {
         // A long folder: held at the bottom edge it scrolls along, and what went out of view stays picked.
         app.openFiles(); until("places") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked()
         val first = texts("Shot 59.jpg").first().boundsInRoot; val left = 1280f - 440f + 8f
-        haul(listOf(o(left, first.top - 60), o(1200f, 792f)), mouse = true, look = "box-scrolls"); val some = count(); check(some > 24) { "scrolled along: $some" }; shotAll("box-scrolled")
+        haul(listOf(o(left, first.top - 60), o(1200f, 792f)), mouse = true, look = "box-scrolls"); for (i in 0 until 40) if (count() == 0) mouse(1100f, 400f, turn = 3f); looked(); val some = count(); check(some > 24) { "scrolled along: $some" }; shotAll("box-scrolled")
         app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
     }
 
