@@ -927,21 +927,54 @@ class ScreensTestAddons : ScreensBase() {
         sheetShot("extensions-phone-menu")
     }
 
-    /** Swiping back shows the earlier page as it was left, and it stays until the page itself is there. */
-    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun backPicture() {
-        begin(false)
-        val t = app.model.focusedTab
-        val b = Bitmap.createBitmap(205, 360, Bitmap.Config.RGB_565); val c = Canvas(b); c.drawColor(-1)
-        val p = android.graphics.Paint().apply { isAntiAlias = true; color = 0xFF2F6FDE.toInt() }; c.drawRect(0f, 0f, 205f, 60f, p)
-        p.color = 0xFF222222.toInt(); p.textSize = 16f; c.drawText("All recipes", 12f, 90f, p); p.color = 0xFFDDDDDD.toInt(); for (i in 0..5) c.drawRect(12f, 110f + i * 40, 193f, 138f + i * 40, p)
-        app.backPeek.shot = b.asImageBitmap(); app.backPeek.earlier = "All recipes" to "https://www.food.test/"
-        app.ui.launch { app.backPeek.follow(app.model.focusedPane, 0.9f, true) }; shot("back-swipe", 500)
-        app.ui.launch {
-            app.backPeek.leave(); t.backShot = b.asImageBitmap(); t.backTo = "All recipes" to "https://www.food.test/"; app.backPeek.rest()
-        }
-        shot("back-cover", 900); check(t.backTo != null && app.backPeek.pane == null && app.backPeek.away.value == 0f)
-        app.model.native.let { t.backTo = null }; idle(900); check(t.backShot == null) { "the picture should be gone" }
+    private fun demoPage(w: Int, h: Int, name: String, colour: Int): Bitmap {
+        val b = Bitmap.createBitmap(w / 2, h / 2, Bitmap.Config.RGB_565); val c = Canvas(b); c.drawColor(-1); val r = w / 2f
+        val p = android.graphics.Paint().apply { isAntiAlias = true; color = colour }; c.drawRect(0f, 0f, r, 60f, p)
+        p.color = 0xFF222222.toInt(); p.textSize = 16f; c.drawText(name, 12f, 90f, p); p.color = 0xFFDDDDDD.toInt(); for (i in 0..5) c.drawRect(12f, 110f + i * 40, r - 12, 138f + i * 40, p)
+        return b
     }
+    /**
+     * A back swipe moves the page aside over the earlier one, and letting go carries on from there: at no
+     * moment does the page come back, and what showed behind it stays until the earlier page is there.
+     */
+    private fun backSwipe(name: String, dark: Boolean) {
+        begin(dark); val m = app.model; val back = act.onBackPressedDispatcher; val peek = app.backPeek
+        val clock = androidx.compose.runtime.BroadcastFrameClock(); val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate + clock); var ms = 0L
+        fun event(p: Float) = androidx.activity.BackEventCompat(10f + p * 300, 400f, p, androidx.activity.BackEventCompat.EDGE_LEFT)
+        fun frames(n: Int, each: (Int) -> Unit = {}) { for (i in 0 until n) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); ms += 16; clock.sendFrame(ms * 1_000_000); rule.mainClock.advanceTimeBy(16); each(i) } }
+        fun swipe(pic: String? = null) { back.dispatchOnBackStarted(event(0f)); frames(2); for (i in 1..6) { back.dispatchOnBackProgressed(event(i * 0.08f)); frames(1) }; pic?.let { shot("back-$name-$it", 0) } }
+        val t = m.newTab(secure = false, url = "https://www.food.test/"); idle(3000); t.arriving = false
+        val box = checkNotNull(peek.spots[m.focusedPane]) { "no place for the page" }
+        val earlier = demoPage(box.width.toInt(), box.height.toInt(), "All recipes", 0xFF2F6FDE.toInt())
+        fun ready() { t.canBack = true; t.homeIndex = null; t.historyIndex = 1; t.showHome = false; idle(300) }
+        // Changing one's mind puts the page back.
+        ready(); swipe("swipe-plain"); check(peek.pane != null && kotlin.math.abs(peek.away - 0.48f * 0.85f) < 0.01f) { "${peek.away}" }
+        back.dispatchOnBackCancelled(); var before = peek.away; frames(40) { check(peek.away <= before + 0.001f); before = peek.away }; check(peek.pane == null && t.backTo == null)
+        for (withPicture in listOf(true, false)) for (slides in listOf(true, false)) {
+            ready()
+            // The simulator has no history to go back in, so the swipe's parts are put together here.
+            peek.begin(m.focusedPane, "All recipes" to "https://www.food.test/", if (withPicture) earlier.asImageBitmap() else null, null)
+            for (i in 1..6) { peek.follow(i * 0.08f, true); frames(1) }
+            val at = "${if (withPicture) "picture" else "icon"}${if (slides) "" else "-late"}"; if (slides) shot("back-$name-$at-0", 0)
+            var went = -1; var now = 0; val gone = kotlinx.coroutines.CompletableDeferred<androidx.compose.ui.graphics.ImageBitmap?>(if (slides) demoPage(box.width.toInt(), box.height.toInt(), "Tomato soup", 0xFFD9552B.toInt()).asImageBitmap() else null)
+            run { peek.leave(scope, gone) { went = now; t.backShot = if (withPicture) earlier.asImageBitmap() else null; t.backTo = "All recipes" to "https://www.food.test/" } }
+            before = peek.away
+            frames(40) { i -> now = i; if (peek.pane != null) { check(peek.away >= before - 0.001f) { "the page came back in frame $i" }; before = peek.away } else check(t.backTo != null) { "bare in frame $i" }; if (slides && i in listOf(4, 9)) shot("back-$name-$at-$i", 0) }
+            check(if (slides) went in 0..2 else went > 8) { "stepped back in frame $went" }; check(peek.pane == null && peek.away == 0f && peek.leaving == null)
+            if (slides) shot("back-$name-$at-cover", 0)
+            t.backTo = null; idle(900); check(t.backShot == null) { "the picture should be gone" }
+        }
+        // Two swipes right after each other: the first still counts.
+        var steps = 0; repeat(2) { peek.begin(m.focusedPane, "a" to "https://a.test/", null, null); peek.follow(0.3f, true); peek.leave(scope, null) { steps++ }; frames(2) }; frames(40); check(steps == 2) { "$steps steps" }
+        // To the home page: it's there in full once the page is off.
+        t.homeIndex = 1; t.historyIndex = 1; swipe("home-0"); back.onBackPressed(); frames(5); shot("back-$name-home-5", 0); frames(16); check(t.showHome && peek.pane == null); shot("back-$name-home-landed", 0); idle(900)
+        // To the tab a link came from.
+        t.showHome = false; t.homeIndex = null; idle(500)
+        val child = m.newTab(secure = false, url = "https://shop.test/item", opener = t.id); idle(1500); child.arriving = false; child.homeIndex = null; child.canBack = false; idle(300); check(m.backKind(child) == "opener") { m.backKind(child) }
+        swipe("opener-0"); back.onBackPressed(); frames(60); check(m.focusedTab.id == t.id && m.tabById(child.id) == null && peek.pane == null); idle(1500); check(t.backTo == null); shot("back-$name-opener-landed", 0)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun backSwipePhone() = backSwipe("phone", false)
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun backSwipeTablet() = backSwipe("tablet", true)
 
     /** Two quick taps on a line in the menu open its screen once. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun doubleTap() {

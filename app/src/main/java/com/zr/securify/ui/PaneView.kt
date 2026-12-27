@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -92,6 +93,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -204,7 +206,7 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
         cover = null
         rising = null
         shown.removeAll { it != tab.id }
-        if (old != null && model.tabById(old) == null) TabDraw.shots.remove(old)
+        if (old != null && model.tabById(old) == null) { TabDraw.shots.remove(old); TabDraw.slid.remove(old) }
         // Let go of pictures of home pages whose tabs are gone.
         TabDraw.layers.keys.filter { model.tabById(it) == null && it !in shown }.forEach { gone ->
             TabDraw.layers.remove(gone)?.let { graphics.releaseGraphicsLayer(it) }
@@ -215,7 +217,7 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
         for (id in shown) androidx.compose.runtime.key(id) {
             val t = model.tabById(id)
             val shot = if (t == null) TabDraw.shots[id] else null
-            val homeLayer = if (t == null && shot == null) TabDraw.layers[id] else null
+            val homeLayer = if (t == null && shot == null && id !in TabDraw.slid) TabDraw.layers[id] else null
             if (homeLayer != null) {
                 // A closed new-tab page, as it last looked, so the page under it never flashes white.
                 Box(Modifier.fillMaxSize().zIndex(1f).drawBehind { drawLayer(homeLayer) })
@@ -288,7 +290,8 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
         ReaderLayer(tab)
         androidx.compose.animation.AnimatedVisibility(
             homeState,
-            enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(tween(280, easing = FastOutSlowInEasing), 0.94f),
+            enter = if (app.backPeek.landed) androidx.compose.animation.EnterTransition.None
+            else androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(tween(280, easing = FastOutSlowInEasing), 0.94f),
             exit = androidx.compose.animation.fadeOut(tween(200)) + androidx.compose.animation.scaleOut(tween(240), 1.04f),
         ) { HomePage(tab, paneId) }
         BackCover(tab)
@@ -311,48 +314,18 @@ private fun Arriving(tab: BrowserTab) {
     }
 }
 
-/**
- * After a back swipe, while the earlier page loads: its name and a spinner over the
- * page, the way Chrome shows the page it's going back to. Pages that come back at
- * once never show it.
- */
+/** After going back, what the swipe showed stays over the page until that has drawn. The line under the address bar says it's loading. */
 @Composable
 private fun BackCover(tab: BrowserTab) {
     val cover = tab.backTo
-    var shown by remember { mutableStateOf(false) }
     val last = remember { arrayOfNulls<Pair<String, String>>(1) }
     if (cover != null) last[0] = cover
-    // With a picture it covers at once, so what the swipe showed is what stays.
-    val shot = tab.backShot
     LaunchedEffect(cover) {
-        shown = false
-        if (cover != null) {
-            if (shot == null) kotlinx.coroutines.delay(150)
-            shown = true
-            kotlinx.coroutines.delay(8000)
-            tab.backTo = null
-        } else { kotlinx.coroutines.delay(300); tab.backShot = null }
+        kotlinx.coroutines.delay(if (cover != null) 8000 else 300)
+        if (cover != null) tab.backTo = null else tab.backShot = null
     }
-    val cs = MaterialTheme.colorScheme
-    androidx.compose.animation.AnimatedVisibility(
-        (shown || shot != null) && cover != null,
-        enter = if (shot != null) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(tween(180)),
-        exit = androidx.compose.animation.fadeOut(tween(220)),
-    ) {
-        val (title, url) = last[0] ?: ("" to "")
-        if (shot != null) PagePicture(shot)
-        else Box(Modifier.fillMaxSize().background(cs.surface), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                if (url.isNotEmpty()) SiteIcon(url, 48.dp, title = title)
-                Spacer(Modifier.height(16.dp))
-                if (title.isNotEmpty()) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-                if (url.isNotEmpty()) Text(UrlUtil.host(url), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                Spacer(Modifier.height(20.dp))
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-            }
-        }
+    androidx.compose.animation.AnimatedVisibility(cover != null, enter = androidx.compose.animation.EnterTransition.None, exit = fadeOut(tween(140))) {
+        EarlierPage(tab.backShot, last[0]?.second.orEmpty(), tab.secure)
     }
 }
 
@@ -604,139 +577,153 @@ fun FindBar(tab: BrowserTab) {
 }
 
 
-/** How far a back swipe that steps back in a page's history has gone. */
+/**
+ * Going back from a page, the way Chrome does it: the page follows the finger off to the side, the earlier
+ * one waits in the shade behind it, and letting go carries on from there. The numbers are Chrome's own.
+ */
 @androidx.compose.runtime.Stable
 class BackPeek {
     var pane by mutableStateOf<String?>(null)
         private set
     var fromLeft by mutableStateOf(true)
         private set
-    /** The earlier page's title and address, shown behind the page while swiping back. */
+    /** The page behind: its title and address, and what it looked like. Without a picture its icon shows. */
     var earlier by mutableStateOf<Pair<String, String>?>(null)
-    /** True when this back leaves the page for the home page, which shows behind it. */
-    var toHome by mutableStateOf(false)
         private set
-    /** What that page looked like, shown instead of its name. */
     var shot by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
-    val progress = androidx.compose.animation.core.Animatable(0f)
+        private set
+    /** The tab whose home page is what Back goes to. */
+    var home by mutableStateOf<BrowserTab?>(null)
+        private set
+    /** How far the page has moved off: 0 in place, 1 gone. */
+    var away by androidx.compose.runtime.mutableFloatStateOf(0f)
+        private set
+    /** A picture of the page being left, which slides off in its place, so the real one can go back at once. */
+    var leaving by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+        private set
 
-    suspend fun follow(paneId: String, p: Float, left: Boolean, home: Boolean = false) {
+    /** Where each pane's page is in the window, for taking that picture. */
+    internal val spots = HashMap<String, androidx.compose.ui.geometry.Rect>()
+    private var job: kotlinx.coroutines.Job? = null
+    private var step: (() -> Unit)? = null
+    private var landedAt = 0L
+
+    /** The home page was just uncovered by a swipe, so it's in full view and needn't fade in. */
+    val landed get() = android.os.SystemClock.uptimeMillis() - landedAt < 300
+
+    fun begin(paneId: String, earlier: Pair<String, String>?, shot: androidx.compose.ui.graphics.ImageBitmap?, home: BrowserTab?) {
+        finish()
+        this.earlier = earlier
+        this.shot = shot
+        this.home = home
+        fromLeft = true
         pane = paneId
+    }
+
+    fun follow(progress: Float, left: Boolean) {
         fromLeft = left
-        toHome = home
-        progress.snapTo(p)
+        away = (progress * FOLLOW).coerceIn(0f, 1f)
     }
 
-    /** How far the page has slid off once the swipe is let go, over the picture of the earlier one. */
-    val away = androidx.compose.animation.core.Animatable(0f)
-
-    /** Slides the page off, so the earlier one is all that shows. Another swipe may cut it short. */
-    suspend fun leave() = runCatching { away.animateTo(1f, tween(180, easing = FastOutSlowInEasing)) }.let { }
-
-    /** The earlier page's cover is in place: back to rest, at once. */
-    suspend fun rest() {
-        away.snapTo(0f)
-        progress.snapTo(0f)
-        pane = null
-        shot = null
-    }
-
-    /** Eases the page back into place once the swipe ends either way. */
-    suspend fun settle(committed: Boolean) {
-        if (pane == null) return
-        if (committed && toHome) {
-            // The home page is already showing behind, so it just takes over.
-            progress.snapTo(0f)
-            pane = null
-            toHome = false
-            return
+    /** Let go: [back] takes the step, at once when [picture] can slide off instead of the page, or else once that has. */
+    fun leave(scope: kotlinx.coroutines.CoroutineScope, picture: kotlinx.coroutines.Deferred<androidx.compose.ui.graphics.ImageBitmap?>?, back: () -> Unit) {
+        val toHome = home != null
+        val take = { step = null; if (toHome) landedAt = android.os.SystemClock.uptimeMillis(); back() }
+        step = take
+        job = scope.launch {
+            if (picture != null) kotlinx.coroutines.withTimeoutOrNull(60) { picture.await() }?.let { leaving = it; take() }
+            // It starts at the finger's pace and eases out, so letting go doesn't feel like a new movement.
+            androidx.compose.animation.core.animate(away, 1f, animationSpec = tween(280, easing = LinearOutSlowInEasing)) { v, _ -> away = v.coerceIn(0f, 1f) }
+            finish(keep = true)
         }
-        progress.animateTo(0f, if (committed) tween(260, easing = FastOutSlowInEasing) else spring(dampingRatio = 0.85f, stiffness = 500f))
+    }
+
+    /** The finger went back: so does the page. */
+    fun cancel(scope: kotlinx.coroutines.CoroutineScope) {
+        job = scope.launch {
+            androidx.compose.animation.core.animate(away, 0f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 500f, visibilityThreshold = 0.001f)) { v, _ -> away = v.coerceIn(0f, 1f) }
+            finish(keep = true)
+        }
+    }
+
+    /** Ends what's still moving, and takes its step if that was waiting. Another swipe may start any moment. */
+    private fun finish(keep: Boolean = false) {
+        if (!keep) job?.cancel()
+        job = null
+        step?.invoke()
         pane = null
+        away = 0f
+        leaving = null
+        shot = null
+        home = null
+        earlier = null
+    }
+
+    companion object {
+        const val FOLLOW = 0.85f
+        const val BEHIND = 0.25f
+        const val SHADE = 0.65f
     }
 }
 
-/** An earlier page as it was left. */
+/** The earlier page as it was left, or the site's icon on a plain page. The same while swiping and while it loads, so nothing changes at letting go. */
 @Composable
-private fun PagePicture(shot: androidx.compose.ui.graphics.ImageBitmap) = androidx.compose.foundation.Image(
-    shot, null, Modifier.fillMaxSize().background(Color.White),
-    contentScale = androidx.compose.ui.layout.ContentScale.FillWidth, alignment = Alignment.TopCenter,
-)
+private fun EarlierPage(shot: androidx.compose.ui.graphics.ImageBitmap?, url: String, secure: Boolean, icon: () -> Float = { 1f }) {
+    if (shot != null) return androidx.compose.foundation.Image(
+        shot, null, Modifier.fillMaxSize().background(Color.White),
+        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth, alignment = Alignment.TopCenter,
+    )
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().background(cs.background), contentAlignment = Alignment.Center) {
+        if (url.isNotEmpty()) Box(
+            Modifier.graphicsLayer { alpha = icon().coerceIn(0f, 1f) }.size(56.dp).clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) { SiteIcon(url, 28.dp, lookUp = !secure) }
+    }
+}
 
-/** The page shrinks and moves aside while a back swipe is held, with a back arrow behind it. */
+/** The page moves aside under a back swipe, over the one it goes back to. */
 @Composable
 private fun BackPeekFrame(paneId: String, tab: BrowserTab, content: @Composable () -> Unit) {
-    val app = LocalApp.current
-    val peek = app.backPeek
+    val peek = LocalApp.current.backPeek
     val mine = peek.pane == paneId
-    val cs = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize()) {
-        if (mine && peek.toHome && !tab.showHome) {
-            // Going back to the home page: it waits behind the page as it shrinks away.
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (0.4f + peek.progress.value * 2f).coerceAtMost(1f) }) {
-                HomePage(tab, paneId)
+    val leaving = if (mine) peek.leaving else null
+    fun side() = if (peek.fromLeft) 1f else -1f
+    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { peek.spots.remove(paneId) } }
+    Box(Modifier.fillMaxSize().clipToBounds().onGloballyPositioned { peek.spots[paneId] = it.boundsInWindow() }) {
+        // Over the page once a picture slides off for it, since the page is changing by then.
+        if (mine) Box(Modifier.fillMaxSize().zIndex(if (leaving != null) 1f else 0f).clipToBounds()) {
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = -side() * size.width * BackPeek.BEHIND * (1f - peek.away / BackPeek.FOLLOW).coerceIn(0f, 1f) }) {
+                peek.home?.let { HomePage(it, paneId) } ?: EarlierPage(peek.shot, peek.earlier?.second.orEmpty(), tab.secure) { peek.away * 4f - 1f }
             }
-        } else if (mine) {
-            Box(Modifier.fillMaxSize().background(cs.surfaceContainer)) {
-                val p = peek.progress.value
-                val shot = peek.shot
-                if (shot != null) {
-                    PagePicture(shot)
-                    // In the shade of the page over it, which lifts as that moves away.
-                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((0.35f - 0.25f * p) * (1f - peek.away.value)).coerceIn(0f, 1f) }.background(Color.Black))
-                }
-                // Where the swipe goes back to.
-                else peek.earlier?.let { (title, url) ->
-                    if (url.isNotEmpty()) Column(
-                        Modifier.align(Alignment.Center).padding(32.dp).graphicsLayer { alpha = (p * 2f).coerceAtMost(1f) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        SiteIcon(url, 40.dp, title = title)
-                        Spacer(Modifier.height(10.dp))
-                        Text(title.ifEmpty { UrlUtil.host(url) }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        Text(UrlUtil.host(url), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    }
-                }
-                Box(
-                    Modifier
-                        .align(if (peek.fromLeft) Alignment.CenterStart else Alignment.CenterEnd)
-                        .padding(horizontal = 14.dp)
-                        .graphicsLayer {
-                            alpha = (p * 2.5f).coerceAtMost(1f)
-                            val k = 0.6f + 0.4f * p
-                            scaleX = k
-                            scaleY = k
-                        }
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(cs.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, null, tint = cs.onPrimaryContainer)
-                }
-            }
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = (BackPeek.SHADE * (1f - peek.away)).coerceIn(0f, 1f)) })
         }
         Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                val p = if (mine) peek.progress.value else 0f
-                if (p > 0f) {
-                    val k = 1f - 0.08f * p
-                    scaleX = k
-                    scaleY = k
-                    translationX = (if (peek.fromLeft) 1f else -1f) * size.width * (0.05f * p + peek.away.value)
-                    shape = RoundedCornerShape((28 * p).dp)
-                    clip = true
-                    shadowElevation = 12f * p
-                } else {
-                    scaleX = 1f; scaleY = 1f; translationX = 0f; clip = false; shadowElevation = 0f
-                }
+            Modifier.fillMaxSize().zIndex(if (leaving != null) 0f else 1f).graphicsLayer {
+                val moved = mine && leaving == null && peek.away > 0f
+                translationX = if (moved) side() * size.width * peek.away else 0f
+                shadowElevation = if (moved) 8.dp.toPx() else 0f
             },
         ) { content() }
+        if (leaving != null) androidx.compose.foundation.Image(
+            leaving, null,
+            Modifier.fillMaxSize().zIndex(2f).graphicsLayer { translationX = side() * size.width * peek.away; shadowElevation = 8.dp.toPx() },
+            contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+        )
     }
 }
 
-
-
+/** The page in [paneId] as it is on screen now, or null when there's no telling. */
+internal fun AppState.pageNow(paneId: String): kotlinx.coroutines.Deferred<androidx.compose.ui.graphics.ImageBitmap?>? {
+    val r = backPeek.spots[paneId]?.takeIf { it.width >= 1f && it.height >= 1f } ?: return null
+    val got = kotlinx.coroutines.CompletableDeferred<androidx.compose.ui.graphics.ImageBitmap?>()
+    runCatching {
+        val bmp = android.graphics.Bitmap.createBitmap(r.width.roundToInt(), r.height.roundToInt(), android.graphics.Bitmap.Config.RGB_565)
+        val from = android.graphics.Rect(r.left.roundToInt(), r.top.roundToInt(), r.left.roundToInt() + bmp.width, r.top.roundToInt() + bmp.height)
+        android.view.PixelCopy.request(activity.window, from, bmp, { got.complete(if (it == android.view.PixelCopy.SUCCESS) bmp.asImageBitmap() else null) }, android.os.Handler(android.os.Looper.getMainLooper()))
+    }.onFailure { got.complete(null) }
+    return got
+}
 
 /** Slides a pane's bars back into view. The next scroll down takes them away as usual. */
 fun AppState.showBars(paneId: String) = slide(paneId).show()

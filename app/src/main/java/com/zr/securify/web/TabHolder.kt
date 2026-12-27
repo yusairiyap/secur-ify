@@ -577,6 +577,7 @@ class TabHolder(
                     // A tap may have let the text go, and a scroll has moved it.
                     if (translateOnLift || following) liftToTranslate()
                     touchUpAt = android.os.SystemClock.uptimeMillis()
+                    if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && kotlin.math.hypot(where[0] + ev.x * sx - touchX, where[1] + ev.y * sx - touchY) < 12f * v.resources.displayMetrics.density) pictureAtTap()
                 }
             }
             false
@@ -713,7 +714,10 @@ class TabHolder(
     // ---- Pictures of earlier pages ----
 
     /** Normal tabs only, in memory only. */
-    fun forgetShots() = host.pastShots.forget(id)
+    fun forgetShots() {
+        host.pastShots.forget(id)
+        if (host.tapShot?.tab == id) host.tapShot = null
+    }
 
     /**
      * Takes a picture of the page about to be left. From the screen when [quick], which costs nothing
@@ -725,17 +729,50 @@ class TabHolder(
         val list = wv.copyBackForwardList()
         val at = list.currentIndex
         val url = list.currentItem?.url ?: return
+        if (host.tapShot?.tab == id) host.tapShot = null
         if (!quick || host.covered?.let { c -> val w = IntArray(2); wv.getLocationInWindow(w); c(w[0] + wv.width / 2f, w[1] + wv.height / 2f, false) } == true) {
             snapshot(half = true)?.let { host.pastShots.put(id, at, url, it) }
             return
         }
+        copyScreen(wv) { host.pastShots.put(id, at, url, it) }
+    }
+
+    private fun copyScreen(wv: WebView, got: (Bitmap) -> Unit) {
         val spot = IntArray(2).also { wv.getLocationInWindow(it) }
         val bmp = Bitmap.createBitmap((wv.width / 2).coerceAtLeast(1), (wv.height / 2).coerceAtLeast(1), Bitmap.Config.RGB_565)
         runCatching {
             android.view.PixelCopy.request(host.activity.window, android.graphics.Rect(spot[0], spot[1], spot[0] + wv.width, spot[1] + wv.height), bmp, { r ->
-                if (r == android.view.PixelCopy.SUCCESS && webView === wv && !secure) host.pastShots.put(id, at, url, bmp)
+                if (r == android.view.PixelCopy.SUCCESS && webView === wv && !secure) got(bmp)
             }, main)
         }
+    }
+
+    /**
+     * Sites that change pages by script say so only once it's done, and a link may open a tab over this one.
+     * So a tap keeps what was tapped, and [keepTapped] puts it away if that led somewhere.
+     */
+    private fun pictureAtTap() {
+        val wv = webView ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown) return
+        if (host.tapShot?.let { it.tab == id && now - it.time < 300 } == true || host.covered?.invoke(touchX, touchY, false) == true) return
+        val at = wv.copyBackForwardList().currentIndex
+        copyScreen(wv) { host.tapShot = TapShot(id, at, now, it) }
+    }
+
+    /** [on]: how many pages on from the tapped one this tab is now. */
+    private fun keepTapped(on: Int) {
+        val s = host.tapShot?.takeIf { it.tab == id && android.os.SystemClock.uptimeMillis() - it.time < 5000 } ?: return
+        val list = webView?.copyBackForwardList() ?: return
+        if (secure || list.currentIndex != s.at + on) return
+        list.getItemAtIndex(s.at)?.url?.let { host.pastShots.put(id, s.at, it, s.shot) }
+        host.tapShot = null
+    }
+
+    /** This tab as it was when a link in it opened another one. */
+    fun lastLook(): Bitmap? {
+        val l = webView?.copyBackForwardList() ?: return null
+        return host.pastShots.get(id, l.currentIndex, l.currentItem?.url)
     }
 
     /** The page Back goes to: its picture, if there is one. */
@@ -747,6 +784,13 @@ class TabHolder(
     /** Going back, until the earlier page is there. */
     private var backing = false
     private var backedAt = 0L
+    private var backPictured = false
+
+    /** Tells that the earlier page can be seen, a little later: its picture hides it still finding its place. */
+    private fun seenSoon(view: WebView, url: String, wait: Long) {
+        val which = backedAt
+        main.postDelayed({ if (webView === view && backedAt == which) host.emit(id, "visible", mapOf("url" to url)) }, wait)
+    }
 
     fun goForward() {
         fresh()
@@ -762,6 +806,7 @@ class TabHolder(
         val to = wv.copyBackForwardList().let { it.getItemAtIndex(it.currentIndex - 1) }
         backing = true
         backedAt = System.currentTimeMillis()
+        backPictured = shot != null
         if (shot != null) host.emit(id, "goingBack", mapOf("title" to to?.title, "url" to to?.url, "shot" to shot))
         wv.goBack()
     }
@@ -876,6 +921,7 @@ class TabHolder(
     }
 
     fun detached() {
+        keepTapped(0)
         // Media playing here carries on when you switch tabs or go to the home page.
         if (MediaCenter.holds(id)) host.park(frame) else webView?.onPause()
     }
@@ -1497,7 +1543,7 @@ class TabHolder(
 
         override fun onPageCommitVisible(view: WebView, url: String) {
             if (failure != null) return
-            host.emit(id, "visible", mapOf("url" to url))
+            if (backing && backPictured) seenSoon(view, url, 300) else host.emit(id, "visible", mapOf("url" to url))
         }
 
         override fun onPageFinished(view: WebView, url: String) {
@@ -1529,11 +1575,13 @@ class TabHolder(
             val moved = !isReload && url != lastUrl
             lastUrl = url
             host.emit(id, "nav", navState())
+            if (moved && !backing) keepTapped(1)
             // A page from memory is there at once, and may not say so in any other way.
             if (backing) view.postVisualStateCallback(System.nanoTime(), object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
                     if (webView !== view || view.progress < 100) return
-                    host.emit(id, "visible", mapOf("url" to url))
+                    // One that a script puts back is drawn a moment after this.
+                    seenSoon(view, url, 150)
                     whyLoaded(view)
                 }
             })

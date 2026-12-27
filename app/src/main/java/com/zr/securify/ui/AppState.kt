@@ -70,7 +70,7 @@ class AppState(
         // A closing tab leaves a picture of its page behind, so the pane never flashes
         // white while the tab before it draws.
         model.beforeClose = { id ->
-            host.tabs[id]?.snapshot()?.let { bmp ->
+            if (id !in TabDraw.slid) host.tabs[id]?.snapshot()?.let { bmp ->
                 TabDraw.shots[id] = bmp.asImageBitmap()
                 ui.launch {
                     kotlinx.coroutines.delay(2500)
@@ -80,7 +80,7 @@ class AppState(
         }
     }
 
-    /** A back swipe in progress that will step back in a page's history. */
+    /** A back swipe in progress on a page. */
     val backPeek = BackPeek()
     val flights = TabFlights { drag }
 

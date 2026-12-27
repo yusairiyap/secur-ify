@@ -46,6 +46,8 @@ class BrowserHost(val activity: Activity) {
     val downloads = Downloads(this)
     /** Pictures of earlier pages, shared by all tabs. */
     val pastShots = PastShots<android.graphics.Bitmap>(12)
+    /** The last tapped page, kept only if the tap leads to another. */
+    var tapShot: TapShot? = null
 
     /** Extensions and userscripts. */
     val ext = com.zr.securify.ext.ExtHost(this)
