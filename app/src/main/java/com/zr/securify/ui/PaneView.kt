@@ -164,7 +164,8 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
     val opening = remember { Opening() }
     // Tabs on screen right now. When you switch, the new tab is put underneath the old
     // one, and the old one only goes once the new page has actually drawn, so there's
-    // never a blank white frame. A newly opened tab opens out from the link or button it came from.
+    // never a blank white frame. On phones a newly
+    // opened tab opens out from the link or button it came from. On tablets it's just there.
     val shown = remember { androidx.compose.runtime.mutableStateListOf(tab.id) }
     var visible by remember { mutableStateOf(tab.id) }
     var cover by remember { mutableStateOf<String?>(null) }
@@ -179,7 +180,9 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
             if (tab.id !in shown) shown.add(tab.id)
             return@LaunchedEffect
         }
-        if (opened) {
+        if (opened && app.flights.still(paneId)) {
+            if (tab.id !in shown) shown.add(tab.id)
+        } else if (opened) {
             val pane = app.drag.panes[paneId]
             val from = app.flights.lastTouch()
             // From the bar above or the button below it starts at that edge.
@@ -307,19 +310,26 @@ private fun PaneContent(paneId: String, tab: BrowserTab, opening: Opening?) {
 }
 
 /**
- * On a tab a link just opened: the site's icon, until its page can be drawn. It starts out on the small card at the link
- * and gets to the middle as the card opens out. The name joins it only if the page isn't there by then, and a slow page
- * doesn't hide behind it for long.
+ * On a tab a link just opened: the site's icon, until its page can be drawn. On a phone it starts out on the small card
+ * at the link and gets to the middle as the card opens out, and the name joins it if the page isn't there by then.
+ * Without a card both wait a little, so a quick page comes without them flashing by. A slow one doesn't hide for long.
  */
 @Composable
 private fun Arriving(tab: BrowserTab, opening: Opening?) {
     val on = (tab.arriving || opening != null) && tab.failed == null && !tab.showHome
     LaunchedEffect(tab.id, on) { if (on) { kotlinx.coroutines.delay(4000); tab.arriving = false } }
     androidx.compose.animation.AnimatedVisibility(on, enter = androidx.compose.animation.EnterTransition.None, exit = fadeOut(tween(200))) {
-        val named by animateFloatAsState(if (opening == null) 1f else 0f, tween(260, delayMillis = 120), label = "named")
+        val carried = remember { opening != null }
+        val come = remember { Animatable(0f) }
+        LaunchedEffect(opening == null) {
+            if (opening != null) return@LaunchedEffect
+            kotlinx.coroutines.delay(if (carried) 120 else 400)
+            come.animateTo(1f, tween(260))
+        }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
+                    if (!carried) alpha = come.value
                     if (opening == null || opening.v >= 1f) return@graphicsLayer
                     val at = opening.card(size, this).center
                     val k = TabMotion.ICON / TabMotion.BIG_ICON
@@ -333,8 +343,8 @@ private fun Arriving(tab: BrowserTab, opening: Opening?) {
             Text(
                 com.zr.securify.core.UrlUtil.host(tab.shownUrl),
                 Modifier.align(Alignment.Center).padding(horizontal = 32.dp).graphicsLayer {
-                    translationY = (TabMotion.BIG_ICON / 2f + 26f + 6f * (1f - named)).dp.toPx()
-                    alpha = named
+                    translationY = (TabMotion.BIG_ICON / 2f + 26f + 6f * (1f - come.value)).dp.toPx()
+                    alpha = come.value
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )

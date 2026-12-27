@@ -38,8 +38,7 @@ import kotlin.math.roundToInt
 /** Tabs opened behind, each on its way from the link to the tab counter, and where the last touch was. */
 @Stable
 class TabFlights {
-    /** [far] is false where a tab strip shows the new tab, so the card needn't cross the screen. */
-    internal class Trip(val seq: Long, val tab: BrowserTab, val pane: String, val from: Offset?, val far: Boolean) {
+    internal class Trip(val seq: Long, val tab: BrowserTab, val pane: String, val from: Offset?) {
         var landed by mutableStateOf(false)
     }
 
@@ -60,9 +59,20 @@ class TabFlights {
     /** The link that was just tapped. A tab that opens much later, or by itself, has nothing to do with the last touch. */
     fun lastTouch(): Offset? = spot.takeIf { spotAt > 0 && SystemClock.uptimeMillis() - spotAt < 3000 }
 
+    /** Set on tablets. */
+    var tablet = false
+
+    /** On a tablet, or with a tab strip, no card moves: the page is just there, and the strip shows the new tab. */
+    fun still(pane: String) = tablet || pane in strips
+
+    /** Tabs that just opened behind and have yet to light up in the strip. */
+    internal val lit = mutableStateListOf<String>()
+
     fun launch(tab: BrowserTab, pane: String) {
-        // A whole folder opened at once would only be a swarm.
-        if (list.size < MOST) list.add(Trip(++seq, tab, pane, lastTouch(), pane !in strips))
+        if (still(pane)) {
+            if (pane in strips) lit.add(tab.id)
+            landings[pane] = (landings[pane] ?: 0) + 1
+        } else if (list.size < MOST) list.add(Trip(++seq, tab, pane, lastTouch())) // A whole folder opened at once would only be a swarm.
     }
 
     internal fun land(t: Trip) {
@@ -73,9 +83,6 @@ class TabFlights {
 
     fun flying(id: String) = list.any { it.tab.id == id && !it.landed }
 
-    /** Just landed, and lit up for it. */
-    fun landed(id: String) = list.any { it.tab.id == id && it.landed }
-
     /** How many are still on their way, so a counter only goes up as they land. */
     fun inAir(pane: String?) = list.count { !it.landed && (pane == null || it.pane == pane) }
 
@@ -85,8 +92,8 @@ class TabFlights {
 }
 
 /**
- * A small card with the site's icon comes up out of the link that was tapped and goes into the tab counter, which
- * swells as it takes it in. With a tab strip the new tab opens at its end instead, and the card only lifts off the link.
+ * On phones, a small card with the site's icon comes up out of the link that was tapped and goes into the tab counter,
+ * which swells as it takes it in.
  */
 @Composable
 fun TabFlightLayer(flights: TabFlights) {
@@ -100,21 +107,19 @@ fun TabFlightLayer(flights: TabFlights) {
 private fun Flight(flights: TabFlights, trip: TabFlights.Trip, room: Size) {
     var t by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
-        steadily(if (trip.far) TabMotion.FLY else TabMotion.HOP) {
+        steadily(TabMotion.FLY) {
             t = it
-            if (it >= (if (trip.far) TabMotion.LANDS else 0.1f)) flights.land(trip)
+            if (it >= TabMotion.LANDS) flights.land(trip)
         }
         flights.list.remove(trip)
     }
     val density = LocalDensity.current
     val edge = with(density) { (TabMotion.CARD / 2f + 8f).dp.toPx() }
-    val up = with(density) { 72.dp.toPx() }
     fun at(): Offset {
         val start = trip.from ?: Offset(room.width / 2f, room.height * 0.45f)
         val from = Offset(start.x.coerceIn(edge, maxOf(edge, room.width - edge)), start.y.coerceIn(edge, maxOf(edge, room.height - edge)))
         // Looked up as it flies: the bars may still be sliding back.
-        val to = flights.goal(trip)
-        return if (trip.far && to != null) TabMotion.arc(from, to, t) else TabMotion.hop(from, up, t)
+        return TabMotion.arc(from, flights.goal(trip) ?: Offset(room.width - edge * 2, edge), t)
     }
     // Room for the shadow, which would be cut off while the card fades.
     val around = 14.dp
@@ -123,10 +128,10 @@ private fun Flight(flights: TabFlights, trip: TabFlights.Trip, room: Size) {
         Modifier
             .offset { at().let { IntOffset((it.x - half).roundToInt(), (it.y - half).roundToInt()) } }
             .graphicsLayer {
-                val k = if (trip.far) TabMotion.flySize(t) else TabMotion.hopSize(t)
+                val k = TabMotion.flySize(t)
                 scaleX = k
                 scaleY = k
-                alpha = if (trip.far) TabMotion.flyAlpha(t) else TabMotion.hopAlpha(t)
+                alpha = TabMotion.flyAlpha(t)
             }
             .padding(around),
     ) {
