@@ -46,7 +46,7 @@ data class DiagEntry(
             val o = JSONObject(line)
             DiagEntry(
                 time = o.optLong("t", 0),
-                level = o.optString("l", "info"),
+                level = o.optString("l", "info").let { if (it == "warn") "warning" else it },
                 source = o.optString("s", "app"),
                 message = o.optString("m", ""),
                 detail = if (o.has("d") && !o.isNull("d")) o.optString("d") else null,
@@ -85,7 +85,10 @@ object Diagnostics {
         enabled = prefs.getBool("diagEnabled") ?: true
         detailed = prefs.getBool("diagDetailed") ?: false
         val f = File(context.filesDir, "diagnostics.log")
+        // A new window in the same run (after changing profile, for one) already has the lines.
+        if (f == file) return
         file = f
+        entries.clear()
         try {
             if (f.exists()) {
                 val lines = f.readLines()

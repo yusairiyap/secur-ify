@@ -37,6 +37,33 @@ class AdFilterTest {
         assertFalse(blocked("https://track.example/a.js"))
     }
 
+    /** Words, classes and ids are read by hand because patterns are slow on a phone. The patterns say what's right. */
+    @Test fun readsWordsLikeThePatternsDid() {
+        val words = Regex("[a-z0-9%]{2,}")
+        fun token(p: String): String? {
+            var best: String? = null
+            for (m in words.findAll(p)) {
+                if (p.getOrNull(m.range.first - 1) == '*' || p.getOrNull(m.range.last + 1) == '*') continue
+                if (best == null || m.value.length > best.length) best = m.value
+            }
+            return best
+        }
+        val named = Regex("([.#])([A-Za-z_][A-Za-z0-9_-]*)")
+        fun key(s: String): String? {
+            val m = named.find(s) ?: return null
+            val before = s.substring(0, m.range.first)
+            if (before.contains(":not(") && !before.substringAfterLast(":not(").contains(')')) return null
+            return (if (m.groupValues[1] == ".") "c:" else "i:") + m.groupValues[2]
+        }
+        val random = java.util.Random(7)
+        val bits = listOf("a", "b7", "ads", "%2f", "*", "^", "/", ".", "#", "-", "_", "Z", ":not(", ")", " ", "9", "[x=", "é")
+        repeat(20_000) {
+            val s = (0..random.nextInt(9)).joinToString("") { bits[random.nextInt(bits.size)] }
+            assertEquals(s, token(s), AdFilter.bestToken(s))
+            assertEquals(s, key(s), AdFilter.keyOf(s))
+        }
+    }
+
     @Test fun yourOwnRulesCount() {
         // The list has no line break at its end, which must not join it to the next text.
         use("||ads.example^", custom = "||mine.example^\nshop.example##.promo")
