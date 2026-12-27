@@ -1050,9 +1050,10 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                 if (!tiny) {
                     if (!phone || allowed == true && !closed && !favourites) IconButton({ newFolder() }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
                     // Too easy to press by mistake where the camera keeps its photos.
-                    if (!phone && shown.isNotEmpty() && alone) IconButton({ askDelete(shown.map { it.id }) }, enabled = working == null) { Icon(Icons.Rounded.DeleteSweep, "Delete all here") }
-                    if (finished.isNotEmpty()) SortButton(sort) { s.update { downloadSort = it } }
-                    if ((finished.isNotEmpty() || folders.isNotEmpty()) && alone) IconButton({ pinch.next() }) {
+                    if (!phone && alone) IconButton({ askDelete(shown.map { it.id }) }, enabled = working == null && shown.isNotEmpty()) { Icon(Icons.Rounded.DeleteSweep, "Delete all here") }
+                    // These stay in a folder with no files too, or the ones beside them would jump on the way in and out.
+                    SortButton(sort) { s.update { downloadSort = it } }
+                    if (alone) IconButton({ pinch.next() }) {
                         Icon(
                             if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda,
                             if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one",

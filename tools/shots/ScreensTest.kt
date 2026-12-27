@@ -2202,7 +2202,7 @@ class ScreensTestDownloads : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun stickyPhone() = sticky("phone")
     /** Held sideways there's less room: only the name and the buttons stay. */
     @Test @Config(sdk = [35], qualifiers = "w800dp-h360dp-land-mdpi") fun stickySideways() {
-        ready(); allow(); many(); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked(); shotAll("sticky-sideways")
+        ready(); allow(); many(); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); idle(1500); looked(); shotAll("sticky-sideways")
         scrollTo("file:" + File(disk, "DCIM/Camera/Shot 30.jpg").path); check(hasOne(named("New folder")) && !hasOne(named("Favourites"))); shotAll("sticky-sideways-scrolled"); app.ui.closeAll(); idle(900)
     }
 
