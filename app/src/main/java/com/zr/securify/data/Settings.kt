@@ -117,7 +117,7 @@ class Settings(private val sp: SavedPrefs) {
     var saveToPhone by mutableStateOf<Boolean>(true)
     /** Pictures you upload are made smaller first, at [uploadQuality] percent. */
     var shrinkUploads by mutableStateOf<Boolean>(true)
-    /** WebP pictures go to pages as JPG, which more of them take. */
+    /** WebP and AVIF pictures go to pages as JPG, which more of them take. */
     var webpToJpg by mutableStateOf<Boolean>(true)
     var uploadQuality by mutableStateOf<Int>(75)
     /** Lets you zoom on pages that try to stop it. */

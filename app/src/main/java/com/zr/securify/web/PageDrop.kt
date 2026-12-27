@@ -96,8 +96,8 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
                 } catch (_: Exception) {
                     null
                 }
-                val jpg = if (bytes != null && Prefs.webpToJpg) runCatching { WebpToJpg.make(bytes) }.getOrNull() else null
-                if (jpg != null) Dropped(uri, WebpToJpg.nameOf(name), "image/jpeg", jpg, type) else Dropped(uri, name, type, bytes)
+                val jpg = if (bytes != null && Prefs.webpToJpg) runCatching { ToJpg.make(bytes) }.getOrNull() else null
+                if (jpg != null) Dropped(uri, ToJpg.nameOf(name), "image/jpeg", jpg, type) else Dropped(uri, name, type, bytes)
             }
             main.post { deliver(files, x, y, permissions) }
         }

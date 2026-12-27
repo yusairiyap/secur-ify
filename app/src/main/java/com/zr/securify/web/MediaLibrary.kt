@@ -198,7 +198,7 @@ class MediaLibrary(private val activity: Activity) {
     /**
      * Pictures picked for a page, saved again at the quality set in Settings so
      * they upload smaller. GIFs, videos and anything that wouldn't get smaller
-     * go as they are. With [jpg], WebP pictures go as JPG.
+     * go as they are. With [jpg], WebP and AVIF pictures go as JPG.
      */
     fun shrinkForUpload(uris: List<Uri>, shrink: Boolean = Prefs.shrinkUploads, jpg: Boolean = Prefs.webpToJpg, done: (List<Uri>) -> Unit) {
         if (!shrink && !jpg || uris.isEmpty()) return done(uris)
@@ -213,10 +213,10 @@ class MediaLibrary(private val activity: Activity) {
 
     private fun asJpg(u: Uri, dir: File): Uri? {
         val cr = activity.contentResolver
-        val head = ByteArray(WebpToJpg.HEAD)
+        val head = ByteArray(ToJpg.HEAD)
         cr.openInputStream(u)?.use { it.read(head) } ?: return null
-        if (!WebpToJpg.isWebp(head) || WebpToJpg.moves(head)) return null
-        val made = WebpToJpg.make(cr.openInputStream(u)?.use { it.readBytes() } ?: return null) ?: return null
+        if (!ToJpg.takes(head) || ToJpg.moves(head)) return null
+        val made = ToJpg.make(cr.openInputStream(u)?.use { it.readBytes() } ?: return null) ?: return null
         val file = File(dir, "upload_${System.nanoTime()}_${cleanName(u)}.jpg")
         file.writeBytes(made)
         return FileProvider.getUriForFile(activity, activity.packageName + ".files", file)
@@ -241,7 +241,7 @@ class MediaLibrary(private val activity: Activity) {
         alpha = bmp.hasAlpha() && mime == "image/png"
         // It would become a WebP, which is what isn't wanted then.
         if (alpha && jpg) { bmp.recycle(); return null }
-        if (!alpha) bmp = WebpToJpg.onWhite(bmp)
+        if (!alpha) bmp = ToJpg.onWhite(bmp)
         val base = cleanName(u)
         val file = File(dir, "upload_${System.nanoTime()}_$base." + if (alpha) "webp" else "jpg")
         try {

@@ -2118,7 +2118,7 @@ class ScreensTestDownloads : ScreensBase() {
     /** WebP goes to pages as JPG, with white where it was see-through, unless that's off or it moves. */
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun webpUploads() {
         ready(); val b = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888); Canvas(b).drawRect(30f, 0f, 60f, 40f, android.graphics.Paint().apply { color = 0xFFCC2020.toInt() })
-        val webp = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }.toByteArray(); check(com.zr.securify.web.WebpToJpg.isWebp(webp))
+        val webp = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }.toByteArray(); check(com.zr.securify.web.ToJpg.isWebp(webp))
         app.host.downloads.saveBytes("", "Leaf.webp", "image/webp", webp); app.host.downloads.saveBytes("", "Lake.png", "image/png", house(90, 70, see = true)); until("saved") { File(spot, "Leaf.webp").exists() && File(spot, "Lake.png").exists() }; idle(900)
         (androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
         fun sent(jpg: Boolean): List<Pair<String?, ByteArray>> { var r: List<android.net.Uri>? = null; app.host.media.shrinkForUpload(listOf("Leaf.webp", "Lake.png").map { app.host.downloads.contentUri(it)!! }, shrink = false, jpg = jpg) { r = it }; until("ready") { r != null }; return r!!.map { u -> u.lastPathSegment to act.contentResolver.openInputStream(u)!!.use { it.readBytes() } } }
