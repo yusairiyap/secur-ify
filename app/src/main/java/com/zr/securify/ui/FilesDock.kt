@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -126,7 +124,6 @@ internal fun WithDock(content: @Composable () -> Unit) {
             ThemedArea(ThemeArea.DOWNLOADS) {
                 Row(
                     Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(width.coerceIn(SideMin, most) + EDGE)
-                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                         .graphicsLayer { translationX = (1f - shown.value).coerceAtLeast(0f) * size.width }
                         .pointerInput(dock) { awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) dock.hasBack = true } },
                     verticalAlignment = Alignment.CenterVertically,
@@ -134,7 +131,7 @@ internal fun WithDock(content: @Composable () -> Unit) {
                     var sizing by remember { mutableStateOf(false) }
                     val grip by animateDpAsState(if (sizing) 72.dp else 44.dp, Motion.lively(), label = "grip")
                     Box(
-                        Modifier.width(EDGE - 6.dp).fillMaxHeight().resizeCursor(true)
+                        Modifier.width(EDGE).fillMaxHeight().resizeCursor(true)
                             .pointerInput(most) { detectTapGestures(onDoubleTap = { s.update { sidePanelWidth = SIDE_PANEL_WIDTH } }) }
                             .pointerInput(most) {
                                 detectHorizontalDragGestures(
@@ -148,11 +145,12 @@ internal fun WithDock(content: @Composable () -> Unit) {
                     ) {
                         Box(Modifier.size(5.dp, grip.coerceAtLeast(0.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = if (sizing) 1f else 0.6f), CircleShape))
                     }
-                    Surface(
-                        Modifier.weight(1f).fillMaxHeight().padding(vertical = 6.dp), shape = RoundedCornerShape(26.dp),
-                        color = App.colors.sheet, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 3.dp,
-                    ) {
-                        Column(Modifier.fillMaxSize().areaBackground(ThemeArea.DOWNLOADS).padding(top = 14.dp)) {
+                    // Square and up to the screen's edges: it's a part of the screen here, not a card that lies over it.
+                    Surface(Modifier.weight(1f).fillMaxHeight(), color = App.colors.sheet, contentColor = MaterialTheme.colorScheme.onSurface) {
+                        Column(
+                            Modifier.fillMaxSize().areaBackground(ThemeArea.DOWNLOADS)
+                                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(top = 14.dp),
+                        ) {
                             CompositionLocalProvider(LocalSidePanel provides true, LocalDock provides dock) {
                                 // Built again for a new opening, but not slid in again.
                                 key(open) {
@@ -163,12 +161,11 @@ internal fun WithDock(content: @Composable () -> Unit) {
                             }
                         }
                     }
-                    Spacer(Modifier.width(6.dp))
                 }
             }
         }
     }
 }
 
-/** The grip and the gap beside the panel. */
-private val EDGE = 24.dp
+/** The strip with the grip, between the pages and the panel. */
+private val EDGE = 18.dp
