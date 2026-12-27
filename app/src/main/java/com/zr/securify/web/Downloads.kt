@@ -19,6 +19,11 @@ import androidx.core.content.FileProvider
 import com.zr.securify.data.FileWork
 import com.zr.securify.data.FolderPath
 import com.zr.securify.net.LocalProxy
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transform
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
@@ -343,6 +348,40 @@ class Downloads(private val host: BrowserHost) {
         if (ok) gone(placeOf(from), placeOf(to))
         return ok
     }
+
+    /** Moves or copies a folder of the downloads folder into another one, there or anywhere on the phone, given by its address. */
+    fun putFolder(path: String, to: String, copy: Boolean): Boolean {
+        fun at(folder: String, name: String) = if (PhoneFiles.isOne(folder)) "$folder/$name" else FolderPath.join(folder, name)
+        if (path.isEmpty() || !PhoneFiles.isOne(to) && FolderPath.isInside(to, path)) return false
+        val name = FolderPath.name(path)
+        if (!copy && !PhoneFiles.isOne(to)) return moveFolder(path, FolderPath.join(to, name))
+        // Never in with what's in a folder of the same name.
+        val taken = if (PhoneFiles.isOne(to)) files.of(to)?.list()?.toSet() ?: return false else folders().filter { FolderPath.parent(it) == to }.mapTo(HashSet()) { FolderPath.name(it) }
+        val made = at(to, FolderPath.free(name) { n -> taken.any { it.equals(n, true) } })
+        fun there(folder: String) = if (folder == path) made else at(made, folder.removePrefix("$path/"))
+        for (f in listOf(path) + folders().filter { it != path && FolderPath.isInside(it, path) }) if (!makeFolder(there(f))) return false
+        // Every one is tried, even when one before it couldn't be copied.
+        val ok = list().filter { FolderPath.isInside(it["folder"] as? String ?: "", path) }.map { copy(it["id"] as String, there(it["folder"] as String)) }.all { it }
+        if (ok && !copy) { deleteFolder(path); gone(placeOf(path), placeOf(made)) }
+        return ok
+    }
+
+    /**
+     * Tells when files come or go in a folder: the downloads folder with all in it (""), or one elsewhere on
+     * the phone by its address. Many at once are told as one. Nothing is told while nobody listens.
+     */
+    fun changes(folder: String): kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.callbackFlow<Unit> {
+        val seen = object : android.database.ContentObserver(main) { override fun onChange(self: Boolean) { trySend(Unit) } }
+        // Android's own list hears of what other apps save, a moment later.
+        runCatching { host.activity.contentResolver.registerContentObserver(android.provider.MediaStore.Files.getContentUri("external"), true, seen) }
+        val at = if (PhoneFiles.isOne(folder)) files.of(folder) else null
+        // The folder itself tells at once.
+        val watch = at?.let { d ->
+            object : android.os.FileObserver(d, CREATE or DELETE or MOVED_FROM or MOVED_TO or CLOSE_WRITE) { override fun onEvent(event: Int, path: String?) { if (path?.startsWith(".") != true) trySend(Unit) } }
+        }
+        runCatching { watch?.startWatching() }
+        awaitClose { runCatching { watch?.stopWatching() }; runCatching { host.activity.contentResolver.unregisterContentObserver(seen) } }
+    }.flowOn(kotlinx.coroutines.Dispatchers.IO).conflate().transform { delay(350); emit(it) }
 
     fun deleteFolder(path: String) {
         if (PhoneFiles.isOne(path)) return delete(path)

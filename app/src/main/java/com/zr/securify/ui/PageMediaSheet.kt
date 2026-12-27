@@ -252,7 +252,7 @@ private fun MediaCard(f: Found, thumb: ImageBitmap?, picked: Boolean, onTap: () 
         color = if (picked) cs.primaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp),
         border = if (picked) BorderStroke(2.dp, cs.primary) else null,
     ) {
-        Column(Modifier.combinedClickable(onClick = onTap, onLongClick = onHold)) {
+        Column(Modifier.rightHold(onHold).combinedClickable(onClick = onTap, onLongClick = onHold)) {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(1.05f)
                     .background(Brush.linearGradient(listOf(color.copy(alpha = 0.85f), color.copy(alpha = 0.55f)))),

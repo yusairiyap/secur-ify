@@ -235,6 +235,8 @@ class Settings(private val sp: SavedPrefs) {
     var showBadges by mutableStateOf<Boolean>(true)
     /** The right pane's width in dp, as last dragged. */
     var sidePanelWidth by mutableStateOf<Int>(SIDE_PANEL_WIDTH)
+    /** The width of the files pinned beside the page. 0 is the same as [sidePanelWidth]. */
+    var dockWidth by mutableStateOf<Int>(0)
     /** How sharp picture and video previews are: "light", "balanced" or "sharp". */
     var thumbQuality by mutableStateOf<String>("balanced")
     /** The setup guide has been seen (or skipped). */
@@ -528,6 +530,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("showHelp")?.let { showHelp = it }
         sp.getBool("showBadges")?.let { showBadges = it }
         sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
+        sp.getInt("dockWidth")?.let { dockWidth = it }
         sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
         // The guide is for new people: anyone with saved settings already knows their way around.
         onboarded = sp.getBool("onboarded") ?: sp.contains("themeMode")
@@ -687,6 +690,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("showHelp", showHelp)
             putBool("showBadges", showBadges)
             putInt("sidePanelWidth", sidePanelWidth)
+            putInt("dockWidth", dockWidth)
             putString("thumbQuality", thumbQuality)
             putBool("onboarded", onboarded)
         }

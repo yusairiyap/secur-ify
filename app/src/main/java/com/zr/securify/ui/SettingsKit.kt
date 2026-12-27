@@ -141,7 +141,7 @@ fun SettingRow(
             .then(if (tile) Modifier.clip(RoundedCornerShape(7.dp)).background(App.colors.pill) else Modifier)
             .then(
                 if (onTap == null && !holds) Modifier
-                else Modifier.combinedClickable(
+                else Modifier.rightHold(if (holds) ({ more = !more }) else null).combinedClickable(
                     onLongClickLabel = if (holds) "What this does" else null,
                     onLongClick = if (!holds) null else ({
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)

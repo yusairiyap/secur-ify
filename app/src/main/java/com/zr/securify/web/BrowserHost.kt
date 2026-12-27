@@ -386,6 +386,7 @@ class BrowserHost(val activity: Activity) {
             }
             "folderMake" -> { val f = call.argument<String>("folder")!!; aside(result, false) { downloads.makeFolder(f) } }
             "folderMove" -> { val f = call.argument<String>("folder")!!; val to = call.argument<String>("to")!!; aside(result, false) { downloads.moveFolder(f, to) } }
+            "folderPut" -> { val f = call.argument<String>("folder")!!; val to = call.argument<String>("to")!!; val copy = call.argument<Boolean>("copy") == true; files(result, false) { downloads.putFolder(f, to, copy) } }
             "folderDelete" -> { val f = call.argument<String>("folder")!!; aside(result, null) { downloads.deleteFolder(f) } }
             "downloadThumb" -> downloads.thumbnail(call.argument<String>("id")!!, call.argument<Int>("size") ?: 256) {
                 result.success(it)

@@ -98,6 +98,10 @@ fun BottomToolbar() {
                     .size(56.dp, 40.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(cs.primaryContainer)
+                    .rightHold {
+                        model.newTab(secure = !tab.secure, pane = paneId)
+                        app.ui.toast(if (!tab.secure) "New secure tab" else "New normal tab")
+                    }
                     .combinedClickable(
                         onClickLabel = "New tab",
                         onLongClickLabel = if (tab.secure) "New normal tab" else "New secure tab",

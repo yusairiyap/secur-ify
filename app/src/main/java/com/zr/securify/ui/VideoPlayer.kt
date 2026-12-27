@@ -157,6 +157,8 @@ fun VideoPlayer(
     onDismissDrag: (Float) -> Unit,
     onDismissEnd: (Float) -> Unit,
     controlsLift: androidx.compose.ui.unit.Dp = 0.dp,
+    /** In a pane of the app, away from the screen's edges. */
+    inPane: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val app = LocalApp.current
@@ -313,8 +315,8 @@ fun VideoPlayer(
             Box(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 8.dp, end = 8.dp, bottom = 18.dp + controlsLift)
+                        .then(if (inPane) Modifier else Modifier.navigationBarsPadding())
+                        .padding(start = 8.dp, end = 8.dp, bottom = (if (inPane) 8.dp else 18.dp) + controlsLift)
                         .widthIn(max = 1200.dp)
                         .fillMaxWidth()
                         .onGloballyPositioned { rowAt = it.boundsInParent() }
@@ -330,16 +332,18 @@ fun VideoPlayer(
                     }, Modifier.size(42.dp)) {
                         Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", tint = onBar)
                     }
+                    // In a small pane the times go too, so there's a timeline left.
+                    val slim = inPane && rowAt.width > 0f && rowAt.width < with(LocalDensity.current) { 280.dp.toPx() }
                     Spacer(Modifier.width(4.dp))
-                    Text(formatTime(position), color = onBar, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(8.dp))
+                    if (!slim) Text(formatTime(position), color = onBar, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (!slim) Spacer(Modifier.width(8.dp))
                     FilmScrubber(
                         item, { smooth.longValue }, duration,
                         Modifier.weight(1f).height(40.dp).onGloballyPositioned { stripAt = it.boundsInParent() },
                         onScrub = { scrub = it },
                     ) { player?.seekTo(it) }
                     Spacer(Modifier.width(8.dp))
-                    Text(formatTime(duration), color = mutedText, fontSize = 12.sp)
+                    if (!slim) Text(formatTime(duration), color = mutedText, fontSize = 12.sp)
                     Spacer(Modifier.width(2.dp))
                     // On a narrow screen snap and sound move into the menu, so the timeline keeps its room.
                     val narrow = rowAt.width > 0f && rowAt.width < with(LocalDensity.current) { 520.dp.toPx() }
