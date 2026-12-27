@@ -469,7 +469,7 @@ class BrowserHost(val activity: Activity) {
                     fileCallback = null
                     chooserIntent = null
                     if (picked.isEmpty()) cb?.onReceiveValue(null)
-                    else media.shrinkForUpload(picked, call.argument<Boolean>("shrink") ?: Prefs.shrinkUploads, Prefs.webpToJpg && !noJpg) { cb?.onReceiveValue(it.toTypedArray()) }
+                    else media.shrinkForUpload(picked, (call.argument<Boolean>("shrink") ?: Prefs.shrinkUploads) && !noJpg, Prefs.webpToJpg && !noJpg) { cb?.onReceiveValue(it.toTypedArray()) }
                 }
                 result.success(null)
             }
@@ -737,7 +737,7 @@ class BrowserHost(val activity: Activity) {
             WebChromeClient.FileChooserParams.parseResult(resultCode, data) ?: data.data?.let { arrayOf(it) }
         }
         if (uris == null || uris.isEmpty()) cb.onReceiveValue(uris)
-        else media.shrinkForUpload(uris.toList(), jpg = Prefs.webpToJpg && !noJpg) { cb.onReceiveValue(it.toTypedArray()) }
+        else media.shrinkForUpload(uris.toList(), Prefs.shrinkUploads && !noJpg, jpg = Prefs.webpToJpg && !noJpg) { cb.onReceiveValue(it.toTypedArray()) }
         return true
     }
 

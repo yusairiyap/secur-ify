@@ -643,9 +643,14 @@ private fun PageGroups(page: SettingsPage) {
                 }
             }
             SettingsGroup("Uploads") {
-                SwitchRow(Icons.Outlined.PhotoSizeSelectLarge, "Offer smaller pictures", "Shrinks pictures before they go up", s.shrinkUploads) { v ->
-                    prefs { shrinkUploads = v }
-                }
+                SettingRow(
+                    Icons.Outlined.PhotoSizeSelectLarge, "Smaller pictures", help = "Always is also for the ones you drop on a page", below = {
+                        Spacer(Modifier.height(8.dp))
+                        Segments(listOf("off" to "Off", "ask" to "Ask", "always" to "Always"), if (!s.shrinkUploads) "off" else if (s.shrinkAlways) "always" else "ask") { v ->
+                            prefs { shrinkUploads = v != "off"; shrinkAlways = v == "always" }
+                        }
+                    },
+                )
                 if (s.shrinkUploads) {
                     SliderRow(
                         Icons.Rounded.HighQuality, "Smaller picture quality", s.uploadQuality.toFloat(), 30f..95f, 12, help = "Lower: smaller files, less detail", show = { "${it.toInt()}%" },

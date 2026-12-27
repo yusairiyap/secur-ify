@@ -117,8 +117,10 @@ class Settings(private val sp: SavedPrefs) {
     var stripTrackingParams by mutableStateOf<Boolean>(true)
     var blockPopups by mutableStateOf<Boolean>(true)
     var saveToPhone by mutableStateOf<Boolean>(true)
-    /** Pictures you upload are made smaller first, at [uploadQuality] percent. */
+    /** Pictures you upload can be made smaller first, at [uploadQuality] percent. */
     var shrinkUploads by mutableStateOf<Boolean>(true)
+    /** With [shrinkUploads]: always, without asking, and also when you drop them on a page. */
+    var shrinkAlways by mutableStateOf<Boolean>(false)
     /** WebP and AVIF pictures go to pages as JPG, which more of them take. */
     var webpToJpg by mutableStateOf<Boolean>(true)
     var uploadQuality by mutableStateOf<Int>(75)
@@ -313,6 +315,7 @@ class Settings(private val sp: SavedPrefs) {
             "darkPages" to darkPages,
             "blockPopups" to blockPopups,
             "shrinkUploads" to shrinkUploads,
+            "shrinkAlways" to shrinkAlways,
             "webpToJpg" to webpToJpg,
             "uploadQuality" to uploadQuality,
             "forceZoom" to forceZoom,
@@ -455,6 +458,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("blockPopups")?.let { blockPopups = it }
         sp.getBool("saveToPhone")?.let { saveToPhone = it }
         sp.getBool("shrinkUploads")?.let { shrinkUploads = it }
+        sp.getBool("shrinkAlways")?.let { shrinkAlways = it }
         sp.getBool("webpToJpg")?.let { webpToJpg = it }
         sp.getInt("uploadQuality")?.let { uploadQuality = it }
         sp.getBool("linksBehind")?.let { linksBehind = it }
@@ -633,6 +637,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("blockPopups", blockPopups)
             putBool("saveToPhone", saveToPhone)
             putBool("shrinkUploads", shrinkUploads)
+            putBool("shrinkAlways", shrinkAlways)
             putBool("webpToJpg", webpToJpg)
             putInt("uploadQuality", uploadQuality)
             putBool("linksBehind", linksBehind)
