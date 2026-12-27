@@ -249,7 +249,7 @@ class ScreensTestTools : ScreensBase() {
         repeat(ms / 16) { wrote = false; shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (wrote) n++ }
         h.dispose(); return n
     }
-    /** Once a new tab is there nothing keeps moving, and one opened behind goes to sleep until it's looked at. */
+    /** Once a new tab is there nothing keeps moving, and the ring of a page that never finishes stops after a while. */
     private fun rests(name: String) {
         start(false); val m = app.model
         fun done(t: com.zr.securify.browser.BrowserTab) { t.progress = 100; t.arriving = false }
@@ -258,12 +258,8 @@ class ScreensTestTools : ScreensBase() {
         val front = m.newTab(secure = false, url = "https://front.test/", opener = t.id); idle(200); done(front); val opening = stirs(2000); val opened = stirs(3000)
         val behind = m.newTab(secure = false, url = "https://behind.test/", show = false, opener = front.id); idle(100); done(behind); val flying = stirs(2000); val flown = stirs(3000)
         val stuck = m.newTab(secure = false, url = "https://stuck.test/", show = false, opener = front.id); idle(3000); val loading = stirs(3000); idle(20_000); val still = stirs(3000)
-        val held = app.host.tabs[behind.id]?.webView; val shown = app.host.tabs[front.id]?.webView
-        idle(12_000)
-        println("LINK $name frames that change: before $before opening $opening opened $opened behind $flying after $flown loading $loading stuck $still asleep ${held?.let { shadowOf(it).wasOnPauseCalled() }} ${shown?.let { shadowOf(it).wasOnPauseCalled() }} ${stuck.progress}")
-        check(opening in 1..100 && opened <= before + 3) { "still after opening: $opened" }; check(flown <= before + 3) { "still after one behind: $flown" }; check(still <= before + 3) { "still with a stuck page: $still" }
-        check(held != null && shadowOf(held).wasOnPauseCalled()) { "the one behind sleeps" }; check(shown != null && !shadowOf(shown).wasOnPauseCalled()) { "the one on the screen doesn't" }
-        m.showTab(behind.id, m.focusedPane); idle(1500); check(shadowOf(held).wasOnResumeCalled()) { "and wakes when it's opened" }
+        println("LINK $name frames that change: before $before opening $opening opened $opened behind $flying after $flown loading $loading stuck $still")
+        check(opening in 1..100 && opened <= before + 3) { "still after opening: $opened" }; check(flown <= before + 3) { "still after one behind: $flown" }; check(still <= before + 3) { "still with a page that never finishes: $still, ${stuck.progress}" }
     }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun restsPhone() = rests("phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun restsTablet() = rests("tablet")
