@@ -27,7 +27,9 @@ object FolderPath {
     /** A name somebody typed for a file called [was]. Left out by accident, the ending comes back: without it no app would know the file. */
     fun withEnd(typed: String, was: String): String {
         val end = was.substringAfterLast('.', "")
-        return if (end.isEmpty() || typed.contains('.')) typed else "$typed.$end"
+        val has = typed.substringAfterLast('.', "")
+        // "Version 2.1" doesn't end in a kind of file.
+        return if (end.isEmpty() || has.equals(end, true) || has.length in 1..8 && has.all { it.isLetterOrDigit() } && has.any { it.isLetter() }) typed else "$typed.$end"
     }
 
     /** [name], or "name (1)" and so on while it's [taken]. */

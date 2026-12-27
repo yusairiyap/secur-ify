@@ -1,5 +1,6 @@
 package com.zr.securify
 
+import com.zr.securify.data.FileKind
 import com.zr.securify.data.FolderPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,5 +36,26 @@ class FolderPathTest {
         assertEquals("a (2).pdf", FolderPath.free("a.pdf") { it in taken })
         assertEquals("notes (1)", FolderPath.free("notes") { it in taken })
         assertEquals("b.pdf", FolderPath.free("b.pdf") { it in taken })
+    }
+
+    @Test fun `a name keeps its ending`() {
+        assertEquals("Trip.jpg", FolderPath.withEnd("Trip", "IMG_1.jpg"))
+        assertEquals("Trip.png", FolderPath.withEnd("Trip.png", "IMG_1.jpg"))
+        assertEquals("Version 2.1.zip", FolderPath.withEnd("Version 2.1", "app.zip"))
+        assertEquals("disk.001", FolderPath.withEnd("disk.001", "old.001"))
+        assertEquals("notes", FolderPath.withEnd("notes", "README"))
+    }
+
+    @Test fun `each kind of file has its folder`() {
+        assertEquals(FileKind.PICTURES, FileKind.of("a.HEIC", "application/octet-stream"))
+        assertEquals(FileKind.ZIPS, FileKind.of("a.tar.gz", ""))
+        assertEquals(FileKind.APPS, FileKind.of("a.apk", "application/zip"))
+        assertEquals(FileKind.DOCUMENTS, FileKind.of("download", "application/pdf; charset=x"))
+        assertEquals(FileKind.MUSIC, FileKind.of("stream", "audio/mpeg"))
+        assertEquals(FileKind.OTHER, FileKind.of("data.bin", "application/octet-stream"))
+        // Nothing is sorted until it's turned on, and then only what has a folder.
+        assertEquals(emptyMap<String, String>(), FileKind.folders(false, mapOf("zips" to "Old")))
+        val on = FileKind.folders(true, mapOf("zips" to "Work/Archives", "videos" to ""))
+        assertEquals("Work/Archives", on["zips"]); assertEquals("Pictures", on["pictures"]); assertEquals(null, on["videos"]); assertEquals(null, on["other"])
     }
 }
