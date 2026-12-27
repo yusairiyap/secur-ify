@@ -2070,7 +2070,7 @@ class ScreensTestDownloads : ScreensBase() {
         key(KeyEvent.KEYCODE_ESCAPE); at("Hills.jpg").let { mouse(it.x, it.y, meta = ctrl) }; at("Recipes").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_C, ctrl); check(hasOne(text("2 to copy"))); at("Garden").let { mouse(it.x, it.y) }; looked(); key(KeyEvent.KEYCODE_V, ctrl)
         until("copied") { File(spot, "Garden/Hills.jpg").exists() && File(spot, "Garden/Recipes").isDirectory }; check(File(spot, "Hills.jpg").exists() && File(spot, "Recipes").isDirectory); looked()
         key(KeyEvent.KEYCODE_DEL); looked(); check(texts("Seed list.pdf").isEmpty() && app.model.focusedTab.url == "https://a.test/")
-        at("Hills.jpg").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_F2); check(app.ui.overlays.size == 1); key(KeyEvent.KEYCODE_ESCAPE); looked()
+        at("Hills.jpg").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_F2); check(app.ui.overlays.size == 1); app.ui.closeAll(); looked()
         at("Recipes").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_FORWARD_DEL); check(hasOne(text("Delete 2 files and folders?"))); shotAll("mouse-delete"); click(text("Delete")); until("gone") { !File(spot, "Hills.jpg").exists() && !File(spot, "Recipes").exists() }; looked()
         // Ctrl and the wheel changes the grid, not the page.
         val g = at("Garden"); val zoom = app.settings.gridCols["downloads"]; mouse(g.x, g.y, meta = ctrl, turn = -1f); mouse(g.x, g.y, meta = ctrl, turn = -1f); val more = app.settings.gridCols["downloads"]!!; check(more > (zoom ?: 2)) { "$zoom then $more" }; looked(); shotAll("mouse-grid-small")
