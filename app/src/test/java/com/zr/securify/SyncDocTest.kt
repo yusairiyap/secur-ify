@@ -110,4 +110,11 @@ class SyncDocTest {
         // Once it knows them, the newer one counts.
         assertEquals("mine", SyncDiff.meet(theirs, mine, theirs, 1000).items.getValue("s:theme").value)
     }
+
+    @Test fun `it looks often only while used on wi-fi`() {
+        assertEquals(12_000L, com.zr.securify.core.SyncRunner.pace(busy = true, saver = false, metered = false))
+        assertEquals("mobile data", 60_000L, com.zr.securify.core.SyncRunner.pace(busy = true, saver = false, metered = true))
+        assertEquals("battery saver", 60_000L, com.zr.securify.core.SyncRunner.pace(busy = true, saver = true, metered = false))
+        assertEquals("left alone", 60_000L, com.zr.securify.core.SyncRunner.pace(busy = false, saver = false, metered = false))
+    }
 }
