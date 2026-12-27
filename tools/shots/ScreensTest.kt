@@ -474,7 +474,12 @@ class ScreensTestSides : ScreensBase() {
         app.settings.update { barButtons = listOf("reload", "bookmark"); barLeft = listOf("back", "home") }
         for (mode in 1..2) { app.settings.update { themeMode = mode }; shot("sides-$name-$mode", 1200) }
         check(at("Back").right <= at("Home").left + 1 && at("Home").right < text("a.test").left) { "left ${at("Back")} ${at("Home")} ${text("a.test")}" }
-        if (name != "small") check(at("Reload").left > text("a.test").right) { "right" }
+        // A phone with the menu up here has room for two buttons; with the bottom bar, there's more.
+        if (name != "tablet") {
+            check(rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Bookmark this page")).fetchSemanticsNodes().isEmpty()) { "too many" }
+            app.settings.update { bottomBar = true; barButtons = listOf("bookmark", "reload") }; shot("sides-$name-bottom", 1200)
+        }
+        check(at("Bookmark this page").left > text("a.test").right) { "right" }
         app.settings.update { barLeft = emptyList(); themeMode = 1 }; idle(1200)
         check(rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Home")).fetchSemanticsNodes().isEmpty()) { "gone" }
         app.settings.update { barLeft = listOf("resetIdentity", "secureToggle"); barButtons = listOf("downloads") }

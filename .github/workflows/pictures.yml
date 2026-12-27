@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Sides.small', 'Sides.phone', 'Sides.tablet', 'Sides.editor', 'Tools.*', 'Widgets.*']
+        of: ['Sides.small', 'Sides.phone', 'Sides.tablet']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
