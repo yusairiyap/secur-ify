@@ -2044,7 +2044,7 @@ class ScreensTestDownloads : ScreensBase() {
 
     /** Files beside the page with a mouse and a keyboard: menus, two panes, a picture in one of them, picking and the keys. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun panes() {
-        ready(); allow(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440 }; idle(900)
+        ready(); allow(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900)
         app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
         at("Lake.jpg").let { mouse(it.x, it.y, right) }; shotAll("mouse-menu"); check(hasOne(text("View in this pane")) && hasOne(text("Rename")))
         click(text("View in this pane")); looked(); shotAll("mouse-viewer"); check(app.ui.overlays.isEmpty() && texts("Garden").isEmpty() && texts("Lake.jpg").isNotEmpty()) { "the picture should be in the pane" }
@@ -2052,8 +2052,8 @@ class ScreensTestDownloads : ScreensBase() {
         // A folder opened under the one it's in.
         at("Garden").let { mouse(it.x, it.y, right) }; click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked(); shotAll("panes-two")
         check(texts("Lake.jpg").isNotEmpty() && texts("Recipes").isNotEmpty())
-        val edge = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot; dragOn(edge.center.x, edge.center.y, 0f, -120f); looked(); shotAll("panes-sized")
-        val now = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot; check(now.center.y in edge.center.y - 125..edge.center.y - 90) { "$edge then $now" }
+        val edge = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot; dragOn(edge.center.x, edge.center.y, 0f, 40f); looked(); shotAll("panes-sized")
+        val now = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot; check(now.center.y in edge.center.y + 15..edge.center.y + 42) { "$edge then $now" }
         // What somebody else puts there shows by itself.
         File(spot, "Garden/Aphids.txt").writeText("x"); changed(); until("new file") { texts("Aphids.txt").isNotEmpty() }
         // Carried from one pane to the empty room of the other.

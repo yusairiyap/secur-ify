@@ -171,7 +171,7 @@ internal class FolderAct(val label: String, val icon: ImageVector, val run: () -
 /** A folder in the downloads list, with what's in it on the front. Files can be dropped on it. */
 @Composable
 internal fun FolderTile(
-    name: String, info: String, grid: Boolean, big: Boolean, small: Boolean, hot: Boolean, picked: Boolean, starred: Boolean, inside: List<Map<String, Any?>>, native: NativeBrowser,
+    name: String, info: String, grid: Boolean, big: Boolean, small: Boolean, flat: Boolean, hot: Boolean, picked: Boolean, starred: Boolean, inside: List<Map<String, Any?>>, native: NativeBrowser,
     onOpen: () -> Unit, onWhere: (Rect) -> Unit, acts: List<FolderAct>,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -197,7 +197,7 @@ internal fun FolderTile(
         Box(Modifier.rightMenu(spot)) {
         val touch = Modifier.combinedClickable(onClick = onOpen, onLongClick = { open = true })
         if (grid) Column(touch) {
-            Box(Modifier.fillMaxWidth().aspectRatio(if (big) 2f else 1.05f).padding(if (small) 3.dp else 6.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(if (big || flat) 2f else 1.05f).padding(if (small) 3.dp else 6.dp)) {
                 Collage(inside, native, hot, if (small) 11.dp else 14.dp)
                 if (picked) PickedMark(Modifier.align(Alignment.TopStart).padding(if (small) 2.dp else 6.dp))
                 Menu(Modifier.align(Alignment.TopEnd)) {

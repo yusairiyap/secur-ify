@@ -992,7 +992,6 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         val order = if (sort == "oldest") groupNames.reversed() else groupNames
         val dirs = if (kind != Kind.ALL) emptyList() else if (favourites) folders else FolderPath.inside(folder, folders)
         if (at.key == pane.key) androidx.compose.runtime.SideEffect { shownNow[0] = dirs to order.filter { folded[it] != true }.flatMap { groups[it].orEmpty() } }
-        val totalBytes = finished.filter { it.status == "done" }.sumOf { it.total }
         val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) here.size else here.count { kindOf(it) == k } }
         LaunchedEffect(single, shown) { if (single) FileThumbs.measure(model.native, shown) }
 
@@ -1052,9 +1051,11 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     if (selecting) Icons.Rounded.Check else if (favourites) Icons.Rounded.Star else if (phone) Icons.Rounded.Folder else Icons.Rounded.Download,
                     if (selecting) "${picked.size} picked" else if (!alone && folder.isNotEmpty()) FolderPath.name(folder) else if (favourites) "Favourites" else if (phone) "Files" else "Downloads",
                     if (selecting) fileSize(finished.filter { it.id in picked }.sumOf { it.total }).takeIf { picked.any { p -> !p.startsWith(DIR) } }
-                    else if (finished.isEmpty()) null
-                    else if (tiny) "${finished.size}"
-                    else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
+                    else {
+                        // Under a folder's name, what's in that folder.
+                        val all = if (!alone && folder.isNotEmpty()) here else finished
+                        if (all.isEmpty()) null else if (tiny) "${all.size}" else "${all.size} ${if (all.size == 1) "file" else "files"} · ${fileSize(all.sumOf { if (it.status == "done") it.total else 0L })}"
+                    },
                     Modifier.weight(1f).padding(start = 4.dp), face = place, plain = narrow || !alone,
                 ) {
                     if (selecting && tiny) {
@@ -1178,7 +1179,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     FolderTile(
                         FolderPath.name(spot).removePrefix(Favourites.DOWNLOADS),
                         if (far) look?.inside?.get(f).let { n -> if (n == null) "Closed by Android" else if (n == 0) "Empty" else if (n == 1) "1 inside" else "$n inside" } else if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}",
-                        grid, single, small, carry.on && target != null && carry.over == target, DIR + f in picked, starred, front, model.native,
+                        grid, single, small, low, carry.on && target != null && carry.over == target, DIR + f in picked, starred, front, model.native,
                         onOpen = {
                             if (!favourites && pickClick(DIR + f)) Unit
                             else if (!favourites && selecting) toggle(DIR + f)
