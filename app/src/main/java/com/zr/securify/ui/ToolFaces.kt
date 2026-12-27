@@ -527,11 +527,14 @@ internal fun ClockFace(w: ToolWidget, floating: Boolean, scale: Float) {
     val place = w.text("zone", "")
     val seconds = w.flag("seconds", false)
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val owner = LocalLifecycleOwner.current
     LaunchedEffect(seconds) {
         val step = if (seconds) 1000L else 60_000L
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(step - now % step + 5)
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(step - now % step + 5)
+            }
         }
     }
     val full = when (w.text("hours", "phone")) { "12" -> false; "24" -> true; else -> android.text.format.DateFormat.is24HourFormat(context) }

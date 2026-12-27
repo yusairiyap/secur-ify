@@ -363,9 +363,12 @@ fun TabFace(tab: BrowserTab, active: Boolean, onClose: (() -> Unit)?, floating: 
             .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // A page that takes this long may never finish, and a turning ring keeps the whole screen drawing.
+        var slow by remember(tab.id) { mutableStateOf(false) }
+        LaunchedEffect(tab.id, tab.url, tab.loading) { slow = false; if (tab.loading) { kotlinx.coroutines.delay(20_000); slow = true } }
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
             when {
-                tab.loading && !home -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
+                tab.loading && !home && !slow -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
                 home -> Icon(Icons.Rounded.Home, null, Modifier.size(16.dp), tint = text)
                 else -> SiteIcon(tab.shownUrl, 16.dp, tab.shownIcon, tab.shownTitle, lookUp = false)
             }

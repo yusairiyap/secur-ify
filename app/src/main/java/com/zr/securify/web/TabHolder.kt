@@ -897,6 +897,17 @@ class TabHolder(
             if (phoneFor(clean) != phoneHere) { it.stopLoading(); fitAgent(it, clean) }
             it.loadUrl(clean)
         }
+        sleepUnseen(30_000)
+    }
+
+    /**
+     * A tab opened behind goes to sleep once its page is there, or after a while if it never gets there. WebView takes
+     * a page for one on the screen until it has been shown once, so its scripts, timers and adverts would run on
+     * at full speed for as long as the tab waits. Loading carries on asleep, and [attached] wakes it.
+     */
+    private fun sleepUnseen(wait: Long) {
+        val view = webView ?: return
+        if (owner == null) main.postDelayed({ if (webView === view && owner == null && !MediaCenter.holds(id)) view.onPause() }, wait)
     }
 
     /** Turns secure mode on or off for this tab: a new WebView in the matching profile. */
@@ -1587,6 +1598,7 @@ class TabHolder(
             host.ext.tabEvent(id, "finished", url)
             if (failure == null) countMedia(view, url)
             whyLoaded(view)
+            sleepUnseen(2_000)
         }
 
         /** Counts pictures and videos a little after the page settles, and again later for late loaders. */

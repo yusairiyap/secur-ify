@@ -98,6 +98,7 @@ Good to know:
 - What opens from the downloads panel lies over it, so Back returns to it. Only the viewer on a phone can't (the sheet is a window of its own): there the panel closes and opens again from `Kept`, which holds its lists and how far down each folder was.
 - Leave room for what's still loading (`Waiting` in SiteSheet) so a panel doesn't jump.
 - Watch for spring overshoot making padding or sizes negative (crashes); clamp with `coerceIn`.
+- Tabs opened behind sleep once loaded (`TabHolder.sleepUnseen`): WebView treats a page that was never shown as on the screen, so nothing else would stop its scripts. `rests` in `ScreensTestTools` counts the frames that change once tabs are open: it has to be none.
 - Battery: avoid polling loops; start timers only while something on screen needs them (see `NetMeter.acquire/release`). Anything that asks the web by itself waits for `Online.state` to be `ON`, backs off after failures (`WidgetMath.backOff`) and shows no endless spinner.
 
 ## Things that need the owner
