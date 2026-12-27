@@ -32,15 +32,15 @@ object TabMotion {
     const val ICON = 22f
     const val BIG_ICON = 56f
 
-    const val OPEN = 340
+    const val OPEN = 360
     const val FLY = 560
     const val HOP = 420
 
     /** How far into the flight the card reaches the counter. What's left is it going in. */
     const val LANDS = 0.8f
 
-    /** Quick off the link and a long, soft stop. */
-    private val OPENING: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    /** A moment as the small card, so it's seen where it comes from, then a long, soft stop. */
+    private val OPENING: Easing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
     private val FLYING: Easing = CubicBezierEasing(0.35f, 0f, 0.1f, 1f)
     private val SETTLING: Easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
 

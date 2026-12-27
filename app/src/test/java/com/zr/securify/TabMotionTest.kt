@@ -52,7 +52,7 @@ class TabMotionTest {
     @Test fun busyFramesAreNotSkipped() = runBlocking {
         val clock = BroadcastFrameClock()
         val seen = ArrayList<Float>()
-        val job = launch(Dispatchers.Unconfined + clock, CoroutineStart.UNDISPATCHED) { steadily(340) { seen += it } }
+        val job = launch(Dispatchers.Unconfined + clock, CoroutineStart.UNDISPATCHED) { steadily(TabMotion.OPEN) { seen += it } }
         var now = 1_000_000_000L
         for (i in 0 until 60) { now += if (i == 1 || i == 5) 200_000_000L else 16_000_000L; clock.sendFrame(now) }
         job.join()

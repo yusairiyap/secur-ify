@@ -221,8 +221,17 @@ class ScreensTestTools : ScreensBase() {
         tap(w * 0.6f, 20f); m.newTab(secure = false); frames(24) { i -> if (i in listOf(6, 9)) shot("link-$name-plus$i", 0) }; idle(900); shot("link-$name-plus")
         if (strip) {
             // Once the strip is full the others give way, and one that opens past its end lights that up.
-            repeat(4) { m.newTab(secure = false, url = "https://more$it.test/", show = false, opener = t.id); idle(900) }
-            m.newTab(secure = false, url = "https://full.test/", show = false, opener = t.id); frames(18) { i -> if (i in listOf(4, 8, 12)) shot("link-$name-full${i / 10}${i % 10}", 0) }; idle(1500)
+            val widths = ArrayList<Int>()
+            repeat(4) { k ->
+                m.newTab(secure = false, url = "https://more$k.test/", show = false, opener = t.id)
+                frames(24) { i ->
+                    val row = m.tabsIn(m.focusedPane).mapNotNull { app.drag.stripTabs[it.id]?.second }.filter { it.width > 1f }
+                    check(row.zipWithNext().all { (p, q) -> kotlin.math.abs(q.left - p.right) < 1.5f }) { "side by side in frame $i: $row" }
+                    widths += row.first().width.toInt(); if (k == 0 && i in listOf(3, 6, 9, 14)) shot("link-$name-full${i / 10}${i % 10}", 0)
+                }
+                idle(900)
+            }
+            println("LINK $name widths $widths"); check(widths.zipWithNext().all { (p, q) -> q <= p && p - q < 14 }) { "they give way smoothly: $widths" }
             repeat(6) { m.newTab(secure = false, url = "https://past$it.test/", show = false, opener = t.id); idle(900) }; shot("link-$name-many")
             m.newTab(secure = false, url = "https://end.test/", show = false, opener = t.id); idle(500); shot("link-$name-end", 0)
         }
