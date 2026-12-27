@@ -511,7 +511,9 @@ class Downloads(private val host: BrowserHost) {
 
     private fun tell(w: Want) = main.post {
         if (wants[w.id] === w) host.emitGlobal("downloadAsk", mapOf(
-            "id" to w.id, "name" to w.name, "mime" to w.mime, "total" to w.total, "url" to w.url, "source" to w.source,
+            "id" to w.id, "name" to w.name, "mime" to w.mime, "total" to w.total,
+            // Never the address itself: one that holds the whole file would be megabytes of text.
+            "site" to w.source.ifEmpty { w.url }.takeIf { it.startsWith("http") }?.let(com.zr.securify.core.UrlUtil::host),
             "width" to w.width, "height" to w.height, "looking" to w.looking, "picture" to (w.got != null),
         ))
     }

@@ -241,7 +241,7 @@ fun MediaViewer(
     }
 
     val spot = remember { MenuSpot() }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().background(Color.Black.copy(alpha = fade)).rightMenu(spot, under = true)) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().background(Color.Black.copy(alpha = fade)).rightMenu(spot)) {
         // A small pane has room for the picture and little else.
         val slim = inPane && maxWidth < 280.dp
         val low = inPane && maxHeight < 260.dp

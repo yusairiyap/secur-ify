@@ -65,7 +65,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zr.securify.core.UrlUtil
 import com.zr.securify.data.FileKind
 import com.zr.securify.data.FolderPath
 import kotlinx.coroutines.Dispatchers
@@ -123,7 +122,7 @@ private fun OverlayScope.DownloadAsk() {
     val known = shown.sumOf { (it["total"] as? Number)?.toLong()?.coerceAtLeast(0) ?: 0L }
     Panel(
         Icons.Rounded.Download, if (one) "Download this file?" else "Download ${shown.size} files?",
-        if (one) UrlUtil.host((shown.first()["source"] as? String).orEmpty().ifEmpty { shown.first()["url"] as? String ?: "" }).takeIf { it.isNotEmpty() }?.let { "From $it" } else if (known > 0) fileSize(known) else null,
+        if (one) (shown.first()["site"] as? String)?.takeIf { it.isNotEmpty() }?.let { "From $it" } else if (known > 0) fileSize(known) else null,
         footer = {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ close() }) { Text(if (one) "Cancel" else "None") }

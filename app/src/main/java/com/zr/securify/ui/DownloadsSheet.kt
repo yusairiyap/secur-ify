@@ -62,6 +62,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
@@ -518,7 +519,9 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                     if (i > 0) PaneEdge(all[i - 1], pane, all, high)
                     // Grows out of the edge under the pane above it, which gives way at the same pace.
                     Box(Modifier.fillMaxWidth().weight((pane.share * pane.grown.value).coerceAtLeast(0.0001f)).clipToBounds()) {
-                        PaneFiles(pane, shelf, carry, first = i == 0, alone = all.size == 1, close = { shelf.shut(pane) }, closeAll = { close() })
+                        // By how high it will be, so it doesn't change halfway while it grows.
+                        val low = all.size > 1 && high * (pane.share / all.sumOf { it.share.toDouble() }.toFloat()) < 440.dp
+                        PaneFiles(pane, shelf, carry, first = i == 0, alone = all.size == 1, low = low, close = { shelf.shut(pane) }, closeAll = { close() })
                     }
                 }
             }
@@ -653,9 +656,9 @@ private fun PaneEdge(above: FilesPane, below: FilesPane, all: List<FilesPane>, h
 
 private val LeastPane = 96.dp
 
-/** One pane: a folder's files, the inside of a zip, or a picture that's looked at right here. */
+/** One pane: a folder's files, the inside of a zip, or a picture that's looked at right here. A [low] one keeps its room for the files. */
 @Composable
-private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: Boolean, alone: Boolean, close: () -> Unit, closeAll: () -> Unit) {
+private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: Boolean, alone: Boolean, low: Boolean, close: () -> Unit, closeAll: () -> Unit) {
     val app = LocalApp.current
     val model = app.model
     val s = app.settings
@@ -1040,7 +1043,11 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalArrangement = Arrangement.spacedBy(if (grid) gap else 4.dp),
         ) {
+            // Inside a folder of a low pane only its name and a way back show, not where it is or what kinds there are.
+            val bare = low && folder.isNotEmpty()
             item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (bare && !selecting) IconButton({ go(backFolder, backPlace) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Up one folder") }
                 PanelHeader(
                     if (selecting) Icons.Rounded.Check else if (favourites) Icons.Rounded.Star else if (phone) Icons.Rounded.Folder else Icons.Rounded.Download,
                     if (selecting) "${picked.size} picked" else if (!alone && folder.isNotEmpty()) FolderPath.name(folder) else if (favourites) "Favourites" else if (phone) "Files" else "Downloads",
@@ -1048,7 +1055,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     else if (finished.isEmpty()) null
                     else if (tiny) "${finished.size}"
                     else "${finished.size} ${if (finished.size == 1) "file" else "files"} · ${fileSize(totalBytes)}",
-                    Modifier.padding(start = 4.dp), face = place, plain = narrow || !alone,
+                    Modifier.weight(1f).padding(start = 4.dp), face = place, plain = narrow || !alone,
                 ) {
                     if (selecting && tiny) {
                         IconButton({ picked.clear() }) { Icon(Icons.Rounded.Close, "Stop picking") }
@@ -1077,14 +1084,15 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                         }
                         if (tiny || !alone) ActsButton(
                             viewActs() + (if (!tiny || finished.isEmpty()) emptyList() else sorts.filterKeys { it != sort }.map { (k, v) -> FolderAct(v.first, v.second) { s.update { downloadSort = k } } }) +
-                                (if (!tiny || dock == null || !first) emptyList() else listOf(FolderAct("Unpin", Icons.Rounded.PushPin) { app.dock.pin(false) })),
+                                (if (!tiny && !bare || dock == null || !first) emptyList() else listOf(FolderAct("Unpin", Icons.Rounded.PushPin) { app.dock.pin(false) })),
                         )
                         if (!alone && !first) IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close this pane") }
-                        else if (tiny && dock != null) IconButton({ closeAll() }) { Icon(Icons.Rounded.Close, "Close", tint = cs.onSurfaceVariant) }
+                        else if ((tiny || bare) && dock != null) IconButton({ closeAll() }) { Icon(Icons.Rounded.Close, "Close", tint = cs.onSurfaceVariant) }
                     }
                 }
+                }
             }
-            item(key = "places", span = { GridItemSpan(maxLineSpan) }) {
+            if (!bare) item(key = "places", span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     @Composable
                     fun Place(icon: ImageVector, name: String, to: String) {
@@ -1108,7 +1116,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     }
                 }
             }
-            if (!phone || allowed == true && !favourites) item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {
+            if (!low && (!phone || allowed == true && !favourites)) item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.animateItem()) { FolderCrumbs(root, folder, { go(it) }, if (phone || tiny) null else ({ app.ui.launch { if (app.changeDownloadPlace()) load() } })) }
             }
             working?.let { (doing, done, all) ->
@@ -1132,7 +1140,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                 }
             }
             // One kind of file needs no filter.
-            if (counts.count { it.key != Kind.ALL && it.value > 0 } > 1) {
+            if (counts.count { it.key != Kind.ALL && it.value > 0 } > 1 && (!low || kind != Kind.ALL)) {
                 item(key = "kinds", span = { GridItemSpan(maxLineSpan) }) {
                     LazyRow(Modifier.animateItem(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
                         for (k in Kind.entries) {
