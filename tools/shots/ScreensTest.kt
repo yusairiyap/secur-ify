@@ -175,29 +175,68 @@ class ScreensTestTools : ScreensBase() {
             check(m.focusedTab.id == t.id) { "The page you're on should stay" }
         }
     }
+    /** Lines of text and a picture on a page, which is blank here, so it can be told from what lies over it. */
+    private fun article(id: String, tint: Int) {
+        val box = act.window.decorView.findViewWithTag<android.view.ViewGroup>(id) ?: return
+        box.addView(object : android.view.View(act) {
+            override fun onDraw(c: Canvas) {
+                val p = android.graphics.Paint(1); val w = width.toFloat(); c.drawColor(0xFFFFFFFF.toInt())
+                p.color = tint; c.drawRoundRect(20f, 24f, w - 20f, 190f, 14f, 14f, p); p.color = 0xFF30343B.toInt(); c.drawRoundRect(20f, 214f, w * 0.7f, 234f, 6f, 6f, p)
+                p.color = 0xFFC3C8D0.toInt(); var y = 258f; var n = 0; while (y < height) { c.drawRoundRect(20f, y, w - 20f - (n * 37 % 90), y + 9f, 4f, 4f, p); y += if (++n % 6 == 0) 40f else 20f }
+            }
+        }, android.widget.FrameLayout.LayoutParams(-1, -1)); box.invalidate()
+    }
     /**
-     * A link opened behind flies from the finger to its tab's place, which counts or shows it only then. Opened in front,
-     * the page grows from the finger with the site's name on it, never the home page.
+     * A link opened behind: a small card goes from the finger into the counter, which counts only then. With a tab strip
+     * the card stays by the link and the tab opens at the strip's end, moving no other. Opened in front, the card opens
+     * out into the page, never showing the home page.
      */
-    private fun linkTab(name: String, strip: Boolean) {
-        start(false); val m = app.model; val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; t.arriving = false; idle(6000); app.ui.closeAll(); idle()
+    private fun linkTab(name: String, strip: Boolean, mode: Int = 1) {
+        start(false); app.settings.update { themeMode = mode }; val m = app.model; val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; t.arriving = false; idle(6000); app.ui.closeAll(); idle(); article(t.id, 0xFF7FA8F5.toInt())
         fun tap(x: Float, y: Float) { for (a in 0..1) { val n = android.os.SystemClock.uptimeMillis(); act.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(n, n, a, x, y, 0)) } }
         fun frames(n: Int, each: (Int) -> Unit) { for (i in 0 until n) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); each(i) } }
         fun texts(x: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(x)).fetchSemanticsNodes()
-        val w = act.window.decorView.width; val x = w * 0.3f; val y = 520f
+        val w = act.window.decorView.width; val x = w * 0.3f; val y = 520f; val old = app.drag.stripTabs[t.id]?.second
         tap(x, y); val b = m.newTab(secure = false, url = "https://news.test/story", show = false, opener = t.id)
-        val way = ArrayList<androidx.compose.ui.geometry.Offset>(); var air = 0
-        frames(60) { i -> if (app.flights.flying(b.id)) { air = i; texts("news.test").firstOrNull { it.boundsInRoot.width > 0f && (!strip || it.boundsInRoot.top > 50f) }?.let { way += it.boundsInRoot.center } }; if (i in listOf(6, 18, 26, 33, 42)) shot("link-$name-behind$i", 0) }
-        check(way.size > 8 && kotlin.math.abs(way.first().x - x) < 90 && way.first().y in y - 90..y) { "should start at the finger: ${way.firstOrNull()} for $x $y" }
-        check(air in 15..52) { "in the air until frame $air" }; check(m.focusedTab.id == t.id)
-        if (strip) { val slot = app.drag.stripTabs[b.id]!!.second; check(slot.width > 90f) { "$slot" } } else check(texts("3").isNotEmpty()) { "counted once it lands" }
-        idle(1500); shot("link-$name-landed")
+        val way = ArrayList<androidx.compose.ui.geometry.Offset>(); var air = 0; val wide = ArrayList<Float>()
+        frames(60) { i ->
+            if (app.flights.flying(b.id)) air = i
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag("flight"), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { way += it.boundsInRoot.center }
+            app.drag.stripTabs[b.id]?.let { wide += it.second.width }
+            if (strip) check(app.drag.stripTabs[t.id]!!.second == old) { "the other tabs should stay where they are" }
+            if (i in listOf(4, 8, 12, 16, 22, 28, 34, 40)) shot("link-$name-behind${i / 10}${i % 10}", 0)
+        }
+        println("LINK $name way ${way.map { "${it.x.toInt()},${it.y.toInt()}" }} air $air wide ${wide.map { it.toInt() }}")
+        check(way.size > 15 && kotlin.math.abs(way.first().x - x) < 8 && kotlin.math.abs(way.first().y - y) < 40) { "should start at the finger: ${way.firstOrNull()} for $x $y" }
+        check(way.zipWithNext().all { (p, q) -> (q - p).getDistance() < 80f }) { "no jumps on the way" }; check(m.focusedTab.id == t.id)
+        if (strip) { check(way.all { it.y > y - 80 }) { "stays by the link" }; check(air < 12); check(app.drag.stripTabs[b.id]!!.second.width > 90f) }
+        else { check(air in 20..45) { "in the air until frame $air" }; check(texts("3").isNotEmpty()) { "counted once it lands" } }
+        idle(1500); check(app.flights.list.isEmpty()); shot("link-$name-landed")
         tap(x, y); val f = m.newTab(secure = false, url = "https://shop.test/item", opener = t.id)
-        frames(40) { i -> check(texts("Good morning").isEmpty() && texts("Good evening").isEmpty() && texts("Good night").isEmpty() && texts("Good afternoon").isEmpty()) { "home in frame $i" }; if (i in listOf(3, 6, 10, 16)) shot("link-$name-front$i", 0) }
-        check(texts("shop.test").isNotEmpty()); shot("link-$name-arriving", 100); f.arriving = false; idle(900); check(m.justOpened == null); shot("link-$name-open")
-        // Two quickly after each other: the last one wins and nothing is left half grown.
+        frames(40) { i -> check(texts("Good morning").isEmpty() && texts("Good evening").isEmpty() && texts("Good night").isEmpty() && texts("Good afternoon").isEmpty()) { "home in frame $i" }; if (i in listOf(3, 5, 7, 9, 12, 16, 24)) shot("link-$name-front${i / 10}${i % 10}", 0) }
+        shot("link-$name-arriving", 400); check(texts("shop.test").isNotEmpty()); article(f.id, 0xFFFFB07C.toInt()); f.arriving = false; idle(900); check(m.justOpened == null); shot("link-$name-open")
+        // Two quickly after each other: the last one wins and nothing is left half open.
         tap(x, y); m.newTab(secure = false, url = "https://one.test/", opener = t.id); frames(5) {}; val last = m.newTab(secure = false, url = "https://two.test/", opener = t.id); idle(2000); check(m.focusedTab.id == last.id && m.justOpened == null); shot("link-$name-two")
+        // From the + button, the home page itself shows in the card.
+        tap(w * 0.6f, 20f); m.newTab(secure = false); frames(24) { i -> if (i in listOf(6, 9)) shot("link-$name-plus$i", 0) }; idle(900); shot("link-$name-plus")
+        if (strip) {
+            // Once the strip is full the others give way, and one that opens past its end lights that up.
+            val widths = ArrayList<Int>()
+            repeat(4) { k ->
+                m.newTab(secure = false, url = "https://more$k.test/", show = false, opener = t.id)
+                frames(24) { i ->
+                    val row = m.tabsIn(m.focusedPane).mapNotNull { app.drag.stripTabs[it.id]?.second }.filter { it.width > 1f }
+                    check(row.zipWithNext().all { (p, q) -> kotlin.math.abs(q.left - p.right) < 1.5f }) { "side by side in frame $i: $row" }
+                    widths += row.first().width.toInt(); if (k == 0 && i in listOf(3, 6, 9, 14)) shot("link-$name-full${i / 10}${i % 10}", 0)
+                }
+                idle(900)
+            }
+            println("LINK $name widths $widths"); check(widths.zipWithNext().all { (p, q) -> q <= p && p - q < 14 }) { "they give way smoothly: $widths" }
+            repeat(6) { m.newTab(secure = false, url = "https://past$it.test/", show = false, opener = t.id); idle(900) }; shot("link-$name-many")
+            m.newTab(secure = false, url = "https://end.test/", show = false, opener = t.id); idle(500); shot("link-$name-end", 0)
+        }
     }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun linkTabDark() = linkTab("dark", false, 2)
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun linkTabPhone() = linkTab("phone", false)
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun linkTabTablet() = linkTab("tablet", true)
 

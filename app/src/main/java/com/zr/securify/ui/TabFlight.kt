@@ -1,30 +1,24 @@
 package com.zr.securify.ui
 
 import android.os.SystemClock
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,32 +28,32 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zr.securify.browser.BrowserTab
-import com.zr.securify.core.UrlUtil
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Where a new tab comes from and where it goes: tabs opened behind fly to their place, and ones opened in front grow. */
+/** Tabs opened behind, each on its way from the link to the tab counter, and where the last touch was. */
 @Stable
-class TabFlights(private val drag: () -> TabDrag) {
-    internal class Trip(val seq: Long, val tab: BrowserTab, val pane: String, val from: Offset?)
+class TabFlights {
+    /** [far] is false where a tab strip shows the new tab, so the card needn't cross the screen. */
+    internal class Trip(val seq: Long, val tab: BrowserTab, val pane: String, val from: Offset?, val far: Boolean) {
+        var landed by mutableStateOf(false)
+    }
 
     internal val list = mutableStateListOf<Trip>()
     private var seq = 0L
     private var spot = Offset.Zero
     private var spotAt = 0L
 
-    /** Where each pane's tab counter and tab strip are on screen, for as long as they show. */
+    /** Where each pane's tab counter is on screen, and which panes have a tab strip, for as long as they show. */
     internal val counters = HashMap<String, Rect>()
-    internal val strips = HashMap<String, Rect>()
+    internal val strips = HashSet<String>()
+
+    /** How many have landed in each pane, so its counter or strip can answer. */
+    internal val landings = mutableStateMapOf<String, Int>()
 
     fun touched(x: Float, y: Float) { spot = Offset(x, y); spotAt = SystemClock.uptimeMillis() }
 
@@ -68,98 +62,84 @@ class TabFlights(private val drag: () -> TabDrag) {
 
     fun launch(tab: BrowserTab, pane: String) {
         // A whole folder opened at once would only be a swarm.
-        if (list.size < MOST) list.add(Trip(++seq, tab, pane, lastTouch()))
+        if (list.size < MOST) list.add(Trip(++seq, tab, pane, lastTouch(), pane !in strips))
     }
 
-    fun flying(id: String) = list.any { it.tab.id == id }
+    internal fun land(t: Trip) {
+        if (t.landed) return
+        t.landed = true
+        landings[t.pane] = (landings[t.pane] ?: 0) + 1
+    }
+
+    fun flying(id: String) = list.any { it.tab.id == id && !it.landed }
+
+    /** Just landed, and lit up for it. */
+    fun landed(id: String) = list.any { it.tab.id == id && it.landed }
 
     /** How many are still on their way, so a counter only goes up as they land. */
-    fun inAir(pane: String?) = list.count { pane == null || it.pane == pane }
+    fun inAir(pane: String?) = list.count { !it.landed && (pane == null || it.pane == pane) }
 
-    /** Its place in the strip, the strip's end when that's scrolled out of view, or the counter. */
-    internal fun goal(t: Trip): Offset? {
-        val slot = drag().stripTabs[t.tab.id]?.second?.takeIf { it.width > 1f }
-        val strip = strips[t.pane]
-        return if (slot != null) Offset(minOf(slot.left + slot.height * 0.6f, slot.right), slot.center.y)
-        else if (strip != null) Offset(strip.right, strip.center.y)
-        else (counters[t.pane] ?: counters.values.firstOrNull())?.center
-    }
+    internal fun goal(t: Trip): Offset? = (counters[t.pane] ?: counters.values.firstOrNull())?.center
 
     private companion object { const val MOST = 5 }
 }
 
 /**
- * A small card for the new tab lifts off the link that was tapped, and curves into the tab's place
- * in the strip or into the tab counter, which lights up as it lands.
+ * A small card with the site's icon comes up out of the link that was tapped and goes into the tab counter, which
+ * swells as it takes it in. With a tab strip the new tab opens at its end instead, and the card only lifts off the link.
  */
 @Composable
 fun TabFlightLayer(flights: TabFlights) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val room = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-        for (t in flights.list.toList()) key(t.seq) { Flight(flights, t, room) { flights.list.removeAll { it.seq == t.seq } } }
+        for (t in flights.list.toList()) key(t.seq) { Flight(flights, t, room) }
     }
 }
 
 @Composable
-private fun Flight(flights: TabFlights, trip: TabFlights.Trip, room: Size, done: () -> Unit) {
-    val tab = trip.tab
-    val pop = remember { Animatable(0f) }
-    val t = remember { Animatable(0f) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
+private fun Flight(flights: TabFlights, trip: TabFlights.Trip, room: Size) {
+    var t by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
-        launch { pop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 900f)) }
-        // Just long enough to be seen coming off the link.
-        delay(120)
-        // Slow off the link and quick into its place, like something that's dropped there.
-        t.animateTo(1f, tween(430, easing = CubicBezierEasing(0.45f, 0f, 0.75f, 0.9f)))
-        done()
+        steadily(if (trip.far) TabMotion.FLY else TabMotion.HOP) {
+            t = it
+            if (it >= (if (trip.far) TabMotion.LANDS else 0.1f)) flights.land(trip)
+        }
+        flights.list.remove(trip)
     }
     val density = LocalDensity.current
-    val gap = with(density) { 34.dp.toPx() }
-    val edge = with(density) { 8.dp.toPx() }
-    val lift = with(density) { 90.dp.toPx() }
-    fun at(p: Float): Offset {
-        val half = Offset(size.width / 2f + edge, size.height / 2f + edge)
+    val edge = with(density) { (TabMotion.CARD / 2f + 8f).dp.toPx() }
+    val up = with(density) { 72.dp.toPx() }
+    fun at(): Offset {
         val start = trip.from ?: Offset(room.width / 2f, room.height * 0.45f)
-        // Above the finger, which would hide it, and never past the screen's edge.
-        val from = Offset(start.x.coerceIn(half.x, maxOf(half.x, room.width - half.x)), (start.y - gap).coerceIn(half.y, maxOf(half.y, room.height - half.y)))
-        // Looked up as it flies: the strip may still be making room, or the bars sliding back.
-        val to = flights.goal(trip) ?: Offset(room.width - gap * 2, gap)
-        // It sets off away from where it's going and swings round, so the path is a curve and not a line.
-        val bend = Offset(from.x + (to.x - from.x) * 0.25f, if (to.y < from.y) minOf(from.y, to.y + (from.y - to.y) * 0.35f) else from.y - lift)
-        val q = 1f - p
-        return Offset(q * q * from.x + 2 * q * p * bend.x + p * p * to.x, q * q * from.y + 2 * q * p * bend.y + p * p * to.y)
+        val from = Offset(start.x.coerceIn(edge, maxOf(edge, room.width - edge)), start.y.coerceIn(edge, maxOf(edge, room.height - edge)))
+        // Looked up as it flies: the bars may still be sliding back.
+        val to = flights.goal(trip)
+        return if (trip.far && to != null) TabMotion.arc(from, to, t) else TabMotion.hop(from, up, t)
     }
+    // Room for the shadow, which would be cut off while the card fades.
+    val around = 14.dp
+    val half = with(density) { ((TabMotion.CARD / 2f).dp + around).toPx() }
     Box(
         Modifier
-            .onSizeChanged { size = it }
-            .offset { at(t.value).let { IntOffset((it.x - size.width / 2f).roundToInt(), (it.y - size.height / 2f).roundToInt()) } }
+            .offset { at().let { IntOffset((it.x - half).roundToInt(), (it.y - half).roundToInt()) } }
             .graphicsLayer {
-                val p = t.value
-                val k = ((0.5f + 0.5f * pop.value) * (1f - 0.74f * p)).coerceAtLeast(0f)
+                val k = if (trip.far) TabMotion.flySize(t) else TabMotion.hopSize(t)
                 scaleX = k
                 scaleY = k
-                alpha = (pop.value * 2f).coerceIn(0f, 1f) * if (p > 0.88f) ((1f - p) / 0.12f).coerceIn(0f, 1f) else 1f
-            },
+                alpha = if (trip.far) TabMotion.flyAlpha(t) else TabMotion.hopAlpha(t)
+            }
+            .padding(around),
     ) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            Modifier.size(TabMotion.CARD.dp).testTag("flight"),
+            shape = RoundedCornerShape(TabMotion.ROUND.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            shadowElevation = 6.dp,
         ) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).widthIn(max = 240.dp), verticalAlignment = Alignment.CenterVertically) { NewTabName(tab, 22.dp) }
+            Box(contentAlignment = Alignment.Center) {
+                SiteIcon(trip.tab.shownUrl, TabMotion.ICON.dp, trip.tab.shownIcon, trip.tab.shownTitle, lookUp = !trip.tab.secure)
+            }
         }
     }
-}
-
-/** What's known of a tab before its page is there: the site's picture and name. */
-@Composable
-internal fun NewTabName(tab: BrowserTab, icon: Dp) {
-    SiteIcon(tab.shownUrl, icon, title = tab.shownTitle, lookUp = !tab.secure)
-    Spacer(Modifier.width(10.dp))
-    Text(
-        tab.shownTitle.ifEmpty { UrlUtil.host(tab.shownUrl).ifEmpty { "New tab" } },
-        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
-    )
 }

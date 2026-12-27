@@ -82,7 +82,7 @@ class AppState(
 
     /** A back swipe in progress on a page. */
     val backPeek = BackPeek()
-    val flights = TabFlights { drag }
+    val flights = TabFlights()
 
     /** Android's photo picker. */
     val photos get() = (activity as com.zr.securify.MainActivity).photos

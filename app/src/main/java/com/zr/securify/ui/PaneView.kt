@@ -161,21 +161,20 @@ fun PaneView(paneId: String) {
 private fun OpeningTab(paneId: String, tab: BrowserTab) {
     val app = LocalApp.current
     val model = app.model
-    val grow = remember { Animatable(1f) }
-    var origin by remember { mutableStateOf(androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)) }
+    val opening = remember { Opening() }
     // Tabs on screen right now. When you switch, the new tab is put underneath the old
     // one, and the old one only goes once the new page has actually drawn, so there's
-    // never a blank white frame. A newly opened tab grows out of the link or button that opened it.
+    // never a blank white frame. A newly opened tab opens out from the link or button it came from.
     val shown = remember { androidx.compose.runtime.mutableStateListOf(tab.id) }
     var visible by remember { mutableStateOf(tab.id) }
     var cover by remember { mutableStateOf<String?>(null) }
-    var rising by remember { mutableStateOf<String?>(null) }
     val graphics = androidx.compose.ui.platform.LocalGraphicsContext.current
     LaunchedEffect(tab.id) {
         val old = visible.takeIf { it != tab.id }
         val opened = model.justOpened == tab.id
         shown.removeAll { it != old && it != tab.id }
-        grow.snapTo(1f)
+        opening.tab = null
+        opening.v = 1f
         if (old == null) {
             if (tab.id !in shown) shown.add(tab.id)
             return@LaunchedEffect
@@ -184,13 +183,12 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
             val pane = app.drag.panes[paneId]
             val from = app.flights.lastTouch()
             // From the bar above or the button below it starts at that edge.
-            origin = if (pane == null || from == null || pane.width <= 0f) androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-            else androidx.compose.ui.graphics.TransformOrigin(((from.x - pane.left) / pane.width).coerceIn(0f, 1f), ((from.y - pane.top) / pane.height).coerceIn(0f, 1f))
-            grow.snapTo(0f)
-            rising = tab.id
+            opening.from = if (pane == null || from == null || pane.width <= 0f) null else Offset(from.x - pane.left, from.y - pane.top)
+            opening.v = 0f
+            opening.tab = tab.id
             cover = null
             if (tab.id !in shown) shown.add(tab.id)
-            grow.animateTo(1f, tween(380, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+            steadily(TabMotion.OPEN) { opening.v = TabMotion.opened(it) }
         } else {
             cover = old
             TabDraw.ready[tab.id] = false
@@ -204,7 +202,7 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
         }
         visible = tab.id
         cover = null
-        rising = null
+        opening.tab = null
         shown.removeAll { it != tab.id }
         if (old != null && model.tabById(old) == null) { TabDraw.shots.remove(old); TabDraw.slid.remove(old) }
         // Let go of pictures of home pages whose tabs are gone.
@@ -229,33 +227,39 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
                     contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
                 )
             } else if (t != null) {
-                val up = rising == id
+                val up = opening.tab == id
+                val back = MaterialTheme.colorScheme.background
+                val line = MaterialTheme.colorScheme.outlineVariant
                 Box(
                     Modifier.fillMaxSize()
                         .zIndex(if (id == cover) 1f else if (up) 2f else 0f)
                         .graphicsLayer {
-                            val v = grow.value
-                            if (up && v < 1f) {
-                                // A card with round corners that straighten as it reaches the edges.
-                                transformOrigin = origin
-                                val k = 0.24f + 0.76f * v
-                                scaleX = k
-                                scaleY = k
-                                alpha = (v * 5f).coerceIn(0f, 1f)
-                                shape = RoundedCornerShape((28f * (1f - v) / k).coerceAtLeast(0f).dp)
-                                clip = true
-                            }
+                            if (!up || opening.v >= 1f) return@graphicsLayer
+                            // The new page is there at its full size from the start, and the card is a window onto it.
+                            // Its edge and shadow tell it from the old page, which stays as it is behind it.
+                            shape = opening.shape()
+                            clip = true
+                            shadowElevation = 12.dp.toPx()
+                        }
+                        .drawWithContent {
+                            if (!up || opening.v >= 1f) return@drawWithContent drawContent()
+                            drawRect(back)
+                            drawContent()
+                            val card = opening.card(size, this)
+                            drawRoundRect(
+                                line.copy(alpha = 1f - opening.v), card.topLeft, card.size,
+                                androidx.compose.ui.geometry.CornerRadius(opening.corner(size, this)),
+                                androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+                            )
                         },
-                ) { PaneContent(paneId, t) }
+                ) { PaneContent(paneId, t, opening.takeIf { up }) }
             }
         }
-        // The page it came from dims behind the growing one.
-        if (rising != null) Box(Modifier.fillMaxSize().zIndex(1.5f).drawBehind { drawRect(Color.Black, alpha = (0.32f * grow.value).coerceIn(0f, 1f)) })
     }
 }
 
 @Composable
-private fun PaneContent(paneId: String, tab: BrowserTab) {
+private fun PaneContent(paneId: String, tab: BrowserTab, opening: Opening?) {
     val app = LocalApp.current
     // The home page sits on top of the page and fades in or out over it, so going home
     // (or leaving it) animates, and a page only shows once it's ready to be drawn.
@@ -282,10 +286,14 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
     ) {
         if (needWeb) {
             if (!tab.created) LaunchedEffect(tab.id) { app.model.ensureCreated(tab) }
-            else WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))
+            else WebTabView(
+                app.host, tab.id,
+                // Under the card that opens out there's nothing of the page to see, and drawing it would cost frames.
+                Modifier.fillMaxSize().drawWithContent { if (opening == null) drawContent() }.background(Color.White),
+            )
         }
         if (needWeb) FailedPage(tab)
-        Arriving(tab)
+        Arriving(tab, opening)
         StoreButton(tab, Modifier.align(Alignment.BottomCenter))
         ReaderLayer(tab)
         androidx.compose.animation.AnimatedVisibility(
@@ -298,18 +306,38 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
     }
 }
 
-/** On a tab a link just opened: the site's picture and name, until its page can be drawn. A slow page doesn't hide behind it for long. */
+/**
+ * On a tab a link just opened: the site's icon, until its page can be drawn. It starts out on the small card at the link
+ * and gets to the middle as the card opens out. The name joins it only if the page isn't there by then, and a slow page
+ * doesn't hide behind it for long.
+ */
 @Composable
-private fun Arriving(tab: BrowserTab) {
-    val on = tab.arriving && tab.failed == null && !tab.showHome
+private fun Arriving(tab: BrowserTab, opening: Opening?) {
+    val on = (tab.arriving || opening != null) && tab.failed == null && !tab.showHome
     LaunchedEffect(tab.id, on) { if (on) { kotlinx.coroutines.delay(4000); tab.arriving = false } }
-    androidx.compose.animation.AnimatedVisibility(on, enter = androidx.compose.animation.EnterTransition.None, exit = fadeOut(tween(220))) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-            Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                SiteIcon(tab.shownUrl, 56.dp, tab.shownIcon, tab.shownTitle, lookUp = !tab.secure)
-                Spacer(Modifier.height(14.dp))
-                Text(com.zr.securify.core.UrlUtil.host(tab.shownUrl), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    androidx.compose.animation.AnimatedVisibility(on, enter = androidx.compose.animation.EnterTransition.None, exit = fadeOut(tween(200))) {
+        val named by animateFloatAsState(if (opening == null) 1f else 0f, tween(260, delayMillis = 120), label = "named")
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    if (opening == null || opening.v >= 1f) return@graphicsLayer
+                    val at = opening.card(size, this).center
+                    val k = TabMotion.ICON / TabMotion.BIG_ICON
+                    scaleX = k + (1f - k) * opening.v
+                    scaleY = scaleX
+                    translationX = at.x - size.width / 2f
+                    translationY = at.y - size.height / 2f
+                },
+                contentAlignment = Alignment.Center,
+            ) { SiteIcon(tab.shownUrl, TabMotion.BIG_ICON.dp, tab.shownIcon, tab.shownTitle, lookUp = !tab.secure) }
+            Text(
+                com.zr.securify.core.UrlUtil.host(tab.shownUrl),
+                Modifier.align(Alignment.Center).padding(horizontal = 32.dp).graphicsLayer {
+                    translationY = (TabMotion.BIG_ICON / 2f + 26f + 6f * (1f - named)).dp.toPx()
+                    alpha = named
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

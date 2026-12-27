@@ -132,26 +132,21 @@ fun TabsButton(paneId: String, fg: Color, fromBottom: Boolean = false) {
     // One that's still flying here counts once it lands.
     val count = ((if (app.model.multiPane) app.model.tabsIn(paneId).size else app.model.tabs.size) - app.flights.inAir(paneId.takeIf { app.model.multiPane })).coerceAtLeast(1)
     androidx.compose.runtime.DisposableEffect(paneId) { onDispose { app.flights.counters.remove(paneId) } }
-    // A new tab drops into the counter: it bounces, fills with colour for a moment,
-    // and the number rolls up. Closing one rolls it down.
-    val bounce = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    // The number rolls up or down. A tab that flew here from a link also makes the counter
+    // swell and light up for a moment as it takes the tab in.
+    val swell = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
     val glow = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
-    var last by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(count) }
-    androidx.compose.runtime.LaunchedEffect(count) {
-        val grew = count > last
-        last = count
-        if (grew) {
-            kotlinx.coroutines.coroutineScope {
-                launch {
-                    bounce.snapTo(0.7f)
-                    bounce.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f))
-                }
-                launch {
-                    glow.snapTo(1f)
-                    glow.animateTo(0f, androidx.compose.animation.core.tween(700))
-                }
-            }
+    val landings = app.flights.landings[paneId] ?: 0
+    var seen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(landings) }
+    androidx.compose.runtime.LaunchedEffect(landings) {
+        if (landings <= seen) return@LaunchedEffect
+        seen = landings
+        launch {
+            glow.animateTo(1f, androidx.compose.animation.core.tween(90))
+            glow.animateTo(0f, androidx.compose.animation.core.tween(600))
         }
+        swell.animateTo(1.28f, androidx.compose.animation.core.tween(110, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+        swell.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 380f))
     }
     val accent = App.colors.primary
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -166,7 +161,7 @@ fun TabsButton(paneId: String, fg: Color, fromBottom: Boolean = false) {
     ) {
         Box(
             Modifier.size(24.dp)
-                .graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
+                .graphicsLayer { scaleX = swell.value; scaleY = swell.value }
                 .background(accent.copy(alpha = 0.35f * glow.value), RoundedCornerShape(7.dp))
                 .border(2.dp, androidx.compose.ui.graphics.lerp(fg, accent, glow.value), RoundedCornerShape(7.dp)),
             contentAlignment = Alignment.Center,
