@@ -481,7 +481,8 @@ class ScreensTestSides : ScreensBase() {
         }
         check(at("Bookmark this page").left > text("a.test").right) { "right" }
         app.settings.update { barLeft = emptyList(); themeMode = 1 }; idle(1200)
-        check(rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Home")).fetchSemanticsNodes().isEmpty()) { "gone" }
+        // The bottom bar has a home button of its own.
+        if (name == "tablet") check(rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Home")).fetchSemanticsNodes().isEmpty()) { "gone" }
         app.settings.update { barLeft = listOf("resetIdentity", "secureToggle"); barButtons = listOf("downloads") }
         app.model.newTab(secure = true, url = "https://b.test/"); shot("sides-$name-secure", 1200)
     }
@@ -2134,6 +2135,57 @@ class ScreensTestDownloads : ScreensBase() {
         // As thin as it gets, with panes in it.
         app.settings.update { gridCols = emptyMap(); dockWidth = 150 }; looked(); shotAll("panes-thin"); app.settings.update { downloadGrid = false; themeMode = 2 }; looked(); shotAll("panes-thin-list"); app.settings.update { downloadGrid = true; dockWidth = 220 }; looked(); shotAll("panes-220")
         click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); shotAll("panes-thin-menu")
+        app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
+    }
+
+    /** One long press or mouse drag along [stops], let go at the last. */
+    private fun haul(stops: List<androidx.compose.ui.geometry.Offset>, mouse: Boolean, look: String? = null) {
+        val v = app.activity.window.decorView; val down = android.os.SystemClock.uptimeMillis()
+        val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = if (mouse) android.view.MotionEvent.TOOL_TYPE_MOUSE else android.view.MotionEvent.TOOL_TYPE_FINGER })
+        fun e(what: Int, o: androidx.compose.ui.geometry.Offset) {
+            val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { x = o.x; y = o.y; pressure = 1f; size = 1f })
+            v.dispatchTouchEvent(android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), what, 1, p, c, 0, if (mouse && what != 1) android.view.MotionEvent.BUTTON_PRIMARY else 0, 1f, 1f, 0, 0, if (mouse) android.view.InputDevice.SOURCE_MOUSE else android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)); idle(16)
+        }
+        e(0, stops[0]); if (!mouse) idle(700)
+        for (i in 1 until stops.size) for (k in 1..10) e(2, stops[i - 1] + (stops[i] - stops[i - 1]) * (k / 10f))
+        idle(400); look?.let { shotAll(it) }; e(1, stops.last()); idle(500)
+    }
+
+    /** Several picked files and folders carried together: to a folder, to another pane and out to a page; and the tick on a group. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun together() {
+        ready(); allow(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900)
+        for (n in listOf("One.txt", "Two.txt", "Three.txt")) app.host.downloads.saveBytes("", n, "text/plain", ByteArray(900)); until("three") { File(spot, "Three.txt").exists() }
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() && texts("Two.txt").isNotEmpty() }; looked()
+        fun pick(t: String) = at(t).let { mouse(it.x, it.y, meta = ctrl) }
+        // The tick on a heading: some, all, none.
+        check(rule.onAllNodes(named("Pick all of Today")).fetchSemanticsNodes().isEmpty()) { "no tick until something is picked" }
+        pick("One.txt"); looked(); shotAll("ticks-some"); click(named("Pick all of Today")); looked(); shotAll("ticks-all")
+        val all = names().keys.count { it.startsWith("/") }; check(hasOne(text("$all picked"))) { "all of today should be $all" }
+        click(named("Pick all of Today")); looked(); check(!hasOne(text("$all picked")) && rule.onAllNodes(named("Pick all of Today")).fetchSemanticsNodes().isEmpty())
+        // Two files, held by finger on one that's picked, dropped on a folder.
+        pick("One.txt"); pick("Two.txt"); check(hasOne(text("2 picked")))
+        haul(listOf(at("Two.txt"), at("Two.txt") + androidx.compose.ui.geometry.Offset(30f, 30f), at("Recipes")), mouse = false, look = "together-carry")
+        until("both in") { File(spot, "Recipes/One.txt").exists() && File(spot, "Recipes/Two.txt").exists() }; check(!File(spot, "One.txt").exists() && File(spot, "Three.txt").exists()); looked(); check(!hasOne(text("2 picked")))
+        // A file and a folder, by mouse with no hold, into the folder that's open in the pane below.
+        at("Garden").let { mouse(it.x, it.y, right) }; click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked()
+        pick("Three.txt"); pick("Recipes"); check(hasOne(text("2 picked")))
+        val edge = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot
+        haul(listOf(at("Recipes"), androidx.compose.ui.geometry.Offset(1100f, edge.bottom + 60)), mouse = true, look = "together-panes")
+        until("moved over") { File(spot, "Garden/Three.txt").exists() && File(spot, "Garden/Recipes/One.txt").exists() }; check(!File(spot, "Recipes").exists()); looked()
+        // Never into itself: the folder's own pane doesn't light up, and nothing moves.
+        haul(listOf(at("Garden"), androidx.compose.ui.geometry.Offset(1100f, edge.bottom + 60)), mouse = true, look = "together-self"); looked(); check(File(spot, "Garden/Recipes/One.txt").exists() && !File(spot, "Garden/Garden").exists())
+        click(named("Close this pane")); looked()
+        // Out of the panel, onto the page: every picked file goes in one drag.
+        pick("Lake.jpg"); pick("Hills.jpg")
+        val d = app.host.downloads; val clip = com.zr.securify.web.OwnFiles.clip("2 files", listOf("/Lake.jpg", "/Hills.jpg").map { "image/jpeg" to d.contentUri(names()[it]!!["id"] as String)!! })
+        check(clip.itemCount == 2 && com.zr.securify.web.OwnFiles.isOne(clip.description) && com.zr.securify.web.OwnFiles.typeOf(clip, 1) == "image/jpeg")
+        haul(listOf(at("Lake.jpg"), androidx.compose.ui.geometry.Offset(300f, 400f)), mouse = true); looked(); shotAll("together-out"); check(File(spot, "Lake.jpg").exists() && File(spot, "Hills.jpg").exists())
+        key(KeyEvent.KEYCODE_ESCAPE); looked()
+        // The same folder reached as a place on the phone: it knows it's there already.
+        val far = "file:" + File(disk, "Download/secur-ify").apply { mkdirs(); File(this, "Garden/2026").mkdirs() }.path
+        check(ask("folderPut", "folder" to "Garden", "to" to "$far/Garden/2026", "copy" to false) == false && File(spot, "Garden/Three.txt").exists()) { "a folder went into itself" }
+        check(ask("downloadMove", "id" to names()["/Lake.jpg"]!!["id"], "folder" to far) == true && File(spot, "Lake.jpg").exists() && !File(disk, "Download/secur-ify/Lake.jpg").exists()) { "it was there already" }
+        check(ask("downloadMove", "id" to "$far/Garden", "folder" to "Garden/2026") == false && File(disk, "Download/secur-ify/Garden/2026").exists()) { "the phone's side went into itself" }
         app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
     }
 

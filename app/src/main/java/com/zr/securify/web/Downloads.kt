@@ -199,9 +199,19 @@ class Downloads(private val host: BrowserHost) {
     /** Puts a copy of a file or folder in another folder. Either can be the downloads folder's or anywhere on the phone. */
     fun copy(id: String, folder: String): Boolean = copyTo(id, folder) != null
 
+    /** The downloads folder can be reached as a place on the phone too. An address in it goes back to its path there, so nothing is taken for being somewhere else. */
+    private fun near(folder: String): String {
+        val f = files.of(folder) ?: return folder
+        val home = phone.home ?: return folder
+        return if (FileWork.isInside(f, home)) f.canonicalFile.path.drop(home.canonicalFile.path.length).trim('/') else folder
+    }
+
     /** As [copy], and answers with where the copy is. */
-    private fun copyTo(id: String, folder: String): String? {
+    private fun copyTo(id: String, where: String): String? {
         val from = files.of(id)
+        val folder = if (from == null) near(where) else where
+        // Never into itself, whichever way that's reached.
+        if (from?.isDirectory == true && (files.of(folder) ?: phone.home?.let { File(it, folder) })?.let { FileWork.isInside(it, from) } == true) return null
         if (PhoneFiles.isOne(folder)) {
             val to = files.of(folder) ?: return null
             if (from != null) return FileWork.copy(from, to)?.also { files.tell(it) }?.let(PhoneFiles::idOf)
@@ -298,7 +308,8 @@ class Downloads(private val host: BrowserHost) {
     }
 
     /** Moves or renames a finished file. False when it couldn't. */
-    fun move(id: String, folder: String, name: String? = null): Boolean {
+    fun move(id: String, where: String, name: String? = null): Boolean {
+        val folder = if (PhoneFiles.isOne(id)) where else near(where)
         if (PhoneFiles.isOne(id) && PhoneFiles.isOne(folder)) {
             val from = files.of(id) ?: return false
             val old = if (from.isDirectory) from.walkTopDown().filter { it.isFile }.take(2000).toList() else listOf(from)
@@ -359,7 +370,8 @@ class Downloads(private val host: BrowserHost) {
     }
 
     /** Moves or copies a folder of the downloads folder into another one, there or anywhere on the phone, given by its address. */
-    fun putFolder(path: String, to: String, copy: Boolean): Boolean {
+    fun putFolder(path: String, where: String, copy: Boolean): Boolean {
+        val to = near(where)
         fun at(folder: String, name: String) = if (PhoneFiles.isOne(folder)) "$folder/$name" else FolderPath.join(folder, name)
         if (path.isEmpty() || !PhoneFiles.isOne(to) && FolderPath.isInside(to, path)) return false
         val name = FolderPath.name(path)

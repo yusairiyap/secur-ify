@@ -70,6 +70,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -80,14 +82,14 @@ import com.zr.securify.data.FolderPath
 import com.zr.securify.web.PhoneFolder
 import com.zr.securify.web.Picked
 
-/** What a finger carries over the files panel, and the folders it can be dropped in, in any of its panes. */
-class Carry {
+/** What a finger carries over the files panel, and the folders it can be dropped in, in any of its panes. [openIn] is the address of the folder that's open in a pane, if things can be put there. */
+class Carry(private val openIn: (pane: Int) -> String? = { null }) {
     /** Somewhere to drop things: a folder's address in one of the panes, [NEW], or [HERE] for the folder that's open there. */
     data class Spot(val pane: Int, val to: String)
 
     var ids by mutableStateOf<List<String>>(emptyList())
         private set
-    /** The file under the finger, to draw, and the pane it came from. */
+    /** The file under the finger, to draw (nothing in it when that's a folder), and the pane it came from. */
     var what by mutableStateOf<Map<String, Any?>?>(null)
         private set
     var from by mutableStateOf(-1)
@@ -100,6 +102,8 @@ class Carry {
     val on get() = ids.isNotEmpty()
     /** The panel's own place. */
     var pane: Rect = Rect.Zero
+    /** Addresses of the folders that are carried, which can't go into themselves. */
+    private var folders = emptyList<String>()
     private val tiles = HashMap<Spot, Rect>()
     private val tray = HashMap<Spot, Rect>()
     private val areas = HashMap<Int, Rect>()
@@ -108,27 +112,31 @@ class Carry {
     /** Where a whole pane is. */
     fun area(pane: Int, where: Rect?) { if (where == null) areas.remove(pane) else areas[pane] = where }
 
-    fun begin(ids: List<String>, what: Map<String, Any?>, from: Int) { this.ids = ids; this.what = what; this.from = from }
+    fun begin(ids: List<String>, what: Map<String, Any?>, from: Int, folders: List<String> = emptyList()) { this.ids = ids; this.what = what; this.from = from; this.folders = folders }
+
+    /** Whether what's carried can go in the folder at this address. */
+    fun fits(to: String) = folders.none { FolderPath.isInside(to, it) }
 
     /** Follows the finger. The tray lies over the list, so it goes first, and the empty room of another pane comes last. */
     fun move(to: Offset): Boolean {
         at = to
         val pane = areas.entries.firstOrNull { it.value.contains(to) }?.key
-        val now = tray.entries.firstOrNull { it.value.contains(to) }?.key
+        val now = (tray.entries.firstOrNull { it.value.contains(to) }?.key
             // Tiles scrolled out of their pane are still known, under the next one.
-            ?: tiles.entries.firstOrNull { it.key.pane == pane && it.value.contains(to) }?.key
-            ?: pane?.takeIf { it != from }?.let { Spot(it, HERE) }
+            ?: tiles.entries.firstOrNull { it.key.pane == pane && it.value.contains(to) && fits(it.key.to) }?.key
+            ?: pane?.takeIf { it != from }?.let { Spot(it, HERE) })
+            ?.takeIf { s -> if (s.to == HERE) openIn(s.pane)?.let(::fits) == true else fits(s.to) }
         return (now != over).also { over = now }
     }
 
-    fun end() { ids = emptyList(); what = null; from = -1; over = null; tray.clear() }
+    fun end() { ids = emptyList(); what = null; from = -1; over = null; folders = emptyList(); tray.clear() }
 
     companion object { const val NEW = "/new"; const val HERE = "/here" }
 }
 
 /**
  * Hold, then move your finger, to pick something up. A quick move is a scroll, and holding without
- * moving is left to the thing's own hold action. [move] gets window pixels and answers false when it
+ * moving is left to the thing's own hold action. A mouse scrolls with its wheel, so it needs no hold. [move] gets window pixels and answers false when it
  * has let go of the finger, for a drag that goes on outside the app.
  */
 internal fun Modifier.pickUp(enabled: Boolean, start: () -> Unit, move: (Offset) -> Boolean, end: (dropped: Boolean) -> Unit): Modifier = if (!enabled) this else composed {
@@ -140,16 +148,23 @@ internal fun Modifier.pickUp(enabled: Boolean, start: () -> Unit, move: (Offset)
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             var ended = false
+            var carrying = false
+            val mouse = down.type == PointerType.Mouse
+            if (mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
             withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 while (true) {
                     val ev = awaitPointerEvent(PointerEventPass.Initial)
                     val c = ev.changes.firstOrNull { it.id == down.id }
-                    if (c == null || !c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop || ev.changes.size > 1) { ended = true; break }
+                    if (c == null || !c.pressed || ev.changes.size > 1) { ended = true; break }
+                    if ((c.position - down.position).getDistance() > (if (mouse) 6.dp.toPx() else viewConfiguration.touchSlop)) { if (mouse) { carrying = true; c.consume() } else ended = true; break }
                 }
             }
             if (ended) return@awaitEachGesture
-            var carrying = false
             try {
+                if (carrying) {
+                    begin()
+                    if (spot[0]?.takeIf { it.isAttached }?.localToRoot(currentEvent.changes.first().position)?.let(go) != true) { carrying = false; return@awaitEachGesture }
+                }
                 while (true) {
                     val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                     if (!c.pressed) { if (carrying) { c.consume(); carrying = false; finish(true) }; break }
@@ -172,12 +187,14 @@ internal class FolderAct(val label: String, val icon: ImageVector, val run: () -
 @Composable
 internal fun FolderTile(
     name: String, info: String, grid: Boolean, big: Boolean, small: Boolean, flat: Boolean, hot: Boolean, picked: Boolean, starred: Boolean, inside: List<Map<String, Any?>>, native: NativeBrowser,
-    onOpen: () -> Unit, onWhere: (Rect) -> Unit, acts: List<FolderAct>,
+    onOpen: () -> Unit, onWhere: (Rect) -> Unit, acts: List<FolderAct>, carried: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     val back by animateColorAsState(if (hot || picked) cs.primaryContainer else cs.surfaceContainerHigh, Motion.fade(), label = "folder")
     val size by animateFloatAsState(if (hot) 1.04f else 1f, Motion.lively(), label = "big")
     var open by remember { mutableStateOf(false) }
+    // Holding it opens its menu, which is out of the way once it's carried off.
+    LaunchedEffect(carried) { if (carried) open = false }
     @Composable
     fun Words(modifier: Modifier) = Column(modifier) {
         StarredName(name, starred)
@@ -307,7 +324,7 @@ internal fun DropTray(carry: Carry, pane: Int, folder: String, root: String, fol
     val cs = MaterialTheme.colorScheme
     AnimatedVisibility(carry.on, modifier, enter = slideInVertically(Motion.move()) { it } + fadeIn(), exit = slideOutVertically(Motion.move()) { it } + fadeOut()) {
         Column(Modifier.fillMaxWidth().background(cs.surfaceContainerHighest, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp)) {
-            Text("Drop on a folder, or drag it out of here", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(if (carry.what.isNullOrEmpty()) "Drop on a folder" else "Drop on a folder, or drag ${if (carry.ids.size > 1) "them" else "it"} out of here", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxLines = 3) {
                 @Composable
                 fun Spot(to: String, name: String, icon: ImageVector) {
@@ -327,7 +344,7 @@ internal fun DropTray(carry: Carry, pane: Int, folder: String, root: String, fol
                 }
                 Spot(Carry.NEW, "New folder", Icons.Rounded.CreateNewFolder)
                 if (folder.isNotEmpty()) FolderPath.parent(folder).let { Spot(full(it), if (it.isEmpty()) root.substringAfterLast('/') else FolderPath.name(it), Icons.Rounded.ArrowUpward) }
-                for (f in folders) Spot(full(f), FolderPath.name(f), Icons.Rounded.Folder)
+                for (f in folders) if (carry.fits(full(f))) Spot(full(f), FolderPath.name(f), Icons.Rounded.Folder)
             }
         }
     }
