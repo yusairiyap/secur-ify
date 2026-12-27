@@ -469,7 +469,7 @@ class BrowserHost(val activity: Activity) {
                     fileCallback = null
                     chooserIntent = null
                     if (picked.isEmpty()) cb?.onReceiveValue(null)
-                    else media.shrinkForUpload(picked, call.argument<Boolean>("shrink") ?: Prefs.shrinkUploads) { cb?.onReceiveValue(it.toTypedArray()) }
+                    else media.shrinkForUpload(picked, call.argument<Boolean>("shrink") ?: Prefs.shrinkUploads, Prefs.webpToJpg && !onlyWebp) { cb?.onReceiveValue(it.toTypedArray()) }
                 }
                 result.success(null)
             }
@@ -681,6 +681,9 @@ class BrowserHost(val activity: Activity) {
         }
     }
 
+    /** The page asked for WebP and wouldn't take a JPG. */
+    private var onlyWebp = false
+
     fun showFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
         fileCallback?.onReceiveValue(null)
         fileCallback = callback
@@ -695,6 +698,7 @@ class BrowserHost(val activity: Activity) {
             .flatMap { it.split(',') }
             .map { it.trim().lowercase() }
             .filter { it.isNotEmpty() }
+        onlyWebp = accept.any { "webp" in it } && accept.none { it == "*/*" || it == "image/*" || "jpg" in it || "jpeg" in it }
         val imageExt = setOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp", ".avif")
         val videoExt = setOf(".mp4", ".webm", ".mov", ".mkv", ".3gp", ".m4v")
         fun isImage(a: String) = a.startsWith("image/") || a in imageExt
@@ -733,7 +737,7 @@ class BrowserHost(val activity: Activity) {
             WebChromeClient.FileChooserParams.parseResult(resultCode, data) ?: data.data?.let { arrayOf(it) }
         }
         if (uris == null || uris.isEmpty()) cb.onReceiveValue(uris)
-        else media.shrinkForUpload(uris.toList()) { cb.onReceiveValue(it.toTypedArray()) }
+        else media.shrinkForUpload(uris.toList(), jpg = Prefs.webpToJpg && !onlyWebp) { cb.onReceiveValue(it.toTypedArray()) }
         return true
     }
 

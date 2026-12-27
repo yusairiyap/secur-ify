@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Downloads.panes', 'Downloads.wheel']
+        of: ['Downloads.asksPhone', 'Downloads.asksTablet', 'Downloads.webpUploads', 'Downloads.panes', 'Tools.*', 'Profiles.*', 'Downloads.s*Rows*', 'Downloads.f*']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

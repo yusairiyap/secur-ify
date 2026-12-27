@@ -32,6 +32,18 @@ object FolderPath {
         return if (end.isEmpty() || has.equals(end, true) || has.length in 1..8 && has.all { it.isLetterOrDigit() } && has.any { it.isLetter() }) typed else "$typed.$end"
     }
 
+    private val STAMP = Regex(" \\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2}$")
+
+    /** [name] with the date and time after it, and the ending of the file called [was]: "Trip 2026-12-28 00-30-05.jpg". */
+    fun stamped(name: String, was: String, time: java.time.LocalDateTime): String =
+        withEnd("$name ${time.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss", java.util.Locale.ROOT))}", was)
+
+    /** The name somebody typed for a file called [was], without its ending or a date and time from [stamped]. */
+    fun plain(typed: String, was: String): String {
+        val end = "." + was.substringAfterLast('.', "")
+        return typed.trim().let { if (end.length > 1 && it.endsWith(end, true)) it.dropLast(end.length) else it }.replace(STAMP, "").trim()
+    }
+
     /** [name], or "name (1)" and so on while it's [taken]. */
     fun free(name: String, taken: (String) -> Boolean): String {
         if (!taken(name)) return name

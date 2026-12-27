@@ -117,6 +117,8 @@ class Settings(private val sp: SavedPrefs) {
     var saveToPhone by mutableStateOf<Boolean>(true)
     /** Pictures you upload are made smaller first, at [uploadQuality] percent. */
     var shrinkUploads by mutableStateOf<Boolean>(true)
+    /** WebP pictures go to pages as JPG, which more of them take. */
+    var webpToJpg by mutableStateOf<Boolean>(true)
     var uploadQuality by mutableStateOf<Int>(75)
     /** Lets you zoom on pages that try to stop it. */
     var forceZoom by mutableStateOf<Boolean>(false)
@@ -126,6 +128,9 @@ class Settings(private val sp: SavedPrefs) {
     var downloadThreads by mutableStateOf<Int>(4)
     /** Shows each download's details before it starts. */
     var downloadAsk by mutableStateOf<Boolean>(true)
+    /** Gives a download the last name that was typed, with the date and time after it. */
+    var nameAgain by mutableStateOf<Boolean>(false)
+    var lastName by mutableStateOf<String>("")
     /** Puts each kind of file in a folder of its own, and the folders picked for them, by [FileKind.key]. */
     var kindSort by mutableStateOf<Boolean>(false)
     var kindPlaces by mutableStateOf<Map<String, String>>(emptyMap())
@@ -306,6 +311,7 @@ class Settings(private val sp: SavedPrefs) {
             "darkPages" to darkPages,
             "blockPopups" to blockPopups,
             "shrinkUploads" to shrinkUploads,
+            "webpToJpg" to webpToJpg,
             "uploadQuality" to uploadQuality,
             "forceZoom" to forceZoom,
             "linksBehind" to linksBehind,
@@ -446,6 +452,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("blockPopups")?.let { blockPopups = it }
         sp.getBool("saveToPhone")?.let { saveToPhone = it }
         sp.getBool("shrinkUploads")?.let { shrinkUploads = it }
+        sp.getBool("webpToJpg")?.let { webpToJpg = it }
         sp.getInt("uploadQuality")?.let { uploadQuality = it }
         sp.getBool("linksBehind")?.let { linksBehind = it }
         sp.getBool("forceZoom")?.let { forceZoom = it }
@@ -453,6 +460,8 @@ class Settings(private val sp: SavedPrefs) {
         if (sp.getBool("netErrorsMoved") == true) sp.getBool("showNetErrors")?.let { showNetErrors = it }
         sp.getInt("downloadThreads")?.let { downloadThreads = it }
         sp.getBool("downloadAsk")?.let { downloadAsk = it }
+        sp.getBool("nameAgain")?.let { nameAgain = it }
+        sp.getString("lastName")?.let { lastName = it }
         sp.getBool("kindSort")?.let { kindSort = it }
         sp.getString("kindPlaces")?.let { raw -> runCatching { val o = JSONObject(raw); kindPlaces = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
@@ -620,6 +629,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("blockPopups", blockPopups)
             putBool("saveToPhone", saveToPhone)
             putBool("shrinkUploads", shrinkUploads)
+            putBool("webpToJpg", webpToJpg)
             putInt("uploadQuality", uploadQuality)
             putBool("linksBehind", linksBehind)
             putBool("forceZoom", forceZoom)
@@ -627,6 +637,8 @@ class Settings(private val sp: SavedPrefs) {
             putBool("netErrorsMoved", true)
             putInt("downloadThreads", downloadThreads)
             putBool("downloadAsk", downloadAsk)
+            putBool("nameAgain", nameAgain)
+            putString("lastName", lastName)
             putBool("kindSort", kindSort)
             putString("kindPlaces", JSONObject(kindPlaces).toString())
             putString("openWith", JSONObject(openWith).toString())

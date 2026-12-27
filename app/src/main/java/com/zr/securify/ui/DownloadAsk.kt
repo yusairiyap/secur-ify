@@ -35,7 +35,9 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -106,14 +108,22 @@ private fun OverlayScope.DownloadAsk() {
     val shown = last[0]
     val changes = remember { mutableStateMapOf<Any?, Changes>() }
     val one = shown.size == 1
+    // One time for all of them, from when the panel opened.
+    val now = remember { java.time.LocalDateTime.now() }
+    val again = s.nameAgain && s.lastName.isNotEmpty()
+    fun ownName(e: Map<String, Any?>) = e["name"] as? String ?: "download"
+    fun nameOf(e: Map<String, Any?>) = if (again) FolderPath.stamped(s.lastName, ownName(e), now) else ownName(e)
 
     fun kindOf(e: Map<String, Any?>) = FileKind.of(e["name"] as? String ?: "", e["mime"] as? String ?: "")
     fun folderOf(e: Map<String, Any?>) = changes[e["id"]]?.folder ?: FileKind.folders(s.kindSort, s.kindPlaces)[kindOf(e).key].orEmpty()
     fun drop(e: Map<String, Any?>) { app.asks.removeAll { it["id"] == e["id"] }; if (app.asks.isEmpty()) close() }
     fun take(all: List<Map<String, Any?>>) = app.ui.launch {
-        for (e in all) {
-            val was = e["name"] as? String ?: "download"
-            val name = changes[e["id"]]?.name?.text?.let(FolderPath::clean)?.let { FolderPath.withEnd(it, was) } ?: was
+        val names = all.map { e -> changes[e["id"]]?.name?.text?.let(FolderPath::clean)?.let { FolderPath.withEnd(it, ownName(e)) } ?: nameOf(e) }
+        // The last one somebody typed is kept for the next download, without its date and time.
+        all.indices.lastOrNull { changes[all[it]["id"]]?.name != null && names[it] != ownName(all[it]) }
+            ?.let { FolderPath.plain(names[it], ownName(all[it])) }?.takeIf { it.isNotEmpty() && it != s.lastName }?.let { n -> s.update { lastName = n } }
+        all.forEachIndexed { i, e ->
+            val name = names[i]
             app.model.native.call("downloadTake", mapOf("id" to e["id"], "name" to name, "folder" to changes[e["id"]]?.folder))
             drop(e)
         }
@@ -133,12 +143,16 @@ private fun OverlayScope.DownloadAsk() {
         for (e in shown) key(e["id"]) {
             val c = changes.getOrPut(e["id"]) { Changes() }
             AskedFile(
-                e, c, folderOf(e), onLeave = if (one) null else ({ app.model.native.send("downloadLeave", mapOf("id" to e["id"])); drop(e) }),
+                e, nameOf(e), c, folderOf(e), onLeave = if (one) null else ({ app.model.native.send("downloadLeave", mapOf("id" to e["id"])); drop(e) }),
                 onFolder = { app.ui.launch { app.pickKindFolder(folderOf(e))?.let { c.folder = it } } },
                 onDone = { if (one) take(listOf(e)) },
             )
         }
         SettingsGroup {
+            SettingRow(
+                Icons.Rounded.DriveFileRenameOutline, "Use the last name", if (s.lastName.isEmpty()) "Type a name once, and it's kept for the next" else "\u201c${s.lastName}\u201d with the date and time",
+                onTap = if (s.lastName.isEmpty()) null else ({ changes.values.forEach { it.name = null }; s.update { nameAgain = !nameAgain } }), on = again,
+            ) { Checkbox(again, { v -> changes.values.forEach { it.name = null }; s.update { nameAgain = v } }, enabled = s.lastName.isNotEmpty()) }
             SwitchRow(Icons.Rounded.FactCheck, "Ask before each download", "Off: they start at once. It's in Settings too", s.downloadAsk) { v ->
                 s.update { downloadAsk = v }
                 app.model.applyPrefs()
@@ -150,7 +164,7 @@ private fun OverlayScope.DownloadAsk() {
 /** One file: how it looks, a name that can be changed, what's known about it, and where it goes. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AskedFile(e: Map<String, Any?>, c: Changes, folder: String, onLeave: (() -> Unit)?, onFolder: () -> Unit, onDone: () -> Unit) {
+private fun AskedFile(e: Map<String, Any?>, shownName: String, c: Changes, folder: String, onLeave: (() -> Unit)?, onFolder: () -> Unit, onDone: () -> Unit) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val id = e["id"] as? String ?: ""
@@ -184,10 +198,10 @@ private fun AskedFile(e: Map<String, Any?>, c: Changes, folder: String, onLeave:
             Spacer(Modifier.height(10.dp))
             var had by remember { mutableStateOf(false) }
             OutlinedTextField(
-                c.name ?: TextFieldValue(name), { v -> if (c.name != null || v.text != name || had) c.name = v },
+                c.name ?: TextFieldValue(shownName), { v -> if (c.name != null || v.text != shownName) c.name = v },
                 Modifier.fillMaxWidth().onFocusChanged { f ->
                     // The part before the ending is picked, since that's what there is to change.
-                    if (f.isFocused && !had) c.name = (c.name ?: TextFieldValue(name)).let { v -> v.copy(selection = TextRange(0, v.text.lastIndexOf('.').takeIf { it > 0 } ?: v.text.length)) }
+                    if (f.isFocused && !had) c.name = (c.name ?: TextFieldValue(shownName)).let { v -> v.copy(selection = TextRange(0, v.text.lastIndexOf('.').takeIf { it > 0 } ?: v.text.length)) }
                     had = f.isFocused
                 },
                 singleLine = true, shape = RoundedCornerShape(18.dp), label = { Text("Name") },
