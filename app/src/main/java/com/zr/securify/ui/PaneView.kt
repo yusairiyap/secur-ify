@@ -426,6 +426,15 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             .padding(horizontal = 6.dp),
     ) {
         val barWidth = maxWidth
+        // The user's own buttons, as many as fit, sliding in and out as they change. The ones on the left come first.
+        val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
+        // Only buttons with something to show take a place, or one without would leave a gap.
+        val usable = BarButtons.usable(app, paneId, tab)
+        // Without a tab strip, toolbar widgets sit after the address, before the buttons there.
+        val plan = com.zr.securify.data.BarPlan.of(
+            (barWidth - 48.dp * (1 + fixed)).value, usable.size, if (strip) 0 else app.toolWidgets.count { it.place == "bar" }, smallestWidget(),
+        )
+        val (left, right) = usable.take(plan.buttons).partition { it in app.settings.barLeft }
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             // The first button: site info, home or back, as chosen in the top bar
             // settings. Hold and drag it to move the tab to another pane.
@@ -457,23 +466,11 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                 }
                 TorMark(secure)
             }
+            UserButtons(left, paneId, tab, fg)
             // Switching tabs just swaps the address, with no zoom or bounce.
             Box(Modifier.weight(1f)) { AddressPill(paneId, tab, fg, siteButton = lead != "site") }
-            // The user's own buttons, as many as fit, sliding in and out as they change.
-            val fixed = (if (!strip && !bottomBar) 1 else 0) + (if (!bottomBar) 1 else 0)
-            // Only buttons with something to show take a place, or one without would leave a gap.
-            val usable = BarButtons.usable(app, paneId, tab)
-            // Without a tab strip, toolbar widgets sit here, before the buttons.
-            val plan = com.zr.securify.data.BarPlan.of(
-                (barWidth - 48.dp * (1 + fixed)).value, usable.size, if (strip) 0 else app.toolWidgets.count { it.place == "bar" }, smallestWidget(),
-            )
-            val buttons = usable.take(plan.buttons)
             if (plan.widgets > 0) BarWidgets(paneId, app.barPlacesIn(plan), room = plan.room.dp)
-            Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
-                for (id in buttons) androidx.compose.runtime.key(id) {
-                    PopIn { BarButton(id, paneId, tab, fg) { ResetButton(tab) } }
-                }
-            }
+            UserButtons(right, paneId, tab, fg)
             // With the tab strip on screen, the tab count button isn't needed.
             if (!strip && !bottomBar) TabsButton(paneId, fg)
             if (!bottomBar) {
@@ -483,6 +480,16 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                     modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot(); app.menuSpots[paneId] = menuAt },
                 ) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
             }
+        }
+    }
+}
+
+/** The user's buttons on one side of the address. */
+@Composable
+private fun UserButtons(ids: List<String>, paneId: String, tab: BrowserTab, fg: Color) {
+    Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
+        for (id in ids) androidx.compose.runtime.key(id) {
+            PopIn { BarButton(id, paneId, tab, fg) { ResetButton(tab) } }
         }
     }
 }

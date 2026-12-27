@@ -462,6 +462,57 @@ class ScreensTestPanes : ScreensBase() {
     }
 }
 
+/** The user's buttons on either side of the address, and moving them there. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestSides : ScreensBase() {
+    private fun at(name: String) = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(name)).fetchSemanticsNodes().last().boundsInRoot
+    private fun text(name: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(name)).fetchSemanticsNodes().last().boundsInRoot
+    private fun page() { val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle() }
+    private fun bar(name: String) {
+        start(false); page()
+        app.settings.update { barButtons = listOf("reload", "bookmark"); barLeft = listOf("back", "home") }
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; shot("sides-$name-$mode", 1200) }
+        check(at("Back").right <= at("Home").left + 1 && at("Home").right < text("a.test").left) { "left ${at("Back")} ${at("Home")} ${text("a.test")}" }
+        if (name != "small") check(at("Reload").left > text("a.test").right) { "right" }
+        app.settings.update { barLeft = emptyList(); themeMode = 1 }; idle(1200)
+        check(rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Home")).fetchSemanticsNodes().isEmpty()) { "gone" }
+        app.settings.update { barLeft = listOf("resetIdentity", "secureToggle"); barButtons = listOf("downloads") }
+        app.model.newTab(secure = true, url = "https://b.test/"); shot("sides-$name-secure", 1200)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp-port-xhdpi") fun small() = bar("small")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h640dp-port-xhdpi") fun phone() = bar("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tablet() = bar("tablet")
+
+    private var downAt = 0L
+    private fun touch(what: Int, x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis(); if (what == 0) downAt = now
+        app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(downAt, now, what, x, y, 0)); idle(16)
+    }
+    private fun carry(from: androidx.compose.ui.geometry.Rect, to: androidx.compose.ui.geometry.Rect, shot: String? = null) {
+        val x = from.left + 90f; val y = from.center.y; val end = to.center.y
+        touch(0, x, y); idle(900); for (i in 1..12) touch(2, x, y + (end - y) * i / 12)
+        if (shot != null) shot(shot, 400); touch(1, x, end); idle(1200)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h1500dp-port-mdpi")
+    fun editor() {
+        start(false); page(); val s = app.settings
+        app.editTopBar(); shot("sides-editor", 1500)
+        fun tap(name: String) { rule.onNode(androidx.compose.ui.test.hasContentDescription(name)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle(900) }
+        tap("Move Reload to the left"); check(s.barLeft == listOf("reload") && "reload" !in s.barButtons) { "tap ${s.barLeft} ${s.barButtons}" }
+        val address = { rule.onAllNodes(androidx.compose.ui.test.hasText("Address")).fetchSemanticsNodes().map { it.boundsInRoot }.maxBy { it.top } }
+        carry(text("Save from page"), address(), "sides-editor-drag")
+        check(s.barLeft == listOf("reload", "pageMedia")) { "drag ${s.barLeft} ${s.barButtons}" }
+        shot("sides-editor-after", 600)
+        carry(address(), text("Secure mode")); check(s.barLeft.size == 3 && s.barLeft.last() == "secureToggle") { "address ${s.barLeft} ${s.barButtons}" }
+        tap("Remove Reload"); check("reload" !in s.barLeft + s.barButtons) { "remove" }
+        tap("Move Secure mode to the right"); check(s.barButtons.first() == "secureToggle") { "back ${s.barButtons}" }
+        tap("Add Home"); check(s.barButtons.last() == "home") { "add" }
+        rule.onNode(androidx.compose.ui.test.hasText("Reset")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle(900)
+        check(s.barLeft.isEmpty() && s.barButtons == BarButtons.defaults) { "reset" }
+    }
+}
+
 /** Every toolbar and floating widget, with made-up answers from the web. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -73,7 +73,7 @@ import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
 import kotlinx.coroutines.launch
 
-/** A button the top bar can show after the address bar. */
+/** A button the top bar can show on either side of the address bar. */
 data class BarDef(val id: String, val icon: ImageVector, val label: String)
 
 object BarButtons {
@@ -94,10 +94,21 @@ object BarButtons {
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
 
-    /** The user's buttons that have something to show on this page, in their order. */
+    /** Stands for the address bar itself in [order]. */
+    const val ADDRESS = "address"
+
+    /** Both sides as one list, left to right, with [ADDRESS] where the address bar sits. */
+    fun order(left: List<String>, right: List<String>): List<String> =
+        left.filter { byId(it) != null } + ADDRESS + right.filter { byId(it) != null && it !in left }
+
+    /** What's before and after the address in [order]. */
+    fun sides(order: List<String>): Pair<List<String>, List<String>> =
+        order.takeWhile { it != ADDRESS } to order.dropWhile { it != ADDRESS }.drop(1)
+
+    /** The user's buttons that have something to show on this page, in their order: left of the address, then right. */
     fun usable(app: AppState, paneId: String, tab: BrowserTab): List<String> {
         val menu by lazy { MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.filter { it.enabled }.map { it.def.id }.toSet() }
-        return app.settings.barButtons.filter { id ->
+        return (app.settings.barLeft + app.settings.barButtons).distinct().filter { id ->
             when (id) {
                 "secureToggle", "back", "forward", "bookmark", "home", "downloads" -> true
                 "reload" -> !tab.showHome
@@ -215,7 +226,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
     }
 }
 
-/** Pick the top bar's buttons, their order and what the left button does. */
+/** Pick the top bar's buttons, their order, their side of the address and what the first button does. */
 fun AppState.editTopBar() = ui.launch { ui.sheet<Unit> { TopBarEditor() } }
 
 @Composable
@@ -225,8 +236,11 @@ private fun TopBarEditor() {
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val chosen = s.barButtons.filter { BarButtons.byId(it) != null }
-    val others = BarButtons.all.filter { it.id !in chosen }
+    fun order() = BarButtons.order(s.barLeft, s.barButtons)
+    fun save(order: List<String>) = BarButtons.sides(order).let { (l, r) -> s.update { barLeft = l; barButtons = r } }
+    val order = order()
+    val (left, right) = BarButtons.sides(order)
+    val others = BarButtons.all.filter { it.id !in order }
     val reorder = remember { Reorder() }
     val bounds = remember { mutableStateMapOf<String, Rect>() }
     val listAt = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -247,6 +261,7 @@ private fun TopBarEditor() {
                     null, tint = cs.onSurface,
                 )
             }
+            PreviewButtons(left)
             Row(
                 Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(18.dp)).background(App.colors.pill).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -255,28 +270,21 @@ private fun TopBarEditor() {
                 Spacer(Modifier.width(6.dp))
                 Text("Address", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1)
             }
-            Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f))) {
-                for (id in chosen) key(id) {
-                    PopIn {
-                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            Icon(BarButtons.byId(id)!!.icon, null, Modifier.size(22.dp), tint = cs.onSurface)
-                        }
-                    }
-                }
-            }
+            PreviewButtons(right)
             if (!s.bottomBar) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.MoreVert, null, tint = cs.onSurfaceVariant) }
         }
         Spacer(Modifier.height(8.dp))
-        SettingsGroup("Button before the address") {
+        SettingsGroup("First button") {
             Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Segments(BarButtons.leads, s.barLead) { v -> s.update { barLead = v } }
             }
         }
 
         SettingsGroup("In the bar") {
-            if (chosen.isEmpty()) {
-                Text("No buttons. Add some below.", Modifier.padding(16.dp), color = cs.onSurfaceVariant)
-            }
+            Text(
+                if (order.size == 1) "No buttons. Add some below." else "Drag above or below the address to pick a side",
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+            )
             Column(
                 Modifier.fillMaxWidth()
                     .onGloballyPositioned { listAt[0] = it }
@@ -284,9 +292,9 @@ private fun TopBarEditor() {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { p ->
                                 val r = root(p) ?: return@detectDragGesturesAfterLongPress
-                                val order = s.barButtons.filter { BarButtons.byId(it) != null }
-                                val id = order.firstOrNull { bounds[it]?.contains(r) == true } ?: return@detectDragGesturesAfterLongPress
-                                if (reorder.start(order, bounds, id, r)) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val now = order()
+                                val id = now.firstOrNull { bounds[it]?.contains(r) == true } ?: return@detectDragGesturesAfterLongPress
+                                if (reorder.start(now, bounds, id, r)) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             },
                             onDrag = { change, _ ->
                                 if (!reorder.busy) return@detectDragGesturesAfterLongPress
@@ -297,10 +305,10 @@ private fun TopBarEditor() {
                             onDragEnd = {
                                 scope.launch {
                                     reorder.drop { f, t ->
-                                        val list = s.barButtons.filter { BarButtons.byId(it) != null }.toMutableList()
+                                        val list = order().toMutableList()
                                         if (f in list.indices && t in list.indices) {
                                             list.add(t, list.removeAt(f))
-                                            s.update { barButtons = list }
+                                            save(list)
                                         }
                                     }
                                 }
@@ -309,29 +317,35 @@ private fun TopBarEditor() {
                         )
                     },
             ) {
-                for (id in chosen) key(id) {
-                    val def = BarButtons.byId(id)!!
+                for (id in order) key(id) {
                     val lifted = reorder.isLifted(id)
                     val shift by rememberShift(reorder, id)
-                    EditRow(
-                        def, added = true,
-                        modifier = Modifier
-                            .zIndex(if (lifted) 5f else 0f)
-                            .onGloballyPositioned { if (!reorder.busy) bounds[id] = it.wholeBoundsInRoot() }
-                            .graphicsLayer {
-                                val t = if (lifted) reorder.liftedOffset() else if (reorder.busy) shift else Offset.Zero
-                                translationX = 0f
-                                translationY = t.y
-                                val k = if (lifted && !reorder.landing) 1.03f else 1f
-                                scaleX = k
-                                scaleY = k
-                                shadowElevation = if (lifted) 16f else 0f
-                            }
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (lifted) cs.surfaceContainerHighest else Color.Transparent),
+                    val place = Modifier
+                        .zIndex(if (lifted) 5f else 0f)
+                        .onGloballyPositioned { if (!reorder.busy) bounds[id] = it.wholeBoundsInRoot() }
+                        .graphicsLayer {
+                            val t = if (lifted) reorder.liftedOffset() else if (reorder.busy) shift else Offset.Zero
+                            translationX = 0f
+                            translationY = t.y
+                            val k = if (lifted && !reorder.landing) 1.03f else 1f
+                            scaleX = k
+                            scaleY = k
+                            shadowElevation = if (lifted) 16f else 0f
+                        }
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (lifted) cs.surfaceContainerHighest else Color.Transparent)
+                    val def = BarButtons.byId(id)
+                    if (def == null) AddressRow(place)
+                    else EditRow(
+                        def, added = true, modifier = place, onLeft = id in left,
+                        // It lands right beside the address, on the other side.
+                        onSide = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            save(if (id in left) left - id + BarButtons.ADDRESS + id + right else left + id + BarButtons.ADDRESS + (right - id))
+                        },
                     ) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        s.update { barButtons = barButtons - id }
+                        save(order() - id)
                     }
                 }
             }
@@ -348,15 +362,48 @@ private fun TopBarEditor() {
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
             TextButton(
-                onClick = { s.update { barButtons = BarButtons.defaults; barLead = "site" } },
-                enabled = s.barButtons != BarButtons.defaults || s.barLead != "site",
+                onClick = { s.update { barButtons = BarButtons.defaults; barLeft = emptyList(); barLead = "site" } },
+                enabled = s.barButtons != BarButtons.defaults || s.barLeft.isNotEmpty() || s.barLead != "site",
             ) { Text("Reset") }
         }
     }
 }
 
 @Composable
-private fun EditRow(def: BarDef, added: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+private fun PreviewButtons(ids: List<String>) {
+    Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f))) {
+        for (id in ids) key(id) {
+            PopIn {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(BarButtons.byId(id)!!.icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+/** The address bar's own row in the list: buttons above it sit on its left, buttons below it on its right. */
+@Composable
+private fun AddressRow(modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.DragIndicator, "Hold to move", Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
+        Row(
+            Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(18.dp)).background(App.colors.pill).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            Text("Address", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1)
+        }
+        Spacer(Modifier.width(8.dp))
+    }
+}
+
+/** A button in the list. [onSide] moves an added one to the other side of the address. */
+@Composable
+private fun EditRow(def: BarDef, added: Boolean, modifier: Modifier, onLeft: Boolean = false, onSide: () -> Unit = {}, onToggle: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
         modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
@@ -368,6 +415,12 @@ private fun EditRow(def: BarDef, added: Boolean, modifier: Modifier, onToggle: (
         Icon(def.icon, null, Modifier.size(22.dp), tint = cs.onSurface)
         Spacer(Modifier.width(14.dp))
         Text(def.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (added) IconButton(onClick = onSide, tip = if (onLeft) "Move to the right of the address" else "Move to the left of the address") {
+            Icon(
+                if (onLeft) Icons.AutoMirrored.Rounded.ArrowForward else Icons.AutoMirrored.Rounded.ArrowBack,
+                if (onLeft) "Move ${def.label} to the right" else "Move ${def.label} to the left", Modifier.size(20.dp), tint = cs.onSurfaceVariant,
+            )
+        }
         Box(
             Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onToggle),
             contentAlignment = Alignment.Center,

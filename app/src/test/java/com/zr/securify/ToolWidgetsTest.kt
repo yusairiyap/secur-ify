@@ -98,6 +98,16 @@ class ToolWidgetsTest {
         assertEquals(4 to 3, wide.buttons to wide.widgets)
     }
 
+    @Test fun toolbarButtonsKeepTheirSide() {
+        val bar = com.zr.securify.ui.BarButtons
+        val order = bar.order(listOf("back", "gone"), listOf("reload", "back", "home"))
+        assertEquals(listOf("back", bar.ADDRESS, "reload", "home"), order)
+        assertEquals(listOf("back") to listOf("reload", "home"), bar.sides(order))
+        // Dragging the address itself past a button changes that button's side.
+        assertEquals(listOf("back", "reload") to listOf("home"), bar.sides(listOf("back", "reload", bar.ADDRESS, "home")))
+        assertEquals(emptyList<String>() to emptyList<String>(), bar.sides(bar.order(emptyList(), emptyList())))
+    }
+
     @Test fun bigNumbersStayShort() {
         assertEquals(listOf("0", "999", "1.3k", "35k", "1.2M"), listOf(0, 999, 1284, 34_600, 1_234_000).map(WidgetMath::count))
     }
