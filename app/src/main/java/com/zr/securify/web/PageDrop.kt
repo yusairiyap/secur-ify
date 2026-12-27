@@ -112,14 +112,16 @@ class PageDrop(private val host: BrowserHost, private val webView: WebView) {
                     }
                 } catch (_: Exception) {}
                 val type = mime ?: resolver.getType(uri) ?: "application/octet-stream"
-                // One that's too big leaves the room to the others.
-                val bytes = if (total + size > MAX_BYTES) null else try {
-                    resolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { total + it.size <= MAX_BYTES }?.also { total += it.size }
+                val bytes = if (size > MAX_BYTES) null else try {
+                    resolver.openInputStream(uri)?.use { it.readBytes() }
                 } catch (_: Exception) {
                     null
                 }
-                val jpg = if (bytes != null && Prefs.webpToJpg) runCatching { ToJpg.make(bytes) }.getOrNull() else null
-                if (jpg != null) Dropped(uri, ToJpg.nameOf(name), "image/jpeg", jpg, type) else Dropped(uri, name, type, bytes)
+                val made = bytes?.let { runCatching { UploadPicture.make(it, type, Prefs.shrinkUploads && Prefs.shrinkAlways, Prefs.webpToJpg) }.getOrNull() }
+                // By what goes up. One that's too big leaves the room to the others.
+                val fits = total + (made?.bytes ?: bytes ?: ByteArray(0)).size <= MAX_BYTES
+                if (fits) total += (made?.bytes ?: bytes)?.size ?: 0
+                if (made != null) Dropped(uri, ToJpg.nameOf(name, made.end), made.type, made.bytes.takeIf { fits }, type) else Dropped(uri, name, type, bytes.takeIf { fits })
             }
             main.post { deliver(files, x, y, permissions, own) }
         }

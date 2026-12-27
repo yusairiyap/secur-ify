@@ -22,6 +22,8 @@ object Prefs {
     @Volatile var kindFolders: Map<String, String> = emptyMap()
     @Volatile var pullToRefresh = true
     @Volatile var shrinkUploads = true
+    /** Smaller without asking, and also for pictures dropped on a page. Goes with [shrinkUploads]. */
+    @Volatile var shrinkAlways = false
     @Volatile var uploadQuality = 75
     /** WebP and AVIF pictures go to pages as JPG. */
     @Volatile var webpToJpg = true
@@ -64,6 +66,7 @@ object Prefs {
         (map["pullToRefresh"] as? Boolean)?.let { pullToRefresh = it }
         (map["shrinkUploads"] as? Boolean)?.let { shrinkUploads = it }
         (map["webpToJpg"] as? Boolean)?.let { webpToJpg = it }
+        (map["shrinkAlways"] as? Boolean)?.let { shrinkAlways = it }
         (map["uploadQuality"] as? Number)?.let { uploadQuality = it.toInt() }
         (map["forceZoom"] as? Boolean)?.let { forceZoom = it }
         (map["showNetErrors"] as? Boolean)?.let { showNetErrors = it }

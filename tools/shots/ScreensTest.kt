@@ -2235,6 +2235,25 @@ class ScreensTestDownloads : ScreensBase() {
         check(sent(false)[0].second.contentEquals(webp)) { "it should go as it is" }; check(com.zr.securify.web.Prefs.webpToJpg)
         app.settings.update { webpToJpg = false }; app.model.applyPrefs(); check(!com.zr.securify.web.Prefs.webpToJpg); app.settings.update { webpToJpg = true }; app.model.applyPrefs(); app.ui.closeAll(); idle(900)
     }
+    /** Always smaller: a photo, a screenshot that could be see-through but isn't, one that is, and a moving one; and the choice in Settings. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun smallerUploads() {
+        ready(); val up = com.zr.securify.web.UploadPicture
+        val photo = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888); val c = Canvas(photo); val p = android.graphics.Paint(); val r = java.util.Random(4)
+        for (i in 0 until 4000) { p.color = 0xFF000000.toInt() or r.nextInt(0xFFFFFF); c.drawRect(r.nextInt(900).toFloat(), r.nextInt(600).toFloat(), r.nextInt(900).toFloat(), r.nextInt(600).toFloat(), p) }
+        fun file(b: Bitmap, f: Bitmap.CompressFormat, q: Int) = java.io.ByteArrayOutputStream().also { b.compress(f, q, it) }.toByteArray()
+        val jpg = file(photo, Bitmap.CompressFormat.JPEG, 98); val png = file(photo, Bitmap.CompressFormat.PNG, 100)
+        fun jpeg(b: ByteArray) = b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()
+        val low = up.make(jpg, "image/jpeg", true, true, 30)!!; val high = up.make(jpg, "image/jpeg", true, true, 90)!!; check(low.bytes.size < high.bytes.size && high.bytes.size < jpg.size && jpeg(low.bytes)) { "${low.bytes.size} ${high.bytes.size} ${jpg.size}" }
+        check(up.make(jpg, "image/jpeg", false, true) == null) { "off leaves it alone" }
+        photo.setHasAlpha(true); check(up.make(png, "image/png", true, true, 75)!!.let { it.end == "jpg" && it.bytes.size < png.size }) { "a screenshot is not see-through" }
+        photo.eraseColor(0); c.drawCircle(300f, 300f, 200f, p); val hole = file(photo, Bitmap.CompressFormat.PNG, 100); check(up.make(hole, "image/png", true, true, 75) == null) { "see-through parts are kept" }
+        check(up.make("GIF89a".toByteArray() + ByteArray(90), "image/png", true, true) == null)
+        app.ui.launch { app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { SettingsScreen() } }; idle(1500)
+        rule.runOnUiThread { rule.onAllNodes(text("Browsing") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(1200)
+        rule.onNode(text("Always")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus); idle(500); click(text("Always")); idle(600); check(app.settings.shrinkAlways && app.settings.shrinkUploads && com.zr.securify.web.Prefs.shrinkAlways); shotAll("smaller-always")
+        click(text("Off") and androidx.compose.ui.test.hasAnySibling(text("Always"))); idle(600); check(!app.settings.shrinkUploads && !app.settings.shrinkAlways)
+        app.settings.update { shrinkUploads = true }; app.model.applyPrefs(); app.ui.closeAll(); idle(900)
+    }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun asksPhone() = asks("phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun asksTablet() = asks("tablet")
 

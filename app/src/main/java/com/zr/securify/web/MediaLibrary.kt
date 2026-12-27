@@ -206,58 +206,25 @@ class MediaLibrary(private val activity: Activity) {
             val dir = File(activity.cacheDir, "shared").apply { mkdirs() }
             val old = System.currentTimeMillis() - 3_600_000
             dir.listFiles()?.forEach { if (it.name.startsWith("upload_") && it.lastModified() < old) it.delete() }
-            val out = uris.map { u -> (if (shrink) runCatching { shrink(u, dir, jpg) }.getOrNull() else null) ?: (if (jpg) runCatching { asJpg(u, dir) }.getOrNull() else null) ?: u }
+            val out = uris.map { u -> runCatching { ready(u, dir, shrink, jpg) }.getOrNull() ?: u }
             main.post { done(out) }
         }
     }
 
-    private fun asJpg(u: Uri, dir: File): Uri? {
+    private fun ready(u: Uri, dir: File, shrink: Boolean, jpg: Boolean): Uri? {
         val cr = activity.contentResolver
+        val mime = cr.getType(u).orEmpty()
         val head = ByteArray(ToJpg.HEAD)
         cr.openInputStream(u)?.use { it.read(head) } ?: return null
-        if (!ToJpg.takes(head) || ToJpg.moves(head)) return null
-        val made = ToJpg.make(cr.openInputStream(u)?.use { it.readBytes() } ?: return null) ?: return null
-        val file = File(dir, "upload_${System.nanoTime()}_${cleanName(u)}.jpg")
-        file.writeBytes(made)
+        // Only pictures are read whole: a video could be too big for that.
+        if (!UploadPicture.may(head, mime, shrink, jpg)) return null
+        val made = UploadPicture.make(cr.openInputStream(u)?.use { it.readBytes() } ?: return null, mime, shrink, jpg) ?: return null
+        val file = File(dir, "upload_${System.nanoTime()}_${cleanName(u)}.${made.end}")
+        file.writeBytes(made.bytes)
         return FileProvider.getUriForFile(activity, activity.packageName + ".files", file)
     }
 
     private fun cleanName(u: Uri) = (queryName(u) ?: "picture").substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._ -]"), "_").take(60)
-
-    private fun shrink(u: Uri, dir: File, jpg: Boolean): Uri? {
-        val cr = activity.contentResolver
-        val mime = cr.getType(u) ?: return null
-        if (!mime.startsWith("image/") || mime == "image/gif" || mime == "image/svg+xml") return null
-        val originalSize = runCatching { cr.openAssetFileDescriptor(u, "r")?.use { it.length } }.getOrNull() ?: -1L
-        var alpha = false
-        var bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, u)) { decoder, info, _ ->
-            val long = maxOf(info.size.width, info.size.height)
-            if (long > 4096) {
-                val k = 4096f / long
-                decoder.setTargetSize((info.size.width * k).toInt(), (info.size.height * k).toInt())
-            }
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        }
-        alpha = bmp.hasAlpha() && mime == "image/png"
-        // It would become a WebP, which is what isn't wanted then.
-        if (alpha && jpg) { bmp.recycle(); return null }
-        if (!alpha) bmp = ToJpg.onWhite(bmp)
-        val base = cleanName(u)
-        val file = File(dir, "upload_${System.nanoTime()}_$base." + if (alpha) "webp" else "jpg")
-        try {
-            file.outputStream().use {
-                @Suppress("DEPRECATION")
-                bmp.compress(if (alpha) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.JPEG, Prefs.uploadQuality.coerceIn(10, 100), it)
-            }
-        } finally {
-            bmp.recycle()
-        }
-        if (originalSize > 0 && file.length() >= originalSize) {
-            file.delete()
-            return null
-        }
-        return FileProvider.getUriForFile(activity, activity.packageName + ".files", file)
-    }
 
     private fun queryName(u: Uri): String? = try {
         activity.contentResolver.query(u, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->

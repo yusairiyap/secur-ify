@@ -33,14 +33,14 @@ object ToJpg {
 
     private fun has(b: ByteArray, at: Int, word: String) = b.size >= at + word.length && word.indices.all { b[at + it] == word[it].code.toByte() }
 
-    /** The name of the JPG made from [name]. */
-    fun nameOf(name: String): String = name.substringBeforeLast('.').ifEmpty { "picture" } + ".jpg"
+    /** The name of the JPG, or another kind by its [end], made from [name]. */
+    fun nameOf(name: String, end: String = "jpg"): String = name.substringBeforeLast('.').ifEmpty { "picture" } + "." + end
 
     /** The same picture as a JPG, or null when it should go as it is. */
     fun make(file: ByteArray): ByteArray? {
         if (!takes(file) || moves(file)) return null
         // Android reads AVIF from version 12 on. Before that nothing comes of it here, so it goes as it is.
-        val b = runCatching { read(file) }.getOrNull() ?: return null
+        val b = runCatching { read(file, LONGEST) }.getOrNull() ?: return null
         val flat = onWhite(b)
         val out = ByteArrayOutputStream()
         val ok = flat.compress(Bitmap.CompressFormat.JPEG, 92, out)
@@ -48,10 +48,11 @@ object ToJpg {
         return if (ok) out.toByteArray() else null
     }
 
-    private fun read(file: ByteArray): Bitmap? = try {
+    /** The picture the right way up, and no longer than [longest]. */
+    fun read(file: ByteArray, longest: Int): Bitmap? = try {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(file))) { d, info, _ ->
             val long = maxOf(info.size.width, info.size.height)
-            if (long > LONGEST) d.setTargetSize((info.size.width.toLong() * LONGEST / long).toInt().coerceAtLeast(1), (info.size.height.toLong() * LONGEST / long).toInt().coerceAtLeast(1))
+            if (long > longest) d.setTargetSize((info.size.width.toLong() * longest / long).toInt().coerceAtLeast(1), (info.size.height.toLong() * longest / long).toInt().coerceAtLeast(1))
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
     } catch (_: Throwable) {
