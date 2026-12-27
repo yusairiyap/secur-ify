@@ -2151,6 +2151,30 @@ class ScreensTestDownloads : ScreensBase() {
         idle(400); look?.let { shotAll(it) }; e(1, stops.last()); idle(500)
     }
 
+    /** The box a mouse draws from an empty spot, with files picked before it, off a file, and past the edge of a long folder. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun pickBox() {
+        ready(); allow(); many(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900)
+        fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x, y)
+        fun count() = (0..70).firstOrNull { hasOne(text("$it picked")) } ?: 0
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() && texts("Manual.pdf").isNotEmpty() }; looked()
+        // From the room under the files up over two of the three.
+        val row = listOf("Lake.jpg", "Hills.jpg", "Manual.pdf").map { at(it) }.sortedBy { it.x }; val under = row[0].y + 60
+        haul(listOf(o(row[1].x + 20, under), o(row[0].x, row[0].y - 20)), mouse = true, look = "box-two"); check(count() == 2) { "two: ${count()}" }; shotAll("box-after")
+        // Up over everything, folders too, and back again: only what's still in it stays, with what was picked before.
+        haul(listOf(o(row[2].x + 20, under), o(row[2].x - 5, row[0].y - 20)), mouse = true); check(count() == 3) { "joined: ${count()}" }
+        key(KeyEvent.KEYCODE_ESCAPE); looked(); check(count() == 0)
+        haul(listOf(o(row[2].x + 20, under), o(row[0].x, at("Garden").y - 20)), mouse = true, look = "box-all"); check(count() == 5) { "all: ${count()}" }; key(KeyEvent.KEYCODE_ESCAPE); looked()
+        haul(listOf(o(row[2].x + 20, under), o(row[0].x, at("Garden").y - 20), o(row[2].x + 10, row[2].y)), mouse = true); check(count() == 1) { "shrunk: ${count()}" }; key(KeyEvent.KEYCODE_ESCAPE); looked()
+        // A finger there scrolls as ever, and on a file the mouse carries it.
+        haul(listOf(o(row[2].x + 20, under), o(row[0].x, row[0].y)), mouse = false); check(count() == 0) { "a finger draws no box" }
+        app.ui.closeAll(); app.dock.close(); idle(900)
+        // A long folder: held at the bottom edge it scrolls along, and what went out of view stays picked.
+        app.openFiles(); until("places") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked()
+        val first = texts("Shot 59.jpg").first().boundsInRoot; val left = 1280f - 440f + 8f
+        haul(listOf(o(left, first.top - 60), o(1200f, 792f)), mouse = true, look = "box-scrolls"); for (i in 0 until 40) if (count() == 0) mouse(1100f, 400f, turn = 3f); looked(); val some = count(); check(some > 24) { "scrolled along: $some" }; shotAll("box-scrolled")
+        app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
+    }
+
     /** Several picked files and folders carried together: to a folder, to another pane and out to a page; and the tick on a group. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun together() {
         ready(); allow(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900)

@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -1039,11 +1040,14 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
             add(FolderAct("Delete ${ids.size}", Icons.Outlined.DeleteOutline) { askDelete(ids) })
             add(FolderAct("Stop picking", Icons.Rounded.Close) { picked.clear() })
         }
+        // Drawn with the mouse from an empty spot. What it touches joins what was picked already.
+        val box = remember(at.page) { PickBox() }
+        val boxed = remember(at.page) { arrayOf<List<String>>(emptyList()) }
         /**
          * Lets a file, or a folder as [DIR] and its path, be carried to another folder or pane. All that's picked
          * goes along when it's one of them. Files can go on to a page or another app; folders stay in the panel.
          */
-        fun Modifier.carried(id: String, what: Dl, on: Boolean) = graphicsLayer { alpha = if (carry.from == pane.id && id in carry.ids) 0.4f else 1f }.pickUp(
+        fun Modifier.carried(id: String, what: Dl, on: Boolean) = onGloballyPositioned { if (!id.startsWith(DIR) || !favourites) box.place(id, it) }.graphicsLayer { alpha = if (carry.from == pane.id && id in carry.ids) 0.4f else 1f }.pickUp(
             on && working == null,
             start = {
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
@@ -1099,7 +1103,11 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         }
         LazyVerticalGrid(
             pinch.cells(150.dp),
-            stepCard(ThemeArea.DOWNLOADS).fillMaxSize().pinchGrid(pinch),
+            stepCard(ThemeArea.DOWNLOADS).fillMaxSize().pinchGrid(pinch).pickBox(box, gridState, { boxed[0] = picked.toList() }) { now ->
+                val was = boxed[0]
+                picked.removeAll { it !in now && it !in was }
+                picked.addAll(now.filter { it !in picked })
+            },
             state = gridState,
             userScrollEnabled = !pinch.pinching && !carry.on,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = side, end = side, bottom = if (held != null) 104.dp else 24.dp),
@@ -1279,7 +1287,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                                 .padding(start = 4.dp, top = 8.dp, bottom = 4.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            androidx.compose.animation.AnimatedVisibility(selecting, enter = fadeIn() + androidx.compose.animation.expandHorizontally(Motion.move()), exit = fadeOut() + androidx.compose.animation.shrinkHorizontally(Motion.move())) {
+                            androidx.compose.animation.AnimatedVisibility(selecting, enter = fadeIn() + androidx.compose.animation.expandHorizontally(Motion.move(), clip = false), exit = fadeOut() + androidx.compose.animation.shrinkHorizontally(Motion.move(), clip = false)) {
                                 GroupTick(g, list.count { it.id in picked }, list.size) { all ->
                                     if (all) picked.addAll(list.map { it.id }.filter { it !in picked }) else list.forEach { picked.remove(it.id) }
                                 }
@@ -1385,7 +1393,8 @@ private fun GroupTick(name: String, picked: Int, of: Int, onPick: (all: Boolean)
     val all = picked == of
     val back by animateColorAsState(if (picked > 0) cs.primary else cs.primary.copy(alpha = 0f), Motion.fade(), label = "tick")
     Box(
-        Modifier.padding(end = 6.dp).size(36.dp).clip(CircleShape)
+        // No higher than the heading, which would push the files down as picking begins.
+        Modifier.padding(end = 6.dp).size(36.dp, 24.dp).requiredSize(36.dp).clip(CircleShape)
             .triStateToggleable(if (all) ToggleableState.On else if (picked > 0) ToggleableState.Indeterminate else ToggleableState.Off, role = androidx.compose.ui.semantics.Role.Checkbox) { onPick(!all) }
             .semantics { contentDescription = "Pick all of $name" },
         contentAlignment = Alignment.Center,
