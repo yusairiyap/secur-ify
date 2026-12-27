@@ -229,7 +229,8 @@ class BrowserModel(
         }
         // From the home page, home stays on top until the new page is ready, so the
         // last page this tab showed never flashes up first.
-        if (tab.showHome) tab.revealing = true
+        // A tab a link just opened never showed home, so there its site's name stands in.
+        if (tab.showHome && !tab.arriving) tab.revealing = true
         tab.showHome = false
         tab.url = url
         tab.progress = 5
@@ -249,7 +250,7 @@ class BrowserModel(
         val at = tabs.indexOfLast { ownerOf(it) == target }
         tabs.add(if (at < 0) tabs.size else at + 1, tab)
         owner[tab.id] = target
-        if (!url.isNullOrEmpty()) tab.url = url
+        if (!url.isNullOrEmpty()) { tab.url = url; tab.arriving = true }
         if (show) {
             justOpened = tab.id
             showTab(tab.id, target)
@@ -967,6 +968,7 @@ class BrowserModel(
                 progress = 100
                 favicon = null
                 revealing = false
+                arriving = false
                 backTo = null
             }
             "progress" -> tab?.apply { progress = (e["value"] as? Number)?.toInt() ?: 100 }
@@ -974,7 +976,7 @@ class BrowserModel(
                 backShot = (e["shot"] as? android.graphics.Bitmap)?.asImageBitmap()
                 backTo = (e["title"] as? String).orEmpty() to (e["url"] as? String).orEmpty()
             }
-            "visible" -> tab?.apply { revealing = false; backTo = null; opened() }
+            "visible" -> tab?.apply { revealing = false; arriving = false; backTo = null; opened() }
             "title" -> tab?.apply { title = e["title"] as? String ?: "" }
             "favicon" -> tab?.apply { favicon = (e["bytes"] as? ByteArray)?.let { decode(it) } }
             "nav", "pageFinished" -> tab?.apply {
@@ -995,6 +997,7 @@ class BrowserModel(
                 if (type == "pageFinished") {
                     progress = 100
                     revealing = false
+                    arriving = false
                     backTo = null
                     if (e["failed"] == true) return@apply
                     opened()

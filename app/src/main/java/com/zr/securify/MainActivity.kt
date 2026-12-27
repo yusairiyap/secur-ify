@@ -184,6 +184,7 @@ class MainActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         sync.touch()
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) dropping = app?.ui?.early(ev.eventTime) == true
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN || ev.actionMasked == android.view.MotionEvent.ACTION_UP) app?.flights?.touched(ev.x, ev.y)
         return dropping || super.dispatchTouchEvent(ev)
     }
 

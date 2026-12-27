@@ -62,6 +62,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -175,7 +177,8 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             // In the window's title bar the system takes touches for moving the window,
             // so the tabs and buttons ask for their own touches; the empty part still moves it.
             val own = if (caption != null) Modifier.systemGestureExclusion() else Modifier
-            LazyRow(Modifier.width(stripWidth).fillMaxHeight().then(own).wheelAcross(state), state = state) {
+            androidx.compose.runtime.DisposableEffect(paneId) { onDispose { app.flights.strips.remove(paneId) } }
+            LazyRow(Modifier.width(stripWidth).fillMaxHeight().onGloballyPositioned { app.flights.strips[paneId] = it.boundsInRoot() }.then(own).wheelAcross(state), state = state) {
                 itemsIndexed(list, key = { _, t -> t.id }) { _, tab ->
                     StripTab(
                         paneId, tab, width, tab.id == active,
@@ -226,12 +229,25 @@ private fun StripTab(paneId: String, tab: BrowserTab, width: Dp, active: Boolean
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     val dragging = app.drag.tab?.id == tab.id
+    // Opened behind, its place waits empty until the card lands in it, and then lights up.
+    val flying = app.flights.flying(tab.id)
+    val here = remember(tab.id) { androidx.compose.animation.core.Animatable(if (flying) 0f else 1f) }
+    val glow = remember(tab.id) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(tab.id, flying) {
+        if (flying || here.value == 1f) return@LaunchedEffect
+        launch { here.animateTo(1f, androidx.compose.animation.core.tween(160)) }
+        glow.snapTo(1f)
+        glow.animateTo(0f, androidx.compose.animation.core.tween(900))
+    }
+    val light = MaterialTheme.colorScheme.primary
     androidx.compose.runtime.DisposableEffect(tab.id, paneId) { onDispose { app.drag.stripTabs.remove(tab.id) } }
     Box(
         modifier
             .width(width)
             .fillMaxHeight()
             .alpha(if (dragging) 0.4f else 1f)
+            .drawBehind { if (glow.value > 0f) drawRoundRect(light.copy(alpha = 0.3f * glow.value), size = androidx.compose.ui.geometry.Size(size.width - 4.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx())) }
+            .graphicsLayer { alpha = here.value }
             .onGloballyPositioned { app.drag.stripTabs[tab.id] = paneId to it.boundsInRoot() },
     ) {
         Box(

@@ -129,7 +129,9 @@ fun BottomToolbar() {
 fun TabsButton(paneId: String, fg: Color, fromBottom: Boolean = false) {
     val app = LocalApp.current
     // With split panes each pane counts only its own tabs, the ones its tab list shows.
-    val count = if (app.model.multiPane) app.model.tabsIn(paneId).size else app.model.tabs.size
+    // One that's still flying here counts once it lands.
+    val count = ((if (app.model.multiPane) app.model.tabsIn(paneId).size else app.model.tabs.size) - app.flights.inAir(paneId.takeIf { app.model.multiPane })).coerceAtLeast(1)
+    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { app.flights.counters.remove(paneId) } }
     // A new tab drops into the counter: it bounces, fills with colour for a moment,
     // and the number rolls up. Closing one rolls it down.
     val bounce = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
@@ -155,7 +157,7 @@ fun TabsButton(paneId: String, fg: Color, fromBottom: Boolean = false) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     IconButton(
         onClick = { app.openTabs(paneId, fromBottom) },
-        modifier = Modifier.onGloballyPositioned { app.flights.target = it.boundsInRoot() },
+        modifier = Modifier.onGloballyPositioned { app.flights.counters[paneId] = it.boundsInRoot() },
         // Hold it for a new tab, like Chrome's tab button.
         onLongClick = {
             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)

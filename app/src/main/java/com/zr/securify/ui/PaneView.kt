@@ -157,10 +157,13 @@ fun PaneView(paneId: String) {
 
 @Composable
 private fun OpeningTab(paneId: String, tab: BrowserTab) {
-    val model = LocalApp.current.model
+    val app = LocalApp.current
+    val model = app.model
+    val grow = remember { Animatable(1f) }
+    var origin by remember { mutableStateOf(androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)) }
     // Tabs on screen right now. When you switch, the new tab is put underneath the old
     // one, and the old one only goes once the new page has actually drawn, so there's
-    // never a blank white frame. A newly opened tab rises in over the one it came from.
+    // never a blank white frame. A newly opened tab grows out of the link or button that opened it.
     val shown = remember { androidx.compose.runtime.mutableStateListOf(tab.id) }
     var visible by remember { mutableStateOf(tab.id) }
     var cover by remember { mutableStateOf<String?>(null) }
@@ -170,15 +173,22 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
         val old = visible.takeIf { it != tab.id }
         val opened = model.justOpened == tab.id
         shown.removeAll { it != old && it != tab.id }
+        grow.snapTo(1f)
         if (old == null) {
             if (tab.id !in shown) shown.add(tab.id)
             return@LaunchedEffect
         }
         if (opened) {
+            val pane = app.drag.panes[paneId]
+            val from = app.flights.lastTouch()
+            // From the bar above or the button below it starts at that edge.
+            origin = if (pane == null || from == null || pane.width <= 0f) androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+            else androidx.compose.ui.graphics.TransformOrigin(((from.x - pane.left) / pane.width).coerceIn(0f, 1f), ((from.y - pane.top) / pane.height).coerceIn(0f, 1f))
+            grow.snapTo(0f)
             rising = tab.id
             cover = null
             if (tab.id !in shown) shown.add(tab.id)
-            kotlinx.coroutines.delay(400)
+            grow.animateTo(1f, tween(380, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
         } else {
             cover = old
             TabDraw.ready[tab.id] = false
@@ -217,24 +227,28 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
                     contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
                 )
             } else if (t != null) {
-                val rise = remember { Animatable(if (rising == id) 0f else 1f) }
-                LaunchedEffect(rising == id) {
-                    if (rising == id) rise.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
-                }
+                val up = rising == id
                 Box(
                     Modifier.fillMaxSize()
-                        .zIndex(if (id == cover) 1f else if (id == rising) 2f else 0f)
+                        .zIndex(if (id == cover) 1f else if (up) 2f else 0f)
                         .graphicsLayer {
-                            val v = rise.value
-                            alpha = v.coerceIn(0f, 1f)
-                            translationY = (1f - v) * size.height / 6f
-                            val sc = 0.92f + 0.08f * v
-                            scaleX = sc
-                            scaleY = sc
+                            val v = grow.value
+                            if (up && v < 1f) {
+                                // A card with round corners that straighten as it reaches the edges.
+                                transformOrigin = origin
+                                val k = 0.24f + 0.76f * v
+                                scaleX = k
+                                scaleY = k
+                                alpha = (v * 5f).coerceIn(0f, 1f)
+                                shape = RoundedCornerShape((28f * (1f - v) / k).coerceAtLeast(0f).dp)
+                                clip = true
+                            }
                         },
                 ) { PaneContent(paneId, t) }
             }
         }
+        // The page it came from dims behind the growing one.
+        if (rising != null) Box(Modifier.fillMaxSize().zIndex(1.5f).drawBehind { drawRect(Color.Black, alpha = (0.32f * grow.value).coerceIn(0f, 1f)) })
     }
 }
 
@@ -269,6 +283,7 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
             else WebTabView(app.host, tab.id, Modifier.fillMaxSize().background(Color.White))
         }
         if (needWeb) FailedPage(tab)
+        Arriving(tab)
         StoreButton(tab, Modifier.align(Alignment.BottomCenter))
         ReaderLayer(tab)
         androidx.compose.animation.AnimatedVisibility(
@@ -277,6 +292,22 @@ private fun PaneContent(paneId: String, tab: BrowserTab) {
             exit = androidx.compose.animation.fadeOut(tween(200)) + androidx.compose.animation.scaleOut(tween(240), 1.04f),
         ) { HomePage(tab, paneId) }
         BackCover(tab)
+    }
+}
+
+/** On a tab a link just opened: the site's picture and name, until its page can be drawn. A slow page doesn't hide behind it for long. */
+@Composable
+private fun Arriving(tab: BrowserTab) {
+    val on = tab.arriving && tab.failed == null && !tab.showHome
+    LaunchedEffect(tab.id, on) { if (on) { kotlinx.coroutines.delay(4000); tab.arriving = false } }
+    androidx.compose.animation.AnimatedVisibility(on, enter = androidx.compose.animation.EnterTransition.None, exit = fadeOut(tween(220))) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+            Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                SiteIcon(tab.shownUrl, 56.dp, tab.shownIcon, tab.shownTitle, lookUp = !tab.secure)
+                Spacer(Modifier.height(14.dp))
+                Text(com.zr.securify.core.UrlUtil.host(tab.shownUrl), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

@@ -82,7 +82,7 @@ class AppState(
 
     /** A back swipe in progress that will step back in a page's history. */
     val backPeek = BackPeek()
-    val flights = TabFlights()
+    val flights = TabFlights { drag }
 
     /** Android's photo picker. */
     val photos get() = (activity as com.zr.securify.MainActivity).photos

@@ -80,7 +80,7 @@ fun BrowserScreen() {
         model.onBackgroundTab = {
             // The bars slide back if scrolling had hidden them, so the tab can be seen landing.
             app.showBars(model.ownerOf(it))
-            app.flights.launch(it)
+            app.flights.launch(it, model.ownerOf(it))
         }
     }
     LaunchedEffect(Unit) { model.onLastTabClosed = { if (app.settings.lastTabCloses) app.activity.finish() } }

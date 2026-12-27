@@ -175,6 +175,32 @@ class ScreensTestTools : ScreensBase() {
             check(m.focusedTab.id == t.id) { "The page you're on should stay" }
         }
     }
+    /**
+     * A link opened behind flies from the finger to its tab's place, which counts or shows it only then. Opened in front,
+     * the page grows from the finger with the site's name on it, never the home page.
+     */
+    private fun linkTab(name: String, strip: Boolean) {
+        start(false); val m = app.model; val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; t.arriving = false; idle(6000); app.ui.closeAll(); idle()
+        fun tap(x: Float, y: Float) { for (a in 0..1) { val n = android.os.SystemClock.uptimeMillis(); act.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(n, n, a, x, y, 0)) } }
+        fun frames(n: Int, each: (Int) -> Unit) { for (i in 0 until n) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); each(i) } }
+        fun texts(x: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(x)).fetchSemanticsNodes()
+        val w = act.window.decorView.width; val x = w * 0.3f; val y = 520f
+        tap(x, y); val b = m.newTab(secure = false, url = "https://news.test/story", show = false, opener = t.id)
+        val way = ArrayList<androidx.compose.ui.geometry.Offset>(); var air = 0
+        frames(60) { i -> if (app.flights.flying(b.id)) { air = i; texts("news.test").firstOrNull { it.boundsInRoot.width > 0f && (!strip || it.boundsInRoot.top > 50f) }?.let { way += it.boundsInRoot.center } }; if (i in listOf(6, 18, 26, 33, 42)) shot("link-$name-behind$i", 0) }
+        check(way.size > 8 && kotlin.math.abs(way.first().x - x) < 90 && way.first().y in y - 90..y) { "should start at the finger: ${way.firstOrNull()} for $x $y" }
+        check(air in 15..52) { "in the air until frame $air" }; check(m.focusedTab.id == t.id)
+        if (strip) { val slot = app.drag.stripTabs[b.id]!!.second; check(slot.width > 90f) { "$slot" } } else check(texts("3").isNotEmpty()) { "counted once it lands" }
+        idle(1500); shot("link-$name-landed")
+        tap(x, y); val f = m.newTab(secure = false, url = "https://shop.test/item", opener = t.id)
+        frames(40) { i -> check(texts("Good morning").isEmpty() && texts("Good evening").isEmpty() && texts("Good night").isEmpty() && texts("Good afternoon").isEmpty()) { "home in frame $i" }; if (i in listOf(3, 6, 10, 16)) shot("link-$name-front$i", 0) }
+        check(texts("shop.test").isNotEmpty()); shot("link-$name-arriving", 100); f.arriving = false; idle(900); check(m.justOpened == null); shot("link-$name-open")
+        // Two quickly after each other: the last one wins and nothing is left half grown.
+        tap(x, y); m.newTab(secure = false, url = "https://one.test/", opener = t.id); frames(5) {}; val last = m.newTab(secure = false, url = "https://two.test/", opener = t.id); idle(2000); check(m.focusedTab.id == last.id && m.justOpened == null); shot("link-$name-two")
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun linkTabPhone() = linkTab("phone", false)
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun linkTabTablet() = linkTab("tablet", true)
+
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun backgroundTabPhone() = backgroundTab("bg-phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun backgroundTabTablet() = backgroundTab("bg-tablet")
 

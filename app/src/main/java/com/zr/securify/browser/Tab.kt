@@ -36,6 +36,8 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     val openedAt: Long = System.currentTimeMillis()
     /** Leaving the home page for a link: home stays on top until the new page can be drawn. */
     var revealing by mutableStateOf(false)
+    /** Just opened from a link: the site's name stands in for the page until that can be drawn. */
+    var arriving by mutableStateOf(false)
     /** Stepping back in history: a cover shows the earlier page loading, like Chrome. */
     var backTo by mutableStateOf<Pair<String, String>?>(null)
     /** What that page looked like, when a picture was taken as it was left. */
