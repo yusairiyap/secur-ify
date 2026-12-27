@@ -2175,6 +2175,37 @@ class ScreensTestDownloads : ScreensBase() {
         app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
     }
 
+    /** What's above the files stays put while they scroll and while a folder opens or closes, with the buttons for what's picked. */
+    private fun sticky(name: String) {
+        ready(); allow(); many(); if (name == "phone") app.settings.update { themeMode = 2 }; app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; looked()
+        // The buttons, the places and the path. Only one of each, however many folders show.
+        fun stays() = listOf(named("New folder"), named("Favourites")).map { m -> rule.onAllNodes(m and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().also { check(it.size == 1) { "${it.size} on $name" } }.single().boundsInRoot }
+        val was = stays()
+        fun into(t: String, look: String? = null) {
+            rule.runOnUiThread { rule.onAllNodes(text(t) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
+            for (i in 0 until 60) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(3); if (i == 10 && look != null) shotAll("sticky-$look-$name", 0); check(stays() == was) { "moved in frame $i: ${stays()} was $was" } }
+            looked()
+        }
+        into("DCIM", "in"); into("Camera"); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked(); check(stays() == was)
+        scrollTo("file:" + File(disk, "DCIM/Camera/Shot 30.jpg").path); check(stays() == was && texts("Shot 59.jpg").isEmpty() && texts("Camera").isNotEmpty()) { "scrolled away" }; shotAll("sticky-scrolled-$name")
+        // Picked far down the list, and deleted without scrolling back up.
+        rule.runOnUiThread { rule.onAllNodes(text("Shot 30.jpg")).fetchSemanticsNodes().first { androidx.compose.ui.semantics.SemanticsActions.OnLongClick in it.config }.config[androidx.compose.ui.semantics.SemanticsActions.OnLongClick].action!!.invoke() }; looked()
+        check(hasOne(text("1 picked")) && hasOne(named("Delete picked"))); shotAll("sticky-picked-$name"); click(named("Delete picked")); looked(); shotAll("sticky-delete-$name"); check(hasOne(text("Delete"))) { "it should ask" }
+        click(text("Cancel")); looked(); click(named("Stop picking")); looked(); check(stays() == was)
+        // Under the finger only the files and the words move, and back again.
+        swipe(top(), 0.8f, null); check(stays() == was) { "moved with the finger" }; check(texts("Shot 30.jpg").isNotEmpty()); shotAll("sticky-back-$name", 0)
+        rule.runOnUiThread { top().dispatchOnBackCancelled() }; looked(); check(stays() == was && texts("Shot 30.jpg").isNotEmpty())
+        swipe(top(), 0.8f, true); check(stays() == was && texts("Shot 30.jpg").isEmpty() && texts("Camera").isNotEmpty()); shotAll("sticky-out-$name")
+        app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun stickyTablet() = sticky("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun stickyPhone() = sticky("phone")
+    /** Held sideways there's less room: only the name and the buttons stay. */
+    @Test @Config(sdk = [35], qualifiers = "w800dp-h360dp-land-mdpi") fun stickySideways() {
+        ready(); allow(); many(); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked(); shotAll("sticky-sideways")
+        scrollTo("file:" + File(disk, "DCIM/Camera/Shot 30.jpg").path); check(hasOne(named("New folder")) && !hasOne(named("Favourites"))); shotAll("sticky-sideways-scrolled"); app.ui.closeAll(); idle(900)
+    }
+
     /** Several picked files and folders carried together: to a folder, to another pane and out to a page; and the tick on a group. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun together() {
         ready(); allow(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900)
