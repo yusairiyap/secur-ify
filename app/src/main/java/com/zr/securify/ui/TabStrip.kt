@@ -82,7 +82,7 @@ import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
 import com.zr.securify.core.isTablet
 
-/** How long a new tab takes to open at the end of the strip, in milliseconds. */
+/** How long the tabs of a full strip take to give way to a new one, in milliseconds. */
 private const val ADDING = 240
 
 /** Whether panes show a tab strip (tablets, unless turned off in settings). */
@@ -197,10 +197,11 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             }
         }
         val light = MaterialTheme.colorScheme.primary
-        // The tabs take only the room they need, so the + sits right after the last one.
+        // The tabs take only the room they need, so the + sits right after the last one. A new tab gets its
+        // whole place at once and fades in there: opening up bit by bit, it looked cut off beside its page.
         val stripWidth by animateDpAsState(
             (width * list.size).coerceAtMost(maxWidth - buttons - 48.dp).coerceAtLeast(0.dp),
-            androidx.compose.animation.core.tween(ADDING, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            if (adding) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
             label = "stripWidth",
         )
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {

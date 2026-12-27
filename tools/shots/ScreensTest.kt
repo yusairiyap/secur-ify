@@ -209,7 +209,7 @@ class ScreensTestTools : ScreensBase() {
         println("LINK $name way ${way.map { "${it.x.toInt()},${it.y.toInt()}" }} air $air wide ${wide.map { it.toInt() }}")
         if (strip) check(way.isEmpty()) { "no card on a tablet" } else check(way.size > 15 && kotlin.math.abs(way.first().x - x) < 8 && kotlin.math.abs(way.first().y - y) < 40) { "should start at the finger: ${way.firstOrNull()} for $x $y" }
         check(way.zipWithNext().all { (p, q) -> (q - p).getDistance() < 80f }) { "no jumps on the way" }; check(m.focusedTab.id == t.id)
-        if (strip) { check(air == 0); check(app.drag.stripTabs[b.id]!!.second.width > 90f) }
+        if (strip) { check(air == 0); check(wide.drop(3).all { it == wide.last() }) { "whole from the start: $wide" }; check(app.drag.stripTabs[b.id]!!.second.width > 90f) }
         else { check(air in 20..45) { "in the air until frame $air" }; check(texts("3").isNotEmpty()) { "counted once it lands" } }
         idle(1500); check(app.flights.list.isEmpty()); shot("link-$name-landed")
         tap(x, y); val f = m.newTab(secure = false, url = "https://shop.test/item", opener = t.id)

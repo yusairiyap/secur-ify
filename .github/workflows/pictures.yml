@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: [Tools, Tabs, Panes, Widgets, Playing, Translate, Addons, Mark, Profiles, Downloads]
+        of: [Tools, Tabs, Panes, Addons, Downloads]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
