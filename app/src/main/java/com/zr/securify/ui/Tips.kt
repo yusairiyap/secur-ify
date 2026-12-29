@@ -22,12 +22,14 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -97,7 +99,9 @@ fun IconButton(
     val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val haptics = LocalHapticFeedback.current
     val menu by rememberUpdatedState(onMenu)
-    fun open() { at[0]?.takeIf { it.isAttached }?.let { menu?.invoke(it.localToRoot(Offset(4f, it.size.height.toFloat()))) } }
+    // Near the right edge the menu lines up with the button's other side.
+    val wide = with(LocalDensity.current) { 340.dp.toPx() }
+    fun open() { at[0]?.takeIf { it.isAttached }?.let { menu?.invoke(it.localToRoot(Offset(if (it.localToRoot(Offset.Zero).x + wide > it.findRootCoordinates().size.width) it.size.width.toFloat() else 0f, it.size.height.toFloat()))) } }
     val holder = remember { TipHolder() }
     val state = rememberTooltipState()
     val scope = rememberCoroutineScope()
@@ -118,22 +122,23 @@ fun IconButton(
                 // A mouse gets the name by resting on the button, and the hold's action by right clicking.
                 .mouseRest({ if ((tip ?: holder.text) != null) scope.launch { state.show() } }, { state.dismiss() })
                 .then(if (onMenu != null) Modifier.onGloballyPositioned { at[0] = it }.otherClicks(onRight = { open() }) else if (onLongClick != null) Modifier.otherClicks(onRight = { onLongClick() }) else Modifier)
-                .then(if (onMenu != null && !enabled) Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); open() }) } else Modifier)
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(if (enabled) colors.containerColor else colors.disabledContainerColor)
                 .combinedClickable(
                     interactionSource = interactionSource,
-                    indication = ripple(bounded = false, radius = 20.dp),
-                    enabled = enabled,
+                    indication = if (enabled) ripple(bounded = false, radius = 20.dp) else null,
+                    // Its menu can be had while there's nothing to tap it for.
+                    enabled = enabled || onMenu != null,
                     role = Role.Button,
                     onLongClick = {
                         if (onLongClick != null) onLongClick()
                         else if (onMenu != null) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); open() }
                         else if ((tip ?: holder.text) != null) scope.launch { state.show() }
                     },
-                    onClick = onClick,
-                ),
+                    onClick = { if (enabled) onClick() },
+                )
+                .then(if (enabled || onMenu == null) Modifier else Modifier.semantics { disabled() }),
             contentAlignment = Alignment.Center,
         ) {
             CompositionLocalProvider(

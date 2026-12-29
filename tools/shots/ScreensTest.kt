@@ -2224,7 +2224,7 @@ class ScreensTestDownloads : ScreensBase() {
         // The app was away meanwhile, and one of the folders with it.
         val left = app.settings.filePanes; check("DCIM" in left && "Garden" in left) { left }; File(disk, "DCIM").renameTo(File(disk, "Pictures old"))
         act = Robolectric.buildActivity(MainActivity::class.java).setup().get(); idle(2500); app.ui.closeAll(); idle(); check(app.settings.filePanes == left)
-        app.openDownloads(); until("again") { texts("Seed list.pdf").isNotEmpty() && texts("Pictures old").isNotEmpty() }; looked(); check(edge().size == 1); shotAll("kept-restart-$name")
+        app.openDownloads(); looked(); shotAll("kept-restart-$name"); println("KEPT " + app.settings.filePanes + " " + ask("downloadFolders") + " " + ask("downloadPlace") + " " + ask("phonePlaces")); until("again") { texts("Seed list.pdf").isNotEmpty() && texts("Pictures old").isNotEmpty() }; looked(); check(edge().size == 1); shotAll("kept-restart-$name")
         // Closed by hand, a pane stays closed.
         click(named("Close this pane")); looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900); check(app.settings.filePanes.isEmpty()); app.openDownloads(); until("one") { texts("Lake.jpg").isNotEmpty() }; looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900)
     }
