@@ -54,6 +54,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -148,7 +150,7 @@ fun OverlayScope.ImageViewer(
     pickLabel: String?,
     actions: List<ViewerAction> = emptyList(),
     onEdit: (suspend (ViewerItem) -> PhotoSaved?)? = null,
-) = MediaViewer(source, initial, { close(it) }, false, onShare, onOpenElsewhere, onDelete, pickLabel, actions, onEdit)
+) = MediaViewer(source, initial, { close(it) }, false, { onTop }, onShare, onOpenElsewhere, onDelete, pickLabel, actions, onEdit)
 
 /**
  * The viewer itself. It fills the screen, or just the room it's given when it's [inPane]: then it leaves
@@ -160,6 +162,8 @@ fun MediaViewer(
     initial: Int,
     onClose: (Int?) -> Unit,
     inPane: Boolean = false,
+    /** Whether a keyboard's keys are for this one. */
+    hasKeys: () -> Boolean = { false },
     onShare: ((String) -> Unit)? = null,
     onOpenElsewhere: ((String) -> Unit)? = null,
     onDelete: (suspend (String) -> Unit)? = null,
@@ -208,6 +212,34 @@ fun MediaViewer(
             items.add(at, copy)
             pager.scrollToPage(at)
         }
+    }
+
+    val video = remember { arrayOfNulls<(ViewKey) -> Boolean>(1) }
+    fun goTo(i: Int) { if (i in items.indices) scope.launch { pager.animateScrollToPage(i) } }
+    fun zoomBy(by: Float) { val it = item; scope.launch { zoomOf(it).step(by); locks[it.id] = zoomOf(it).zoomed } }
+    val onKey by rememberUpdatedState { k: ViewKey ->
+        when (k) {
+            // From where it's going, so quick presses add up.
+            ViewKey.NEXT -> goTo(pager.targetPage + 1)
+            ViewKey.LAST -> goTo(pager.targetPage - 1)
+            ViewKey.START -> goTo(0)
+            ViewKey.END -> goTo(items.lastIndex)
+            ViewKey.ZOOM_IN -> zoomBy(1.4f)
+            ViewKey.ZOOM_OUT -> zoomBy(1 / 1.4f)
+            ViewKey.ZOOM_RESET -> zoomBy(1 / zoomOf(item).scale)
+            ViewKey.TURN, ViewKey.TURN_BACK -> if (!item.video) scope.launch { zoomOf(item).rotate(k == ViewKey.TURN) }
+            ViewKey.CLOSE -> close()
+            // For a picture these do nothing, and neither does what lies under it.
+            else -> video[0]?.invoke(k)
+        }
+        true
+    }
+    val mine by rememberUpdatedState(hasKeys)
+    val app = LocalApp.current
+    DisposableEffect(Unit) {
+        val keys = ViewKeys({ mine() }) { onKey(it) }
+        app.keys.viewers.add(keys)
+        onDispose { app.keys.viewers.remove(keys) }
     }
 
     /** The menu's rows. With [all], also what usually has a button of its own. */
@@ -266,6 +298,7 @@ fun MediaViewer(
                     onDismissEnd = ::dismissEnd,
                     controlsLift = if (items.size > 1 && !low) 76.dp else 0.dp,
                     inPane = inPane,
+                    onKeys = { k -> video[0] = k },
                 )
             } else {
                 ZoomImage(it, edits[it.id] ?: 0, zoomOf(it), onTap = { chrome = !chrome }, onLock = { l -> locks[it.id] = l }, onDismissDrag = ::dismissDrag, onDismissEnd = ::dismissEnd)

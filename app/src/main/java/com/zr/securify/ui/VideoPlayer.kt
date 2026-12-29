@@ -159,6 +159,8 @@ fun VideoPlayer(
     controlsLift: androidx.compose.ui.unit.Dp = 0.dp,
     /** In a pane of the app, away from the screen's edges. */
     inPane: Boolean = false,
+    /** Takes what this video does with keys while it's the one on screen, and null once it isn't. */
+    onKeys: (((ViewKey) -> Boolean)?) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val app = LocalApp.current
@@ -175,7 +177,6 @@ fun VideoPlayer(
     var hint by remember { mutableStateOf<Pair<ImageVector, String>?>(null) }
     var hintId by remember { mutableLongStateOf(0L) }
     var lastHint by remember { mutableStateOf<Pair<ImageVector, String>?>(null) }
-    var zoomed by remember { mutableStateOf(false) }
     var still by remember { mutableStateOf<ImageBitmap?>(null) }
     var scrub by remember { mutableStateOf<Float?>(null) }
     var stripAt by remember { mutableStateOf(Rect.Zero) }
@@ -187,7 +188,7 @@ fun VideoPlayer(
     fun showHint(icon: ImageVector, text: String) { hint = icon to text; lastHint = icon to text; hintId++ }
     LaunchedEffect(hintId) { if (hint != null) { delay(700); hint = null } }
     // Only zooming holds the swipe; a swipe across always goes to the next file.
-    fun lock() = onLockChanged(zoomed)
+    fun lock() = onLockChanged(zoom.zoomed)
 
     LaunchedEffect(item.id) {
         still = decodeViewerItem(ctx, item, 1280)
@@ -262,6 +263,24 @@ fun VideoPlayer(
         showHint(if (m) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (m) "Muted" else "Sound on")
     }
 
+    fun toggle() {
+        val pl = player ?: return
+        if (pl.isPlaying) pl.pause() else { if (pl.playbackState == Player.STATE_ENDED) pl.seekTo(0); pl.play() }
+    }
+    DisposableEffect(active) {
+        if (active) onKeys { k ->
+            when (k) {
+                ViewKey.PLAY -> { showHint(if (player?.isPlaying == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player?.isPlaying == true) "Paused" else "Playing"); toggle() }
+                ViewKey.SKIP -> jump(10)
+                ViewKey.SKIP_BACK -> jump(-10)
+                ViewKey.MUTE -> setMute(!muted)
+                else -> return@onKeys false
+            }
+            true
+        }
+        onDispose { if (active) onKeys(null) }
+    }
+
     // A swipe across changes file (left to the pager); a swipe up or down closes the player.
     val handler = remember {
         object : DragHandler {
@@ -274,13 +293,13 @@ fun VideoPlayer(
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize()
-                .zoomGestures(zoom, scope, handler) { zoomed = it; lock() }
+                .zoomGestures(zoom, scope, handler) { lock() }
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { onToggleChrome() },
                         onDoubleTap = { at ->
                             val x = at.x / size.width
-                            if (zoom.zoomed || x in 0.33f..0.67f) scope.launch { zoom.toggle(at, 2.2f); zoomed = zoom.zoomed; lock() }
+                            if (zoom.zoomed || x in 0.33f..0.67f) scope.launch { zoom.toggle(at, 2.2f); lock() }
                             else jump(if (x < 0.33f) -10 else 10)
                         },
                     )
@@ -326,10 +345,7 @@ fun VideoPlayer(
                         .padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton({
-                        val pl = player ?: return@IconButton
-                        if (pl.isPlaying) pl.pause() else { if (pl.playbackState == Player.STATE_ENDED) pl.seekTo(0); pl.play() }
-                    }, Modifier.size(42.dp)) {
+                    IconButton({ toggle() }, Modifier.size(42.dp)) {
                         Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", tint = onBar)
                     }
                     // In a small pane the times go too, so there's a timeline left.

@@ -23,6 +23,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.coroutineScope
 import kotlin.math.exp
+import kotlin.math.pow
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.toSize
@@ -81,6 +82,15 @@ class MediaZoomState(private val maxScale: Float = 8f) {
     }
 
     fun reset() { scale = 1f; offset = Offset.Zero }
+
+    /** Zooms on the middle, [by] times as big. */
+    suspend fun step(by: Float) {
+        var had = 0f
+        Animatable(0f).animateTo(1f, tween(160)) {
+            transform(Offset(size.width / 2f, size.height / 2f), by.toDouble().pow((value - had).toDouble()).toFloat(), Offset.Zero)
+            had = value
+        }
+    }
 
     /** Turns a quarter turn to the right (or left), with a short slide. */
     suspend fun rotate(right: Boolean = true) {

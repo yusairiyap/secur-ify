@@ -350,9 +350,7 @@ internal fun AppState.translationPanel(t: Translation) = ui.launch {
     }
 }
 
-private fun AppState.openTranslateSettings() = ui.launch {
-    ui.screen<Unit>(area = ThemeArea.SETTINGS) { SettingsPageScreen(SettingsPage.TRANSLATE) { close() } }
-}
+private fun AppState.openTranslateSettings() = openSettings(SettingsPage.TRANSLATE)
 
 /** A language to tap and change. */
 @Composable

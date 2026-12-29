@@ -490,6 +490,39 @@ class ScreensTestSides : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w411dp-h640dp-port-xhdpi") fun phone() = bar("phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tablet() = bar("tablet")
 
+    private fun has(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes().isNotEmpty()
+    private fun click(t: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(t) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900) }
+    private fun press(x: Float, y: Float) {
+        val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }); val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f })
+        val t = android.os.SystemClock.uptimeMillis()
+        for ((a, b) in listOf(0 to android.view.MotionEvent.BUTTON_SECONDARY, 1 to 0)) { app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis(), a, 1, p, c, 0, b, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)); idle(50) }; idle(900)
+    }
+    /** Each button of the toolbar has a menu of its own, on a hold and on a right click. */
+    private fun menus(name: String) {
+        start(false); page(); val s = app.settings; s.update { barButtons = listOf("reload", "back"); barLeft = emptyList() }; idle(1200)
+        // Held, also one that can't be tapped right now.
+        for (b in listOf("Reload", "Back")) {
+            val label = if (b == "Reload" && rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Reload")).fetchSemanticsNodes().isEmpty()) "Stop" else b
+            val spot = at(label).center; touch(0, spot.x, spot.y); idle(900); touch(1, spot.x, spot.y); idle(900); shot("menus-$name-$b")
+            check(app.ui.overlays.size == 1 && has("Customize toolbar") && has(if (b == "Reload") "Pull down to refresh" else "No earlier pages")) { "$b: ${app.ui.overlays.size}" }
+            // A switch changes at once and the menu stays.
+            if (b == "Reload") { val was = s.pullToRefresh; click("Pull down to refresh"); check(s.pullToRefresh != was && has("Customize toolbar")) { "switch" } }
+            app.ui.closeAll(); idle(600)
+        }
+        val r = at("Back").center; press(r.x, r.y); check(has("Customize toolbar") && has("No earlier pages")) { "right click" }; click("Customize toolbar"); check(has("Add a button")) { "editor" }; app.ui.closeAll(); idle(600)
+        // The first button and the menu button too.
+        val lead = androidx.compose.ui.geometry.Offset(at("Menu").width, at("Menu").center.y); press(lead.x, lead.y); shot("menus-$name-site"); check(has("Site info") && has("Customize toolbar")) { "site" }; app.ui.closeAll(); idle(600)
+        touch(0, lead.x, lead.y); idle(900); touch(1, lead.x, lead.y); idle(900); shot("menus-$name-held"); check(app.ui.overlays.size == 1 && has("Site info") && has("Customize toolbar")) { "site held" }; app.ui.closeAll(); idle(600)
+        press(at("Menu").center.x, at("Menu").center.y); shot("menus-$name-menu"); check(has("Edit menu") && has("Customize toolbar")) { "menu" }; app.ui.closeAll(); idle(600)
+        // Every button there is, on a page and on the home page.
+        for (home in listOf(false, true)) { val t = app.model.focusedTab; t.showHome = home; idle()
+            for (d in BarButtons.all.map { it.id } + listOf("site", "tabs", "menu")) { app.showButtonMenu(d, app.model.focusedPane, t, androidx.compose.ui.geometry.Offset(r.x, 60f)); if (home || d !in listOf("downloads", "pageMedia", "bookmark", "secureToggle", "dark", "zoom", "tabs", "adblock", "newTab")) idle(500) else shot("menus-$name-all-$d", 900); check(has("Customize toolbar")) { "$d has no menu" }; app.ui.closeAll(); idle(400) } }
+        // The bottom bar's.
+        if (name == "phone") { app.model.focusedTab.showHome = false; s.update { bottomBar = true }; idle(1200); val m = at("Menu").center; press(m.x, m.y); shot("menus-$name-bottom"); check(has("Customize toolbar")) { "bottom" }; app.ui.closeAll() }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun menusTablet() = menus("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-xhdpi") fun menusPhone() = menus("phone")
+
     private var downAt = 0L
     private fun touch(what: Int, x: Float, y: Float) {
         val now = android.os.SystemClock.uptimeMillis(); if (what == 0) downAt = now
@@ -2175,6 +2208,29 @@ class ScreensTestDownloads : ScreensBase() {
         app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
     }
 
+    /** Several panes come back as they were left: after closing the panel, and after the app was away. */
+    private fun keptPanes(name: String) {
+        ready(); allow(); many(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
+        fun edge() = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().map { it.boundsInRoot.top }
+        // One pane alone starts at the top as ever.
+        click(text("Garden").let { it and androidx.compose.ui.test.hasClickAction() }); until("in") { texts("Seed list.pdf").isNotEmpty() }; app.ui.closeAll(); idle(900); app.openDownloads(); until("top") { texts("Lake.jpg").isNotEmpty() }; looked(); check(edge().isEmpty())
+        click(named("More of Garden").let { m -> if (rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()) m else named("More") and androidx.compose.ui.test.hasClickAction() }); click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked()
+        val was = edge(); check(was.size == 1); shotAll("kept-before-$name")
+        app.ui.closeAll(); idle(900); check(edge().isEmpty()); check("Garden" in app.settings.filePanes) { app.settings.filePanes }
+        app.openDownloads(); until("back") { texts("Seed list.pdf").isNotEmpty() && texts("Lake.jpg").isNotEmpty() }; looked(); check(edge() == was) { "${edge()} was $was" }; shotAll("kept-after-$name")
+        // Asked for the phone's files, the first pane shows them and the other stays.
+        app.ui.closeAll(); idle(900); app.openFiles(); until("phone") { texts("DCIM").isNotEmpty() }; looked(); check(texts("Seed list.pdf").isNotEmpty() && edge().size == 1); shotAll("kept-files-$name")
+        click(text("DCIM").let { it and androidx.compose.ui.test.hasClickAction() }); until("dcim") { texts("Camera").isNotEmpty() }; app.ui.closeAll(); idle(900)
+        // The app was away meanwhile, and one of the folders with it.
+        val left = app.settings.filePanes; check("DCIM" in left && "Garden" in left) { left }; File(disk, "DCIM").renameTo(File(disk, "Pictures old"))
+        act = Robolectric.buildActivity(MainActivity::class.java).setup().get(); idle(2500); app.ui.closeAll(); idle(); check(app.settings.filePanes == left)
+        app.openDownloads(); until("again") { texts("Seed list.pdf").isNotEmpty() && texts("Documents").isNotEmpty() }; looked(); check(edge().size == 1); shotAll("kept-restart-$name")
+        // Closed by hand, a pane stays closed.
+        click(named("Close this pane")); looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900); check(app.settings.filePanes.isEmpty()); app.openDownloads(); until("one") { texts("Lake.jpg").isNotEmpty() }; looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun keptTablet() = keptPanes("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun keptPhone() = keptPanes("phone")
+
     /** What's above the files stays put while they scroll and while a folder opens or closes, with the buttons for what's picked. */
     private fun sticky(name: String) {
         ready(); allow(); many(); if (name == "phone") app.settings.update { themeMode = 2 }; app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; looked()
@@ -2249,6 +2305,40 @@ class ScreensTestDownloads : ScreensBase() {
         ready(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
         click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); shotAll("panes-phone-menu"); click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked(); shotAll("panes-phone")
         app.settings.update { themeMode = 2 }; looked(); shotAll("panes-phone-dark"); app.ui.closeAll(); idle(900)
+    }
+
+    /** The viewer from the keyboard: over the whole screen, in a pane, and in the panel's own window on a phone. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun viewKeys() {
+        ready(); allow(); many(); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked()
+        fun at(): Int = (1..60).firstOrNull { hasOne(text("$it of 54")) } ?: 0
+        click(text("Shot 59.jpg")); idle(900); looked(); val first = at(); check(first > 0) { "no viewer" }
+        fun press(what: String, code: Int, want: Int, meta: Int = 0) { key(code, meta); looked(); check(at() == want) { "$what: ${at()}, not $want" } }
+        press("right", KeyEvent.KEYCODE_DPAD_RIGHT, first + 1); press("page down", KeyEvent.KEYCODE_PAGE_DOWN, first + 2); press("media next", KeyEvent.KEYCODE_MEDIA_NEXT, first + 3); press("left", KeyEvent.KEYCODE_DPAD_LEFT, first + 2); shotAll("keys-next")
+        // Quick presses add up.
+        for (i in 1..3) for (a in 0..1) act.dispatchKeyEvent(KeyEvent(0, 0, a, KeyEvent.KEYCODE_DPAD_RIGHT, 0)); looked(); check(at() == first + 5) { "three at once: ${at()}" }
+        press("end", KeyEvent.KEYCODE_MOVE_END, 54); press("past the end", KeyEvent.KEYCODE_DPAD_RIGHT, 54); press("home", KeyEvent.KEYCODE_MOVE_HOME, 1); press("before the first", KeyEvent.KEYCODE_DPAD_LEFT, 1)
+        key(KeyEvent.KEYCODE_EQUALS); key(KeyEvent.KEYCODE_EQUALS); shotAll("keys-zoom"); press("zoomed", KeyEvent.KEYCODE_DPAD_RIGHT, 2); key(KeyEvent.KEYCODE_DPAD_LEFT); key(KeyEvent.KEYCODE_0); key(KeyEvent.KEYCODE_R); looked(); shotAll("keys-turned")
+        // Under a sheet the keys aren't the viewer's.
+        app.openShortcuts(); looked(); check(hasOne(text("Next picture or video"))); val was = at(); key(KeyEvent.KEYCODE_DPAD_RIGHT); looked(); key(KeyEvent.KEYCODE_ESCAPE); looked(); check(at() == was) { "moved under a sheet" }
+        key(KeyEvent.KEYCODE_ESCAPE); looked(); idle(900); check(at() == 0 && texts("Camera").isNotEmpty()) { "Escape closes it" }; app.ui.closeAll(); idle(900)
+        // In a pane beside the page, only once it was touched.
+        app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900); app.openDownloads(); until("dock") { texts("Lake.jpg").isNotEmpty() }; looked()
+        at("Lake.jpg").let { mouse(it.x, it.y, right) }; click(text("View in this pane")); looked(); fun small() = (1..2).firstOrNull { hasOne(text("$it of 2")) } ?: 0
+        val one = small(); check(one > 0) { "not in the pane" }; val go = if (one == 1) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT; val back = if (one == 1) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        app.dock.hasBack = true; key(go); looked(); check(small() == 3 - one) { "in the pane: ${small()}" }; app.dock.hasBack = false; key(back); looked(); check(small() == 3 - one) { "the page was touched last" }
+        app.dock.hasBack = true; key(KeyEvent.KEYCODE_ESCAPE); looked(); check(small() == 0 && texts("Garden").isNotEmpty()); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0; gridCols = emptyMap() }; idle(900)
+    }
+    /** A video's own keys. Nothing plays here, so it's what the viewer says it did. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun viewKeysVideo() {
+        ready(); rule.runOnUiThread { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { app.showViewer(listOf(com.zr.securify.ui.ViewerItem("v", "Clip.mp4", path = "/none/Clip.mp4", video = true), com.zr.securify.ui.ViewerItem("p", "Still.jpg", path = "/none/Still.jpg")), 0) } }; idle(1200); check(hasOne(text("1 of 2"))) { "no viewer" }
+        fun says(code: Int, vararg what: String, meta: Int = 0) { for (a in 0..1) act.dispatchKeyEvent(KeyEvent(0, 0, a, code, 0, meta)); idle(200); check(what.any { hasOne(text(it)) }) { "${what.first()} not said" }; idle(1200) }
+        says(KeyEvent.KEYCODE_M, "Muted", "Sound on"); says(KeyEvent.KEYCODE_L, "+10s"); says(KeyEvent.KEYCODE_DPAD_LEFT, "-10s", meta = KeyEvent.META_SHIFT_ON); says(KeyEvent.KEYCODE_SPACE, "Playing", "Paused"); check(hasOne(text("1 of 2")))
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); looked(); check(hasOne(text("2 of 2"))) { "the next one" }; key(KeyEvent.KEYCODE_SPACE); key(KeyEvent.KEYCODE_ESCAPE); looked(); idle(900); check(!hasOne(text("2 of 2"))) { "Escape closes it" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun viewKeysPhone() {
+        ready(); app.openDownloads(); until("listed") { texts("Lake.jpg").isNotEmpty() }; looked(); fun small() = (1..2).firstOrNull { hasOne(text("$it of 2")) } ?: 0
+        rule.runOnUiThread { rule.onAllNodes(named("More") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().filter { it.boundsInRoot.top > texts("Today").first().boundsInRoot.top }.first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900); click(text("View in this pane")); looked()
+        val one = small(); check(one > 0) { "not in the pane" }; rule.runOnUiThread { app.keys.onFileKey(KeyEvent(KeyEvent.ACTION_DOWN, if (one == 1) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)) }; looked(); check(small() == 3 - one) { "${small()}" }; app.ui.closeAll(); idle(900)
     }
 
     /** The wheel in the viewer: bigger where the mouse is, and along the strip of pictures. */

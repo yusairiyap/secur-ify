@@ -239,6 +239,8 @@ class BrowserHost(val activity: Activity) {
             "load" -> { tab(call)?.load(call.argument<String>("url")!!); result.success(null) }
             "back" -> { tab(call)?.goBack(); result.success(null) }
             "forward" -> { tab(call)?.goForward(); result.success(null) }
+            "goBy" -> { tab(call)?.goBy(call.argument<Int>("by") ?: 0); result.success(null) }
+            "pastPages" -> result.success(tab(call)?.pastPages(call.argument<Boolean>("forward") == true))
             "hardReload" -> { tab(call)?.hardReload(); result.success(null) }
             "focus" -> { tab(call)?.webView?.let { if (it.isAttachedToWindow) it.requestFocus() }; result.success(null) }
             "translateLink" -> { tab(call)?.translateLink(); result.success(null) }
