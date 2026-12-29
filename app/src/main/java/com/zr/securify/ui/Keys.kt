@@ -56,15 +56,25 @@ class KeyDesk(private val app: AppState) {
         return e.repeatCount > 0 || f.run(k)
     }
 
+    /** The viewers that are open. One can be in each pane of the files panel, and one over the whole screen. */
+    val viewers = ArrayList<ViewKeys>()
+
+    private fun forViewer(e: KeyEvent): Boolean {
+        if (e.isMetaPressed) return false
+        val v = viewers.lastOrNull { it.mine() } ?: return false
+        val k = ViewKey.of(e.keyCode, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed) ?: return false
+        return e.repeatCount > 0 && !k.repeats || v.run(k)
+    }
+
     /** As [onKey], for the files panel in a window of its own: only what's meant for files. */
     fun onFileKey(e: KeyEvent): Boolean {
         if (e.action == KeyEvent.ACTION_UP) return taken.remove(e.keyCode)
         if (e.action != KeyEvent.ACTION_DOWN) return false
-        return forFiles(e).also { if (it) taken.add(e.keyCode) else taken.remove(e.keyCode) }
+        return (forViewer(e) || forFiles(e)).also { if (it) taken.add(e.keyCode) else taken.remove(e.keyCode) }
     }
 
     private fun down(e: KeyEvent): Boolean {
-        if (forFiles(e)) return true
+        if (forViewer(e) || forFiles(e)) return true
         val covered = ui.overlays.any { !it.closing }
         if (e.keyCode == KeyEvent.KEYCODE_ESCAPE && e.hasNoModifiers()) {
             // Goes back one step, so a page inside Settings closes before Settings does.
@@ -215,7 +225,7 @@ fun AppState.openShortcuts() = ui.launch {
     ui.sheet<Unit> {
         Panel(Icons.Rounded.Keyboard, "Keyboard shortcuts") {
             val groups = Shortcut.entries.filter { !it.dev || settings.devTools }.groupBy { it.group }.mapValues { (_, l) -> l.map { it.label to it.combos.first().text } }
-            for ((group, list) in groups + ("Files panel" to FileKey.entries.map { it.label to it.combos.first().text })) {
+            for ((group, list) in groups + ("Files panel" to FileKey.entries.map { it.label to it.combos.first().text }) + ("Pictures and videos" to ViewKey.entries.map { it.label to it.combos.first().text })) {
                 Text(group, Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 for ((label, keys) in list) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)

@@ -1410,7 +1410,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         contentKey = { if (it.viewing != null) "view " + System.identityHashCode(it.viewing) else if (it.archive != null) it.page + "|" + it.archive.first else "" },
     ) whole@{ over ->
         over.viewing?.let { v ->
-            PaneViewer(v, stepCard(ThemeArea.DOWNLOADS).fillMaxSize(), onClose = { pane.viewing = null }, onChange = { load() }, onFull = { d -> pane.viewing = null; open(d, v.list) })
+            PaneViewer(v, stepCard(ThemeArea.DOWNLOADS).fillMaxSize(), { app.keys.files?.mine?.invoke() == true && (Kept.touched ?: Kept.panes.firstOrNull()) === pane }, onClose = { pane.viewing = null }, onChange = { load() }, onFull = { d -> pane.viewing = null; open(d, v.list) })
             return@whole
         }
         val zip = over.archive
@@ -1935,13 +1935,13 @@ suspend fun AppState.showDownloadViewer(list: List<Map<String, Any?>>, index: In
 
 /** The viewer in a pane's own place, with all it can do over the whole screen. */
 @Composable
-private fun PaneViewer(v: Viewing, modifier: Modifier, onClose: () -> Unit, onChange: suspend () -> Unit, onFull: (Dl) -> Unit) {
+private fun PaneViewer(v: Viewing, modifier: Modifier, hasKeys: () -> Boolean, onClose: () -> Unit, onChange: suspend () -> Unit, onFull: (Dl) -> Unit) {
     val app = LocalApp.current
     // Beside the page an editor can lie over it all; from a panel with a window of its own it can't.
     val aside = LocalSidePanel.current
     Box(modifier) {
         MediaViewer(
-            remember(v) { v.list.map { app.viewerItem(it) } }, v.index, onClose = { onClose() }, inPane = true,
+            remember(v) { v.list.map { app.viewerItem(it) } }, v.index, onClose = { onClose() }, inPane = true, hasKeys = hasKeys,
             onShare = { id -> app.model.native.send("downloadShare", mapOf("id" to id)) },
             onDelete = { id -> app.deleteViewed(id); onChange() },
             actions = listOf(ViewerAction(Icons.Rounded.Fullscreen, "Whole screen") { item -> v.list.firstOrNull { it.id == item.id }?.let(onFull) }) + app.viewerActions(v.list),

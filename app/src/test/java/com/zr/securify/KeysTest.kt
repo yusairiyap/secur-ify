@@ -34,6 +34,17 @@ class KeysTest {
         assertEquals(all.size, now.size)
     }
 
+    @Test fun viewerKeysDontClash() {
+        val v = com.zr.securify.ui.ViewKey
+        val all = com.zr.securify.ui.ViewKey.entries.flatMap { it.combos.toList() }
+        assertEquals(all.size, all.toSet().size)
+        assertEquals(com.zr.securify.ui.ViewKey.NEXT, v.of(KeyEvent.KEYCODE_DPAD_RIGHT, false, false, false))
+        assertEquals(com.zr.securify.ui.ViewKey.LAST, v.of(KeyEvent.KEYCODE_MEDIA_PREVIOUS, false, false, false))
+        assertEquals(com.zr.securify.ui.ViewKey.SKIP, v.of(KeyEvent.KEYCODE_DPAD_RIGHT, false, true, false))
+        // Every key in the list has a name to show.
+        assertEquals(emptyList<String>(), com.zr.securify.ui.ViewKey.entries.filter { it.combos.first().text.isBlank() || it.combos.first().text.endsWith("+ ") }.map { it.name })
+    }
+
     @Test
     fun filesHaveKeysOfTheirOwn() {
         val k = com.zr.securify.ui.FileKey

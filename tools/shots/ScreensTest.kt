@@ -2307,6 +2307,33 @@ class ScreensTestDownloads : ScreensBase() {
         app.settings.update { themeMode = 2 }; looked(); shotAll("panes-phone-dark"); app.ui.closeAll(); idle(900)
     }
 
+    /** The viewer from the keyboard: over the whole screen, in a pane, and in the panel's own window on a phone. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun viewKeys() {
+        ready(); allow(); many(); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked()
+        fun at(): Int = (1..60).firstOrNull { hasOne(text("$it of 54")) } ?: 0
+        click(text("Shot 59.jpg")); idle(900); looked(); val first = at(); check(first > 0) { "no viewer" }
+        fun press(what: String, code: Int, want: Int, meta: Int = 0) { key(code, meta); looked(); check(at() == want) { "$what: ${at()}, not $want" } }
+        press("right", KeyEvent.KEYCODE_DPAD_RIGHT, first + 1); press("page down", KeyEvent.KEYCODE_PAGE_DOWN, first + 2); press("media next", KeyEvent.KEYCODE_MEDIA_NEXT, first + 3); press("left", KeyEvent.KEYCODE_DPAD_LEFT, first + 2); shotAll("keys-next")
+        // Quick presses add up.
+        for (i in 1..3) for (a in 0..1) act.dispatchKeyEvent(KeyEvent(0, 0, a, KeyEvent.KEYCODE_DPAD_RIGHT, 0)); looked(); check(at() == first + 5) { "three at once: ${at()}" }
+        press("end", KeyEvent.KEYCODE_MOVE_END, 54); press("past the end", KeyEvent.KEYCODE_DPAD_RIGHT, 54); press("home", KeyEvent.KEYCODE_MOVE_HOME, 1); press("before the first", KeyEvent.KEYCODE_DPAD_LEFT, 1)
+        key(KeyEvent.KEYCODE_EQUALS); key(KeyEvent.KEYCODE_EQUALS); shotAll("keys-zoom"); press("zoomed", KeyEvent.KEYCODE_DPAD_RIGHT, 2); key(KeyEvent.KEYCODE_DPAD_LEFT); key(KeyEvent.KEYCODE_0); key(KeyEvent.KEYCODE_R); looked(); shotAll("keys-turned")
+        // Under a sheet the keys aren't the viewer's.
+        app.openShortcuts(); looked(); check(hasOne(text("Next picture or video"))); val was = at(); key(KeyEvent.KEYCODE_DPAD_RIGHT); looked(); key(KeyEvent.KEYCODE_ESCAPE); looked(); check(at() == was) { "moved under a sheet" }
+        key(KeyEvent.KEYCODE_ESCAPE); looked(); idle(900); check(at() == 0 && texts("Camera").isNotEmpty()) { "Escape closes it" }; app.ui.closeAll(); idle(900)
+        // In a pane beside the page, only once it was touched.
+        app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900); app.openDownloads(); until("dock") { texts("Lake.jpg").isNotEmpty() }; looked()
+        at("Lake.jpg").let { mouse(it.x, it.y, right) }; click(text("View in this pane")); looked(); fun small() = (1..2).firstOrNull { hasOne(text("$it of 2")) } ?: 0
+        val one = small(); check(one > 0) { "not in the pane" }; val go = if (one == 1) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT; val back = if (one == 1) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        app.dock.hasBack = true; key(go); looked(); check(small() == 3 - one) { "in the pane: ${small()}" }; app.dock.hasBack = false; key(back); looked(); check(small() == 3 - one) { "the page was touched last" }
+        app.dock.hasBack = true; key(KeyEvent.KEYCODE_ESCAPE); looked(); check(small() == 0 && texts("Garden").isNotEmpty()); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0; gridCols = emptyMap() }; idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun viewKeysPhone() {
+        ready(); app.openDownloads(); until("listed") { texts("Lake.jpg").isNotEmpty() }; looked(); fun small() = (1..2).firstOrNull { hasOne(text("$it of 2")) } ?: 0
+        rule.runOnUiThread { rule.onAllNodes(named("More") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().filter { it.boundsInRoot.top > texts("Today").first().boundsInRoot.top }.first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900); click(text("View in this pane")); looked()
+        val one = small(); check(one > 0) { "not in the pane" }; rule.runOnUiThread { app.keys.onFileKey(KeyEvent(KeyEvent.ACTION_DOWN, if (one == 1) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)) }; looked(); check(small() == 3 - one) { "${small()}" }; app.ui.closeAll(); idle(900)
+    }
+
     /** The wheel in the viewer: bigger where the mouse is, and along the strip of pictures. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun wheel() {
         ready(); allow(); for (i in 10..59) File(disk, "DCIM/Camera/Shot $i.jpg").writeBytes(picture(0xFF000000.toInt() or (i * 40503 * 77), 0xFFF2C38A.toInt()))
