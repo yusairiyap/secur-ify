@@ -147,7 +147,7 @@ private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<P
             if (saved != null) act(Icons.Outlined.Edit, "Edit bookmark") { app.ui.launch { app.editBookmark(saved) } }
             entry("bookmarks")
             bookmarkBar()
-            switch(Icons.Rounded.Folder, "Remember the folder", s.bookmarkLastFolder) { bookmarkLastFolder = it }
+            switch(Icons.Rounded.Folder, "Remember last folder", s.bookmarkLastFolder) { bookmarkLastFolder = it }
         }
         "downloads", "files" -> {
             entry("downloads")
@@ -174,7 +174,7 @@ private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<P
             entry("secureTab")
             if (id == BarSpot.TABS) act(Icons.Rounded.GridView, "All tabs") { app.openTabs(paneId) }
             switch(Icons.Rounded.FlipToBack, "Open links behind", s.linksBehind) { linksBehind = it }
-            switch(Icons.Rounded.Tab, "New tabs in back", s.newTabsInBackground) { newTabsInBackground = it }
+            switch(Icons.Rounded.Tab, "Open tabs behind", s.newTabsInBackground) { newTabsInBackground = it }
             settings("Tab", SettingsPage.TABS)
         }
         "desktop" -> { SwitchLine(MenuItems.byId("desktop")!!.icon, "Desktop site", tab.desktop) { model.setDesktop(tab, !tab.desktop) }; settings("Browsing", SettingsPage.PAGES) }
@@ -185,7 +185,7 @@ private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<P
         }
         "adblock" -> {
             entry("adblock")
-            SwitchLine(Icons.Rounded.Block, "Block ads", s.blockTrackers) { s.update { blockTrackers = !blockTrackers }; model.applyNetwork() }
+            SwitchLine(Icons.Rounded.Block, "On for all sites", s.blockTrackers) { s.update { blockTrackers = !blockTrackers }; model.applyNetwork() }
             settings("Security", SettingsPage.SECURITY)
         }
         "extensions" -> { entry("extensions"); act(Icons.Rounded.Extension, "Manage extensions") { app.openExtensions() } }

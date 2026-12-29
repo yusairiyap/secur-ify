@@ -2328,6 +2328,13 @@ class ScreensTestDownloads : ScreensBase() {
         app.dock.hasBack = true; key(go); looked(); check(small() == 3 - one) { "in the pane: ${small()}" }; app.dock.hasBack = false; key(back); looked(); check(small() == 3 - one) { "the page was touched last" }
         app.dock.hasBack = true; key(KeyEvent.KEYCODE_ESCAPE); looked(); check(small() == 0 && texts("Garden").isNotEmpty()); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0; gridCols = emptyMap() }; idle(900)
     }
+    /** A video's own keys. Nothing plays here, so it's what the viewer says it did. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun viewKeysVideo() {
+        ready(); rule.runOnUiThread { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { app.showViewer(listOf(com.zr.securify.ui.ViewerItem("v", "Clip.mp4", path = "/none/Clip.mp4", video = true), com.zr.securify.ui.ViewerItem("p", "Still.jpg", path = "/none/Still.jpg")), 0) } }; idle(1200); check(hasOne(text("1 of 2"))) { "no viewer" }
+        fun says(code: Int, vararg what: String, meta: Int = 0) { for (a in 0..1) act.dispatchKeyEvent(KeyEvent(0, 0, a, code, 0, meta)); idle(200); check(what.any { hasOne(text(it)) }) { "${what.first()} not said" }; idle(1200) }
+        says(KeyEvent.KEYCODE_M, "Muted", "Sound on"); says(KeyEvent.KEYCODE_L, "+10s"); says(KeyEvent.KEYCODE_DPAD_LEFT, "-10s", meta = KeyEvent.META_SHIFT_ON); says(KeyEvent.KEYCODE_SPACE, "Playing", "Paused"); check(hasOne(text("1 of 2")))
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); looked(); check(hasOne(text("2 of 2"))) { "the next one" }; key(KeyEvent.KEYCODE_SPACE); key(KeyEvent.KEYCODE_ESCAPE); looked(); idle(900); check(!hasOne(text("2 of 2"))) { "Escape closes it" }
+    }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun viewKeysPhone() {
         ready(); app.openDownloads(); until("listed") { texts("Lake.jpg").isNotEmpty() }; looked(); fun small() = (1..2).firstOrNull { hasOne(text("$it of 2")) } ?: 0
         rule.runOnUiThread { rule.onAllNodes(named("More") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().filter { it.boundsInRoot.top > texts("Today").first().boundsInRoot.top }.first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900); click(text("View in this pane")); looked()

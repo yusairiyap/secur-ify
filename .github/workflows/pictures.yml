@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Downloads.viewKeys', 'Downloads.viewKeysPhone', 'Downloads.wheel', 'Downloads.panes', 'Downloads.keptTablet', 'Downloads.keptPhone', 'Sides.menusPhone']
+        of: ['Downloads.viewKeysVideo', 'Downloads.filesTablet', 'Downloads.filesPhone', 'Downloads.steppingPhone', 'Downloads.pinned', 'Downloads.boxTablet', 'Sides.menusTablet', 'Playing.*', 'Panes.*', 'Tabs.*']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
