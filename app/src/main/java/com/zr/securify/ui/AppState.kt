@@ -207,11 +207,14 @@ class TabDrag(private val app: AppState) {
         }
     }
 
+    /** Held, but not moved. */
+    val still get() = tab != null && travel < 24f
+
     /** Ends the drag. Returns true when the tab barely moved (a long-press). */
     fun end(): Boolean {
         val t = tab ?: return false
         val m = app.model
-        val still = travel < 24f
+        val still = still
         if (!still) {
             val strip = stripTabs.entries.firstOrNull { it.value.second.contains(position) }
             if (strip != null && strip.key != t.id && m.ownerOf(t) != strip.value.first) {

@@ -103,7 +103,8 @@ fun Modifier.tabDragSource(tab: BrowserTab, paneId: String?, onHold: (() -> Unit
                     app.drag.move(amount)
                 },
                 onDragEnd = { if (app.drag.end()) hold?.invoke() },
-                onDragCancel = { app.drag.cancel() },
+                // What's inside takes the finger's letting go for a tap, which ends it here as well.
+                onDragCancel = { if (hold != null && app.drag.still && app.drag.end()) hold?.invoke() else app.drag.cancel() },
             )
         }
 }
