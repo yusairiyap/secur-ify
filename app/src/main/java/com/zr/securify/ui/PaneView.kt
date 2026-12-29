@@ -453,6 +453,8 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                         onClickLabel = when (lead) { "home" -> "Home"; "back" -> "Back"; else -> "Site info" },
                         enabled = when (lead) { "home" -> !tab.showHome; "back" -> tab.canBack && !tab.showHome; else -> true },
                     ) {
+                        // Letting go after a hold isn't a tap: that's the menu's, or the end of a drag.
+                        if (app.drag.tab != null) return@clickable
                         when (lead) {
                             "home" -> model.goHome(tab)
                             "back" -> model.native.tab("back", tab.id)

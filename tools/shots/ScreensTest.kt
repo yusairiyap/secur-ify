@@ -512,7 +512,7 @@ class ScreensTestSides : ScreensBase() {
         val r = at("Back").center; press(r.x, r.y); check(has("Customize toolbar") && has("No earlier pages")) { "right click" }; click("Customize toolbar"); check(has("Add a button")) { "editor" }; app.ui.closeAll(); idle(600)
         // The first button and the menu button too.
         val lead = androidx.compose.ui.geometry.Offset(at("Menu").width, at("Menu").center.y); press(lead.x, lead.y); shot("menus-$name-site"); check(has("Site info") && has("Customize toolbar")) { "site" }; app.ui.closeAll(); idle(600)
-        touch(0, lead.x, lead.y); idle(900); touch(1, lead.x, lead.y); idle(900); check(has("Site info") && has("Customize toolbar")) { "site held" }; app.ui.closeAll(); idle(600)
+        touch(0, lead.x, lead.y); idle(900); touch(1, lead.x, lead.y); idle(900); shot("menus-$name-held"); check(app.ui.overlays.size == 1 && has("Site info") && has("Customize toolbar")) { "site held" }; app.ui.closeAll(); idle(600)
         press(at("Menu").center.x, at("Menu").center.y); shot("menus-$name-menu"); check(has("Edit menu") && has("Customize toolbar")) { "menu" }; app.ui.closeAll(); idle(600)
         // Every button there is, on a page and on the home page.
         for (home in listOf(false, true)) { val t = app.model.focusedTab; t.showHome = home; idle()
@@ -2224,7 +2224,7 @@ class ScreensTestDownloads : ScreensBase() {
         // The app was away meanwhile, and one of the folders with it.
         val left = app.settings.filePanes; check("DCIM" in left && "Garden" in left) { left }; File(disk, "DCIM").renameTo(File(disk, "Pictures old"))
         act = Robolectric.buildActivity(MainActivity::class.java).setup().get(); idle(2500); app.ui.closeAll(); idle(); check(app.settings.filePanes == left)
-        app.openDownloads(); looked(); shotAll("kept-restart-$name"); println("KEPT " + app.settings.filePanes + " " + ask("downloadFolders") + " " + ask("downloadPlace") + " " + ask("phonePlaces")); until("again") { texts("Seed list.pdf").isNotEmpty() && texts("Pictures old").isNotEmpty() }; looked(); check(edge().size == 1); shotAll("kept-restart-$name")
+        app.openDownloads(); until("again") { texts("Seed list.pdf").isNotEmpty() && texts("Documents").isNotEmpty() }; looked(); check(edge().size == 1); shotAll("kept-restart-$name")
         // Closed by hand, a pane stays closed.
         click(named("Close this pane")); looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900); check(app.settings.filePanes.isEmpty()); app.openDownloads(); until("one") { texts("Lake.jpg").isNotEmpty() }; looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900)
     }

@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.SwipeDown
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -109,7 +111,7 @@ private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<P
             act(Icons.Rounded.ContentCopy, "Copy address", page) { app.copyText(tab.url, "Address") }
             entry("share")
             entry("adblock")
-            // Which button this is.
+            Text("What this button does", Modifier.padding(start = 18.dp, top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { Segments(BarButtons.leads, s.barLead) { v -> s.update { barLead = v } } }
         }
         "secureToggle" -> {
