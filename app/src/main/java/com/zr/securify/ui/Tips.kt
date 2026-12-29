@@ -19,7 +19,16 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +79,8 @@ private fun note(description: String?) {
 
 /**
  * Material's icon button, plus a tip on a hold. [tip] names it when its icon
- * has no description; [onLongClick] replaces the tip with an action.
+ * has no description; [onLongClick] replaces the tip with an action. [onMenu] opens the button's own
+ * menu on a hold or a right click, told where: right under it. With both, the menu is for the right click. It opens for a button that can't be tapped right now too.
  */
 @Composable
 fun IconButton(
@@ -81,8 +91,13 @@ fun IconButton(
     interactionSource: MutableInteractionSource? = null,
     tip: String? = null,
     onLongClick: (() -> Unit)? = null,
+    onMenu: ((Offset) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val haptics = LocalHapticFeedback.current
+    val menu by rememberUpdatedState(onMenu)
+    fun open() { at[0]?.takeIf { it.isAttached }?.let { menu?.invoke(it.localToRoot(Offset(4f, it.size.height.toFloat()))) } }
     val holder = remember { TipHolder() }
     val state = rememberTooltipState()
     val scope = rememberCoroutineScope()
@@ -102,7 +117,8 @@ fun IconButton(
                 .minimumInteractiveComponentSize()
                 // A mouse gets the name by resting on the button, and the hold's action by right clicking.
                 .mouseRest({ if ((tip ?: holder.text) != null) scope.launch { state.show() } }, { state.dismiss() })
-                .then(if (onLongClick != null) Modifier.otherClicks(onRight = { onLongClick() }) else Modifier)
+                .then(if (onMenu != null) Modifier.onGloballyPositioned { at[0] = it }.otherClicks(onRight = { open() }) else if (onLongClick != null) Modifier.otherClicks(onRight = { onLongClick() }) else Modifier)
+                .then(if (onMenu != null && !enabled) Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); open() }) } else Modifier)
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(if (enabled) colors.containerColor else colors.disabledContainerColor)
@@ -113,6 +129,7 @@ fun IconButton(
                     role = Role.Button,
                     onLongClick = {
                         if (onLongClick != null) onLongClick()
+                        else if (onMenu != null) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); open() }
                         else if ((tip ?: holder.text) != null) scope.launch { state.show() }
                     },
                     onClick = onClick,

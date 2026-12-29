@@ -490,6 +490,39 @@ class ScreensTestSides : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w411dp-h640dp-port-xhdpi") fun phone() = bar("phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tablet() = bar("tablet")
 
+    private fun has(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes().isNotEmpty()
+    private fun click(t: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(t) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900) }
+    private fun press(x: Float, y: Float) {
+        val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }); val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f })
+        val t = android.os.SystemClock.uptimeMillis()
+        for ((a, b) in listOf(0 to android.view.MotionEvent.BUTTON_SECONDARY, 1 to 0)) { app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis(), a, 1, p, c, 0, b, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)); idle(50) }; idle(900)
+    }
+    /** Each button of the toolbar has a menu of its own, on a hold and on a right click. */
+    private fun menus(name: String) {
+        start(false); page(); val s = app.settings; s.update { barButtons = listOf("reload", "back"); barLeft = emptyList() }; idle(1200)
+        // Held, also one that can't be tapped right now.
+        for (b in listOf("Reload", "Back")) {
+            val label = if (b == "Reload" && rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Reload")).fetchSemanticsNodes().isEmpty()) "Stop" else b
+            val spot = at(label).center; touch(0, spot.x, spot.y); idle(900); touch(1, spot.x, spot.y); idle(900); shot("menus-$name-$b")
+            check(app.ui.overlays.size == 1 && has("Customize toolbar") && has(if (b == "Reload") "Pull down to refresh" else "No earlier pages")) { "$b: ${app.ui.overlays.size}" }
+            // A switch changes at once and the menu stays.
+            if (b == "Reload") { val was = s.pullToRefresh; click("Pull down to refresh"); check(s.pullToRefresh != was && has("Customize toolbar")) { "switch" } }
+            app.ui.closeAll(); idle(600)
+        }
+        val r = at("Back").center; press(r.x, r.y); check(has("Customize toolbar") && has("No earlier pages")) { "right click" }; click("Customize toolbar"); check(has("Add a button")) { "editor" }; app.ui.closeAll(); idle(600)
+        // The first button and the menu button too.
+        val lead = androidx.compose.ui.geometry.Offset(at("Menu").width, at("Menu").center.y); press(lead.x, lead.y); shot("menus-$name-site"); check(has("Site info") && has("Customize toolbar")) { "site" }; app.ui.closeAll(); idle(600)
+        touch(0, lead.x, lead.y); idle(900); touch(1, lead.x, lead.y); idle(900); check(has("Site info") && has("Customize toolbar")) { "site held" }; app.ui.closeAll(); idle(600)
+        press(at("Menu").center.x, at("Menu").center.y); shot("menus-$name-menu"); check(has("Edit menu") && has("Customize toolbar")) { "menu" }; app.ui.closeAll(); idle(600)
+        // Every button there is, on a page and on the home page.
+        for (home in listOf(false, true)) { val t = app.model.focusedTab; t.showHome = home; idle()
+            for (d in BarButtons.all.map { it.id } + listOf("site", "tabs", "menu")) { app.showButtonMenu(d, app.model.focusedPane, t, androidx.compose.ui.geometry.Offset(r.x, 60f)); if (home || d !in listOf("downloads", "pageMedia", "bookmark", "secureToggle", "dark", "zoom", "tabs", "adblock", "newTab")) idle(500) else shot("menus-$name-all-$d", 900); check(has("Customize toolbar")) { "$d has no menu" }; app.ui.closeAll(); idle(400) } }
+        // The bottom bar's.
+        if (name == "phone") { app.model.focusedTab.showHome = false; s.update { bottomBar = true }; idle(1200); val m = at("Menu").center; press(m.x, m.y); shot("menus-$name-bottom"); check(has("Customize toolbar")) { "bottom" }; app.ui.closeAll() }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun menusTablet() = menus("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-xhdpi") fun menusPhone() = menus("phone")
+
     private var downAt = 0L
     private fun touch(what: Int, x: Float, y: Float) {
         val now = android.os.SystemClock.uptimeMillis(); if (what == 0) downAt = now
@@ -2174,6 +2207,29 @@ class ScreensTestDownloads : ScreensBase() {
         haul(listOf(o(left, first.top - 60), o(1200f, 792f)), mouse = true, look = "box-scrolls"); for (i in 0 until 40) if (count() == 0) mouse(1100f, 400f, turn = 3f); looked(); val some = count(); check(some > 24) { "scrolled along: $some" }; shotAll("box-scrolled")
         app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
     }
+
+    /** Several panes come back as they were left: after closing the panel, and after the app was away. */
+    private fun keptPanes(name: String) {
+        ready(); allow(); many(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
+        fun edge() = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().map { it.boundsInRoot.top }
+        // One pane alone starts at the top as ever.
+        click(text("Garden").let { it and androidx.compose.ui.test.hasClickAction() }); until("in") { texts("Seed list.pdf").isNotEmpty() }; app.ui.closeAll(); idle(900); app.openDownloads(); until("top") { texts("Lake.jpg").isNotEmpty() }; looked(); check(edge().isEmpty())
+        click(named("More of Garden").let { m -> if (rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()) m else named("More") and androidx.compose.ui.test.hasClickAction() }); click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked()
+        val was = edge(); check(was.size == 1); shotAll("kept-before-$name")
+        app.ui.closeAll(); idle(900); check(edge().isEmpty()); check("Garden" in app.settings.filePanes) { app.settings.filePanes }
+        app.openDownloads(); until("back") { texts("Seed list.pdf").isNotEmpty() && texts("Lake.jpg").isNotEmpty() }; looked(); check(edge() == was) { "${edge()} was $was" }; shotAll("kept-after-$name")
+        // Asked for the phone's files, the first pane shows them and the other stays.
+        app.ui.closeAll(); idle(900); app.openFiles(); until("phone") { texts("DCIM").isNotEmpty() }; looked(); check(texts("Seed list.pdf").isNotEmpty() && edge().size == 1); shotAll("kept-files-$name")
+        click(text("DCIM").let { it and androidx.compose.ui.test.hasClickAction() }); until("dcim") { texts("Camera").isNotEmpty() }; app.ui.closeAll(); idle(900)
+        // The app was away meanwhile, and one of the folders with it.
+        val left = app.settings.filePanes; check("DCIM" in left && "Garden" in left) { left }; File(disk, "DCIM").renameTo(File(disk, "Pictures old"))
+        act = Robolectric.buildActivity(MainActivity::class.java).setup().get(); idle(2500); app.ui.closeAll(); idle(); check(app.settings.filePanes == left)
+        app.openDownloads(); until("again") { texts("Seed list.pdf").isNotEmpty() && texts("Pictures old").isNotEmpty() }; looked(); check(edge().size == 1); shotAll("kept-restart-$name")
+        // Closed by hand, a pane stays closed.
+        click(named("Close this pane")); looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900); check(app.settings.filePanes.isEmpty()); app.openDownloads(); until("one") { texts("Lake.jpg").isNotEmpty() }; looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun keptTablet() = keptPanes("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun keptPhone() = keptPanes("phone")
 
     /** What's above the files stays put while they scroll and while a folder opens or closes, with the buttons for what's picked. */
     private fun sticky(name: String) {

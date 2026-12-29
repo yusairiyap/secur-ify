@@ -439,11 +439,16 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             // The first button: site info, home or back, as chosen in the top bar
             // settings. Hold and drag it to move the tab to another pane.
             val lead = app.settings.barLead
+            val leadAt = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
+            val leadMenu = { app.showButtonMenu(if (lead == "site") BarSpot.SITE else lead, paneId, tab, leadAt[0].bottomLeft + Offset(4f, 0f)); Unit }
             Box(
                 Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .tabDragSource(tab, paneId)
+                    .onGloballyPositioned { leadAt[0] = it.boundsInRoot() }
+                    // Held without moving, it opens the menu; the mouse does that with a right click.
+                    .otherClicks(onRight = { leadMenu() })
+                    .tabDragSource(tab, paneId, onHold = leadMenu)
                     .clickable(
                         onClickLabel = when (lead) { "home" -> "Home"; "back" -> "Back"; else -> "Site info" },
                         enabled = when (lead) { "home" -> !tab.showHome; "back" -> tab.canBack && !tab.showHome; else -> true },
@@ -478,6 +483,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                 IconButton(
                     onClick = { app.openMenu(paneId, Offset(menuAt.right - 8f, menuAt.bottom - 6f)) },
                     modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot(); app.menuSpots[paneId] = menuAt },
+                    onMenu = { app.showButtonMenu(BarSpot.MENU, paneId, tab, it) },
                 ) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
             }
         }
@@ -489,7 +495,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
 private fun UserButtons(ids: List<String>, paneId: String, tab: BrowserTab, fg: Color) {
     Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
         for (id in ids) androidx.compose.runtime.key(id) {
-            PopIn { BarButton(id, paneId, tab, fg) { ResetButton(tab) } }
+            PopIn { BarButton(id, paneId, tab, fg) { menu -> ResetButton(tab, menu) } }
         }
     }
 }
@@ -551,7 +557,7 @@ private fun AddressPill(paneId: String, tab: BrowserTab, fg: Color, siteButton: 
 
 /** The broom: wipes the secure tab's identity and reloads. */
 @Composable
-private fun ResetButton(tab: BrowserTab) {
+private fun ResetButton(tab: BrowserTab, onMenu: (Offset) -> Unit) {
     val app = LocalApp.current
     val haptics = LocalHapticFeedback.current
     val spin = remember { Animatable(0f) }
@@ -563,7 +569,7 @@ private fun ResetButton(tab: BrowserTab) {
             spin.animateTo(360f, tween(700, easing = androidx.compose.animation.core.EaseOutBack))
         }
         app.ui.launch { app.resetTab(tab) }
-    }) {
+    }, onMenu = onMenu) {
         Icon(
             Icons.Rounded.CleaningServices, "New identity: wipe this tab and reload",
             Modifier.rotate(spin.value), tint = App.colors.secondary,

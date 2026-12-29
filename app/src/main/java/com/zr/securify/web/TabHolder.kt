@@ -813,6 +813,21 @@ class TabHolder(
         webView?.goForward()
     }
 
+    /** Some steps at once: back when [by] is below zero. */
+    fun goBy(by: Int) {
+        if (by == -1) return goBack()
+        fresh()
+        pictureOfThis(quick = true)
+        webView?.goBackOrForward(by)
+    }
+
+    /** The pages Back or Forward would come to, the nearest first. */
+    fun pastPages(forward: Boolean): List<Map<String, Any?>> {
+        val list = webView?.copyBackForwardList() ?: return emptyList()
+        val steps = if (forward) 1..8 else (-1 downTo -8)
+        return steps.mapNotNull { by -> (list.currentIndex + by).takeIf { it in 0 until list.size }?.let { list.getItemAtIndex(it) }?.let { mapOf("by" to by, "title" to (it.title ?: ""), "url" to (it.url ?: "")) } }
+    }
+
     fun goBack() {
         val wv = webView ?: return
         fresh()

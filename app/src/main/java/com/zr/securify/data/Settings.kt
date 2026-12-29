@@ -135,6 +135,8 @@ class Settings(private val sp: SavedPrefs) {
     /** Gives a download the last name that was typed, with the date and time after it. */
     var nameAgain by mutableStateOf<Boolean>(false)
     var lastName by mutableStateOf<String>("")
+    /** The panes the files panel was left with, when there were several. */
+    var filePanes by mutableStateOf<String>("")
     /** Puts each kind of file in a folder of its own, and the folders picked for them, by [FileKind.key]. */
     var kindSort by mutableStateOf<Boolean>(false)
     var kindPlaces by mutableStateOf<Map<String, String>>(emptyMap())
@@ -469,6 +471,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("downloadAsk")?.let { downloadAsk = it }
         sp.getBool("nameAgain")?.let { nameAgain = it }
         sp.getString("lastName")?.let { lastName = it }
+        sp.getString("filePanes")?.let { filePanes = it }
         sp.getBool("kindSort")?.let { kindSort = it }
         sp.getString("kindPlaces")?.let { raw -> runCatching { val o = JSONObject(raw); kindPlaces = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
@@ -648,6 +651,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("downloadAsk", downloadAsk)
             putBool("nameAgain", nameAgain)
             putString("lastName", lastName)
+            putString("filePanes", filePanes)
             putBool("kindSort", kindSort)
             putString("kindPlaces", JSONObject(kindPlaces).toString())
             putString("openWith", JSONObject(openWith).toString())

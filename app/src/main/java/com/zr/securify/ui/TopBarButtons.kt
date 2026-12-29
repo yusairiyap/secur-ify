@@ -136,12 +136,13 @@ fun PopIn(content: @Composable () -> Unit) {
 
 /** One of the user's buttons in the top bar, or nothing when it has no use right now. */
 @Composable
-fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Composable () -> Unit) {
+fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Composable (onMenu: (Offset) -> Unit) -> Unit) {
     val app = LocalApp.current
     val model = app.model
     val cs = MaterialTheme.colorScheme
+    val menu: (Offset) -> Unit = { app.showButtonMenu(id, paneId, tab, it) }
     when (id) {
-        "secureToggle" -> IconButton(onClick = { app.toggleSecure(tab) }) {
+        "secureToggle" -> IconButton(onClick = { app.toggleSecure(tab) }, onMenu = menu) {
             Box {
                 Icon(
                     if (tab.secure) Icons.Rounded.Shield else Icons.Outlined.Shield,
@@ -164,19 +165,19 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             }
         }
         // Only in secure tabs with a page open; reload has its own button now.
-        "resetIdentity" -> if (tab.secure && tab.created && !tab.showHome) reset()
+        "resetIdentity" -> if (tab.secure && tab.created && !tab.showHome) reset(menu)
         "reload" -> when {
-            !tab.showHome -> IconButton(onClick = { model.native.tab(if (tab.loading) "stop" else "reload", tab.id) }) {
+            !tab.showHome -> IconButton(onClick = { model.native.tab(if (tab.loading) "stop" else "reload", tab.id) }, onMenu = menu) {
                 Icon(
                     if (tab.loading) Icons.Rounded.Close else Icons.Rounded.Refresh,
                     if (tab.loading) "Stop" else "Reload", tint = fg,
                 )
             }
         }
-        "back" -> IconButton(onClick = { model.native.tab("back", tab.id) }, enabled = tab.canBack && !tab.showHome) {
+        "back" -> IconButton(onClick = { model.native.tab("back", tab.id) }, enabled = tab.canBack && !tab.showHome, onMenu = menu) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = fg.copy(alpha = if (tab.canBack && !tab.showHome) 1f else 0.38f))
         }
-        "forward" -> IconButton(onClick = { model.native.tab("forward", tab.id) }, enabled = tab.canForward && !tab.showHome) {
+        "forward" -> IconButton(onClick = { model.native.tab("forward", tab.id) }, enabled = tab.canForward && !tab.showHome, onMenu = menu) {
             Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Forward", tint = fg.copy(alpha = if (tab.canForward && !tab.showHome) 1f else 0.38f))
         }
         "bookmark" -> {
@@ -187,6 +188,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             IconButton(
                 onClick = { app.toggleBookmarkFor(tab) },
                 enabled = page,
+                onMenu = menu,
             ) {
                 Icon(
                     if (marked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
@@ -195,10 +197,10 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
                 )
             }
         }
-        "home" -> IconButton(onClick = { model.goHome(tab) }, enabled = !tab.showHome) {
+        "home" -> IconButton(onClick = { model.goHome(tab) }, enabled = !tab.showHome, onMenu = menu) {
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
-        "downloads" -> DownloadsBarButton(fg) { app.tapDownloads() }
+        "downloads" -> DownloadsBarButton(fg, menu) { app.tapDownloads() }
         "zoom" -> {
             // The menu's zoom line on its own, right under the button.
             val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return
@@ -210,6 +212,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
                     app.ui.launch { app.ui.popup<Unit>(under) { FloatingCard(width = 280.dp) { ZoomRow(entry, tab) } } }
                 },
                 modifier = Modifier.onGloballyPositioned { at[0] = it },
+                onMenu = menu,
             ) { Icon(entry.icon, entry.label, tint = fg) }
         }
         else -> {
@@ -217,7 +220,7 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             val count = if (id == "pageMedia") tab.mediaCount else 0
             // The badge sits beside the button, not inside it, so the button's round edge doesn't cut it.
             Box {
-                IconButton(onClick = entry.onTap, tip = if (count > 0) "${entry.label}, $count found" else entry.label) {
+                IconButton(onClick = entry.onTap, tip = if (count > 0) "${entry.label}, $count found" else entry.label, onMenu = menu) {
                     Icon(entry.icon, entry.label, tint = if (entry.active) cs.primary else fg)
                 }
                 ButtonBadge(count, dot = app.settings.mediaDot)
@@ -440,7 +443,7 @@ private fun EditRow(def: BarDef, added: Boolean, modifier: Modifier, onLeft: Boo
  * looked at yet stays until you open Downloads.
  */
 @Composable
-fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
+fun DownloadsBarButton(fg: Color, onMenu: (Offset) -> Unit, onClick: () -> Unit) {
     val model = LocalApp.current.model
     val cs = MaterialTheme.colorScheme
     val good = App.colors.secondary
@@ -470,6 +473,7 @@ fun DownloadsBarButton(fg: Color, onClick: () -> Unit) {
     Box {
         IconButton(
             onClick = onClick,
+            onMenu = onMenu,
             tip = when {
                 busy -> "Downloads, $count going"
                 unseen > 0 -> "Downloads, $unseen new"

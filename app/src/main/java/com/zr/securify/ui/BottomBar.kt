@@ -87,10 +87,10 @@ fun BottomToolbar() {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { model.native.tab("back", tab.id) }, enabled = tab.canBack) {
+            IconButton(onClick = { model.native.tab("back", tab.id) }, enabled = tab.canBack, onMenu = { app.showButtonMenu("back", paneId, tab, it) }) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
             }
-            IconButton(onClick = { model.goHome(tab) }, enabled = !tab.showHome) {
+            IconButton(onClick = { model.goHome(tab) }, enabled = !tab.showHome, onMenu = { app.showButtonMenu("home", paneId, tab, it) }) {
                 Icon(if (tab.showHome) Icons.Rounded.Home else Icons.Outlined.Home, "Home")
             }
             Box(
@@ -121,6 +121,7 @@ fun BottomToolbar() {
             IconButton(
                 onClick = { app.openMenu(paneId, androidx.compose.ui.geometry.Offset(menuAt.right - 8f, menuAt.top + 6f)) },
                 modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot() },
+                onMenu = { app.showButtonMenu(BarSpot.MENU, paneId, tab, it) },
             ) {
                 Icon(Icons.Rounded.MoreVert, "Menu", tint = cs.onSurface)
             }
@@ -162,6 +163,7 @@ fun TabsButton(paneId: String, fg: Color, fromBottom: Boolean = false) {
             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             app.model.newTab(pane = paneId)
         },
+        onMenu = { app.showButtonMenu(BarSpot.TABS, paneId, app.model.tabInPane(paneId), it) },
     ) {
         Box(
             Modifier.size(24.dp)

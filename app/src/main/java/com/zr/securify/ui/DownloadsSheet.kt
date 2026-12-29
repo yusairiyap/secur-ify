@@ -115,6 +115,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -291,6 +292,8 @@ private class FilesPane(place: String = "", folder: String = "", grows: Boolean 
     val grown = androidx.compose.animation.core.Animatable(if (grows) 0f else 1f)
     /** On its way out: it goes once it has given its room back. */
     var leaving by mutableStateOf(false)
+    /** Brought back from the settings: its folder may be gone by now. */
+    var unsure = false
     val key get() = "$place|$folder"
     /** Does what a key press asks for, and answers whether there was anything to do. */
     var keys: ((FileKey) -> Boolean)? = null
@@ -323,7 +326,48 @@ private object Kept {
     val peeks = mutableStateMapOf<String, List<Dl>>()
     var held by mutableStateOf<Held?>(null)
 
-    fun clear(first: FilesPane) {
+    /** Panes put aside while a zip from elsewhere has the panel to itself. */
+    private var aside: List<FilesPane>? = null
+    /** Whose panes these are. After the app was away they come from the settings instead. */
+    private var owner = java.lang.ref.WeakReference<AppState>(null)
+
+    /**
+     * For a panel that opens anew. Several panes come back as they were left; one alone starts afresh at
+     * [first], as does a zip that's opened [alone].
+     */
+    fun open(app: AppState, first: FilesPane, alone: Boolean) {
+        val mine = owner.get() === app
+        val was = (if (!mine) emptyList() else aside ?: panes.toList()).filter { !it.leaving }
+        owner = java.lang.ref.WeakReference(app)
+        aside = null
+        if (alone) { clear(first); if (was.size > 1) aside = was; return }
+        val back = was.takeIf { it.size > 1 }
+        if (back == null) clear(first) else { touched = null; held = null }
+        val all = back ?: (if (mine) emptyList() else read(app.settings.filePanes)).takeIf { it.size > 1 } ?: return
+        panes.clear(); panes.addAll(all); even()
+        // Asked for the phone's files while none of them shows any: the first one does.
+        if (first.place == PHONE_SOON && all.none { it.place.isNotEmpty() && it.place != FAVOURITES }) panes[0] = first.apply { share = all[0].share }
+    }
+
+    /** Remembers where the panes are, for when the app has been away. */
+    fun save(app: AppState) {
+        if (aside != null || owner.get() !== app || panes.any { it.place == PHONE_SOON }) return
+        val now = panes.filter { !it.leaving }
+        val text = if (now.size < 2) "" else org.json.JSONArray(now.map { org.json.JSONObject().put("place", it.place).put("folder", it.folder).put("share", it.share.toDouble()) }).toString()
+        if (text != app.settings.filePanes) app.settings.update { filePanes = text }
+    }
+
+    private fun read(text: String): List<FilesPane> = runCatching {
+        val all = org.json.JSONArray(text)
+        List(all.length().coerceAtMost(MOST)) { i ->
+            all.getJSONObject(i).let { o -> FilesPane(o.getString("place"), o.getString("folder")).apply { share = o.optDouble("share", 1.0).toFloat().coerceIn(0.05f, 1f); unsure = true } }
+        }
+    }.getOrDefault(emptyList())
+
+    /** The panes fill the panel between them. */
+    fun even() { val sum = panes.sumOf { it.share.toDouble() }.toFloat(); for (p in panes) p.share /= sum }
+
+    private fun clear(first: FilesPane) {
         panes.clear(); panes.add(first)
         touched = null; allowed = null; held = null; ready = false
         places.clear(); own.clear(); ownDirs.clear(); looks.clear(); peeks.clear()
@@ -483,8 +527,10 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     val model = app.model
     val s = app.settings
     val cs = MaterialTheme.colorScheme
-    // A panel opened afresh starts at the top; one that's come back to is as it was.
-    remember { if (!restore) Kept.clear(FilesPane(if (phoneFirst) PHONE_SOON else "").apply { archive = startArchive }) }
+    // A panel opened afresh starts at the top, unless it was left with several panes; one that's come back to is as it was.
+    remember { if (!restore) Kept.open(app, FilesPane(if (phoneFirst) PHONE_SOON else "").apply { archive = startArchive }, alone = startArchive != null) }
+    LaunchedEffect(Unit) { snapshotFlow { Kept.panes.map { listOf(it.place, it.folder, it.share, it.leaving) } }.collectLatest { kotlinx.coroutines.delay(400); Kept.save(app) } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Kept.save(app) } }
     val carry = remember { Carry { id -> Kept.panes.firstOrNull { it.id == id }?.address } }
     val dock = LocalDock.current
     val shelf = remember { FilesShelf(app) }
@@ -579,6 +625,13 @@ private class FilesShelf(private val app: AppState) {
         Kept.allowed = now?.get("allowed") == true
         // The card that was open may have been taken out.
         for (p in Kept.panes) if (p.place.isNotEmpty() && p.place != FAVOURITES && found.none { it["path"] == p.place }) { p.place = found.firstOrNull()?.get("path") as? String ?: ""; p.folder = "" }
+        // A folder that was open the last time the app ran may be gone. The nearest one around it that's there opens then.
+        if (Kept.allowed == true) for (p in Kept.panes.filter { it.unsure }) {
+            p.unsure = false
+            if (p.place.isEmpty() || p.place == FAVOURITES) continue
+            val there = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { generateSequence(p.folder) { f -> f.takeIf { it.isNotEmpty() }?.let(FolderPath::parent) }.first { it.isEmpty() || java.io.File(p.place, it).isDirectory } }
+            if (there != p.folder) p.folder = there
+        }
     }
 
     private fun maps(l: Any?) = (l as? List<*>).orEmpty().mapNotNull { m -> (m as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } }
@@ -645,8 +698,7 @@ private class FilesShelf(private val app: AppState) {
         // Shared out as it was, so nothing moves when it's taken away.
         Kept.panes.remove(pane)
         if (Kept.touched === pane) Kept.touched = null
-        val sum = Kept.panes.sumOf { it.share.toDouble() }.toFloat()
-        for (p in Kept.panes) p.share /= sum
+        Kept.even()
     }
 }
 
