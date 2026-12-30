@@ -1,5 +1,8 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.unit.dp
+import com.zr.securify.core.OtherApps
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -252,7 +255,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "permission" -> permission(e)
         "userScript" -> addons.addScript(e["url"] as? String ?: "", model.tabById(e["tab"] as? String))
         "addonsRest" -> ui.notify("This page kept stopping", androidx.compose.material.icons.Icons.Rounded.Extension, listOf("Extensions" to { openExtensions() }), tone = NoticeTone.BAD, detail = "Its tab goes on without extensions")
-        "external" -> external(e["url"] as? String ?: "")
+        "external" -> external(e)
         "contextMenu" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
             val x = (e["x"] as? Number)?.toFloat()
@@ -358,12 +361,37 @@ private fun AppState.permission(e: Map<String, Any?>) = ui.launch {
     model.native.call(method, mapOf("request" to e["request"], "allow" to allow))
 }
 
-private fun AppState.external(url: String) = ui.launch {
-    val scheme = runCatching { Uri.parse(url).scheme }.getOrNull() ?: "app"
-    val ok = ui.confirm("Open in another app?", yes = "Open", no = "Stay here", icon = Icons.AutoMirrored.Rounded.OpenInNew)
-    if (!ok) return@launch
-    val opened = model.native.call("openExternal", mapOf("url" to url))
-    if (opened != true) ui.toast("No app can open this link")
+/** A page wants to open another app: says which one, and closes the tab when it only led there. */
+private fun AppState.external(e: Map<String, Any?>) {
+    // Some pages ask again and again.
+    if (asksToLeave) return
+    asksToLeave = true
+    val url = e["url"] as? String ?: ""
+    ui.launch {
+        try {
+            val to = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OtherApps.find(activity, url) }
+            fun tab() = model.tabById(e["tab"] as? String)
+            fun host(of: String?) = of.orEmpty().takeIf { it.startsWith("http") }?.let { UrlUtil.host(it) }.orEmpty()
+            val page = host(tab()?.shownUrl)
+            val leaves = e["window"] != true && tab()?.let {
+                model.justALink(it) && OtherApps.leftOver(
+                    com.zr.securify.net.AdFilter.site(host(it.url)), e["empty"] == true, e["tapped"] == true,
+                    System.currentTimeMillis() - it.openedAt, OtherApps.scheme(OtherApps.intent(url), url), to.packages,
+                )
+            } == true
+            val ok = ui.dialog<Boolean>(tapOutside = true) {
+                AskCard(
+                    Icons.AutoMirrored.Rounded.OpenInNew, if (to.name != null) "Open ${to.name}?" else "Open in another app?",
+                    listOfNotNull(if (page.isNotEmpty()) "From $page" else null, if (leaves) "This tab closes after" else null).joinToString(". ").ifEmpty { null },
+                    "Open", { close(true) }, "Stay here", { close(false) },
+                    lead = to.icon?.let { b -> { androidx.compose.foundation.Image(b.asImageBitmap(), null, Modifier.size(44.dp)) } },
+                )
+            } == true
+            if (!ok) return@launch
+            if (model.native.call("openExternal", mapOf("url" to url)) != true) { ui.toast("No app can open this link"); return@launch }
+            if (leaves) tab()?.let { model.closeLeftOver(it) }
+        } finally { asksToLeave = false }
+    }
 }
 
 /** Something was dropped on the window: open links in the pane under the finger. */
