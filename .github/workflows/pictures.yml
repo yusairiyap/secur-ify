@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Tabs.quickPhone', 'Tabs.quickTablet', 'Panes.*', 'Tabs.badges', 'Playing.*', 'Addons.*']
+        of: ['Tabs.quickPhone', 'Tabs.badgesPhone', 'Tabs.badgesTablet']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

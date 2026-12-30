@@ -346,7 +346,7 @@ class ScreensTestTabs : ScreensBase() {
     private fun quickly(name: String) {
         com.zr.securify.ui.TabDraw.room = 4; start(false)
         val t = (1..7).map { i -> app.model.newTab(secure = i == 7, url = "https://site$i.test/").also { it.title = "Site $i"; idle(1500) } }
-        fun hold(i: Int) = app.host.tabs[t[i - 1].id]!!
+        fun hold(i: Int) = app.host.tabs[t[i - 1].id] ?: error("no page view $i: " + com.zr.securify.Diag.take().takeLast(3))
         fun go(i: Int, ms: Long = 1200) { app.model.showTab(t[i - 1].id, app.model.focusedPane); idle(ms) }
         fun inWindow() = (1..7).filter { app.host.tabs[t[it - 1].id]?.frame?.isAttachedToWindow == true }
         check(hold(7).showing && inWindow() == listOf(3, 4, 5, 6, 7)) { "four wait behind the last: ${inWindow()}" }
