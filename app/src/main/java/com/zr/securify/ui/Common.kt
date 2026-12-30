@@ -160,13 +160,22 @@ fun WebTabView(host: BrowserHost, tabId: String, modifier: Modifier = Modifier, 
     AndroidView(
         factory = { ctx -> FrameLayout(ctx) },
         modifier = modifier,
-        update = { box -> if (resting) host.tabs[tabId]?.takeIf { it.owner === box }?.rest(behind = true) else attachTab(host, box, tabId, 0) },
+        update = { box ->
+            box.standAside(resting)
+            if (resting) host.tabs[tabId]?.takeIf { it.owner === box }?.rest(behind = true) else attachTab(host, box, tabId, 0)
+        },
         onRelease = { box ->
             host.tabs.values.filter { it.owner === box }.forEach { it.owner = null; it.detached() }
             box.removeAllViews()
         },
     )
 }
+
+/**
+ * While its tab waits behind another, the view that holds this one keeps its old place in the window. Mouse clicks and
+ * drops go by that, whatever Compose shows there, so they'd reach the waiting page: it's moved well clear instead.
+ */
+internal fun android.view.View.standAside(on: Boolean) { (parent as? android.view.View)?.translationX = if (on) -100_000f else 0f }
 
 private fun attachTab(host: BrowserHost, box: FrameLayout, tabId: String, tries: Int) {
     box.tag = tabId

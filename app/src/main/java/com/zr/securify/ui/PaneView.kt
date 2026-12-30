@@ -379,7 +379,7 @@ private fun PaneContent(paneId: String, tab: BrowserTab, opening: Opening?, behi
         if (needWeb) FailedPage(tab)
         Arriving(tab, opening)
         StoreButton(tab, Modifier.align(Alignment.BottomCenter))
-        ReaderLayer(tab)
+        ReaderLayer(tab, behind)
         androidx.compose.animation.AnimatedVisibility(
             homeState,
             enter = if (app.backPeek.landed) androidx.compose.animation.EnterTransition.None
