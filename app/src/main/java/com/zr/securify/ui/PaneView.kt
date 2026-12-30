@@ -172,7 +172,7 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
     // The tabs used last wait behind the one that shows, the latest first, with their pages drawn: going back
     // to one of them has nothing to draw.
     val resting = remember { androidx.compose.runtime.mutableStateListOf<String>() }
-    val room = remember { restingRoom(app.activity) }
+    val room = remember { if (TabDraw.room < 0) TabDraw.room = restingRoom(app.activity); TabDraw.room }
     // How the tab being opened looked last time, until its page has drawn.
     var look by remember { mutableStateOf<Pair<String, androidx.compose.ui.graphics.ImageBitmap>?>(null) }
     /** [id] no longer shows. Its page stays drawn behind when there's room, and it's a page at all. */

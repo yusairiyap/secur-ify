@@ -38,8 +38,13 @@ object HomeJar {
     fun roomier() {
         if (roomy) return
         roomy = true
-        if (!Features.multiProfile || !runCatching { WebViewFeature.isFeatureSupported("HTTP_CACHE") }.getOrDefault(false)) return
-        runCatching { ProfileStore.getInstance().getOrCreateProfile(name).httpCache.setQuotaBytes(ROOM) }
+        if (!Features.multiProfile || !WebViewFeature.isFeatureSupported(WebViewFeature.HTTP_CACHE_MANAGER)) return
+        runCatching {
+            val cache = ProfileStore.getInstance().getOrCreateProfile(name).httpCache
+            val was = cache.quotaBytes
+            if (was < ROOM) cache.setQuotaBytes(ROOM)
+            com.zr.securify.Diag.log("info", "pages", "Room for saved pages: ${cache.quotaBytes shr 20} MB, before ${was shr 20} MB")
+        }
     }
 
     private const val ROOM = 256L * 1024 * 1024

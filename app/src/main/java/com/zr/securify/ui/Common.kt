@@ -208,6 +208,9 @@ internal fun tellDrawn(tab: com.zr.securify.web.TabHolder) {
 object TabDraw {
     val ready = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
 
+    /** How many pages may wait drawn behind the one that shows, or below zero while nobody has looked. */
+    var room = -1
+
     /** The page of [tab] can be seen. */
     fun there(tab: com.zr.securify.browser.BrowserTab) = tab.failed != null || tab.created && ready[tab.id] == true && !tab.waking
 

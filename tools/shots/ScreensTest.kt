@@ -344,8 +344,7 @@ class ScreensTestTools : ScreensBase() {
 class ScreensTestTabs : ScreensBase() {
     /** Going from tab to tab: the ones used last wait drawn behind, and one whose page is gone opens it only when it's looked at. */
     private fun quickly(name: String) {
-        start(false); val m = app.model
-        shadowOf(act.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(android.app.ActivityManager.MemoryInfo().apply { totalMem = 12L shl 30 }); act.recreate(); idle(1500); app.ui.closeAll(); idle()
+        com.zr.securify.ui.TabDraw.room = 4; start(false)
         val t = (1..7).map { i -> app.model.newTab(secure = i == 7, url = "https://site$i.test/").also { it.title = "Site $i"; idle(1500) } }
         fun hold(i: Int) = app.host.tabs[t[i - 1].id]!!
         fun go(i: Int, ms: Long = 1200) { app.model.showTab(t[i - 1].id, app.model.focusedPane); idle(ms) }
@@ -369,7 +368,7 @@ class ScreensTestTabs : ScreensBase() {
         // Memory is short: they leave the window and still come back.
         act.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND); idle(); check(inWindow() == listOf(4)) { "${inWindow()}" }; go(5); check(hold(5).showing && hold(5).frame.isAttachedToWindow)
         // Moved to another pane while it waits.
-        app.model.splitPane(app.model.focusedPane, Axis.values()[0]); idle(1500); val two = app.model.focusedPane; app.model.showTab(t[3].id, two); idle(1500); check(hold(4).showing && hold(5).showing) { "one in each pane" }; shot("quick-panes-$name"); check(m !== app.model)
+        app.model.splitPane(app.model.focusedPane, Axis.values()[0]); idle(1500); val two = app.model.focusedPane; app.model.showTab(t[3].id, two); idle(1500); check(hold(4).showing && hold(5).showing) { "one in each pane" }; shot("quick-panes-$name"); com.zr.securify.ui.TabDraw.room = -1
     }
     class Gone : android.webkit.RenderProcessGoneDetail() { override fun didCrash() = false; override fun rendererPriorityAtExit() = 0 }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickPhone() = quickly("phone")
