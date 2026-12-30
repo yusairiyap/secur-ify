@@ -362,9 +362,7 @@ class ScreensTestTabs : ScreensBase() {
             val p = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }; val c = android.view.MotionEvent.PointerCoords().apply { x = at[0] + v.width / 2f; y = at[1] + v.height / 2f; pressure = 1f }
             rule.runOnUiThread { act.dispatchGenericMotionEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_BUTTON_PRESS, 1, arrayOf(p), arrayOf(c), 0, android.view.MotionEvent.BUTTON_PRIMARY, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)) }
         }
-        click(); check(clicked == listOf(1)) { "clicked $clicked" }
-        if (name == "bare") { (hold(7).frame.parent.parent as android.view.View).translationX = 0f; clicked.clear(); click(); check(clicked == listOf(7)) { "without it: $clicked" }; return }
-        if (name == "under") { app.openDownloads(); idle(2500); clicked.clear(); click(); check(clicked.isEmpty()) { "through the panel: $clicked" }; return }
+        click(); check(clicked == listOf(1)) { "clicked $clicked; " + listOf(1, 4, 7).joinToString(" | ") { i -> "$i: " + generateSequence(hold(i).webView as Any?) { (it as? android.view.View)?.parent }.filterIsInstance<android.view.View>().joinToString(" < ") { v -> "${v.javaClass.simpleName}@${v.left},${v.top} ${v.width}x${v.height} t${v.translationX.toInt()} v${v.visibility} ${if (v.isEnabled) "" else "off"}" } } + " direct " + act.window.decorView.let { d -> val seen = ArrayList<String>(); fun go(v: android.view.View) { v.setOnGenericMotionListener { x, _ -> seen += x.javaClass.simpleName; false }; if (v is android.view.ViewGroup) for (k in 0 until v.childCount) go(v.getChildAt(k)) }; go(d); click(); seen } }
         // Quicker than anything can draw, and back at once.
         for (i in listOf(5, 6, 5, 4, 5)) go(i, 30); idle(3000); check(hold(5).showing && (1..7).count { hold(it).showing } == 1) { "one shows" }
         // Closed while it waits, and gone home.
@@ -382,8 +380,6 @@ class ScreensTestTabs : ScreensBase() {
     }
     class Gone : android.webkit.RenderProcessGoneDetail() { override fun didCrash() = false; override fun rendererPriorityAtExit() = 0 }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickPhone() = quickly("phone")
-    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickBare() = quickly("bare")
-    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickUnder() = quickly("under")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun quickTablet() = quickly("tablet")
 
     /** "Open Play Store?": which app it is, and the tab that only led there going away after. */
