@@ -1532,7 +1532,7 @@ class ScreensTestProfiles : ScreensBase() {
         fun set(on: Any, what: String, type: Class<*>, v: Any?) = on.javaClass.getDeclaredMethod("set$what", type).apply { isAccessible = true }.invoke(on, v)
         fun <T> field(n: String): T = @Suppress("UNCHECKED_CAST") (app.sync.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(app.sync) as T)
         fun has(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
-                app.google.lastSync = System.currentTimeMillis() - 1_200_000; app.google.changeSync(true); set(app.google, "Account", String::class.java, "sam@example.com")
+        app.google.lastSync = System.currentTimeMillis() - 1_200_000; app.google.changeSync(true); set(app.google, "Account", String::class.java, "sam@example.com")
         app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.BACKUP) { close() } } }; idle(1500); check(has("How often") && has("Right away")); shot("often-live")
         rule.onAllNodesWithText("How often").onFirst().performClick(); shotAll("often-pick", 1500); rule.onAllNodesWithText("Every hour").onFirst().performClick(); idle(1500)
         check(app.google.often.label == "Every hour") { app.google.often }; check(has("next after")) { "when it's next" }; check(has("Changes follow at the next sync")) { "the switch says so" }; shot("often-hour")
