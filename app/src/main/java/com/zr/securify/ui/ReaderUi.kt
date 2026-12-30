@@ -101,18 +101,18 @@ private fun AppState.readerLook() = settings.let { ReaderLook(it.readerPaper, it
 
 /** The article over its page. The page stays as it was underneath. */
 @Composable
-fun ReaderLayer(tab: BrowserTab) {
+fun ReaderLayer(tab: BrowserTab, behind: Boolean = false) {
     val app = LocalApp.current
     val a = app.reader.of(tab)
     val last = remember(tab.id) { arrayOfNulls<Article>(1) }
     if (a != null) last[0] = a
     AnimatedVisibility(a != null, enter = fadeIn(Motion.fade()) + slideInVertically(Motion.move()) { it / 14 }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.move()) { it / 14 }) {
-        ReaderFace(tab, last[0] ?: return@AnimatedVisibility)
+        ReaderFace(tab, last[0] ?: return@AnimatedVisibility, behind)
     }
 }
 
 @Composable
-private fun ReaderFace(tab: BrowserTab, a: Article) {
+private fun ReaderFace(tab: BrowserTab, a: Article, behind: Boolean) {
     val app = LocalApp.current
     val dark = App.colors.isDark
     val look = app.readerLook()
@@ -138,7 +138,7 @@ private fun ReaderFace(tab: BrowserTab, a: Article) {
                 wv.setOnScrollChangeListener { _, _, y, _, old -> if (y < 40 || y < old - 6) bar = true else if (y > old + 6 && voice.article == null) bar = false }
                 wv.loadDataWithBaseURL(a.url, ReaderPage.html(a, look, dark, top = 24, bottom = 110), "text/html", "utf-8", null)
             }
-        }, Modifier.fillMaxSize())
+        }, Modifier.fillMaxSize(), update = { it.standAside(behind) })
         AnimatedVisibility(bar, Modifier.align(Alignment.BottomCenter), enter = slideInVertically(Motion.move()) { it } + fadeIn(Motion.fade()), exit = slideOutVertically(Motion.move()) { it } + fadeOut(Motion.fade())) {
             val cs = MaterialTheme.colorScheme
             Surface(Modifier.padding(16.dp), shape = CircleShape, color = cs.surfaceContainerHighest, contentColor = cs.onSurface, shadowElevation = 6.dp) {
