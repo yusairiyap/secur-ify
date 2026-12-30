@@ -374,7 +374,7 @@ class ScreensTestTabs : ScreensBase() {
         leave(home, "chat://a", tapped = false); says("Open Chat?"); tap("Open"); check(m.tabById(home.id) != null); went()
         leave(read, "chat://a", tapped = false); says("Open Chat?"); tap("Open"); check(m.tabById(read.id) == null); went()
         // Two that can, and none that's known.
-        leave(home, "share://x"); says("Open Talk or Words?"); shotAll("leave-two"); tap("Stay here"); leave(home, "odd://x", window = true); says("Open in another app?"); shotAll("leave-unknown"); tap("Stay here"); check(app.ui.overlays.isEmpty())
+        pm.setShouldShowActivityChooser(true); leave(home, "share://x"); says("Open Talk or Words?"); shotAll("leave-two"); tap("Stay here"); leave(home, "odd://x", window = true); says("Open in another app?"); shotAll("leave-unknown"); tap("Stay here"); check(app.ui.overlays.isEmpty())
     }
 
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
