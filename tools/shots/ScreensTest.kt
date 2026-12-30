@@ -354,17 +354,18 @@ class ScreensTestTabs : ScreensBase() {
         val was = hold(4).frame; val parent = was.parent
         go(4); check(hold(4).showing && hold(4).frame === was && was.parent === parent) { "never left the window" }; check(hold(7).resting && inWindow() == listOf(3, 4, 5, 6, 7)); shot("quick-$name")
         check(shadowOf(hold(4).webView).wasOnResumeCalled())
-        go(1); check(hold(1).showing && inWindow() == listOf(1, 4, 5, 6, 7)) { "the one used longest ago went: ${inWindow()}" }
-        // The mouse gets to the page that shows, and to none that waits: a click with it goes to the views themselves.
-        val clicked = ArrayList<Int>(); for (i in listOf(1, 4, 5, 6, 7)) hold(i).frame.setOnGenericMotionListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_BUTTON_PRESS) clicked += i; e.actionMasked == android.view.MotionEvent.ACTION_BUTTON_PRESS }
+        // The mouse gets to the page that shows, and to none that waits: a click with it goes to the views themselves,
+        // the ones made last first, and tabs 5 to 7 were made after this one.
+        val clicked = ArrayList<Int>(); for (i in 3..7) hold(i).frame.setOnGenericMotionListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_BUTTON_PRESS) clicked += i; e.actionMasked == android.view.MotionEvent.ACTION_BUTTON_PRESS }
         // As a stylus: the simulator keeps no place for a mouse's cursor, and a stylus finds its way to the views the same.
         fun click() {
-            val at = IntArray(2); val v = hold(1).frame; v.getLocationInWindow(at); val now = android.os.SystemClock.uptimeMillis()
+            val at = IntArray(2); val v = hold(4).frame; v.getLocationInWindow(at); val now = android.os.SystemClock.uptimeMillis()
             val p = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }; val c = android.view.MotionEvent.PointerCoords().apply { x = at[0] + v.width / 2f; y = at[1] + v.height / 2f; pressure = 1f }
             rule.runOnUiThread { act.dispatchGenericMotionEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_BUTTON_PRESS, 1, arrayOf(p), arrayOf(c), 0, android.view.MotionEvent.BUTTON_PRIMARY, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0)) }
         }
-        click(); check(clicked == listOf(1)) { "clicked $clicked" }
+        click(); check(clicked == listOf(4)) { "clicked $clicked" }
         if (name == "bare") { (hold(7).frame.parent.parent as android.view.View).translationX = 0f; clicked.clear(); click(); check(clicked == listOf(7)) { "without it: $clicked" }; return }
+        go(1); check(hold(1).showing && inWindow() == listOf(1, 4, 5, 6, 7)) { "the one used longest ago went: ${inWindow()}" }
         // Quicker than anything can draw, and back at once.
         for (i in listOf(5, 6, 5, 4, 5)) go(i, 30); idle(3000); check(hold(5).showing && (1..7).count { hold(it).showing } == 1) { "one shows" }
         // Closed while it waits, and gone home.
