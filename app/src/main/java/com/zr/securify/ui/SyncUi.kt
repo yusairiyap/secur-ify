@@ -92,7 +92,7 @@ internal fun SyncGroup() {
                     app.ui.launch {
                         app.ui.pick("How often to sync", Icons.Rounded.Schedule, SyncOften.entries.map { o ->
                             Choice(o, o.label, when (o) {
-                                SyncOften.LIVE -> "Every time you open the app, and while you use it"
+                                SyncOften.LIVE -> "On opening the app and while it's open"
                                 SyncOften.HAND -> "The lightest on the battery"
                                 else -> "Opening the app in between doesn't sync"
                             }) { SettingIcon(if (o == SyncOften.LIVE) Icons.Rounded.Sync else if (o == SyncOften.HAND) Icons.Rounded.TouchApp else Icons.Rounded.Schedule) }

@@ -1528,15 +1528,14 @@ class ScreensTestProfiles : ScreensBase() {
     /** Two devices that change the same profiles end up the same, whoever goes first, and nothing gets lost. */
     /** How often it syncs: the choices, what the page says, and that opening the app in between leaves the connection alone. */
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun howOften() {
-        start(false); val O = com.zr.securify.core.SyncOften.entries
+        start(false); app.settings.update { showHelp = true }; val O = com.zr.securify.core.SyncOften.entries
         fun set(on: Any, what: String, type: Class<*>, v: Any?) = on.javaClass.getDeclaredMethod("set$what", type).apply { isAccessible = true }.invoke(on, v)
         fun <T> field(n: String): T = @Suppress("UNCHECKED_CAST") (app.sync.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(app.sync) as T)
         fun has(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
-        com.zr.securify.net.Online.now.let { println("online: $it") }
-        app.google.lastSync = System.currentTimeMillis() - 1_200_000; app.google.changeSync(true); set(app.google, "Account", String::class.java, "sam@example.com")
+                app.google.lastSync = System.currentTimeMillis() - 1_200_000; app.google.changeSync(true); set(app.google, "Account", String::class.java, "sam@example.com")
         app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.BACKUP) { close() } } }; idle(1500); check(has("How often") && has("Right away")); shot("often-live")
         rule.onAllNodesWithText("How often").onFirst().performClick(); shotAll("often-pick", 1500); rule.onAllNodesWithText("Every hour").onFirst().performClick(); idle(1500)
-        check(app.google.often.label == "Every hour" && has("next after") && has("Changes follow at the next sync")); shot("often-hour")
+        check(app.google.often.label == "Every hour") { app.google.often }; check(has("next after")) { "when it's next" }; check(has("Changes follow at the next sync")) { "the switch says so" }; shot("often-hour")
         // Looked at 20 minutes ago: opened again, and used for a while, nothing is tried. A round without a real account fails, so it would show.
         app.sync.stop(); idle(300); app.sync.start(); idle(8_000); check(field<Long>("ran") == 0L && app.sync.problem == null) { "it synced before it was due: ${app.sync.problem}" }
         app.google.changeOften(O.last()); app.google.lastSync = 0; app.sync.paced(); idle(8_000); check(field<Long>("ran") == 0L) { "by hand means by hand" }; shot("often-hand")
