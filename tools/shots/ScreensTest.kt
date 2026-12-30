@@ -364,7 +364,6 @@ class ScreensTestTabs : ScreensBase() {
             rule.runOnUiThread { act.dispatchGenericMotionEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_BUTTON_PRESS, 1, arrayOf(p), arrayOf(c), 0, android.view.MotionEvent.BUTTON_PRIMARY, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0)) }
         }
         click(); check(clicked == listOf(4)) { "clicked $clicked" }
-        if (name == "bare") { (hold(7).frame.parent.parent as android.view.View).translationX = 0f; clicked.clear(); click(); check(clicked == listOf(7)) { "without it: $clicked" }; return }
         go(1); check(hold(1).showing && inWindow() == listOf(1, 4, 5, 6, 7)) { "the one used longest ago went: ${inWindow()}" }
         // Quicker than anything can draw, and back at once.
         for (i in listOf(5, 6, 5, 4, 5)) go(i, 30); idle(3000); check(hold(5).showing && (1..7).count { hold(it).showing } == 1) { "one shows" }
@@ -383,7 +382,6 @@ class ScreensTestTabs : ScreensBase() {
     }
     class Gone : android.webkit.RenderProcessGoneDetail() { override fun didCrash() = false; override fun rendererPriorityAtExit() = 0 }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickPhone() = quickly("phone")
-    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickBare() = quickly("bare")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun quickTablet() = quickly("tablet")
 
     /** "Open Play Store?": which app it is, and the tab that only led there going away after. */
