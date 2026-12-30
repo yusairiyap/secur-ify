@@ -169,15 +169,53 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
     val shown = remember { androidx.compose.runtime.mutableStateListOf(tab.id) }
     var visible by remember { mutableStateOf(tab.id) }
     var cover by remember { mutableStateOf<String?>(null) }
+    // The tabs used last wait behind the one that shows, the latest first, with their pages drawn: going back
+    // to one of them has nothing to draw.
+    val resting = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val room = remember { restingRoom(app.activity) }
+    // How the tab being opened looked last time, until its page has drawn.
+    var look by remember { mutableStateOf<Pair<String, androidx.compose.ui.graphics.ImageBitmap>?>(null) }
+    /** [id] no longer shows. Its page stays drawn behind when there's room, and it's a page at all. */
+    fun leave(id: String) {
+        val t = model.tabById(id)
+        if (t != null && t.created && !t.showHome && t.failed == null && model.ownerOf(t) == paneId) { resting.remove(id); resting.add(0, id) }
+        resting.retainAll { i -> model.tabById(i).let { it != null && !it.showHome && model.ownerOf(it) == paneId } }
+        while (resting.size > room) resting.removeAt(resting.lastIndex)
+        shown.removeAll { it != model.paneTabs[paneId] && it !in resting }
+    }
+    /**
+     * Waits until the tab's page can be seen. When that takes a while and there's no picture up yet, one from the phone's
+     * storage comes: smaller and less sharp, but long before the page. [up] is told when it's there.
+     */
+    suspend fun drawn(again: Boolean, up: () -> Unit) = kotlinx.coroutines.coroutineScope {
+        val asking = if (look != null || tab.secure) null else launch {
+            if (!again) kotlinx.coroutines.delay(120)
+            look = tab.id to (com.zr.securify.data.PageShots.load(tab.url) ?: return@launch)
+            up()
+        }
+        suspend fun wait(most: Long) = kotlinx.coroutines.withTimeoutOrNull(most) { snapshotFlow { TabDraw.there(tab) }.first { it } } != null
+        if (!wait(if (again) 6_000 else 700) && look != null) wait(1_500)
+        asking?.cancel()
+        kotlinx.coroutines.delay(32)
+    }
     val graphics = androidx.compose.ui.platform.LocalGraphicsContext.current
     LaunchedEffect(tab.id) {
         val old = visible.takeIf { it != tab.id }
         val opened = model.justOpened == tab.id
-        shown.removeAll { it != old && it != tab.id }
+        val began = android.os.SystemClock.uptimeMillis()
+        val waited = tab.id in resting && app.host.tabs[tab.id]?.resting == true
+        shown.removeAll { it != old && it != tab.id && it !in resting }
+        look = null
+        // From the screen, so before anything on it changes.
+        if (old != null) app.host.tabs[old]?.look()
         opening.tab = null
         opening.v = 1f
         if (old == null) {
+            resting.remove(tab.id)
             if (tab.id !in shown) shown.add(tab.id)
+            // The first page after the app starts: how it looked, instead of white, until it's there.
+            if (!tab.created && tab.reopened && !tab.showHome) drawn(true) {}
+            look = null
             return@LaunchedEffect
         }
         if (opened && app.flights.still(paneId)) {
@@ -193,20 +231,31 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
             if (tab.id !in shown) shown.add(tab.id)
             steadily(TabMotion.OPEN) { opening.v = TabMotion.opened(it) }
         } else {
-            cover = old
+            val page = !tab.showHome && tab.failed == null
+            // A tab from the last time the app ran, or one whose page was let go of, opens its page again.
+            val again = page && (!tab.created && tab.reopened || tab.waking || app.host.tabs[tab.id]?.waits == true)
+            val last = if (page) app.host.tabs[tab.id]?.lastLook()?.asImageBitmap() else null
+            look = last?.let { tab.id to it }
+            cover = if (last == null) old else null
             TabDraw.ready[tab.id] = false
+            resting.remove(tab.id)
             if (tab.id !in shown) shown.add(tab.id)
-            if (tab.created && !tab.showHome) {
-                kotlinx.coroutines.withTimeoutOrNull(900) {
-                    snapshotFlow { TabDraw.ready[tab.id] == true }.first { it }
-                }
-                kotlinx.coroutines.delay(48)
+            // Back to it before it had even gone: nothing would tell that it's drawn.
+            app.host.tabs[tab.id]?.takeIf { it.showing }?.let { tellDrawn(it) }
+            // The new tab is up already, as it was.
+            if (last != null) { visible = tab.id; leave(old) }
+            if (page && (tab.created || again)) {
+                drawn(again) { visible = tab.id; cover = null; leave(old) }
+                val took = android.os.SystemClock.uptimeMillis() - began
+                com.zr.securify.Diag.log("info", "tabs", "Switched tab: page drawn after $took ms", (if (again) "opened again" else if (waited) "waited drawn" else "had to draw") + (if (look != null) ", its picture was up meanwhile" else ""))
             }
         }
+        look = null
+        resting.remove(tab.id)
         visible = tab.id
         cover = null
         opening.tab = null
-        shown.removeAll { it != tab.id }
+        if (old !in resting) leave(old)
         if (old != null && model.tabById(old) == null) { TabDraw.shots.remove(old); TabDraw.slid.remove(old) }
         // Let go of pictures of home pages whose tabs are gone.
         TabDraw.layers.keys.filter { model.tabById(it) == null && it !in shown }.forEach { gone ->
@@ -217,8 +266,11 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
     Box(Modifier.fillMaxSize()) {
         for (id in shown) androidx.compose.runtime.key(id) {
             val t = model.tabById(id)
-            val shot = if (t == null) TabDraw.shots[id] else null
-            val homeLayer = if (t == null && shot == null && id !in TabDraw.slid) TabDraw.layers[id] else null
+            val behind = id in resting
+            // Closed, gone home or moved to another pane while it waited.
+            val gone = behind && (t == null || t.showHome || !t.created || model.ownerOf(t) != paneId)
+            val shot = if (t == null && !gone) TabDraw.shots[id] else null
+            val homeLayer = if (t == null && !gone && shot == null && id !in TabDraw.slid) TabDraw.layers[id] else null
             if (homeLayer != null) {
                 // A closed new-tab page, as it last looked, so the page under it never flashes white.
                 Box(Modifier.fillMaxSize().zIndex(1f).drawBehind { drawLayer(homeLayer) })
@@ -229,12 +281,13 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
                     Modifier.fillMaxSize().zIndex(1f),
                     contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
                 )
-            } else if (t != null) {
+            } else if (t != null && !gone) {
                 val up = opening.tab == id
                 val back = MaterialTheme.colorScheme.background
                 val line = MaterialTheme.colorScheme.outlineVariant
                 Box(
                     Modifier.fillMaxSize()
+                        .behind(behind)
                         .zIndex(if (id == cover) 1f else if (up) 2f else 0f)
                         .graphicsLayer {
                             if (!up || opening.v >= 1f) return@graphicsLayer
@@ -255,14 +308,40 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
                                 androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
                             )
                         },
-                ) { PaneContent(paneId, t, opening.takeIf { up }) }
+                ) { PaneContent(paneId, t, opening.takeIf { up }, behind) }
             }
+        }
+        look?.let { (id, picture) ->
+            if (id == tab.id) androidx.compose.foundation.Image(
+                picture, null, Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).zIndex(1f),
+                alignment = Alignment.TopCenter, contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+            )
         }
     }
 }
 
+/** How many pages may wait drawn behind the one that shows. Each takes up a few screens' worth of memory. */
+private fun restingRoom(context: android.content.Context): Int {
+    val m = android.app.ActivityManager.MemoryInfo()
+    context.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(m)
+    val gb = m.totalMem / (1024f * 1024 * 1024)
+    return when { gb < 3.5f -> 0; gb < 5.5f -> 1; gb < 7.5f -> 2; else -> 4 }
+}
+
+/** Keeps a waiting tab in the window at the size it had, but nowhere on the screen, so no finger gets to it either. */
 @Composable
-private fun PaneContent(paneId: String, tab: BrowserTab, opening: Opening?) {
+private fun Modifier.behind(on: Boolean): Modifier {
+    val size = remember { arrayOfNulls<androidx.compose.ui.unit.Constraints>(1) }
+    return layout { page, room ->
+        // Not laid out anew for a keyboard or a bar that only the tab in front has to do with.
+        val p = page.measure(size[0]?.takeIf { on } ?: room)
+        if (!on) size[0] = room
+        layout(room.maxWidth, room.maxHeight) { if (!on) p.place(0, 0) }
+    }
+}
+
+@Composable
+private fun PaneContent(paneId: String, tab: BrowserTab, opening: Opening?, behind: Boolean = false) {
     val app = LocalApp.current
     // The home page sits on top of the page and fades in or out over it, so going home
     // (or leaving it) animates, and a page only shows once it's ready to be drawn.
@@ -293,6 +372,7 @@ private fun PaneContent(paneId: String, tab: BrowserTab, opening: Opening?) {
                 app.host, tab.id,
                 // Under the card that opens out there's nothing of the page to see, and drawing it would cost frames.
                 Modifier.fillMaxSize().drawWithContent { if (opening == null) drawContent() }.background(Color.White),
+                resting = behind,
             )
         }
         if (needWeb) FailedPage(tab)

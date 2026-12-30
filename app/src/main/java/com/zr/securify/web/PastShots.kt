@@ -22,6 +22,8 @@ class PastShots<T>(private val most: Int) {
     /** Only when the page there is still the one the picture is of. */
     fun get(tab: String, at: Int, url: String?): T? = kept[Spot(tab, at)]?.takeIf { it.first == url }?.second
 
+    fun drop(tab: String, at: Int) { kept.remove(Spot(tab, at)) }
+
     fun forget(tab: String) { kept.keys.removeAll { it.tab == tab } }
 
     fun clear() = kept.clear()
