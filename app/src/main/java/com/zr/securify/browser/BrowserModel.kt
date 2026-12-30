@@ -262,7 +262,19 @@ class BrowserModel(
     /** Opens a link that came from outside (another app, a drop, a new window). */
     fun openUrl(url: String) {
         val tab = focusedTab
-        if (tab.showHome && !tab.created) navigate(tab, url) else newTab(url = url)
+        if (tab.showHome && !tab.created) { tab.fromOutside = true; navigate(tab, url) } else newTab(url = url).fromOutside = true
+    }
+
+    /** Whether a link opened [tab] and it's still at that link, not at a page someone went on to. */
+    fun justALink(tab: BrowserTab): Boolean = (tab.openerId != null || tab.fromOutside) && !tab.showHome &&
+        (tab.historyIndex <= 0 || System.currentTimeMillis() - tab.openedAt < 30_000)
+
+    /** Closes a tab that only led somewhere else. The page its link was on comes back, when it was on screen. */
+    fun closeLeftOver(tab: BrowserTab) {
+        val pane = paneOfTab(tab.id)
+        val back = openerOf(tab)
+        closeTab(tab.id)
+        if (pane != null && back != null && pane in panes) showTab(back.id, pane)
     }
 
     /**
@@ -1027,10 +1039,7 @@ class BrowserModel(
                 if (t != null && e["empty"] == true && t.openerId != null && tabs.size > 1 &&
                     System.currentTimeMillis() - t.openedAt < 20_000
                 ) {
-                    val pane = paneOfTab(t.id)
-                    val back = tabById(t.openerId)
-                    closeTab(t.id)
-                    if (pane != null && back != null && pane in panes) showTab(back.id, pane)
+                    closeLeftOver(t)
                 }
             }
             "tor" -> applyTor(e)

@@ -342,6 +342,41 @@ class ScreensTestTools : ScreensBase() {
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTestTabs : ScreensBase() {
+    /** "Open Play Store?": which app it is, and the tab that only led there going away after. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun leaving() {
+        start(false); app.settings.update { themeMode = 2 }
+        val pm = shadowOf(act.packageManager)
+        fun put(pkg: String, name: String, scheme: String) {
+            val c = android.content.ComponentName(pkg, "$pkg.Main")
+            pm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg; this.name = name; nonLocalizedLabel = name } })
+            pm.addActivityIfNotPresent(c); pm.addIntentFilterForActivity(c, android.content.IntentFilter(android.content.Intent.ACTION_VIEW).apply { addCategory(android.content.Intent.CATEGORY_DEFAULT); addCategory(android.content.Intent.CATEGORY_BROWSABLE); addDataScheme(scheme) })
+            pm.setApplicationIcon(pkg, android.graphics.drawable.ColorDrawable(if (name == "Shop") 0xFFE53935.toInt() else 0xFF43A047.toInt()))
+        }
+        put("com.android.vending", "Google Play Store", "market"); put("com.shop.android", "Shop", "shop"); put("org.chat", "Chat", "chat"); put("org.talk", "Talk", "share"); put("org.words", "Words", "share")
+        fun has(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes().isNotEmpty()
+        fun says(t: String) { for (i in 0 until 60) { idle(100); if (has(t)) return idle(600); Thread.sleep(10) }; error("never said: $t") }
+        fun tap(t: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(t) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900) }
+        fun leave(t: com.zr.securify.browser.BrowserTab, url: String, tapped: Boolean = true, window: Boolean = false) { app.host.emit(t.id, "external", mapOf("url" to url, "empty" to false, "tapped" to tapped, "window" to window)); idle(200) }
+        fun went(): String? = shadowOf(act).nextStartedActivity?.dataString
+        while (went() != null) Unit
+        val m = app.model; val home = m.newTab(secure = false, url = "https://news.test/"); home.title = "News"; idle()
+        // A link that opened a Play page: named, and the tab goes once the store is up.
+        val play = m.newTab(secure = false, url = "https://play.google.com/store/apps/details?id=x", opener = home.id); play.title = "Shop"; idle()
+        leave(play, "market://details?id=x"); leave(play, "market://details?id=x"); says("Open Google Play Store?"); check(has("From play.google.com. This tab closes after")); shotAll("leave-store")
+        check(app.ui.overlays.size == 1) { "asked twice" }; tap("Stay here"); check(m.tabById(play.id) != null && went() == null) { "stayed" }
+        leave(play, "market://details?id=x"); says("Open Google Play Store?"); tap("Open"); check(went() == "market://details?id=x"); check(m.tabById(play.id) == null && m.focusedTab.id == home.id) { "back to the page with the link" }
+        // The shop's own page, from another app.
+        m.openUrl("https://www.shop.com.my/item"); idle(); val shop = m.focusedTab; leave(shop, "shop://item/1"); says("Open Shop?"); shotAll("leave-shop"); tap("Open"); check(m.tabById(shop.id) == null) { "the shop's page is left over" }; check(went() == "shop://item/1")
+        // A page being read, with a share button or a number to call, stays.
+        val read = m.newTab(secure = false, url = "https://story.test/1", opener = home.id); idle(); leave(read, "chat://send?text=x"); says("Open Chat?"); check(has("From story.test")); shotAll("leave-stays"); tap("Open"); check(m.tabById(read.id) != null) { "the page being read" }; went()
+        leave(read, "tel:123", tapped = false); says("Open your phone app?"); tap("Stay here")
+        // Sent on by the page itself, so nothing was there to read. A tab opened by hand stays all the same.
+        leave(home, "chat://a", tapped = false); says("Open Chat?"); tap("Open"); check(m.tabById(home.id) != null); went()
+        leave(read, "chat://a", tapped = false); says("Open Chat?"); tap("Open"); check(m.tabById(read.id) == null); went()
+        // Two that can, and none that's known.
+        pm.setShouldShowActivityChooser(true); leave(home, "share://x"); says("Open Talk or Words?"); shotAll("leave-two"); tap("Stay here"); leave(home, "odd://x", window = true); says("Open in another app?"); shotAll("leave-unknown"); tap("Stay here"); check(app.ui.overlays.isEmpty())
+    }
+
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
     fun board() {
         start(false); tabs()

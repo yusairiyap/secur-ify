@@ -88,6 +88,17 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
+        <!-- Apps that links open, to say which one before leaving secur-ify. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="market" />
+        </intent>
+        <package android:name="com.android.vending" />
         <!-- Apps that can open downloaded files, for the Open with sheet. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

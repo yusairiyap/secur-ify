@@ -28,6 +28,8 @@ class AppState(
     val ui: Ui,
 ) {
     val drag = TabDrag(this)
+    /** A page is asking to open another app. One question at a time is enough. */
+    internal var asksToLeave = false
     val dev = DevTools(this)
     val keys = KeyDesk(this)
     val dock = FilesDock(this)

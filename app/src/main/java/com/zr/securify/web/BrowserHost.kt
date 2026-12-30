@@ -665,15 +665,7 @@ class BrowserHost(val activity: Activity) {
 
     private fun openExternal(url: String): Boolean {
         return try {
-            val intent = if (url.startsWith("intent:")) {
-                Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                    component = null
-                    selector = null
-                }
-            } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
-            }
+            val intent = com.zr.securify.core.OtherApps.intent(url) ?: return false
             activity.startActivity(intent)
             true
         } catch (e: ActivityNotFoundException) {

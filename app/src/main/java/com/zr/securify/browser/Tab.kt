@@ -31,6 +31,8 @@ class BrowserTab(val id: String, secure: Boolean = false) {
     var homeBefore = false
     /** The tab a link opened this one from: Back with no history returns there. */
     var openerId: String? = null
+    /** Opened by a link in another app. */
+    var fromOutside = false
 
     /** When the tab was made, so a tab that only opened to download a file can close again soon after. */
     val openedAt: Long = System.currentTimeMillis()

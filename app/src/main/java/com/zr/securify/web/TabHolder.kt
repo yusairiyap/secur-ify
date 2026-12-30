@@ -1226,6 +1226,12 @@ class TabHolder(
         )
     }
 
+    /** A link another app opens, not a page. */
+    private fun opensElsewhere(url: String): Boolean {
+        val scheme = url.substringBefore(':', "").lowercase()
+        return scheme.isNotEmpty() && scheme !in setOf("http", "https", "about", "data", "blob", "javascript", "file", "content", "view-source")
+    }
+
     /**
      * A new window is taken for a pop-up ad when the filter lists name it, or
      * when it goes to another site and the tap that opened it wasn't on a real
@@ -1512,7 +1518,7 @@ class TabHolder(
             val scheme = request.url.scheme?.lowercase()
             if (scheme != "http" && scheme != "https") {
                 if (scheme == "about" || scheme == "data" || scheme == "blob" || scheme == "javascript") return false
-                host.emit(id, "external", mapOf("url" to url))
+                host.emit(id, "external", mapOf("url" to url, "empty" to showsNoPage, "tapped" to request.hasGesture()))
                 return true
             }
             if (!request.isForMainFrame) return false
@@ -1755,6 +1761,11 @@ class TabHolder(
                     }
                     if (Prefs.blockPopups && popupLooksLikeAd(url)) {
                         host.emit(id, "popupBlocked", mapOf("url" to url))
+                        return
+                    }
+                    // A link for another app needs no tab.
+                    if (opensElsewhere(url)) {
+                        host.emit(id, "external", mapOf("url" to url, "tapped" to true, "window" to true))
                         return
                     }
                     host.emit(id, "newTab", mapOf("url" to url, "secure" to secure))
