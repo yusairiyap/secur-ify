@@ -117,4 +117,14 @@ class SyncDocTest {
         assertEquals("battery saver", 60_000L, com.zr.securify.core.SyncRunner.pace(busy = true, saver = true, metered = false))
         assertEquals("left alone", 60_000L, com.zr.securify.core.SyncRunner.pace(busy = false, saver = false, metered = false))
     }
+
+    @Test fun `it waits as long as was picked`() {
+        val o = com.zr.securify.core.SyncOften.HOUR; val now = 10_000_000_000L; val hour = 3_600_000L
+        assertEquals("just synced", hour, o.rest(now, now)); assertEquals(hour / 4, o.rest(now - hour * 3 / 4, now))
+        assertEquals("due", 0L, o.rest(now - hour, now)); assertEquals("never yet", 0L, o.rest(0, now)); assertEquals("clock put back", 0L, o.rest(now + 5, now))
+        assertEquals(0L, com.zr.securify.core.SyncOften.LIVE.rest(now, now)); assertEquals(Long.MAX_VALUE, com.zr.securify.core.SyncOften.HAND.rest(0, now))
+        assertEquals(com.zr.securify.core.SyncOften.LIVE, com.zr.securify.core.SyncOften.of(null))
+        assertEquals(com.zr.securify.core.SyncOften.SIX, com.zr.securify.core.SyncOften.of("6h"))
+        org.junit.Assert.assertFalse("each device its own", com.zr.securify.core.SyncEngine.synced("syncOften"))
+    }
 }

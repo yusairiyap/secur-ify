@@ -1526,6 +1526,28 @@ class ScreensTestProfiles : ScreensBase() {
     }
 
     /** Two devices that change the same profiles end up the same, whoever goes first, and nothing gets lost. */
+    /** How often it syncs: the choices, what the page says, and that opening the app in between leaves the connection alone. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun howOften() {
+        start(false); val O = com.zr.securify.core.SyncOften.entries
+        fun set(on: Any, what: String, type: Class<*>, v: Any?) = on.javaClass.getDeclaredMethod("set$what", type).apply { isAccessible = true }.invoke(on, v)
+        fun <T> field(n: String): T = @Suppress("UNCHECKED_CAST") (app.sync.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(app.sync) as T)
+        fun has(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        com.zr.securify.net.Online.now.let { println("online: $it") }
+        app.google.lastSync = System.currentTimeMillis() - 1_200_000; app.google.changeSync(true); set(app.google, "Account", String::class.java, "sam@example.com")
+        app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.BACKUP) { close() } } }; idle(1500); check(has("How often") && has("Right away")); shot("often-live")
+        rule.onAllNodesWithText("How often").onFirst().performClick(); shotAll("often-pick", 1500); rule.onAllNodesWithText("Every hour").onFirst().performClick(); idle(1500)
+        check(app.google.often.label == "Every hour" && has("next after") && has("Changes follow at the next sync")); shot("often-hour")
+        // Looked at 20 minutes ago: opened again, and used for a while, nothing is tried. A round without a real account fails, so it would show.
+        app.sync.stop(); idle(300); app.sync.start(); idle(8_000); check(field<Long>("ran") == 0L && app.sync.problem == null) { "it synced before it was due: ${app.sync.problem}" }
+        app.google.changeOften(O.last()); app.google.lastSync = 0; app.sync.paced(); idle(8_000); check(field<Long>("ran") == 0L) { "by hand means by hand" }; shot("often-hand")
+        // Leaving with a change writes it down and doesn't go online.
+        app.settings.update { themeMode = 2 }; idle(300); app.sync.stop(); for (i in 0 until 20) { idle(100); Thread.sleep(10) }; check(field<Long>("ran") == 0L && !field<Boolean>("unnoted")) { "written down" }
+        // Due again: now it tries.
+        app.google.changeOften(O[1]); app.google.lastSync = System.currentTimeMillis() - 1_200_000; app.sync.start(); app.sync.paced()
+        if (com.zr.securify.net.Online.now == com.zr.securify.net.Online.State.ON) { for (i in 0 until 60) { idle(200); if (field<Long>("ran") > 0L) break; Thread.sleep(20) }; check(field<Long>("ran") > 0L) { "due, but not tried" } }
+        app.sync.stop(); app.google.changeSync(false)
+    }
+
     @Test @Config(sdk = [35]) fun syncsTwoDevices() {
         start(false); people()
         val a: android.content.Context = act; val b: android.content.Context = Other(act, File(act.cacheDir, "other").apply { deleteRecursively() })

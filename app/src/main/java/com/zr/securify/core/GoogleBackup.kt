@@ -56,6 +56,15 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
         prefs.edit { putBool(KEY_SYNC, on) }
     }
 
+    /** How often this device syncs. */
+    var often by mutableStateOf(SyncOften.of(prefs.getString(KEY_OFTEN)))
+        private set
+
+    fun changeOften(to: SyncOften) {
+        often = to
+        prefs.edit { putString(KEY_OFTEN, to.key) }
+    }
+
     fun keepLastSync() { if (lastSync != prefs.getLong(KEY_SYNCED)) prefs.edit { putLong(KEY_SYNCED, lastSync) } }
 
     /** Something is going on: signing in, backing up or restoring. */
@@ -267,6 +276,7 @@ class GoogleBackup(private val activity: ComponentActivity, private val prefs: S
         const val KEY_AUTO = "backupAuto"
         const val KEY_SYNC = "syncOn"
         const val KEY_SYNCED = "syncLast"
+        const val KEY_OFTEN = "syncOften"
 
         /** A new file with its name, in one go, and the type that goes with it. */
         private fun multipart(name: String, bytes: ByteArray, type: String): Pair<ByteArray, String> {
