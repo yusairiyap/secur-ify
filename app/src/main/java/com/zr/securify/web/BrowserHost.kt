@@ -256,7 +256,7 @@ class BrowserHost(val activity: Activity) {
             "navState" -> result.success(tab(call)?.navState())
             "backItem" -> result.success(
                 tab(call)?.webView?.copyBackForwardList()?.let { l ->
-                    l.getItemAtIndex(l.currentIndex - 1)?.let { mapOf("title" to (it.title ?: ""), "url" to (it.url ?: "")) }
+                    l.at(l.currentIndex - 1)?.let { mapOf("title" to (it.title ?: ""), "url" to (it.url ?: "")) }
                 },
             )
             "reset" -> {

@@ -848,7 +848,7 @@ class TabHolder(
         val s = host.tapShot?.takeIf { it.tab == id && android.os.SystemClock.uptimeMillis() - it.time < 5000 } ?: return
         val list = webView?.copyBackForwardList() ?: return
         if (secure || list.currentIndex != s.at + on) return
-        list.getItemAtIndex(s.at)?.url?.let { host.pastShots.put(id, s.at, it, s.shot) }
+        list.at(s.at)?.url?.let { host.pastShots.put(id, s.at, it, s.shot) }
         host.tapShot = null
     }
 
@@ -861,7 +861,7 @@ class TabHolder(
     /** The page Back goes to: its picture, if there is one. */
     fun backShot(): Bitmap? {
         val l = webView?.copyBackForwardList() ?: return null
-        return host.pastShots.get(id, l.currentIndex - 1, l.getItemAtIndex(l.currentIndex - 1)?.url)
+        return host.pastShots.get(id, l.currentIndex - 1, l.at(l.currentIndex - 1)?.url)
     }
 
     /** Going back, until the earlier page is there. */
@@ -901,7 +901,7 @@ class TabHolder(
         fresh()
         if (!wv.canGoBack()) return
         val shot = backShot()
-        val to = wv.copyBackForwardList().let { it.getItemAtIndex(it.currentIndex - 1) }
+        val to = wv.copyBackForwardList().let { it.at(it.currentIndex - 1) }
         backing = true
         backedAt = System.currentTimeMillis()
         backPictured = shot != null
@@ -2217,6 +2217,9 @@ class TabHolder(
         """.trimIndent()
     }
 }
+
+/** The page at [i], or null when there's none: a page view that was just made has no pages yet. */
+internal fun android.webkit.WebBackForwardList.at(i: Int): android.webkit.WebHistoryItem? = if (i in 0 until size) getItemAtIndex(i) else null
 
 /** What the installed WebView supports, checked once. */
 object Features {

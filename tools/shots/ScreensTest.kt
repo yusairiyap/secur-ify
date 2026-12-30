@@ -2550,12 +2550,12 @@ class ScreensTestDownloads : ScreensBase() {
     }
 
     /**
-     * An empty bit of the panel, between the path and the filters, keeps its colour through a step, in and out, but for the moment the shade along the
+     * An empty bit of the panel, between the filters and the files, keeps its colour through a step, in and out, but for the moment the shade along the
      * card's edge goes over it. Android's own shadows aren't drawn here, so what those do needs a real screen.
      */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun stepsDontFlicker() {
         ready(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
-        val v = act.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val x = v.width - 14; val y = 215
+        val v = act.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val x = v.width - 14; val y = 252
         fun colour(): Int { v.draw(Canvas(b)); return b.getPixel(x, y) }
         val was = colour()
         fun watch(what: String) { val off = ArrayList<Int>(); for (i in 0 until 45) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(3); if (colour() != was) off += i }; println("OFF $what $off"); check(off.size <= 4 && off.none { it > 24 }) { "$what: another colour in frames $off" } }
