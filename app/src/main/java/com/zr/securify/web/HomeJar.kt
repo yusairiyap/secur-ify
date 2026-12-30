@@ -38,7 +38,7 @@ object HomeJar {
     fun roomier() {
         if (roomy) return
         roomy = true
-        if (!Features.multiProfile || !WebViewFeature.isFeatureSupported(WebViewFeature.HTTP_CACHE)) return
+        if (!Features.multiProfile || !runCatching { WebViewFeature.isFeatureSupported("HTTP_CACHE") }.getOrDefault(false)) return
         runCatching { ProfileStore.getInstance().getOrCreateProfile(name).httpCache.setQuotaBytes(ROOM) }
     }
 

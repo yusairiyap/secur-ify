@@ -19,6 +19,7 @@ jobs:
         run: |
           r=0; ./gradlew --console=plain compileDebugKotlin > c.log 2>&1 || r=$?
           grep -E '^e: |^w: .*(Downloads|DownloadAsk|DownloadFolders|Mouse|ImageViewer|PinchGrid|FilesDock|Keys)' c.log | sed 's#file://.*/securify/##' | sort -u | head -60 || tail -30 c.log
+          f=$(find ~/.gradle -name 'webkit-1.18.0.aar' | head -1); mkdir -p wk; (cd wk; unzip -qo $f classes.jar; javap -constants -cp classes.jar androidx.webkit.WebViewFeature | grep -i 'cache\|quota'; javap -cp classes.jar androidx.webkit.HttpCache androidx.webkit.Profile | grep -i 'cache\|quota') || true
           kill $(jobs -p) 2>/dev/null || true; exit $r
   others:
     needs: compile
@@ -28,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Tabs.quickPhone', 'Tabs.quickTablet', 'Panes.*', 'Playing.*', 'Tabs.leaving', 'Tabs.board', 'Tabs.search']
+        of: ['Tabs.quickPhone', 'Tabs.quickTablet', 'Panes.*', 'Playing.*', 'Tabs.leaving', 'Tabs.board', 'Tabs.search', 'Profiles.howOften']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
