@@ -42,6 +42,10 @@ class BrowserHost(val activity: Activity) {
     var listener: ((String, String, Map<String, Any?>) -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    val pictures: java.util.concurrent.Executor = Executors.newSingleThreadExecutor()
+
+    /** Where the screen's copies are answered while the main thread waits for one. */
+    val copies: Handler by lazy { Handler(android.os.HandlerThread("copies").apply { start() }.looper) }
     val tabs = HashMap<String, TabHolder>()
     val downloads = Downloads(this)
     /** Pictures of earlier pages, shared by all tabs. */
@@ -69,7 +73,8 @@ class BrowserHost(val activity: Activity) {
     private var pendingUrl: String? = null
 
     /** The app is off screen. */
-    private var away = false
+    var away = false
+        private set
 
     /** A tab's media ended. Its page rests, unless the next song or video starts within a few seconds. */
     private val letGo: (String) -> Unit = { id ->
@@ -271,7 +276,7 @@ class BrowserHost(val activity: Activity) {
             "zoomOut" -> result.success(tab(call)?.zoomPage(-1))
             "zoomReset" -> result.success(tab(call)?.zoomPage(0))
             "zoomLevel" -> result.success(tab(call)?.zoomPage(null))
-            "capture" -> result.success(tab(call)?.capture())
+            "capture" -> tab(call)?.small { result.success(it) } ?: result.success(null)
             "print" -> {
                 val wv = tab(call)?.webView ?: return result.success(null)
                 val pm = activity.getSystemService(PrintManager::class.java)
@@ -866,7 +871,7 @@ class BrowserHost(val activity: Activity) {
         away = false
         ext.resume()
         tabs.values.firstNotNullOfOrNull { it.webView }?.resumeTimers()
-        tabs.values.filter { it.owner != null }.forEach { it.webView?.onResume() }
+        tabs.values.filter { it.showing }.forEach { it.webView?.onResume(); it.catchUp() }
     }
 
     fun dispose() {

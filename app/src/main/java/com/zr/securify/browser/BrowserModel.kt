@@ -212,6 +212,7 @@ class BrowserModel(
     fun ensureCreated(tab: BrowserTab) {
         if (tab.created) return
         tab.created = true
+        tab.waking = tab.reopened
         tab.desktop = settings.desktopSite
         native.send(
             "createTab",
@@ -972,7 +973,9 @@ class BrowserModel(
                 favicon = null
                 if (failed != null) retrying = true
             }
+            "waking" -> tab?.apply { waking = true }
             "failed" -> tab?.apply {
+                waking = false
                 failed = e["problem"] as? com.zr.securify.net.PageProblem
                 retrying = false
                 url = failed?.url ?: url
@@ -988,7 +991,7 @@ class BrowserModel(
                 backShot = (e["shot"] as? android.graphics.Bitmap)?.asImageBitmap()
                 backTo = (e["title"] as? String).orEmpty() to (e["url"] as? String).orEmpty()
             }
-            "visible" -> tab?.apply { revealing = false; arriving = false; backTo = null; opened() }
+            "visible" -> tab?.apply { revealing = false; arriving = false; waking = false; backTo = null; opened() }
             "title" -> tab?.apply { title = e["title"] as? String ?: "" }
             "favicon" -> tab?.apply { favicon = (e["bytes"] as? ByteArray)?.let { decode(it) } }
             "nav", "pageFinished" -> tab?.apply {
@@ -1010,6 +1013,7 @@ class BrowserModel(
                     progress = 100
                     revealing = false
                     arriving = false
+                    waking = false
                     backTo = null
                     if (e["failed"] == true) return@apply
                     opened()

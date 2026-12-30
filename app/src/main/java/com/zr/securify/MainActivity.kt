@@ -233,7 +233,7 @@ class MainActivity : ComponentActivity() {
     /** In the background with memory getting short: what's only for looks goes first. */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND) host?.let { it.pastShots.clear(); it.tapShot = null }
+        if (level >= TRIM_MEMORY_BACKGROUND) host?.let { it.pastShots.clear(); it.tapShot = null; it.tabs.values.toList().forEach { t -> t.letGo() } }
     }
 
     override fun onStop() {

@@ -68,6 +68,20 @@ class TabHolder(
     var webView: WebView? = null
         private set
     var owner: Any? = null
+
+    /**
+     * Still in the window behind the tab that shows, asleep. Taken out of the window a page view throws away all it
+     * has drawn, and has to draw the page again from nothing when its tab is opened.
+     */
+    var resting = false
+        private set
+
+    /** On the screen in a pane. */
+    val showing get() = owner != null && !resting
+
+    /** What to open once the tab is looked at again, after the engine's process stopped behind its back. */
+    private var later: String? = null
+    val waits get() = later != null
     private var generation = 0
     private var profileName = DEFAULT_PROFILE
 
@@ -380,6 +394,7 @@ class TabHolder(
         }
 
     private fun create() {
+        if (!secure) HomeJar.roomier()
         val activity = host.activity
         val wv = PageView(activity, { textButtons() }, { translatesByItself() }, { MediaCenter.holds(id) }) { textHeld() }
         if (secure && Features.multiProfile) {
@@ -419,7 +434,7 @@ class TabHolder(
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet())
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-            WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages)
+            runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages) }
         }
         // Going back shows the earlier page at once from memory, the way Chrome does,
         // instead of loading it again. Normal tabs only: secure tabs keep nothing.
@@ -740,26 +755,79 @@ class TabHolder(
      */
     private fun pictureOfThis(quick: Boolean) {
         val wv = webView ?: return
-        if (secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown) return
+        if (secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown || resting) return
         val list = wv.copyBackForwardList()
         val at = list.currentIndex
         val url = list.currentItem?.url ?: return
         if (host.tapShot?.tab == id) host.tapShot = null
-        if (!quick || host.covered?.let { c -> val w = IntArray(2); wv.getLocationInWindow(w); c(w[0] + wv.width / 2f, w[1] + wv.height / 2f, false) } == true) {
+        if (!quick || underSomething(wv)) {
             snapshot(half = true)?.let { host.pastShots.put(id, at, url, it) }
             return
         }
         copyScreen(wv) { host.pastShots.put(id, at, url, it) }
     }
 
-    private fun copyScreen(wv: WebView, got: (Bitmap) -> Unit) {
+    private fun underSomething(wv: WebView): Boolean =
+        host.covered?.let { c -> val w = IntArray(2); wv.getLocationInWindow(w); c(w[0] + wv.width / 2f, w[1] + wv.height / 2f, false) } == true
+
+    private var looked = 0L
+
+    /**
+     * Keeps the page as the screen shows it now, for when its tab is opened again. Copied from the screen, so it
+     * doesn't hold anything up. [got] is told null when that can't be done, like with something lying over the page.
+     */
+    fun look(got: (Bitmap?) -> Unit = {}) {
+        val wv = webView
+        if (wv == null || !showing || secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown) return got(null)
+        val list = wv.copyBackForwardList()
+        val at = list.currentIndex
+        val url = list.currentItem?.url ?: return got(null)
+        val now = android.os.SystemClock.uptimeMillis()
+        if (underSomething(wv)) {
+            // An old picture could be of another place on the page.
+            if (now - looked > 15_000) host.pastShots.drop(id, at)
+            return got(null)
+        }
+        copyScreen(wv, { got(null) }) { looked = now; host.pastShots.put(id, at, url, it); got(it) }
+    }
+
+    /** A small picture for lists of tabs and pages, as a JPEG. */
+    fun small(got: (ByteArray?) -> Unit) = look { bmp ->
+        if (bmp == null) got(capture())
+        else host.pictures.execute {
+            val jpeg = runCatching {
+                val tiny = Bitmap.createScaledBitmap(bmp, (bmp.width * 0.6f).toInt().coerceAtLeast(1), (bmp.height * 0.6f).toInt().coerceAtLeast(1), true)
+                ByteArrayOutputStream().also { tiny.compress(Bitmap.CompressFormat.JPEG, 60, it) }.toByteArray()
+            }.getOrNull()
+            main.post { got(jpeg) }
+        }
+    }
+
+    /** The page for the moment after its tab closed. From the screen when that's quick, or else drawn once more. */
+    fun lastFrame(): Bitmap? {
+        val wv = webView ?: return null
+        if (!showing || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown || underSomething(wv)) return snapshot()
+        val spot = IntArray(2).also { wv.getLocationInWindow(it) }
+        return runCatching {
+            val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.RGB_565)
+            val done = java.util.concurrent.CountDownLatch(1)
+            var ok = false
+            android.view.PixelCopy.request(host.activity.window, android.graphics.Rect(spot[0], spot[1], spot[0] + wv.width, spot[1] + wv.height), bmp, { r ->
+                ok = r == android.view.PixelCopy.SUCCESS
+                done.countDown()
+            }, host.copies)
+            bmp.takeIf { done.await(60, java.util.concurrent.TimeUnit.MILLISECONDS) && ok }
+        }.getOrNull() ?: snapshot()
+    }
+
+    private fun copyScreen(wv: WebView, none: () -> Unit = {}, got: (Bitmap) -> Unit) {
         val spot = IntArray(2).also { wv.getLocationInWindow(it) }
         val bmp = Bitmap.createBitmap((wv.width / 2).coerceAtLeast(1), (wv.height / 2).coerceAtLeast(1), Bitmap.Config.RGB_565)
         runCatching {
             android.view.PixelCopy.request(host.activity.window, android.graphics.Rect(spot[0], spot[1], spot[0] + wv.width, spot[1] + wv.height), bmp, { r ->
-                if (r == android.view.PixelCopy.SUCCESS && webView === wv && !secure) got(bmp)
+                if (r == android.view.PixelCopy.SUCCESS && webView === wv && !secure) got(bmp) else none()
             }, main)
-        }
+        }.onFailure { none() }
     }
 
     /**
@@ -769,7 +837,7 @@ class TabHolder(
     private fun pictureAtTap() {
         val wv = webView ?: return
         val now = android.os.SystemClock.uptimeMillis()
-        if (secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown) return
+        if (secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown || resting) return
         if (host.tapShot?.let { it.tab == id && now - it.time < 300 } == true || host.covered?.invoke(touchX, touchY, false) == true) return
         val at = wv.copyBackForwardList().currentIndex
         copyScreen(wv) { host.tapShot = TapShot(id, at, now, it) }
@@ -875,6 +943,7 @@ class TabHolder(
     }
 
     fun reload() {
+        later?.let { return load(it) }
         if (used && failure == null && host.ext.prepare(this)) return refit(null)
         val wv = webView ?: return
         val missed = failure?.url
@@ -897,6 +966,7 @@ class TabHolder(
     }
 
     fun load(url: String, cached: Boolean = false, refit: Boolean = true) {
+        later = null
         if (used) pictureOfThis(quick = false)
         if (refit && used && host.ext.prepare(this)) return refit(url)
         used = true
@@ -922,7 +992,7 @@ class TabHolder(
      */
     private fun sleepUnseen(wait: Long) {
         val view = webView ?: return
-        if (owner == null) main.postDelayed({ if (webView === view && owner == null && !MediaCenter.holds(id)) view.onPause() }, wait)
+        if (!showing) main.postDelayed({ if (webView === view && !showing && !MediaCenter.holds(id)) view.onPause() }, wait)
     }
 
     /** Turns secure mode on or off for this tab: a new WebView in the matching profile. */
@@ -962,10 +1032,39 @@ class TabHolder(
     }
 
     fun attached() {
+        resting = false
         webView?.onResume()
+        catchUp()
+    }
+
+    /** Opens the page that waited for the tab to be looked at. */
+    fun catchUp() {
+        val url = later ?: return
+        if (host.away || !showing) return
+        host.emit(id, "waking")
+        load(url)
+    }
+
+    /** Another tab shows in its pane now, and this one waits behind it with its page still drawn. */
+    fun rest(behind: Boolean) {
+        if (!behind) return rest()
+        if (resting || owner == null) return
+        keepTapped(0)
+        resting = true
+        if (frame.hasFocus()) frame.clearFocus()
+        if (!MediaCenter.holds(id)) webView?.onPause()
+    }
+
+    /** Memory is short: out of the window, so what it has drawn goes. The page itself stays. */
+    fun letGo() {
+        if (!resting) return
+        (frame.parent as? android.view.ViewGroup)?.removeView(frame)
+        owner = null
+        detached()
     }
 
     fun detached() {
+        resting = false
         keepTapped(0)
         // Media playing here carries on when you switch tabs or go to the home page.
         if (MediaCenter.holds(id)) host.park(frame) else webView?.onPause()
@@ -973,7 +1072,7 @@ class TabHolder(
 
     /** Its media is over: a page that isn't showing goes to sleep like any other. */
     fun rest() {
-        if (owner != null) return
+        if (showing) return
         host.unpark(frame)
         webView?.onPause()
     }
@@ -998,7 +1097,7 @@ class TabHolder(
             }.getOrNull()
             val bmp = bytes?.let(::smallPicture)
             main.post {
-                if (bmp != null || !o.optBoolean("screen") || owner == null) done(bmp)
+                if (bmp != null || !o.optBoolean("screen") || !showing) done(bmp)
                 else copyScreen(o, 0) { shot -> done(shot?.let { b -> val k = 640f / maxOf(b.width, b.height); if (k < 1f) Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true) else b }) }
             }
         }.start()
@@ -1712,8 +1811,11 @@ class TabHolder(
             if (again) host.emit(id, "addonsRest", mapOf("names" to with))
             destroyWebView()
             create()
-            if (url != null) load(url)
-            host.emit(id, "crashed", mapOf("url" to url))
+            if (showing && !host.away) {
+                if (url != null) load(url)
+                host.emit(id, "crashed", mapOf("url" to url))
+                // All tabs share the process. Opening them all again at once would hold up the one being looked at.
+            } else later = url?.takeIf { it.startsWith("http") }
             return true
         }
     }

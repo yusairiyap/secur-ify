@@ -342,6 +342,38 @@ class ScreensTestTools : ScreensBase() {
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTestTabs : ScreensBase() {
+    /** Going from tab to tab: the ones used last wait drawn behind, and one whose page is gone opens it only when it's looked at. */
+    private fun quickly(name: String) {
+        com.zr.securify.ui.TabDraw.room = 4; start(false)
+        val t = (1..7).map { i -> app.model.newTab(secure = i == 7, url = "https://site$i.test/").also { it.title = "Site $i"; idle(1500) } }
+        fun hold(i: Int) = app.host.tabs[t[i - 1].id] ?: error("no page view $i")
+        fun go(i: Int, ms: Long = 1200) { app.model.showTab(t[i - 1].id, app.model.focusedPane); idle(ms) }
+        fun inWindow() = (1..7).filter { app.host.tabs[t[it - 1].id]?.frame?.isAttachedToWindow == true }
+        check(hold(7).showing && inWindow() == listOf(3, 4, 5, 6, 7)) { "four wait behind the last: ${inWindow()}" }
+        check((3..6).all { hold(it).resting && !hold(it).showing && shadowOf(hold(it).webView).wasOnPauseCalled() }) { "asleep" }
+        val was = hold(4).frame; val parent = was.parent
+        go(4); check(hold(4).showing && hold(4).frame === was && was.parent === parent) { "never left the window" }; check(hold(7).resting && inWindow() == listOf(3, 4, 5, 6, 7)); shot("quick-$name")
+        check(shadowOf(hold(4).webView).wasOnResumeCalled())
+        go(1); check(hold(1).showing && inWindow() == listOf(1, 4, 5, 6, 7)) { "the one used longest ago went: ${inWindow()}" }
+        // Quicker than anything can draw, and back at once.
+        for (i in listOf(5, 6, 5, 4, 5)) go(i, 30); idle(3000); check(hold(5).showing && (1..7).count { hold(it).showing } == 1) { "one shows" }
+        // Closed while it waits, and gone home.
+        app.model.closeTab(t[5].id); idle(900); check(app.host.tabs[t[5].id] == null && hold(5).showing); check(6 !in inWindow())
+        // The page engine's process stops: only the page on screen opens again now.
+        val gone = Gone()
+        for (i in listOf(4, 5, 7)) { val w = hold(i).webView!!; w.webViewClient.onRenderProcessGone(w, gone) }; idle(900)
+        check(shadowOf(hold(5).webView).lastLoadedUrl == "https://site5.test/") { "the one on screen: ${shadowOf(hold(5).webView).lastLoadedUrl}" }
+        check(shadowOf(hold(4).webView).lastLoadedUrl == null && hold(4).waits) { "not one behind it" }
+        go(4); check(shadowOf(hold(4).webView).lastLoadedUrl == "https://site4.test/" && !hold(4).waits) { "opened when looked at" }
+        // Memory is short: they leave the window and still come back.
+        act.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND); idle(); check(inWindow() == listOf(4)) { "${inWindow()}" }; go(5); check(hold(5).showing && hold(5).frame.isAttachedToWindow)
+        // Moved to another pane while it waits.
+        app.model.splitPane(app.model.focusedPane, Axis.values()[0]); idle(1500); val two = app.model.focusedPane; app.model.showTab(t[3].id, two); idle(1500); check(hold(4).showing && hold(5).showing) { "one in each pane" }; shot("quick-panes-$name"); com.zr.securify.ui.TabDraw.room = -1
+    }
+    class Gone : android.webkit.RenderProcessGoneDetail() { override fun didCrash() = false; override fun rendererPriorityAtExit() = 0 }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickPhone() = quickly("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun quickTablet() = quickly("tablet")
+
     /** "Open Play Store?": which app it is, and the tab that only led there going away after. */
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun leaving() {
         start(false); app.settings.update { themeMode = 2 }

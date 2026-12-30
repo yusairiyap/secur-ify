@@ -75,7 +75,7 @@ class AppState(
         // A closing tab leaves a picture of its page behind, so the pane never flashes
         // white while the tab before it draws.
         model.beforeClose = { id ->
-            if (id !in TabDraw.slid) host.tabs[id]?.snapshot()?.let { bmp ->
+            if (id !in TabDraw.slid) host.tabs[id]?.lastFrame()?.let { bmp ->
                 TabDraw.shots[id] = bmp.asImageBitmap()
                 ui.launch {
                     kotlinx.coroutines.delay(2500)
