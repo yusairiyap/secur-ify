@@ -194,7 +194,8 @@ private fun OpeningTab(paneId: String, tab: BrowserTab) {
             up()
         }
         suspend fun wait(most: Long) = kotlinx.coroutines.withTimeoutOrNull(most) { snapshotFlow { TabDraw.there(tab) }.first { it } } != null
-        if (!wait(if (again) 6_000 else 700) && look != null) wait(1_500)
+        // With no picture to show, the tab before it doesn't stand in for long: the page loads in sight.
+        if (!wait(700) && look != null) wait(if (again) 5_300 else 1_500)
         asking?.cancel()
         kotlinx.coroutines.delay(32)
     }
