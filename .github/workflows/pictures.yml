@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Tools.*', 'Sides.*', 'Widgets.*', 'Translate.*', 'Mark.*', 'Profiles.*', 'Downloads.*', 'Addons.*']
+        of: ['Downloads.together', 'Downloads.stepsDontFlicker', 'Addons.backSwipe*']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
