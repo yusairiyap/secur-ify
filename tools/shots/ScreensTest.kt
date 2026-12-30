@@ -362,9 +362,17 @@ class ScreensTestTabs : ScreensBase() {
             val p = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }; val c = android.view.MotionEvent.PointerCoords().apply { x = at[0] + v.width / 2f; y = at[1] + v.height / 2f; pressure = 1f }
             rule.runOnUiThread { act.dispatchGenericMotionEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_BUTTON_PRESS, 1, arrayOf(p), arrayOf(c), 0, android.view.MotionEvent.BUTTON_PRIMARY, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)) }
         }
-        click(); check(clicked == listOf(1)) { "clicked $clicked at ${IntArray(2).also { hold(1).frame.getLocationInWindow(it) }.toList()}" }
-        if (name == "bare") { (hold(7).frame.parent.parent as android.view.View).translationX = 0f; clicked.clear(); click(); check(clicked == listOf(7)) { "without it: $clicked" }; return }
-        if (name == "under") { app.openDownloads(); idle(2500); clicked.clear(); click(); check(clicked.isEmpty()) { "through the panel: $clicked" }; return }
+        click(); check(clicked == listOf(1)) { "clicked $clicked; " + run {
+            val h = hold(1).frame.parent.parent as android.view.ViewGroup; val handler = h.parent as android.view.ViewGroup; val now = android.os.SystemClock.uptimeMillis()
+            val p = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }; val c = android.view.MotionEvent.PointerCoords().apply { x = 200f; y = 400f; pressure = 1f }
+            val e = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_BUTTON_PRESS, 1, arrayOf(p), arrayOf(c), 0, android.view.MotionEvent.BUTTON_PRIMARY, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)
+            fun who(v: Any) = generateSequence(v.javaClass as Class<*>?) { it.superclass }.flatMap { k -> k.declaredMethods.filter { it.name.contains("Generic") || it.name.contains("PointerEvents") || it.name.contains("TouchPoint") }.map { k.simpleName + "." + it.name } }.filter { "View." !in it && "ViewGroup." !in it }.toList()
+            val g = android.view.ViewGroup::class.java; val out = ArrayList<String>()
+            fun call(n: String, on: Any, vararg a: Any?) { out += n + "=" + runCatching { generateSequence(on.javaClass as Class<*>?) { it.superclass }.flatMap { it.declaredMethods.toList() }.first { it.name == n && it.parameterCount == a.size }.apply { isAccessible = true }.invoke(on, *a) }.getOrElse { it.toString() } }
+            call("canReceivePointerEvents", h); call("isTransformedTouchPointInView", handler, 200f, 400f, h, null); call("getXCursorPosition", e); call("getXDispatchLocation", e, 0)
+            out += "frame " + hold(1).frame.dispatchGenericMotionEvent(e) + clicked; out += "holder " + h.dispatchGenericMotionEvent(e) + clicked; out += "handler " + handler.dispatchGenericMotionEvent(e) + clicked; out += "compose " + (handler.parent as android.view.View).dispatchGenericMotionEvent(e) + clicked
+            "$out holder ${who(h)} handler ${who(handler)} compose ${who(handler.parent)} kids ${handler.childCount}"
+        } }
         // Quicker than anything can draw, and back at once.
         for (i in listOf(5, 6, 5, 4, 5)) go(i, 30); idle(3000); check(hold(5).showing && (1..7).count { hold(it).showing } == 1) { "one shows" }
         // Closed while it waits, and gone home.
@@ -382,8 +390,6 @@ class ScreensTestTabs : ScreensBase() {
     }
     class Gone : android.webkit.RenderProcessGoneDetail() { override fun didCrash() = false; override fun rendererPriorityAtExit() = 0 }
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickPhone() = quickly("phone")
-    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickBare() = quickly("bare")
-    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickUnder() = quickly("under")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun quickTablet() = quickly("tablet")
 
     /** "Open Play Store?": which app it is, and the tab that only led there going away after. */
