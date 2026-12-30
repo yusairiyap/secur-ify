@@ -160,7 +160,12 @@ fun WebTabView(host: BrowserHost, tabId: String, modifier: Modifier = Modifier, 
     AndroidView(
         factory = { ctx -> FrameLayout(ctx) },
         modifier = modifier,
-        update = { box -> if (resting) host.tabs[tabId]?.takeIf { it.owner === box }?.rest(behind = true) else attachTab(host, box, tabId, 0) },
+        update = { box ->
+            // The view that holds the page here keeps its old place in the window, and mouse clicks and drops go by that:
+            // Compose passes them on to the views as they are. So a page that waits is moved well clear of the one in front.
+            (box.parent as? android.view.View)?.translationX = if (resting) -100_000f else 0f
+            if (resting) host.tabs[tabId]?.takeIf { it.owner === box }?.rest(behind = true) else attachTab(host, box, tabId, 0)
+        },
         onRelease = { box ->
             host.tabs.values.filter { it.owner === box }.forEach { it.owner = null; it.detached() }
             box.removeAllViews()

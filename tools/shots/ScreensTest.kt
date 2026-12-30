@@ -355,6 +355,15 @@ class ScreensTestTabs : ScreensBase() {
         go(4); check(hold(4).showing && hold(4).frame === was && was.parent === parent) { "never left the window" }; check(hold(7).resting && inWindow() == listOf(3, 4, 5, 6, 7)); shot("quick-$name")
         check(shadowOf(hold(4).webView).wasOnResumeCalled())
         go(1); check(hold(1).showing && inWindow() == listOf(1, 4, 5, 6, 7)) { "the one used longest ago went: ${inWindow()}" }
+        // The mouse gets to the page that shows, and to none that waits: a click with it goes to the views themselves.
+        val clicked = ArrayList<Int>(); for (i in listOf(1, 4, 5, 6, 7)) hold(i).webView!!.setOnGenericMotionListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS) clicked += i; e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS }
+        fun click() {
+            val at = IntArray(2); val v = hold(1).webView!!; v.getLocationInWindow(at); val now = android.os.SystemClock.uptimeMillis()
+            val p = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }; val c = MotionEvent.PointerCoords().apply { x = at[0] + v.width / 2f; y = at[1] + v.height / 2f; pressure = 1f }
+            rule.runOnUiThread { act.dispatchGenericMotionEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_BUTTON_PRESS, 1, arrayOf(p), arrayOf(c), 0, MotionEvent.BUTTON_PRIMARY, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)) }
+        }
+        click(); check(clicked == listOf(1)) { "clicked $clicked" }
+        clicked.clear(); (hold(7).frame.parent.parent as android.view.View).translationX = 0f; click(); check(clicked == listOf(7)) { "without it: $clicked" }; (hold(7).frame.parent.parent as android.view.View).translationX = -100_000f
         // Quicker than anything can draw, and back at once.
         for (i in listOf(5, 6, 5, 4, 5)) go(i, 30); idle(3000); check(hold(5).showing && (1..7).count { hold(it).showing } == 1) { "one shows" }
         // Closed while it waits, and gone home.
