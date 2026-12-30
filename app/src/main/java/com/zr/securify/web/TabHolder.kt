@@ -434,7 +434,7 @@ class TabHolder(
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet())
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-            WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages)
+            runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages) }
         }
         // Going back shows the earlier page at once from memory, the way Chrome does,
         // instead of loading it again. Normal tabs only: secure tabs keep nothing.
