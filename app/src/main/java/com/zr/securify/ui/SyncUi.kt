@@ -1,5 +1,8 @@
 package com.zr.securify.ui
 
+import com.zr.securify.core.SyncOften
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,14 +75,30 @@ internal fun SyncGroup() {
     val g = app.google
     val on = g.sync && g.account != null
     SettingsGroup("Sync") {
-        SwitchRow(Icons.Rounded.Sync, "Keep devices in sync", "Changes follow in seconds", on) { if (g.busy == null) app.turnSync(it) }
+        SwitchRow(Icons.Rounded.Sync, "Keep devices in sync", when { !on || g.often == SyncOften.LIVE -> "Changes follow in seconds"; g.often == SyncOften.HAND -> "Changes wait for Sync now"; else -> "Changes follow at the next sync" }, on) { if (g.busy == null) app.turnSync(it) }
         if (on) {
             val problem = app.sync.problem
             SettingRow(
                 if (problem != null) Icons.Rounded.CloudOff else Icons.Rounded.Sync, "Sync now",
-                subtitle = problem ?: if (g.lastSync > 0) "Last synced ${clockTime(app.activity, g.lastSync)}" else null,
+                subtitle = problem ?: if (g.lastSync > 0) "Last synced ${clockTime(app.activity, g.lastSync)}" +
+                    (if (g.often.gap in 1 until Long.MAX_VALUE) ", next after ${clockTime(app.activity, g.lastSync + g.often.gap)}" else "") else null,
                 value = if (app.sync.working) "Syncing" else if (problem != null && g.lastSync > 0) clockTime(app.activity, g.lastSync) else null,
                 onTap = { app.ui.launch { app.sync.again(); app.sync.round(interactive = true) } },
+            )
+            SettingRow(
+                Icons.Rounded.Schedule, "How often", subtitle = if (g.often == SyncOften.LIVE) "Less often saves battery" else "While secur-ify is open",
+                value = if (g.often == SyncOften.HAND) "Only by hand" else g.often.label,
+                onTap = {
+                    app.ui.launch {
+                        app.ui.pick("How often to sync", Icons.Rounded.Schedule, SyncOften.entries.map { o ->
+                            Choice(o, o.label, when (o) {
+                                SyncOften.LIVE -> "On opening the app and while it's open"
+                                SyncOften.HAND -> "The lightest on the battery"
+                                else -> "Opening the app in between doesn't sync"
+                            }) { SettingIcon(if (o == SyncOften.LIVE) Icons.Rounded.Sync else if (o == SyncOften.HAND) Icons.Rounded.TouchApp else Icons.Rounded.Schedule) }
+                        }, g.often)?.let { g.changeOften(it); app.sync.paced() }
+                    }
+                },
             )
             for (d in app.sync.devices) {
                 val p = Profiles.list.firstOrNull { it.id == d.profile }

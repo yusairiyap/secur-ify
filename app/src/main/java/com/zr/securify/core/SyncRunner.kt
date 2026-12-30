@@ -21,10 +21,33 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** How often a device syncs. Each time wakes its connection, so less often is lighter on the battery. */
+enum class SyncOften(val key: String, val label: String, val gap: Long) {
+    LIVE("live", "Right away", 0),
+    QUARTER("15m", "Every 15 minutes", 15 * 60_000L),
+    HOUR("1h", "Every hour", 60 * 60_000L),
+    SIX("6h", "Every 6 hours", 6 * 60 * 60_000L),
+    HAND("hand", "Only when I tap Sync now", Long.MAX_VALUE),
+    ;
+
+    /** How long until the next one, counted from the [last]. 0 when it's due. */
+    fun rest(last: Long, now: Long): Long = when {
+        this == HAND -> Long.MAX_VALUE
+        // Never yet, or the clock was put back.
+        last <= 0 || last > now -> 0
+        else -> (last + gap - now).coerceAtLeast(0)
+    }
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: LIVE
+    }
+}
+
 /**
  * Keeps this device and the others the same while secur-ify is on the screen. Google Drive can only
  * tell a web server about a change, not a phone, so this asks: every few seconds while the person is
  * busy here, less when they aren't or on mobile data, and not at all once the app is left. Asking is one small request.
+ * With another [SyncOften] picked it leaves the connection alone until that long after the last time.
  */
 class SyncRunner(private val context: Context, private val google: GoogleBackup, private val applied: (Set<String>) -> Unit) {
     /** What's in the way, in words for the person, or null. */
@@ -42,6 +65,8 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
     /** When the next round is due because of a change here, or 0. */
     private var due = 0L
     private var dirty = true
+    /** Something changed here that isn't written down with its time yet. */
+    private var unnoted = true
     private var seen: String? = null
     private var ran = 0L
     private var whole = 0L
@@ -53,7 +78,7 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
     private val watch = SharedPreferences.OnSharedPreferenceChangeListener { _, raw ->
         val key = raw?.removePrefix(SavedPrefs.PREFIX) ?: return@OnSharedPreferenceChangeListener
         if (writing || !SyncEngine.synced(key) || key == "open") return@OnSharedPreferenceChangeListener
-        dirty = true
+        dirty = true; unnoted = true
         val now = SystemClock.elapsedRealtime()
         // Pages follow each other quickly, and nobody waits for the last one on another device.
         val at = if (key == "history") maxOf(now + 5_000, ran + (if (metered) SLOW else 30_000)) else maxOf(now + 2_000, ran + 6_000)
@@ -79,9 +104,12 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
             // The first page comes first.
             delay(1_500)
             while (on) {
+                val rest = google.often.rest(google.lastSync, System.currentTimeMillis())
+                if (rest > 0) { delay(rest.coerceAtMost(60_000)); continue }
                 if (Online.now == Online.State.ON) round() else delay(5_000)
                 val from = SystemClock.elapsedRealtime()
                 while (on) {
+                    if (google.often != SyncOften.LIVE && failed == 0) break
                     delay(1_000)
                     val now = SystemClock.elapsedRealtime()
                     if (Online.now != Online.State.ON) { failed = 0; continue }
@@ -89,6 +117,13 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
                 }
             }
         }
+    }
+
+    /** Another [SyncOften] was picked: goes by that from now on. */
+    fun paced() {
+        if (one.isLocked) return
+        loop?.cancel(); loop = null
+        start()
     }
 
     private fun every(now: Long): Long =
@@ -106,8 +141,8 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
         google.keepLastSync()
         if (!dirty && !busy) return
         scope.launch {
-            if (Online.now == Online.State.ON) withTimeoutOrNull(20_000) { round() }
-            else one.withLock { withContext(Dispatchers.IO) { runCatching { engine(NOTHING).note() } } }
+            if (Online.now == Online.State.ON && (busy || google.often == SyncOften.LIVE)) withTimeoutOrNull(20_000) { round() }
+            else if (unnoted) one.withLock { unnoted = false; withContext(Dispatchers.IO) { runCatching { engine(NOTHING).note() } } }
         }
     }
 
@@ -142,6 +177,8 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
                 devices = withContext(Dispatchers.IO) { SyncEngine.devices(context) }
             } finally { show.cancel(); working = false }
             google.lastSync = System.currentTimeMillis()
+            // Or the app opening again after Android closed it would sync before it's due.
+            if (google.often != SyncOften.LIVE) google.keepLastSync()
             problem = null; failed = 0
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
