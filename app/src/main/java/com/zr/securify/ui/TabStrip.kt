@@ -5,6 +5,10 @@ import com.zr.securify.core.backOf
 import com.zr.securify.core.LocalBaseTheme
 import com.zr.securify.data.ThemeArea
 import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.input.pointer.pointerInput
@@ -92,6 +96,13 @@ fun tabStripShown(): Boolean {
     if (app.settings.hideStripInSplit && app.model.multiPane) return false
     return isTablet() && app.settings.tabStrip && !captionTabsShown()
 }
+
+/**
+ * What's over the top of a full screen page: the status bar, and in a desktop or freeform window its title bar with
+ * the app's icon and the window's buttons. The status bar alone would leave the page's own top under them.
+ */
+val WindowInsets.Companion.topBars: WindowInsets
+    @Composable get() = WindowInsets.statusBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout).only(androidx.compose.foundation.layout.WindowInsetsSides.Top)
 
 /** True when the tabs sit in the window's title bar instead of above the pane. */
 @Composable

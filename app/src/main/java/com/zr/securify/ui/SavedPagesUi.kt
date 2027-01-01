@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,7 +108,7 @@ private fun SavedFace(p: SavedPage, onBack: () -> Unit, onOpen: (String) -> Unit
     val cs = MaterialTheme.colorScheme
     val view = remember { arrayOfNulls<WebView>(1) }
     DisposableEffect(Unit) { onDispose { view[0]?.destroy(); view[0] = null } }
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.topBars)) {
         Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Column(Modifier.weight(1f).padding(start = 4.dp)) {

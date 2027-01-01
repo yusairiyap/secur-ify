@@ -31,7 +31,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -310,7 +311,7 @@ fun MediaViewer(
                 Row(
                     Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color(0xAA000000), Color.Transparent)))
-                        .then(if (inPane) Modifier else Modifier.statusBarsPadding()),
+                        .then(if (inPane) Modifier else Modifier.windowInsetsPadding(WindowInsets.topBars)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
