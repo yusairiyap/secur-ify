@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Downloads.folderBackTablet','Downloads.folderBackPhone']
+        of: ['Downloads.folderBackTablet','Downloads.folderBackTablet ','Downloads.folderBackPhone','Downloads.folderBackPhone ']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
