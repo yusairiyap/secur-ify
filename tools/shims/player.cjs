@@ -1,4 +1,5 @@
-// The video player's page script in a real Chrome, about 10 s: CHROMIUM=google-chrome node tools/shims/player.cjs
+// The video player's page script in a real Chrome, about 15 s: CHROMIUM=google-chrome xvfb-run -a node tools/shims/player.cjs
+// It needs a screen, a made-up one will do, since Chrome without one refuses to fill it.
 // Talks to Chrome by itself (Node 22 or later), so there's nothing to install.
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), { spawn } = require('child_process')
 const src = fs.readFileSync(path.join(__dirname, '../../app/src/main/java/com/zr/securify/web/VideoScript.kt'), 'utf8')
@@ -20,7 +21,7 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
 ;(async () => {
   const server = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(page) }).listen(0)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'player-'))
-  const chrome = spawn(process.env.CHROMIUM || 'google-chrome', ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', '--user-data-dir=' + dir, '--window-size=1000,800', 'about:blank'], { stdio: 'ignore' })
+  const chrome = spawn(process.env.CHROMIUM || 'google-chrome', ['--no-sandbox', '--no-first-run', '--remote-debugging-port=0', '--user-data-dir=' + dir, '--window-size=1000,800', 'about:blank'], { stdio: 'ignore' })
   let port; for (let i = 0; i < 100 && !port; i++) { await wait(100); try { port = fs.readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0] } catch (e) {} }
   const tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page')
   const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r })
@@ -29,7 +30,7 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
   const ask = (method, params = {}) => new Promise(r => { open[++n] = r; ws.send(JSON.stringify({ id: n, method, params })) })
   const run = async code => { const r = await ask('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.result.exceptionDetails) throw Error(JSON.stringify(r.result.exceptionDetails)); return r.result.result.value }
   await ask('Runtime.enable'); await ask('Page.enable'); await ask('Page.addScriptToEvaluateOnNewDocument', { source: before })
-  const go = async told => { await ask('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?${encodeURIComponent(JSON.stringify({ on: false, button: false, full: false, peek: false, split: false, ...told }))}` }); await wait(900) }
+  const go = async told => { await ask('Page.bringToFront'); await ask('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?${encodeURIComponent(JSON.stringify({ on: false, button: false, full: false, peek: false, split: false, ...told }))}` }); await wait(900) }
   const full = id => run(`document.getElementById('${id}').requestFullscreen().then(() => 1)`), back = () => run('document.exitFullscreen().then(() => 1)')
 
   await go({ ctl: true, only: true })
