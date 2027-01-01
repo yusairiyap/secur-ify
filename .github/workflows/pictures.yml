@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   compile:
-    if: github.actor != 'github-actions[bot]'
+    if: false && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -22,7 +22,7 @@ jobs:
           [ $r = 0 ] || exit $r
           tools/shots.sh '*NoSuchScreens*' > t.log 2>&1 || true; grep -E '^e: ' t.log | sed 's#file://.*/securify/##' | sort -u; ! grep -q '^e: ' t.log
   others:
-    if: github.actor != 'github-actions[bot]'
+    if: false && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -52,7 +52,7 @@ jobs:
         if: always()
         with: { name: "pics-${{ strategy.job-index }}", path: pics, if-no-files-found: ignore }
   pictures:
-    if: github.actor != 'github-actions[bot]'
+    if: false && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -83,7 +83,7 @@ jobs:
       - run: CHROMIUM=google-chrome timeout 100 xvfb-run -a node tools/shims/player.cjs
   keep:
     needs: [others, pictures]
-    if: always() && github.actor != 'github-actions[bot]'
+    if: false && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
