@@ -41,6 +41,7 @@ import java.util.Date
  * time, and what was added up a moment ago is good enough.
  */
 internal object FolderLoads {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val one = Dispatchers.IO.limitedParallelism(1)
     val known = mutableStateMapOf<String, FileWork.Load>()
     private val at = HashMap<String, Long>()

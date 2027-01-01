@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.platform.testTag
 import com.zr.securify.core.isTablet
 import androidx.compose.foundation.border
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -862,6 +863,7 @@ fun FloatingWidgetLayer() {
                         scaleX = lift; scaleY = lift
                         this.alpha = if (placed) (if (dragging) 1f else alpha) else 0f
                     }
+                    .testTag("floating-${w.id}")
                     .onGloballyPositioned { here[0] = it }
                     .pointerInput(w.id, roomX, roomY) {
                         detectDragGestures(

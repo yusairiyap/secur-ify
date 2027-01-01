@@ -148,7 +148,7 @@ class Downloads(private val host: BrowserHost) {
     private fun typeOf(e: PhoneFolder.Entry) = typeFor(e.mime, e.name)
 
     /** Many servers call every file a plain download. Its name knows better, and without a type a picture would get no preview. */
-    private fun typeFor(told: String?, name: String) = told?.takeIf { it.isNotBlank() && it.substringBefore(';').trim().lowercase() !in VAGUE && !(com.zr.securify.data.FileKind.typeOf(name)?.startsWith("image/") == true && !it.startsWith("image/")) } ?: mimeOf(name)
+    private fun typeFor(told: String?, name: String) = told?.takeIf { it.isNotBlank() && it.substringBefore(';').trim().lowercase() !in VAGUE && !(com.zr.securify.data.FileKind.typeOf(name)?.startsWith("image/") == true && !it.startsWith("image/") && !it.startsWith("text/")) } ?: mimeOf(name)
     /** The first part of a picture, which says how many pixels it has, and the most that's fetched before it's wanted. */
     private val LOOK_SOME get() = 256 * 1024L
     private val LOOK_MOST get() = 12 * 1024 * 1024L

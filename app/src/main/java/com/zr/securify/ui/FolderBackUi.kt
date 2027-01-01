@@ -269,7 +269,7 @@ internal suspend fun AppState.setHomeBack(from: BackSource) {
     fun mine(p: String) = File(p).let { it.parentFile == com.zr.securify.core.Profiles.dir(activity) && it.name.startsWith("home_bg") }
     var back = false
     ui.notify("Set as home background", Icons.Outlined.PhotoLibrary, tone = NoticeTone.GOOD, actions = buildList {
-        if (from.video) add("Adjust" to { showBackgroundSlides(); Unit })
+        if (from.video) add("Adjust" to { showBackgroundSlides() })
         add("Undo" to {
             back = true
             s.update { homeBackground = photo; homeBgSlides = slides; homeBgSlidesOn = sliding; homeBgScale = frame.first; homeBgX = frame.second; homeBgY = frame.third }
