@@ -28,6 +28,7 @@ class AppState(
     val ui: Ui,
 ) {
     val drag = TabDrag(this)
+    internal val barCarry = BarCarry(this)
     /** A page is asking to open another app. One question at a time is enough. */
     internal var asksToLeave = false
     val dev = DevTools(this)
@@ -39,8 +40,16 @@ class AppState(
     /** Where each pane's address field is, for the address page to grow out of. */
     /** The tab whose home page search bar is away, because it has become the address page's field. */
     internal var barAway by mutableStateOf<String?>(null)
+    /** The pane whose address is picked, whole, while the menu of a right click on it is open. */
+    internal var addressPicked by mutableStateOf<String?>(null)
     internal val pillSpots = HashMap<String, androidx.compose.ui.geometry.Rect>()
     internal val menuSpots = HashMap<String, androidx.compose.ui.geometry.Rect>()
+    /** Takes files that were dragged out of the files panel and are let go over the app again, at a place in the window. */
+    internal var filesBack: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null
+    /** What they wrote down, for the open profile. */
+    val notes by lazy { com.zr.securify.data.NoteBook(prefs) }
+    /** The notes that float under their toolbar button, while they do. */
+    internal var notesCard by mutableStateOf<Overlay?>(null)
     val saved by lazy { com.zr.securify.data.SavedPages(activity) }
 
     /** Downloads that wait to be looked at before they start. */
@@ -58,6 +67,7 @@ class AppState(
         host.downloads.onMoved = { from, to ->
             val now = com.zr.securify.data.Favourites.moved(settings.favFiles, from, to)
             if (now != settings.favFiles) settings.update { favFiles = now }
+            folderBacksMoved(from, to)
         }
         model.beforePaneClose = { pane ->
             val r = drag.panes[pane]

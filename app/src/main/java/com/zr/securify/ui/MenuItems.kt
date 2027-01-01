@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddToHomeScreen
@@ -34,6 +35,8 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.FlipToBack
 import androidx.compose.material.icons.rounded.VerticalSplit
@@ -43,9 +46,11 @@ import com.zr.securify.browser.BrowserTab
 /** One entry the page menu can show. [id] is what the saved order uses. */
 data class MenuDef(val id: String, val icon: ImageVector, val label: String, val note: String? = null)
 
-/** A menu entry ready to draw for the current tab. */
-/** [enabled] is false for an item that can't be used right now; it keeps its place so the menu doesn't shuffle. */
-class MenuEntry(val def: MenuDef, val icon: ImageVector, val label: String, val active: Boolean, val enabled: Boolean = true, val onTap: () -> Unit)
+/**
+ * A menu entry ready to draw for the current tab. [enabled] is false for an item that can't be used right now; it keeps
+ * its place so the menu doesn't shuffle. [count] is shown on it as a number.
+ */
+class MenuEntry(val def: MenuDef, val icon: ImageVector, val label: String, val active: Boolean, val enabled: Boolean = true, val count: Int = 0, val onTap: () -> Unit)
 
 object MenuItems {
     val all = listOf(
@@ -54,6 +59,7 @@ object MenuItems {
         MenuDef("split", Icons.Rounded.VerticalSplit, "Split"),
         MenuDef("bookmarks", Icons.Outlined.Bookmarks, "Bookmarks"),
         MenuDef("history", Icons.Rounded.History, "History", "Hidden in secure tabs"),
+        MenuDef("notes", Icons.AutoMirrored.Rounded.StickyNote2, "Notes", "For this site, and general ones"),
         MenuDef("pageMedia", Icons.Rounded.Download, "Save from page", "Pictures and videos on this page"),
         MenuDef("downloads", DownloadListIcon, "Downloads"),
         MenuDef("files", Icons.Outlined.FolderOpen, "Files", "Pictures and files on this phone"),
@@ -69,6 +75,7 @@ object MenuItems {
         MenuDef("zoom", Icons.Rounded.ZoomIn, "Zoom", "When a page is open"),
         MenuDef("identity", Icons.Rounded.CleaningServices, "Clear site data", "New identity in secure tabs"),
         MenuDef("adblock", Icons.Rounded.GppGood, "Ad blocker", "On or off for this site"),
+        MenuDef("videoPlayer", Icons.Rounded.SmartDisplay, "Video player", "Leave this site out of the secur-ify player"),
         MenuDef("extensions", Icons.Rounded.Extension, "Extensions"),
         MenuDef("addHome", Icons.Rounded.AddToHomeScreen, "Add to home", "When a page is open"),
         MenuDef("print", Icons.Outlined.Print, "Print or PDF", "When a page is open"),
@@ -107,8 +114,8 @@ object MenuItems {
         val hasPage = tab.created && !tab.showHome && !tab.veiled && tab.url.startsWith("http")
 
         fun build(d: MenuDef): MenuEntry? {
-            fun e(icon: ImageVector? = null, label: String? = null, active: Boolean = false, action: () -> Unit) =
-                MenuEntry(d, icon ?: d.icon, settings.menuLabelsOf(floating)[d.id] ?: label ?: d.label, active) { run(action) }
+            fun e(icon: ImageVector? = null, label: String? = null, active: Boolean = false, count: Int = 0, action: () -> Unit) =
+                MenuEntry(d, icon ?: d.icon, settings.menuLabelsOf(floating)[d.id] ?: label ?: d.label, active, count = count) { run(action) }
             // Shown dimmed in its place, so items never move around as pages open and close.
             fun off(why: String? = null) = MenuEntry(d, d.icon, settings.menuLabelsOf(floating)[d.id] ?: d.label, false, enabled = false) {
                 app.ui.toast(why ?: d.note ?: "Not available here")
@@ -157,9 +164,15 @@ object MenuItems {
                     app.adBlockedOn(tab.url) -> e(label = "Ad blocker on", active = true) { app.toggleAdBlock(tab) }
                     else -> e(icon = Icons.Outlined.GppBad, label = "Ad blocker off") { app.toggleAdBlock(tab) }
                 }
+                "videoPlayer" -> when {
+                    !hasPage -> off("When a page is open")
+                    settings.videoControls && app.playerOn(tab.url) -> e(label = "Video player on", active = true) { app.togglePlayer(tab) }
+                    else -> e(icon = Icons.Rounded.VideocamOff, label = "Video player off") { app.togglePlayer(tab) }
+                }
                 "extensions" -> e { app.showAddonMenu(null, menu = true) }
                 "bookmarks" -> e { app.openLibrary(tab, 0) }
                 "history" -> if (tab.secure) off("Secure tabs keep no history") else e { app.openLibrary(tab, 1) }
+                "notes" -> e(count = app.notesOn(tab)) { app.openNotes() }
                 "downloads" -> e { app.openDownloads() }
                 // Android 10 can't let an app see them.
                 "files" -> if (android.os.Build.VERSION.SDK_INT < 30) null else e { app.openFiles() }

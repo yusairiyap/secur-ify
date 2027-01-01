@@ -19,6 +19,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -118,17 +119,21 @@ fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
 
 /** A rounded tile used in the menu sheet. */
 @Composable
-fun ActionTile(icon: ImageVector, label: String, active: Boolean = false, onTap: () -> Unit, enabled: Boolean = true) {
+fun ActionTile(icon: ImageVector, label: String, active: Boolean = false, onTap: () -> Unit, enabled: Boolean = true, count: Int = 0, onHold: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val bg by animateColorAsState(if (active) cs.primary else cs.surfaceContainerHighest, Motion.fade(), label = "tile")
     val corner by animateDpAsState(if (active) 16.dp else 26.dp, Motion.lively(), label = "tileShape")
     Column(
-        Modifier.width(84.dp).clip(RoundedCornerShape(20.dp)).clickable(enabled = enabled, onClick = onTap).padding(vertical = 8.dp)
+        Modifier.width(84.dp).clip(RoundedCornerShape(20.dp))
+            // One that can't be used right now still has a menu.
+            .then(if (onHold == null) Modifier.clickable(enabled = enabled, onClick = onTap) else Modifier.combinedClickable(onLongClick = onHold) { if (enabled) onTap() })
+            .padding(vertical = 8.dp)
             .alpha(if (enabled) 1f else 0.38f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(52.dp).background(bg, RoundedCornerShape(corner.coerceIn(0.dp, 26.dp))), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = if (active) cs.onPrimary else cs.onSurface)
+            if (count > 0) CountBadge(count, Modifier.align(Alignment.TopEnd))
         }
         Spacer(Modifier.height(6.dp))
         Text(

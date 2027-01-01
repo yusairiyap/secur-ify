@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
@@ -515,8 +516,28 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
         val plan = com.zr.securify.data.BarPlan.of(
             (barWidth - 48.dp * (1 + fixed)).value, usable.size, if (strip) 0 else app.toolWidgets.count { it.place == "bar" }, smallestWidget(),
         )
-        val (left, right) = usable.take(plan.buttons).partition { it in app.settings.barLeft }
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        val carry = app.barCarry
+        val moving = carry.button != null && carry.pane == paneId
+        // The buttons that show, with the address among them. While the mouse carries one it's where it would go.
+        val settled = usable.take(plan.buttons).partition { it in app.settings.barLeft }.let { (l, r) -> l + BarButtons.ADDRESS + r }
+        val (left, right) = BarButtons.sides(if (moving) carry.order else settled)
+        val slack = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
+        Row(
+            Modifier.fillMaxSize().mouseCarry(
+                find = { p -> carry.spotAt(paneId, p, settled - BarButtons.ADDRESS) },
+                start = { id, at -> carry.lift(paneId, id, false, settled, at, app.ui.bars[paneId] ?: androidx.compose.ui.geometry.Rect.Zero) },
+                move = { carry.follow(it, slack) },
+                end = { dropped ->
+                    carry.drop(dropped)?.let { now ->
+                        val s = app.settings
+                        // Buttons that don't show right now keep their places around the ones that do.
+                        val (l, r) = BarButtons.sides(BarButtons.order(s.barLeft, s.barButtons).withOrder(now))
+                        s.update { barLeft = l; barButtons = r }
+                    }
+                },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             // The first button: site info, home or back, as chosen in the top bar
             // settings. Hold and drag it to move the tab to another pane.
             val lead = app.settings.barLead
@@ -548,7 +569,8 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                     when (l) {
                         "home" -> Icon(Icons.Rounded.Home, null, tint = fg.copy(alpha = if (tab.showHome) 0.5f else 1f))
                         "back" -> Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = fg.copy(alpha = if (tab.canBack && !tab.showHome) 1f else 0.38f))
-                        else -> if (tab.showHome) Icon(if (secure) Icons.Rounded.Shield else Icons.Rounded.Home, "Site info", tint = fg)
+                        // Not a house: the Home button may stand right beside it.
+                        else -> if (tab.showHome) Icon(if (secure) Icons.Rounded.Shield else Icons.Outlined.Info, "Site info", tint = fg)
                         else SiteIcon(tab.url, image = tab.favicon, title = tab.title, lookUp = false)
                     }
                 }
@@ -556,18 +578,21 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
             }
             UserButtons(left, paneId, tab, fg)
             // Switching tabs just swaps the address, with no zoom or bounce.
-            Box(Modifier.weight(1f)) { AddressPill(paneId, tab, fg, siteButton = lead != "site") }
+            Box(Modifier.weight(1f).onGloballyPositioned { carry.spots[carry.key(paneId, BarButtons.ADDRESS)] = it.boundsInRoot() }) { AddressPill(paneId, tab, fg, siteButton = lead != "site") }
             if (plan.widgets > 0) BarWidgets(paneId, app.barPlacesIn(plan), room = plan.room.dp)
             UserButtons(right, paneId, tab, fg)
             // With the tab strip on screen, the tab count button isn't needed.
             if (!strip && !bottomBar) TabsButton(paneId, fg)
             if (!bottomBar) {
                 var menuAt by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-                IconButton(
-                    onClick = { app.openMenu(paneId, Offset(menuAt.right - 8f, menuAt.bottom - 6f)) },
-                    modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot(); app.menuSpots[paneId] = menuAt },
-                    onMenu = { app.showButtonMenu(BarSpot.MENU, paneId, tab, it) },
-                ) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
+                Box {
+                    IconButton(
+                        onClick = { app.openMenu(paneId, Offset(menuAt.right - 8f, menuAt.bottom - 6f)) },
+                        modifier = Modifier.onGloballyPositioned { menuAt = it.boundsInRoot(); app.menuSpots[paneId] = menuAt },
+                        onMenu = { app.showButtonMenu(BarSpot.MENU, paneId, tab, it) },
+                    ) { Icon(Icons.Rounded.MoreVert, "Menu", tint = fg) }
+                    NotesInMenu(tab)
+                }
             }
         }
     }
@@ -576,9 +601,10 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
 /** The user's buttons on one side of the address. */
 @Composable
 private fun UserButtons(ids: List<String>, paneId: String, tab: BrowserTab, fg: Color) {
+    val carry = LocalApp.current.barCarry
     Row(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)), verticalAlignment = Alignment.CenterVertically) {
         for (id in ids) androidx.compose.runtime.key(id) {
-            PopIn { BarButton(id, paneId, tab, fg) { menu -> ResetButton(tab, menu) } }
+            Box(Modifier.onGloballyPositioned { carry.spots[carry.key(paneId, id)] = it.wholeBoundsInRoot() }.glides(carry.button != null).leftBehind(carry.button == id)) { PopIn { BarButton(id, paneId, tab, fg) { menu -> ResetButton(tab, menu) } } }
         }
     }
 }
@@ -599,6 +625,7 @@ private fun AddressPill(paneId: String, tab: BrowserTab, fg: Color, siteButton: 
             .clip(RoundedCornerShape(ADDRESS_HEIGHT / 2))
             // A clear step up from the bar, so it reads as the place to type.
             .background(cs.surfaceContainerHighest)
+            .otherClicks(onRight = { app.showAddressMenu(tab, paneId, it) })
             .clickable { app.openOmnibox(tab) }
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -627,8 +654,11 @@ private fun AddressPill(paneId: String, tab: BrowserTab, fg: Color, siteButton: 
             },
         )
         Spacer(Modifier.width(10.dp))
+        // Right clicked, the whole address is picked, as it will be copied.
+        val picked = app.addressPicked == paneId && !home
         Text(
-            text,
+            if (picked) tab.url else text,
+            if (picked) Modifier.background(cs.primary.copy(alpha = 0.32f), RoundedCornerShape(4.dp)) else Modifier,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = if (home) fg.copy(alpha = 0.82f) else fg,

@@ -206,6 +206,7 @@ fun BrowserScreen() {
     }
     OverlayHost(ui)
     TabFlightLayer(app.flights)
+    BarCarryLayer(app.barCarry)
     NoticeHost(ui)
     AppLockLayer()
 }
@@ -296,6 +297,10 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         // Over a full-screen video the app's own notices are hidden, so the phone's toast shows instead.
         "videoNote" -> (e["text"] as? String)?.let {
             if (model.fullscreen) android.widget.Toast.makeText(activity, it, android.widget.Toast.LENGTH_SHORT).show() else ui.toast(it)
+        }
+        // The next time the page opens it's told what this really is, so the check can pass.
+        "siteCheck" -> model.tabById(e["tab"] as? String)?.let { tab ->
+            if (tab === model.focusedTab) ui.snack("If this site's robot check repeats, reload the page", "Reload") { model.native.tab("reload", tab.id) }
         }
         "popupBlocked" -> {
             val url = e["url"] as? String ?: ""

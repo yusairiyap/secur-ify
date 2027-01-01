@@ -117,7 +117,7 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             val p = measurables.first().measure(
                 Constraints(maxWidth = (right - left).coerceAtLeast(0), maxHeight = (bottom - top).coerceAtLeast(0)),
             )
-            if (o.live) {
+            if (o.live && !o.stays) {
                 // Under the selected text, past its handles; above it when there's more room there.
                 val s = o.spot
                 val tall = maxOf(p.height, 320.dp.roundToPx())

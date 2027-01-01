@@ -79,6 +79,49 @@ class Photos(private val activity: ComponentActivity) {
         return uri
     }
 
+    /**
+     * Keeps a copy of a file the app already has, like a download, for a background: a picture no bigger than
+     * [maxSide], a video as it is. [stem] is what the copy is called, without its ending. Null when it can't be read.
+     */
+    suspend fun keep(uri: Uri, stem: String, maxSide: Int, video: Boolean, end: String = "mp4"): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!video) return@runCatching keepImage(uri, stem, maxSide)
+            val file = File(Profiles.dir(activity), "$stem.$end")
+            val ok = runCatching { activity.contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(file).use { input.copyTo(it) } } }.getOrNull() != null
+            if (ok) file.absolutePath else { file.delete(); null }
+        }.getOrNull()
+    }
+
+    /** Lets the person pick one photo or video and keeps a copy of it. */
+    suspend fun pickOneAndKeep(prefix: String, maxSide: Int): String? {
+        val uri = suspendCancellableCoroutine<Uri?> { c ->
+            waiting?.let { if (it.isActive) it.resume(null) }
+            waiting = c
+            launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        } ?: return null
+        val type = activity.contentResolver.getType(uri).orEmpty()
+        return keep(uri, "${prefix}_${System.currentTimeMillis()}", maxSide, type.startsWith("video/"), android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "mp4")
+    }
+
+    /** See-through parts turn black in a JPG, which hides a drawing or a logo in black. */
+    private fun Bitmap.onWhite(): Bitmap = if (!hasAlpha()) this else Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { b ->
+        android.graphics.Canvas(b).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(this@onWhite, 0f, 0f, null) }
+    }
+
+    /** Pictures for a note: the app's own copies of [uris], or of what they pick now. */
+    suspend fun forNote(uris: List<Uri>? = null): List<com.zr.securify.data.NotePic> {
+        val stem = com.zr.securify.data.NoteBook.PIC_NAME
+        val files = if (uris == null) pickManyAndKeep(stem.dropLast(1), NOTE_SIDE, videos = false)
+        else uris.mapIndexedNotNull { i, u -> keep(u, "$stem${System.currentTimeMillis()}_$i", NOTE_SIDE, video = false) }
+        return withContext(Dispatchers.IO) {
+            files.mapNotNull { f ->
+                val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f, b)
+                if (b.outWidth > 0) com.zr.securify.data.NotePic(f, b.outWidth, b.outHeight) else null
+            }
+        }
+    }
+
     private fun keepImage(uri: Uri, name: String, maxSide: Int): String? {
         val resolver = activity.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -87,11 +130,11 @@ class Photos(private val activity: ComponentActivity) {
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
         val bmp = Upright.decode({ resolver.openInputStream(uri) }) {
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-        } ?: return null
+        }.orNewer({ resolver.openInputStream(uri)?.use { it.readBytes() } }, maxSide) ?: return null
         val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
         val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
         val file = File(Profiles.dir(activity), "$name.jpg")
-        FileOutputStream(file).use { out -> sized.compress(Bitmap.CompressFormat.JPEG, 88, out) }
+        FileOutputStream(file).use { out -> (if (name.startsWith(com.zr.securify.data.NoteBook.PIC_NAME)) sized.onWhite() else sized).compress(Bitmap.CompressFormat.JPEG, 88, out) }
         return file.absolutePath
     }
 
@@ -114,7 +157,7 @@ class Photos(private val activity: ComponentActivity) {
                 while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
                 val bmp = Upright.decode({ resolver.openInputStream(uri) }) {
                     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-                } ?: return@runCatching null
+                }.orNewer({ resolver.openInputStream(uri)?.use { it.readBytes() } }, maxSide) ?: return@runCatching null
                 val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
                 val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
                 val file = File(if (prefix == "shortcut") Profiles.dirOf(activity, Shared.SHORTCUTS) else Profiles.dir(activity), "${prefix}_${System.currentTimeMillis()}.${if (png) "png" else "jpg"}")
@@ -124,5 +167,10 @@ class Photos(private val activity: ComponentActivity) {
                 file.absolutePath
             }.getOrNull()
         }
+    }
+
+    private companion object {
+        /** Sharp on a tablet, and small enough to sync and back up. */
+        const val NOTE_SIDE = 1600
     }
 }

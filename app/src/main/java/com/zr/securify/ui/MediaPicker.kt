@@ -1,7 +1,6 @@
 package com.zr.securify.ui
 
 import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.rounded.Upload
@@ -315,7 +314,7 @@ private fun OverlayScope.MediaPicker(req: PickRequest, pane: Boolean) {
     }
 
     val top = (if (expanded) 0f else restTop) + pull
-    val statusPx = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density).toFloat()
+    val statusPx = androidx.compose.foundation.layout.WindowInsets.topBars.getTop(density).toFloat()
     val pinch = rememberPinchGrid("picker", false, 110.dp, min = 2, max = 8)
     val albumName = when (album) {
         ALL -> "All"

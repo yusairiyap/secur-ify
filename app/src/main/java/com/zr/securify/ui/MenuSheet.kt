@@ -67,6 +67,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.zr.securify.browser.Axis
 import com.zr.securify.browser.LayoutNode
 import com.zr.securify.browser.LayoutPreset
@@ -141,14 +144,14 @@ fun OverlayScope.MenuSheet(paneId: String, startEditing: Boolean = false, floati
                     ZoomRow(e, tab, Modifier.background(cs.surfaceContainerHigh, RoundedCornerShape(28.dp)).padding(vertical = 2.dp))
                     Spacer(Modifier.height(8.dp))
                 }
-                MenuPages(entries.filter { it.def.id != "zoom" }) { editing = true }
+                MenuPages(entries.filter { it.def.id != "zoom" }, MenuHome(paneId, tab, floating, ::run) { editing = true }) { editing = true }
             }
         }
     }
 }
 
 @Composable
-private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
+private fun MenuPages(entries: List<MenuEntry>, home: MenuHome, onEdit: () -> Unit) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -157,7 +160,7 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val cols = (maxWidth.value / 88).toInt().coerceIn(3, 6)
             Column(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { TileRows(entries, cols) }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { TileRows(entries, cols, home) }
                 // Same place as Done in the editor, so the finger can stay put.
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), horizontalArrangement = Arrangement.End) {
                     FilledTonalButton(onClick = onEdit) {
@@ -203,7 +206,7 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
                     )
                 } else {
                     HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { p ->
-                        TileRows(entries.drop(p * perPage).take(perPage), cols)
+                        TileRows(entries.drop(p * perPage).take(perPage), cols, home)
                     }
                 }
             }
@@ -243,15 +246,75 @@ private fun MenuPages(entries: List<MenuEntry>, onEdit: () -> Unit) {
     }
 }
 
+/** Which page menu an item is in, for its own menu. [run] shuts the page menu before an action runs. */
+private class MenuHome(val paneId: String, val tab: com.zr.securify.browser.BrowserTab, val floating: Boolean, val run: (() -> Unit) -> Unit, val edit: () -> Unit)
+
+/** The menu of one item, where it was right clicked. */
+@Composable
+private fun ItemMenu(id: String, spot: MenuSpot, home: MenuHome) = SpotMenu(spot) {
+    MenuItemMenu(id, home.paneId, home.tab, home.floating, run = { spot.close(); home.run(it) }, done = spot::close, edit = { spot.close(); home.edit() })
+}
+
+/** What moves the items of a menu with the mouse. [ids] are the ones that can be moved, as they stand. */
+private class ItemMover(private val app: AppState, private val floating: Boolean, private val scope: kotlinx.coroutines.CoroutineScope) {
+    val reorder = Reorder()
+    val bounds = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>()
+
+    /** The items that don't show, or are on another page, keep their places. */
+    private fun save(ids: List<String>, from: Int, to: Int) {
+        if (from !in ids.indices || to !in ids.indices) return
+        val now = ids.toMutableList().apply { add(to, removeAt(from)) }
+        app.settings.setMenuOrder(floating, MenuItems.ordered(app.settings.menuOrderOf(floating)).map { it.id }.withOrder(now))
+    }
+
+    @Composable
+    fun Modifier.moves(ids: List<String>): Modifier {
+        val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+        fun tick() = haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        return mouseCarry(
+            find = { p -> ids.firstOrNull { bounds[it]?.contains(p) == true } },
+            start = { id, at -> if (reorder.start(ids, bounds, id, at)) tick() },
+            move = { if (reorder.move(it)) tick() },
+            end = { dropped -> if (dropped) scope.launch { reorder.drop { f, t -> save(ids, f, t) } } else reorder.cancel() },
+        )
+    }
+
+    @Composable
+    fun Modifier.movable(id: String): Modifier {
+        val shift by rememberShift(reorder, id)
+        val lifted = reorder.isLifted(id)
+        return zIndex(if (lifted) 5f else 0f)
+            .onGloballyPositioned { if (!reorder.busy) bounds[id] = it.wholeBoundsInRoot() }
+            .graphicsLayer {
+                val t = if (lifted) reorder.liftedOffset() else if (reorder.busy) shift else androidx.compose.ui.geometry.Offset.Zero
+                translationX = t.x; translationY = t.y
+                val k = if (lifted && !reorder.landing) 1.08f else 1f
+                scaleX = k; scaleY = k
+            }
+    }
+}
+
 /** Menu items in fixed columns that share the width, so a row never wraps early. */
 @Composable
-private fun TileRows(entries: List<MenuEntry>, cols: Int) {
-    Column(Modifier.fillMaxWidth()) {
-        entries.chunked(cols).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                for (i in 0 until cols) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        row.getOrNull(i)?.let { e -> ActionTile(e.icon, e.label, e.active, e.onTap, enabled = e.enabled) }
+private fun TileRows(entries: List<MenuEntry>, cols: Int, home: MenuHome) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    val mover = remember(home.floating) { ItemMover(app, home.floating, scope) }
+    with(mover) {
+        Column(Modifier.fillMaxWidth().moves(entries.map { it.def.id })) {
+            entries.chunked(cols).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    for (i in 0 until cols) {
+                        val e = row.getOrNull(i)
+                        androidx.compose.runtime.key(e?.def?.id ?: i) {
+                            val spot = remember { MenuSpot() }
+                            Box(Modifier.weight(1f).then(if (e == null) Modifier else Modifier.movable(e.def.id)), contentAlignment = Alignment.Center) {
+                                if (e != null) Box(Modifier.rightMenu(spot)) {
+                                    ActionTile(e.icon, e.label, e.active, e.onTap, enabled = e.enabled, count = e.count, onHold = { spot.at = androidx.compose.ui.geometry.Offset(40f, 40f) })
+                                    ItemMenu(e.def.id, spot, home)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -398,13 +461,23 @@ fun OverlayScope.FloatingPageMenu(paneId: String) {
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
             )
         }
-        for (e in entries) {
-            if (e.def.id == "zoom") ZoomRow(e, tab)
-            else FloatingRow(e.icon, e.label, active = e.active, enabled = e.enabled) { e.onTap() }
+        fun edit() = run { app.ui.launch { app.ui.sheet<Unit> { MenuSheet(paneId, startEditing = true, floating = true) } } }
+        val scope = rememberCoroutineScope()
+        val mover = remember { ItemMover(app, floating = true, scope) }
+        val home = MenuHome(paneId, tab, true, ::run, ::edit)
+        with(mover) {
+            Column(Modifier.fillMaxWidth().moves(entries.map { it.def.id })) {
+                for (e in entries) androidx.compose.runtime.key(e.def.id) {
+                    val spot = remember { MenuSpot() }
+                    Box(Modifier.fillMaxWidth().movable(e.def.id).rightMenu(spot)) {
+                        if (e.def.id == "zoom") ZoomRow(e, tab)
+                        else FloatingRow(e.icon, e.label, active = e.active, enabled = e.enabled, onLongClick = { spot.at = androidx.compose.ui.geometry.Offset(80f, 40f) }, trailing = if (e.count == 0) null else ({ CountBadge(e.count) })) { e.onTap() }
+                        ItemMenu(e.def.id, spot, home)
+                    }
+                }
+            }
         }
         FloatingDivider()
-        FloatingRow(Icons.Outlined.Edit, "Edit menu") {
-            run { app.ui.launch { app.ui.sheet<Unit> { MenuSheet(paneId, startEditing = true, floating = true) } } }
-        }
+        FloatingRow(Icons.Outlined.Edit, "Edit menu") { edit() }
     }
 }

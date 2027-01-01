@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -110,7 +111,7 @@ object BarButtons {
         val menu by lazy { MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.filter { it.enabled }.map { it.def.id }.toSet() }
         return (app.settings.barLeft + app.settings.barButtons).distinct().filter { id ->
             when (id) {
-                "secureToggle", "back", "forward", "bookmark", "home", "downloads" -> true
+                "secureToggle", "back", "forward", "bookmark", "home", "downloads", "notes" -> true
                 "reload" -> !tab.showHome
                 "resetIdentity" -> tab.secure && tab.created && !tab.showHome
                 else -> byId(id) != null && id in menu
@@ -201,6 +202,17 @@ fun BarButton(id: String, paneId: String, tab: BrowserTab, fg: Color, reset: @Co
             Icon(Icons.Rounded.Home, "Home", tint = fg.copy(alpha = if (!tab.showHome) 1f else 0.38f))
         }
         "downloads" -> DownloadsBarButton(fg, menu) { app.tapDownloads() }
+        "notes" -> {
+            val count = app.notesOn(tab)
+            val at = remember { arrayOf(Rect.Zero) }
+            Box {
+                IconButton(
+                    onClick = { app.tapNotes(at[0]) }, modifier = Modifier.onGloballyPositioned { at[0] = it.boundsInRoot() },
+                    tip = if (count > 0) "Notes, $count for this site" else "Notes", onMenu = menu,
+                ) { Icon(MenuItems.byId(id)!!.icon, "Notes", tint = if (app.notesCard != null) cs.primary else fg) }
+                ButtonBadge(count, dot = false)
+            }
+        }
         "zoom" -> {
             // The menu's zoom line on its own, right under the button.
             val entry = MenuItems.forTab(app, paneId, tab, includeHidden = true) { it() }.firstOrNull { it.def.id == id && it.enabled } ?: return

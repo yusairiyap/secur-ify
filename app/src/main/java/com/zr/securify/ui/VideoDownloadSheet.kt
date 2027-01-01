@@ -20,9 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GppBad
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -154,11 +156,13 @@ fun AppState.openImageViewer(url: String, tab: BrowserTab, pane: String) = ui.la
             ViewerAction(Icons.Rounded.Tab, "Open in new tab") {
                 model.newTab(url = url, secure = tab.secure, pane = pane, show = !settings.newTabsInBackground, opener = tab.id)
             },
+            ViewerAction(Icons.Rounded.Wallpaper, "Set as home background") { item -> setHomeBack(BackSource(name, false, null, null, 0, item.load)) },
             ViewerAction(Icons.Rounded.ContentCopy, "Copy address") {
                 val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("Address", url))
                 ui.toast("Address copied")
             },
+            ViewerAction(Icons.Outlined.Info, "Properties") { item -> showPageProperties(name, url, item.load) },
         ),
         onEdit = { item ->
             val bytes = item.load?.invoke()

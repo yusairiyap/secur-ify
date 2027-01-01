@@ -75,6 +75,7 @@ enum class Shortcut(val group: String, val label: String, vararg val combos: Com
     BOOKMARKS("Library", "Bookmarks", ctrlShift(KeyEvent.KEYCODE_O)),
     HISTORY("Library", "History", ctrl(KeyEvent.KEYCODE_H)),
     DOWNLOADS("Library", "Downloads", ctrl(KeyEvent.KEYCODE_J)),
+    NOTES("Library", "Notes", ctrlShift(KeyEvent.KEYCODE_Y)),
     SETTINGS("Library", "Settings", ctrl(KeyEvent.KEYCODE_COMMA)),
     HELP("Library", "This list", ctrl(KeyEvent.KEYCODE_SLASH)),
 

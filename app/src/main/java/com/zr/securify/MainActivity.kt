@@ -264,6 +264,9 @@ class MainActivity : ComponentActivity() {
                 val clip = event.clipData ?: return false
                 // A link or text: opened where it was dropped, in that pane or a new one.
                 if (!hasFiles(event)) return true
+                // secur-ify's own files, let go over secur-ify: they're here already, so nothing is brought in again.
+                // Only another pane of the files panel has a use for them.
+                if (com.zr.securify.web.OwnFiles.isOne(event.clipDescription)) { app?.filesBack?.invoke(androidx.compose.ui.geometry.Offset(event.x, event.y)); return true }
                 val permissions = requestDragAndDropPermissions(event)
                 val texts = ArrayList<String>()
                 val files = ArrayList<String>()

@@ -11,7 +11,7 @@ object VideoScript {
         (function(){
           var bridge = window.__sfvd; if (!bridge) return;
           try { delete window.__sfvd; } catch (e) {}
-          var on = false, button = false, full = false, prot = false, ctl = false, peek = false;
+          var on = false, button = false, full = false, prot = false, ctl = false, only = false, peek = false;
           function post(o) { try { bridge.postMessage(JSON.stringify(o)); } catch (e) {} }
           try {
             if (navigator.requestMediaKeySystemAccess) {
@@ -137,7 +137,8 @@ object VideoScript {
             return null;
           }
           window.addEventListener('contextmenu', function (e) {
-            if (!on) return;
+            // A right click on our own player opens its menu, where the download is too.
+            if (!on || (e.target === host && e.pointerType === 'mouse')) return;
             var v = findVideo(e.target, e.clientX, e.clientY);
             if (!v) return;
             var o = info(v); o.kind = 'hold'; post(o);
@@ -182,7 +183,7 @@ object VideoScript {
             '.sf-prev canvas{width:168px;height:94px;border-radius:14px;border:1px solid rgba(255,255,255,.6);background:#000;display:block}' +
             '.sf-prev.sf-notime canvas{display:none}' +
             '.sf-prev span{padding:2px 8px;border-radius:8px;background:rgba(28,28,34,.85);font-weight:600}' +
-            '.sf-menu{position:absolute;left:0;bottom:72px;width:236px;max-height:70%;overflow-y:auto;padding:6px;border-radius:20px;background:rgba(40,40,48,.97);border:.5px solid rgba(255,255,255,.12);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none}' +
+            '.sf-menu{position:absolute;z-index:1;left:0;bottom:72px;width:236px;max-height:70%;overflow-y:auto;padding:6px;border-radius:20px;background:rgba(40,40,48,.97);border:.5px solid rgba(255,255,255,.12);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none}' +
             '.sf-menu.sf-go{display:block}' +
             '.sf-row{display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:14px;font-size:14px;cursor:pointer}.sf-row:active{background:rgba(255,255,255,.1)}' +
             '.sf-row svg{flex:none;opacity:.9}.sf-lb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sf-tr{flex:none;color:rgba(255,255,255,.62);font-variant-numeric:tabular-nums}' +
@@ -191,9 +192,12 @@ object VideoScript {
             '.sf-sub{display:none}.sf-menu.sf-subon .sf-main{display:none}.sf-menu.sf-subon .sf-sub{display:block}' +
             '.sf-off{visibility:hidden}' +
             '.sf-flash{position:absolute;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}.sf-flash.sf-go{opacity:.7;transition:none}' +
-            '.sf-back{position:absolute!important;top:8px;right:8px;width:34px!important;height:34px!important;background:rgba(28,28,34,.7);display:none!important}' +
-            '.sf-site{background:transparent!important;pointer-events:none!important}.sf-site>*{display:none!important}.sf-site>.sf-back{display:flex!important;pointer-events:auto}' +
-            '.sf-mi{display:none}.sf-narrow .sf-mi{display:block}.sf-narrow .sf-snap,.sf-narrow .sf-mute,.sf-narrow .sf-dl{display:none}' +
+            // Looks like the download button over a video, in the other top corner. The "all:unset" above needs beating.
+            '.sf-l .sf-back{position:absolute!important;top:8px!important;left:8px!important;width:38px!important;height:38px!important;border-radius:19px!important;' +
+              'background:rgba(18,18,24,.62)!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 2px 10px rgba(0,0,0,.35)!important;' +
+              'border:1px solid rgba(255,255,255,.22)!important;display:none!important}' +
+            '.sf-site{background:transparent!important;pointer-events:none!important}.sf-site>*{display:none!important}.sf-l.sf-site>.sf-back{display:flex!important;pointer-events:auto}' +
+            '.sf-mi{display:none}.sf-narrow .sf-mi,.sf-all .sf-mi{display:block}.sf-menu.sf-all{max-height:calc(100% - 16px)}.sf-narrow .sf-snap,.sf-narrow .sf-mute,.sf-narrow .sf-dl{display:none}' +
             '.sf-small .sf-d{display:none}.sf-small .sf-bar{left:6px;right:6px;bottom:6px}';
           function svg(p, s) { s = s || 24; return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="#fff"><path d="' + p + '"/></svg>'; }
           var P = {
@@ -222,6 +226,8 @@ object VideoScript {
             return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
           }
           function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
+          /** What fills the screen right now holds this video, or is it. */
+          function fills(v) { var f = fsEl(); return !!f && (f === v || f.contains(v)); }
           var snapWait = null, hideStyle = null;
           function addHideStyle() {
             if (hideStyle) return;
@@ -272,7 +278,7 @@ object VideoScript {
               '<div class="sf-sub"><div class="sf-head" data-a="main">' + svg(P.arrowBack, 20) + '<span>Speed</span></div>' +
               [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (r) {
                 return '<div class="sf-row" data-a="rate" data-s="' + r + '"><span class="sf-tr sf-ck">' + svg(P.check, 18) + '</span><span class="sf-lb">' + (r === 1 ? 'Normal' : r + '×') + '</span></div>';
-              }).join('') + '</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 18) + '</button>' +
+              }).join('') + '</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 20) + '</button>' +
               '<div class="sf-bar"><button class="sf-play" aria-label="Play"></button><span class="sf-t">0:00</span>' +
               '<div class="sf-strip"><div class="sf-frames">' + strip + '</div><div class="sf-fill"></div><div class="sf-knob"></div></div>' +
               '<span class="sf-d">0:00</span>' +
@@ -296,6 +302,18 @@ object VideoScript {
               clearTimeout(hideT);
               if (!v.paused && scrub < 0) hideT = setTimeout(hide, 3000);
             }
+            // A mouse over the video brings the bar up, and it goes again once the mouse rests or leaves. Browsers also
+            // tell of moves when only what's under the mouse changed, as when the bar goes, so the place has to differ.
+            var mx = -1, my = -1;
+            L.addEventListener('pointermove', function (e) {
+              if (site || e.pointerType !== 'mouse' || (e.clientX === mx && e.clientY === my)) return;
+              mx = e.clientX; my = e.clientY;
+              show();
+            });
+            L.addEventListener('pointerleave', function (e) {
+              if (site || e.pointerType !== 'mouse' || v.paused || scrub >= 0) return;
+              clearTimeout(hideT); hideT = setTimeout(hide, 400);
+            });
             function hide() { if (scrub < 0 && !menu.classList.contains('sf-go')) L.classList.remove('sf-on'); }
             function showHint(p, text) {
               q('.sf-hi').innerHTML = svg(p, 24);
@@ -409,6 +427,7 @@ object VideoScript {
             L.addEventListener('touchstart', stop, { passive: true });
             L.addEventListener('pointerdown', function (e) { sx = e.clientX; sy = e.clientY; });
             L.addEventListener('pointerup', function (e) {
+              if (e.button > 0) return;
               if (e.target.closest && (e.target.closest('.sf-bar') || e.target.closest('.sf-menu')) && L.classList.contains('sf-on')) return;
               if (menu.classList.contains('sf-go')) { menu.classList.remove('sf-go'); show(); return; }
               if (Math.abs(e.clientX - sx) > 12 || Math.abs(e.clientY - sy) > 12) return;
@@ -423,11 +442,19 @@ object VideoScript {
             });
             L.addEventListener('contextmenu', function (e) {
               e.stopPropagation();
+              if (e.pointerType === 'mouse') {
+                e.preventDefault();
+                if (site || (e.target.closest && e.target.closest('.sf-menu'))) return;
+                var lr = L.getBoundingClientRect();
+                openMenu({ x: e.clientX - lr.left, y: e.clientY - lr.top });
+                return;
+              }
               if (!on) return;
               e.preventDefault();
               var o = info(v); o.kind = 'hold'; post(o);
             });
             stripEl.addEventListener('pointerdown', function (e) {
+              if (e.button > 0) return;
               e.stopPropagation();
               try { stripEl.setPointerCapture(e.pointerId); } catch (x) {}
               scrubAt(e.clientX, false);
@@ -444,24 +471,33 @@ object VideoScript {
             });
             full.addEventListener('click', function () { toggleFull(v); show(); });
             dl.addEventListener('click', function () { var o = info(v); o.kind = 'tap'; post(o); show(); });
-            moreB.addEventListener('click', function () {
+            // Where the menu was asked for with a right click, or nothing when it's the button's.
+            var spot = null;
+            function putMenu() {
+              var lr = L.getBoundingClientRect(), br = moreB.getBoundingClientRect(), mw = menu.offsetWidth || 180, mh = menu.offsetHeight;
+              // At the mouse, or right above the button, kept inside the video.
+              menu.style.left = Math.max(8, Math.min(lr.width - mw - 8, spot ? spot.x : br.right - lr.left - mw)) + 'px';
+              menu.style.top = spot ? Math.max(8, Math.min(lr.height - mh - 8, spot.y)) + 'px' : 'auto';
+              menu.style.bottom = spot ? 'auto' : Math.max(8, lr.bottom - br.top + 8) + 'px';
+            }
+            function openMenu(at) {
+              spot = at;
               menu.classList.remove('sf-subon');
-              menu.classList.toggle('sf-go');
-              if (menu.classList.contains('sf-go')) {
-                // Right above the button, kept inside the video.
-                var lr = L.getBoundingClientRect(), br = moreB.getBoundingClientRect();
-                var mw = menu.offsetWidth || 180;
-                menu.style.left = Math.max(8, Math.min(lr.width - mw - 8, br.right - lr.left - mw)) + 'px';
-                menu.style.bottom = Math.max(8, lr.bottom - br.top + 8) + 'px';
-              }
-              show();
+              // By the mouse it has everything, also what's on the bar.
+              menu.classList.toggle('sf-all', !!at);
+              menu.classList.add('sf-go');
+              putMenu(); show();
+            }
+            moreB.addEventListener('click', function () {
+              if (menu.classList.contains('sf-go') && !spot) { menu.classList.remove('sf-go', 'sf-subon'); show(); }
+              else openMenu(null);
             });
             menu.addEventListener('click', function (e) {
               var row = e.target.closest ? e.target.closest('[data-a]') : null;
               if (!row) return;
               var a = row.getAttribute('data-a');
-              if (a === 'speed') { menu.classList.add('sf-subon'); show(); return; }
-              if (a === 'main') { menu.classList.remove('sf-subon'); show(); return; }
+              if (a === 'speed') { menu.classList.add('sf-subon'); putMenu(); show(); return; }
+              if (a === 'main') { menu.classList.remove('sf-subon'); putMenu(); show(); return; }
               menu.classList.remove('sf-go', 'sf-subon');
               if (a === 'site') { siteMode(true); return; }
               // On a narrow video these buttons live in this menu instead of the bar.
@@ -545,7 +581,7 @@ object VideoScript {
               fits: function (r) {
                 if (!(r.width >= 200 && r.height >= 110)) return false;
                 // Muted looping clips without controls are decoration, not something to watch.
-                if (v.muted && v.loop && !v.controls && !L.__used) return false;
+                if (v.muted && v.loop && !v.controls && !L.__used && !fills(v)) return false;
                 return true;
               },
               place: function (r) {
@@ -561,12 +597,18 @@ object VideoScript {
                   L.style.display = 'block';
                   L.__used = true;
                   // The page's own controls would sit under ours, so they go away while ours are on.
-                  if (v.controls) { v.controls = false; v.__sfControls = true; }
+                  if (v.controls && !site) { v.controls = false; v.__sfControls = true; }
                   update();
                   if (v.paused) show();
                 }
               },
-              hide: function () { L.style.display = 'none'; showSite(); },
+              hide: function () {
+                if (L.style.display === 'none') return;
+                L.style.display = 'none';
+                menu.classList.remove('sf-go', 'sf-subon');
+                showSite();
+                if (v.__sfControls) { v.controls = true; v.__sfControls = false; }
+              },
               remove: function () { try { L.remove(); } catch (e) {} showSite(); if (v.__sfControls) v.controls = true; if (pv) { try { pv.removeAttribute('src'); pv.load(); } catch (e) {} } }
             };
           }
@@ -576,9 +618,11 @@ object VideoScript {
             for (var i = 0; i < items.length; i++) {
               var it = items[i], r = it.v.getBoundingClientRect();
               var seen = it.v.isConnected && r.bottom > 40 && r.top < innerHeight - 40 && r.right > 40 && r.left < innerWidth;
-              var skinned = false;
+              var skinned = false, ours = ctl && (!only || fills(it.v));
+              // Made when it's first needed, so a page of videos that never fill the screen costs nothing.
+              if (ours && seen && !it.s) it.s = skin(it.v);
               if (it.s) {
-                if (seen && it.s.fits(r)) { it.s.place(r); skinned = true; } else it.s.hide();
+                if (ours && seen && it.s.fits(r)) { it.s.place(r); skinned = true; } else it.s.hide();
               }
               if (it.b) {
                 var show = seen && !skinned && r.width >= 120 && r.height >= 68 && !(inFull && !full);
@@ -598,6 +642,13 @@ object VideoScript {
             var fs = document.fullscreenElement || document.webkitFullscreenElement;
             var parent = fs && fs.tagName !== 'VIDEO' ? fs : document.documentElement;
             if (host.parentNode !== parent) { try { parent.appendChild(host); } catch (e) {} }
+            // A site that fills the screen with the bare video leaves no room beside it: nothing goes over that
+            // but what Android draws on top of everything, which a popover is.
+            try {
+              var bare = ctl && !!fs && fs.tagName === 'VIDEO' && !!host.showPopover;
+              if (bare && !host.hasAttribute('popover')) { host.setAttribute('popover', 'manual'); host.showPopover(); }
+              else if (!bare && host.hasAttribute('popover')) { host.hidePopover(); host.removeAttribute('popover'); }
+            } catch (e) {}
             var vs = document.querySelectorAll('video');
             items = items.filter(function (it) {
               if (it.v.isConnected) return true;
@@ -608,13 +659,15 @@ object VideoScript {
             for (var i = 0; i < vs.length; i++) {
               var known = false;
               for (var k = 0; k < items.length; k++) if (items[k].v === vs[i]) { known = true; break; }
-              if (!known) items.push({ v: vs[i], b: (on && button) ? make(vs[i]) : null, s: ctl ? skin(vs[i]) : null });
+              if (!known) items.push({ v: vs[i], b: (on && button) ? make(vs[i]) : null, s: null });
             }
             schedule();
           }
           function start() {
-            if (host) return;
+            // The app can answer before the page has anything in it.
             if (!document.documentElement) { document.addEventListener('DOMContentLoaded', start); return; }
+            if (ctl) addHideStyle();
+            if (host) return;
             host = document.createElement('sf-video-tools');
             host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
             root = host.attachShadow({ mode: 'closed' });
@@ -642,8 +695,7 @@ object VideoScript {
                 else if (!fake && window === window.top) fakeOn(pickTarget(), false);
                 return;
               }
-              on = !!o.on; button = !!o.button; full = !!o.full; ctl = !!o.ctl; peek = !!o.peek; split = !!o.split;
-              if (ctl) addHideStyle();
+              on = !!o.on; button = !!o.button; full = !!o.full; ctl = !!o.ctl; only = !!o.only; peek = !!o.peek; split = !!o.split;
               if ((on && button) || ctl) start();
             } catch (e) {}
           };

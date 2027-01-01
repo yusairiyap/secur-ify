@@ -15,7 +15,7 @@ import org.json.JSONObject
  * saved before they existed, so it's showing one of those that gets saved, with a + before its name.
  */
 object MenuHiding {
-    val OFF = setOf("shortcuts", "translate")
+    val OFF = setOf("shortcuts", "translate", "videoPlayer")
 
     fun read(saved: Set<String>): Set<String> = saved.filterNot { it.startsWith("+") }.toSet() + OFF.filter { "+$it" !in saved }
 
@@ -163,6 +163,16 @@ class Settings(private val sp: SavedPrefs) {
     /** The video download button also shows while a video fills the screen. */
     var videoButtonFullscreen by mutableStateOf<Boolean>(false)
     var videoControls by mutableStateOf<Boolean>(false)
+    /** With [videoControls]: only while a video fills the screen. The site keeps its own player on the page. */
+    var videoFullOnly by mutableStateOf<Boolean>(true)
+    /** Sites that always keep their own video player. */
+    var playerOffSites by mutableStateOf<List<String>>(emptyList())
+    /** How much nearer the title bar's tabs and widgets go to the window's buttons than Android asks, in dp. */
+    var captionNear by mutableStateOf<Int>(52)
+    /** Folders in a list say how big they are. Off at first, since it goes through everything inside them. */
+    var folderSizes by mutableStateOf<Boolean>(false)
+    /** The picture or video behind a folder of the files panel, by its address. */
+    var folderBacks by mutableStateOf<Map<String, FolderBack>>(emptyMap())
     /** Sites where ad and tracker blocking is turned off. */
     var adAllowSites by mutableStateOf<List<String>>(emptyList())
     /** Columns picked by pinching, per panel. */
@@ -332,6 +342,8 @@ class Settings(private val sp: SavedPrefs) {
             "videoButtonFullscreen" to videoButtonFullscreen,
             "videoControls" to videoControls,
             "adAllow" to adAllowSites,
+            "videoFullOnly" to videoFullOnly,
+            "playerOff" to playerOffSites,
             "videoPeek" to videoPeek,
             "protectAllTabs" to protectAllTabs,
             "strictPopups" to strictPopups,
@@ -494,6 +506,11 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("videoControls")?.let { videoControls = it }
         sp.getBool("captionTabs2")?.let { captionTabs = it }
         sp.getStringList("adAllowSites")?.let { adAllowSites = it }
+        sp.getBool("videoFullOnly")?.let { videoFullOnly = it }
+        sp.getStringList("playerOffSites")?.let { playerOffSites = it }
+        sp.getInt("captionNear")?.let { captionNear = it }
+        sp.getBool("folderSizes")?.let { folderSizes = it }
+        sp.getString("folderBacks")?.let { folderBacks = FolderBack.decode(it) }
         sp.getString("gridCols")?.let { raw -> runCatching { val o = JSONObject(raw); gridCols = o.keys().asSequence().associateWith { o.optInt(it) } } }
         sp.getBool("pickerSizes")?.let { pickerSizes = it }
         sp.getBool("videoPeek")?.let { videoPeek = it }
@@ -674,6 +691,11 @@ class Settings(private val sp: SavedPrefs) {
             putBool("videoControls", videoControls)
             putBool("captionTabs2", captionTabs)
             putStringList("adAllowSites", adAllowSites)
+            putBool("videoFullOnly", videoFullOnly)
+            putStringList("playerOffSites", playerOffSites)
+            putInt("captionNear", captionNear)
+            putBool("folderSizes", folderSizes)
+            putString("folderBacks", FolderBack.encode(folderBacks))
             putString("gridCols", JSONObject(gridCols).toString())
             putBool("pickerSizes", pickerSizes)
             putBool("videoPeek", videoPeek)
