@@ -49,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.zr.securify.core.LocalBaseTheme
+import com.zr.securify.core.backOf
 import com.zr.securify.data.FolderBack
 import com.zr.securify.data.ThemeArea
 import kotlinx.coroutines.Dispatchers
