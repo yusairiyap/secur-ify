@@ -4,6 +4,7 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.zr.securify.core.ProfileList
 import com.zr.securify.core.Profiles
 import com.zr.securify.core.Shared
@@ -27,6 +28,26 @@ object HomeJar {
         ProfileStore.getInstance().getOrCreateProfile(n)
         WebViewCompat.setProfile(wv, n)
     }
+
+    private var roomy = false
+
+    /**
+     * More room on the phone for what sites let the browser keep. The page engine's own limit for apps is small, so with
+     * a few heavy sites the first ones were pushed out again and came over the network each time.
+     */
+    fun roomier() {
+        if (roomy) return
+        roomy = true
+        if (!Features.multiProfile || !WebViewFeature.isFeatureSupported(WebViewFeature.HTTP_CACHE_MANAGER)) return
+        runCatching {
+            val cache = ProfileStore.getInstance().getOrCreateProfile(name).httpCache
+            val was = cache.quotaBytes
+            if (was < ROOM) cache.setQuotaBytes(ROOM)
+            com.zr.securify.Diag.log("info", "pages", "Room for saved pages: ${cache.quotaBytes shr 20} MB, before ${was shr 20} MB")
+        }
+    }
+
+    private const val ROOM = 256L * 1024 * 1024
 
     val cookies: CookieManager
         get() = name.let { n -> if (n == TabHolder.DEFAULT_PROFILE) CookieManager.getInstance() else ProfileStore.getInstance().getOrCreateProfile(n).cookieManager }

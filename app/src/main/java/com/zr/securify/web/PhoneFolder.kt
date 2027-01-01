@@ -29,6 +29,8 @@ sealed class PhoneFolder(protected val context: Context) {
     abstract val label: String
     /** For the phone's own Files app. */
     abstract val shown: Uri
+    /** Where it really is, when that's known. The panel's phone side can come to it that way too. */
+    abstract val home: File?
 
     abstract fun list(): Listing
     /** Saves a file and answers with the name it got, or null when it couldn't. */
@@ -36,6 +38,14 @@ sealed class PhoneFolder(protected val context: Context) {
     /** Moves and renames a file. Answers with the name it got, or null when it isn't there or couldn't be moved. */
     abstract fun move(folder: String, name: String, toFolder: String, toName: String): String?
     abstract fun delete(folder: String, name: String): Boolean
+    protected abstract fun at(folder: String, name: String): Uri?
+    /** Puts something else in a file that's there. False when it isn't there or can't be written. */
+    fun rewrite(folder: String, name: String, open: () -> InputStream): Boolean = tried("Changing a file", false) {
+        val uri = at(folder, name) ?: return@tried false
+        // Cut off first: a shorter file would keep the end of the longer one.
+        (resolver.openOutputStream(uri, "wt") ?: error("no stream")).use { out -> open().use { it.copyTo(out) } }
+        true
+    }
     abstract fun makeFolder(path: String): Boolean
     abstract fun moveFolder(from: String, to: String): Boolean
     abstract fun deleteFolder(path: String): Boolean
@@ -83,6 +93,7 @@ sealed class PhoneFolder(protected val context: Context) {
 class SavedByApp(context: Context) : PhoneFolder(context) {
     override val label = USUAL
     override val shown get() = usual
+    override val home get() = root
     private val all = MediaStore.Downloads.EXTERNAL_CONTENT_URI
     @Suppress("DEPRECATION")
     private val root get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "secur-ify")
@@ -109,6 +120,8 @@ class SavedByApp(context: Context) : PhoneFolder(context) {
     private fun find(folder: String, name: String): Uri? =
         resolver.query(all, arrayOf(MediaStore.Downloads._ID), "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH}=?", arrayOf(name, relative(folder)), null)
             ?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(all, c.getLong(0)) else null }
+
+    override fun at(folder: String, name: String) = find(folder, name)
 
     private fun nameOf(uri: Uri): String? =
         resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
@@ -180,6 +193,11 @@ class Picked(context: Context, private val tree: Uri) : PhoneFolder(context) {
         }
     }
     override val shown: Uri get() = uri(rootId)
+    override val home: File? get() {
+        if (tree.authority != "com.android.externalstorage.documents" || ':' !in rootId) return null
+        val card = rootId.substringBefore(':')
+        return File(if (card == "primary") Environment.getExternalStorageDirectory() else File("/storage", card), rootId.substringAfter(':'))
+    }
 
     private class Row(val id: String, val name: String, val mime: String, val size: Long, val time: Long) { val dir get() = mime == Document.MIME_TYPE_DIR }
     private val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
@@ -212,6 +230,8 @@ class Picked(context: Context, private val tree: Uri) : PhoneFolder(context) {
         for (part in path.split('/').filter { it.isNotEmpty() }) id = inside(id).firstOrNull { it.name == part }?.id ?: return null
         return id
     }
+
+    override fun at(folder: String, name: String) = find(FolderPath.join(folder, name))?.let(::uri)
 
     private fun folder(path: String): String {
         var id = rootId

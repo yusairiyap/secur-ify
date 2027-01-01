@@ -58,6 +58,19 @@ object Motion {
         return if (deeper) ContentTransform(slideInHorizontally(time) { it }, slideOutHorizontally(time) { -it / 5 }, depth.toFloat())
         else ContentTransform(slideInHorizontally(time) { -it / 5 }, slideOutHorizontally(time) { it }, depth.toFloat())
     }
+
+    /** For what stays the same on a step around it, like a folder that shows again from under a zip file. Its page comes into view then, and would fade in. */
+    val still get() = ContentTransform(androidx.compose.animation.EnterTransition.None, androidx.compose.animation.ExitTransition.None, sizeTransform = null)
+
+    /** For a few words above such pages, which stay in place while those slide: they fade into the next ones, and slip along by [deeper] steps. */
+    fun slip(deeper: Int): ContentTransform {
+        val time = tween<androidx.compose.ui.unit.IntOffset>(320, easing = FastOutSlowInEasing)
+        val way = deeper.coerceIn(-1, 1)
+        return ContentTransform(
+            fadeIn(tween(240, 40)) + slideInHorizontally(time) { it / 10 * way }, fadeOut(tween(200)) + slideOutHorizontally(time) { -it / 10 * way },
+            sizeTransform = androidx.compose.animation.SizeTransform(clip = false) { _, _ -> tween(320, easing = FastOutSlowInEasing) },
+        )
+    }
 }
 
 /**

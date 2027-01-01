@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.FlipToBack
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
@@ -75,6 +76,9 @@ import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.MoreVert
@@ -639,14 +643,20 @@ private fun PageGroups(page: SettingsPage) {
                 }
             }
             SettingsGroup("Uploads") {
-                SwitchRow(Icons.Outlined.PhotoSizeSelectLarge, "Offer smaller pictures", "Shrinks pictures before they go up", s.shrinkUploads) { v ->
-                    prefs { shrinkUploads = v }
-                }
+                SettingRow(
+                    Icons.Outlined.PhotoSizeSelectLarge, "Smaller pictures", help = "Always is also for the ones you drop on a page", below = {
+                        Spacer(Modifier.height(8.dp))
+                        Segments(listOf("off" to "Off", "ask" to "Ask", "always" to "Always"), if (!s.shrinkUploads) "off" else if (s.shrinkAlways) "always" else "ask") { v ->
+                            prefs { shrinkUploads = v != "off"; shrinkAlways = v == "always" }
+                        }
+                    },
+                )
                 if (s.shrinkUploads) {
                     SliderRow(
                         Icons.Rounded.HighQuality, "Smaller picture quality", s.uploadQuality.toFloat(), 30f..95f, 12, help = "Lower: smaller files, less detail", show = { "${it.toInt()}%" },
                     ) { v -> prefs { uploadQuality = v.toInt() } }
                 }
+                SwitchRow(Icons.Rounded.Image, "WebP and AVIF as JPG", "Many sites don't take them. Moving ones go as they are", s.webpToJpg) { v -> prefs { webpToJpg = v } }
                 SwitchRow(
                     Icons.Rounded.SdStorage, "File sizes in the picker",
                     "On each picture you can upload", s.pickerSizes,
@@ -717,7 +727,7 @@ private fun PageGroups(page: SettingsPage) {
                     "Sideways: next tab. Down: all tabs", s.swipeTabs,
                 ) { v -> s.update { swipeTabs = v } }
                 SettingRow(
-                    Icons.Rounded.Tune, "Top bar buttons", help = "The buttons beside the address", value = s.barButtons.count { BarButtons.byId(it) != null }.let { if (it == 0) "None" else "$it" },
+                    Icons.Rounded.Tune, "Top bar buttons", help = "The buttons beside the address", value = (s.barLeft + s.barButtons).count { BarButtons.byId(it) != null }.let { if (it == 0) "None" else "$it" },
                     onTap = { app.editTopBar() },
                 )
                 SettingRow(
@@ -830,6 +840,9 @@ private fun PageGroups(page: SettingsPage) {
             SwitchRow(Icons.Rounded.Tab, "Open tabs in background", "You stay on the page you were on", s.newTabsInBackground) { v ->
                 prefs { newTabsInBackground = v }
             }
+            SwitchRow(Icons.Rounded.FlipToBack, "Open links behind", "Tapped links wait in a tab behind", s.linksBehind) { v ->
+                prefs { linksBehind = v }
+            }
             SwitchRow(Icons.Rounded.Close, "Last tab closes the app", "Off: a fresh tab opens instead", s.lastTabCloses) { v ->
                 prefs { lastTabCloses = v }
             }
@@ -856,6 +869,16 @@ private fun PageGroups(page: SettingsPage) {
                     help = "Other apps see these",
                     onTap = { ui.launch { if (app.changeDownloadPlace()) look() } },
                 )
+                SwitchRow(Icons.Rounded.FactCheck, "Ask before each download", "Shows its size and lets you change the name", s.downloadAsk) { v -> prefs { downloadAsk = v } }
+            }
+            SettingsGroup("Folders by kind") {
+                SwitchRow(Icons.Rounded.CreateNewFolder, "A folder for each kind", "Off: all in the downloads folder", s.kindSort) { v -> prefs { kindSort = v } }
+                if (s.kindSort) for (k in com.zr.securify.data.FileKind.entries) {
+                    val to = s.kindPlaces[k.key] ?: k.folder
+                    SettingRow(kindIcon(k), k.label, value = to.ifEmpty { "Downloads" }.substringAfterLast('/'), onTap = {
+                        ui.launch { app.pickKindFolder(to)?.let { f -> prefs { kindPlaces = kindPlaces + (k.key to f) } } }
+                    })
+                }
             }
             SettingsGroup("Videos") {
                 SwitchRow(

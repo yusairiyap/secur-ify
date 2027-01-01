@@ -25,4 +25,10 @@ class PastShotsTest {
         assertNull(s.get("a", 0, "u0"))
         assertEquals("B0", s.get("b", 0, "u0"))
     }
+
+    @Test fun oneCanBeDropped() {
+        val s = PastShots<String>(3)
+        s.put("a", 0, "u", "first"); s.put("a", 1, "v", "second"); s.drop("a", 1)
+        assertEquals("first", s.get("a", 0, "u")); assertNull(s.get("a", 1, "v"))
+    }
 }

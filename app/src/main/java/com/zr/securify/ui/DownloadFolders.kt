@@ -1,5 +1,13 @@
 package com.zr.securify.ui
 
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import com.zr.securify.browser.NativeBrowser
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -41,14 +50,12 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,6 +70,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -73,37 +82,61 @@ import com.zr.securify.data.FolderPath
 import com.zr.securify.web.PhoneFolder
 import com.zr.securify.web.Picked
 
-/** What a finger carries over the downloads pane, and the folders it can be dropped in. */
-class Carry {
+/** What a finger carries over the files panel, and the folders it can be dropped in, in any of its panes. [openIn] is the address of the folder that's open in a pane, if things can be put there. */
+class Carry(private val openIn: (pane: Int) -> String? = { null }) {
+    /** Somewhere to drop things: a folder's address in one of the panes, [NEW], or [HERE] for the folder that's open there. */
+    data class Spot(val pane: Int, val to: String)
+
     var ids by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** The file under the finger, to draw (nothing in it when that's a folder), and the pane it came from. */
+    var what by mutableStateOf<Map<String, Any?>?>(null)
+        private set
+    var from by mutableStateOf(-1)
+        private set
     /** Where the finger is, in window pixels. */
     var at by mutableStateOf(Offset.Zero)
-    /** The folder under it, or [NEW], or null. */
-    var over by mutableStateOf<String?>(null)
+    /** What it would be dropped on, or null. */
+    var over by mutableStateOf<Spot?>(null)
         private set
     val on get() = ids.isNotEmpty()
-    /** The pane's own place. */
+    /** The panel's own place. */
     var pane: Rect = Rect.Zero
-    private val tiles = mutableStateMapOf<String, Rect>()
-    private val tray = mutableStateMapOf<String, Rect>()
+    /** Addresses of the folders that are carried, which can't go into themselves. */
+    private var folders = emptyList<String>()
+    private val tiles = HashMap<Spot, Rect>()
+    private val tray = HashMap<Spot, Rect>()
+    private val areas = HashMap<Int, Rect>()
 
-    fun place(folder: String, where: Rect?, inTray: Boolean) { val m = if (inTray) tray else tiles; if (where == null) m.remove(folder) else m[folder] = where }
+    fun place(spot: Spot, where: Rect?, inTray: Boolean) { val m = if (inTray) tray else tiles; if (where == null) m.remove(spot) else m[spot] = where }
+    /** Where a whole pane is. */
+    fun area(pane: Int, where: Rect?) { if (where == null) areas.remove(pane) else areas[pane] = where }
 
-    /** Follows the finger. The tray lies over the list, so it goes first. */
+    fun begin(ids: List<String>, what: Map<String, Any?>, from: Int, folders: List<String> = emptyList()) { this.ids = ids; this.what = what; this.from = from; this.folders = folders }
+
+    /** Whether what's carried can go in the folder at this address. */
+    fun fits(to: String) = folders.none { FolderPath.isInside(to, it) }
+
+    /** Follows the finger. The tray lies over the list, so it goes first, and the empty room of another pane comes last. */
     fun move(to: Offset): Boolean {
         at = to
-        val now = tray.entries.firstOrNull { it.value.contains(to) }?.key ?: tiles.entries.firstOrNull { it.value.contains(to) }?.key
+        val pane = areas.entries.firstOrNull { it.value.contains(to) }?.key
+        val now = (tray.entries.firstOrNull { it.value.contains(to) }?.key
+            // Tiles scrolled out of their pane are still known, under the next one.
+            ?: tiles.entries.firstOrNull { it.key.pane == pane && it.value.contains(to) && fits(it.key.to) }?.key
+            ?: pane?.takeIf { it != from }?.let { Spot(it, HERE) })
+            ?.takeIf { s -> if (s.to == HERE) openIn(s.pane)?.let(::fits) == true else fits(s.to) }
         return (now != over).also { over = now }
     }
 
-    fun end() { ids = emptyList(); over = null; tray.clear() }
+    fun end() { ids = emptyList(); what = null; from = -1; over = null; folders = emptyList(); tray.clear() }
 
-    companion object { const val NEW = "/new" }
+    companion object { const val NEW = "/new"; const val HERE = "/here" }
 }
 
 /**
  * Hold, then move your finger, to pick something up. A quick move is a scroll, and holding without
- * moving is left to the thing's own hold action. [move] gets window pixels and answers false when it
+ * moving is left to the thing's own hold action. A mouse scrolls with its wheel, so it needs no hold. [move] gets window pixels and answers false when it
  * has let go of the finger, for a drag that goes on outside the app.
  */
 internal fun Modifier.pickUp(enabled: Boolean, start: () -> Unit, move: (Offset) -> Boolean, end: (dropped: Boolean) -> Unit): Modifier = if (!enabled) this else composed {
@@ -115,16 +148,23 @@ internal fun Modifier.pickUp(enabled: Boolean, start: () -> Unit, move: (Offset)
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             var ended = false
+            var carrying = false
+            val mouse = down.type == PointerType.Mouse
+            if (mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
             withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 while (true) {
                     val ev = awaitPointerEvent(PointerEventPass.Initial)
                     val c = ev.changes.firstOrNull { it.id == down.id }
-                    if (c == null || !c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop || ev.changes.size > 1) { ended = true; break }
+                    if (c == null || !c.pressed || ev.changes.size > 1) { ended = true; break }
+                    if ((c.position - down.position).getDistance() > (if (mouse) 6.dp.toPx() else viewConfiguration.touchSlop)) { if (mouse) { carrying = true; c.consume() } else ended = true; break }
                 }
             }
             if (ended) return@awaitEachGesture
-            var carrying = false
             try {
+                if (carrying) {
+                    begin()
+                    if (spot[0]?.takeIf { it.isAttached }?.localToRoot(currentEvent.changes.first().position)?.let(go) != true) { carrying = false; return@awaitEachGesture }
+                }
                 while (true) {
                     val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                     if (!c.pressed) { if (carrying) { c.consume(); carrying = false; finish(true) }; break }
@@ -140,34 +180,112 @@ internal fun Modifier.pickUp(enabled: Boolean, start: () -> Unit, move: (Offset)
     }
 }
 
-/** A folder in the downloads list, which files can be dropped on. */
+/** What can be done with a folder, for its menu. */
+internal class FolderAct(val label: String, val icon: ImageVector, val run: () -> Unit)
+
+/** A folder in the downloads list, with what's in it on the front. Files can be dropped on it. */
 @Composable
-internal fun FolderTile(name: String, info: String, grid: Boolean, hot: Boolean, onOpen: () -> Unit, onWhere: (Rect) -> Unit, onRename: () -> Unit, onMove: () -> Unit, onCopy: (() -> Unit)?, onDelete: () -> Unit) {
+internal fun FolderTile(
+    name: String, info: String, grid: Boolean, big: Boolean, small: Boolean, flat: Boolean, hot: Boolean, picked: Boolean, starred: Boolean, inside: List<Map<String, Any?>>, native: NativeBrowser,
+    onOpen: () -> Unit, onWhere: (Rect) -> Unit, acts: List<FolderAct>, carried: Boolean = false,
+) {
     val cs = MaterialTheme.colorScheme
-    val back by animateColorAsState(if (hot) cs.primaryContainer else cs.surfaceContainerHigh, Motion.fade(), label = "folder")
-    val big by animateFloatAsState(if (hot) 1.04f else 1f, Motion.lively(), label = "big")
+    val back by animateColorAsState(if (hot || picked) cs.primaryContainer else cs.surfaceContainerHigh, Motion.fade(), label = "folder")
+    val size by animateFloatAsState(if (hot) 1.04f else 1f, Motion.lively(), label = "big")
     var open by remember { mutableStateOf(false) }
+    // Holding it opens its menu, which is out of the way once it's carried off.
+    LaunchedEffect(carried) { if (carried) open = false }
+    @Composable
+    fun Words(modifier: Modifier) = Column(modifier) {
+        StarredName(name, starred)
+        Text(info, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    }
+    @Composable
+    fun Menu(modifier: Modifier = Modifier, icon: @Composable () -> Unit) = Box(modifier) {
+        if (small) Box(Modifier.size(32.dp).clip(CircleShape).combinedClickable(role = androidx.compose.ui.semantics.Role.Button) { open = true }, contentAlignment = Alignment.Center) { icon() }
+        else IconButton({ open = true }) { icon() }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) { Acts(acts) { open = false } }
+    }
     Surface(
-        Modifier.fillMaxWidth().onGloballyPositioned { onWhere(it.boundsInRoot()) }.graphicsLayer { scaleX = big; scaleY = big }.padding(vertical = if (grid) 0.dp else 2.dp),
-        color = back, shape = RoundedCornerShape(20.dp),
+        Modifier.fillMaxWidth().onGloballyPositioned { onWhere(it.boundsInRoot()) }.graphicsLayer { scaleX = size; scaleY = size }.padding(vertical = if (grid) 0.dp else 2.dp),
+        color = back, shape = RoundedCornerShape(if (small) 14.dp else 20.dp),
     ) {
-        Row(Modifier.combinedClickable(onClick = onOpen, onLongClick = { open = true }).heightIn(min = 60.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (hot) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(30.dp), tint = cs.primary)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(info, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            }
-            Box {
-                IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) {
-                    @Composable
-                    fun line(label: String, icon: ImageVector, run: () -> Unit) = DropdownMenuItem({ Text(label) }, { open = false; run() }, leadingIcon = { Icon(icon, null) })
-                    line("Rename", Icons.Rounded.DriveFileRenameOutline, onRename)
-                    line("Move", Icons.AutoMirrored.Rounded.DriveFileMove, onMove)
-                    if (onCopy != null) line("Copy", Icons.Rounded.ContentCopy, onCopy)
-                    line("Delete", Icons.Outlined.DeleteOutline, onDelete)
+        val spot = remember { MenuSpot() }
+        Box(Modifier.rightMenu(spot)) {
+        val touch = Modifier.combinedClickable(onClick = onOpen, onLongClick = { open = true })
+        if (grid) Column(touch) {
+            Box(Modifier.fillMaxWidth().aspectRatio(if (big || flat) 2f else 1.05f).padding(if (small) 3.dp else 6.dp)) {
+                Collage(inside, native, hot, if (small) 11.dp else 14.dp)
+                if (picked) PickedMark(Modifier.align(Alignment.TopStart).padding(if (small) 2.dp else 6.dp))
+                Menu(Modifier.align(Alignment.TopEnd)) {
+                    Box(Modifier.size(if (small) 22.dp else 28.dp).clip(CircleShape).background(if (inside.isEmpty()) cs.surfaceContainerHighest else Color(0x80000000)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.MoreHoriz, "More", Modifier.size(18.dp), tint = if (inside.isEmpty()) cs.onSurfaceVariant else Color.White)
+                    }
                 }
+            }
+            if (small) Row(Modifier.padding(start = 5.dp, end = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Folder, null, Modifier.size(13.dp), tint = cs.primary)
+                Text(name, Modifier.padding(start = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+            }
+            else Row(Modifier.padding(start = 10.dp, end = 12.dp, top = 2.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (hot) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(22.dp), tint = cs.primary)
+                Spacer(Modifier.width(8.dp))
+                Words(Modifier.weight(1f))
+            }
+        } else Row(touch.heightIn(min = if (small) 44.dp else 60.dp).padding(start = if (small) 4.dp else 8.dp, top = if (small) 4.dp else 6.dp, bottom = if (small) 4.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(if (small) 36.dp else 56.dp)) {
+                Collage(inside, native, hot, if (small) 10.dp else 14.dp)
+                if (picked) PickedMark(Modifier.align(Alignment.TopStart))
+                // Beside files with the same pictures, this says it's a folder.
+                if (inside.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).size(22.dp).background(back, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Folder, null, Modifier.size(16.dp), tint = cs.primary) }
+            }
+            Spacer(Modifier.width(if (small) 8.dp else 12.dp))
+            Words(Modifier.weight(1f))
+            Menu { Icon(Icons.Rounded.MoreVert, "More") }
+        }
+        SpotMenu(spot) { Acts(acts, spot::close) }
+        }
+    }
+}
+
+/** The tick on a folder that's picked, like the one on files. */
+@Composable
+private fun PickedMark(modifier: Modifier) = Box(modifier.size(26.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+    Icon(Icons.Rounded.Check, "Picked", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onPrimary)
+}
+
+/** A name, with a star after it for a favourite. */
+@Composable
+internal fun StarredName(name: String, starred: Boolean) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+    if (starred) Icon(Icons.Rounded.Star, "Favourite", Modifier.padding(start = 4.dp).size(15.dp), tint = MaterialTheme.colorScheme.primary)
+}
+
+/** Up to four pictures or videos as one, or a plain folder when there are none. */
+@Composable
+private fun Collage(files: List<Map<String, Any?>>, native: NativeBrowser, hot: Boolean, corner: androidx.compose.ui.unit.Dp) {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(if (files.isEmpty()) cs.primary.copy(alpha = 0.1f) else Color.Transparent), contentAlignment = Alignment.Center) {
+        if (files.isEmpty()) return@Box Icon(if (hot) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.fillMaxSize(0.42f), tint = cs.primary)
+        val gap = Arrangement.spacedBy(2.dp)
+        @Composable
+        fun One(i: Int, modifier: Modifier) = Box(modifier, contentAlignment = Alignment.Center) {
+            val d = files[i]
+            androidx.compose.runtime.key(d["id"]) { FileThumb(native, d) }
+            if ((d["mime"] as? String).orEmpty().startsWith("video/")) Box(Modifier.fillMaxSize(0.36f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().background(Color(0x99000000), CircleShape))
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.fillMaxSize(0.7f), tint = Color.White)
+            }
+        }
+        // Two and three share the space as well, so there's never a hole in it.
+        Row(Modifier.fillMaxSize(), gap) {
+            Column(Modifier.weight(1f).fillMaxHeight(), gap) {
+                One(0, Modifier.weight(1f).fillMaxWidth())
+                if (files.size > 3) One(2, Modifier.weight(1f).fillMaxWidth())
+            }
+            if (files.size > 1) Column(Modifier.weight(1f).fillMaxHeight(), gap) {
+                One(1, Modifier.weight(1f).fillMaxWidth())
+                if (files.size > 2) One(if (files.size > 3) 3 else 2, Modifier.weight(1f).fillMaxWidth())
             }
         }
     }
@@ -202,14 +320,16 @@ internal fun FolderCrumbs(root: String, folder: String, onGo: (String) -> Unit, 
 
 /** Folders within reach of the finger while something is carried, however far down the list it came from. */
 @Composable
-internal fun DropTray(carry: Carry, folder: String, root: String, folders: List<String>, modifier: Modifier) {
+internal fun DropTray(carry: Carry, pane: Int, folder: String, root: String, folders: List<String>, full: (String) -> String, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     AnimatedVisibility(carry.on, modifier, enter = slideInVertically(Motion.move()) { it } + fadeIn(), exit = slideOutVertically(Motion.move()) { it } + fadeOut()) {
         Column(Modifier.fillMaxWidth().background(cs.surfaceContainerHighest, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp)) {
-            Text("Drop on a folder, or drag it out of here", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(if (carry.what.isNullOrEmpty()) "Drop on a folder" else "Drop on a folder, or drag ${if (carry.ids.size > 1) "them" else "it"} out of here", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxLines = 3) {
                 @Composable
-                fun Spot(key: String, name: String, icon: ImageVector) {
+                fun Spot(to: String, name: String, icon: ImageVector) {
+                    // A place in the tray, not the tile of the same folder in the list.
+                    val key = Carry.Spot(pane, to)
                     val hot = carry.over == key
                     val back by animateColorAsState(if (hot) cs.primary else cs.surfaceContainerLow, Motion.fade(), label = "spot")
                     Row(
@@ -223,19 +343,19 @@ internal fun DropTray(carry: Carry, folder: String, root: String, folders: List<
                     }
                 }
                 Spot(Carry.NEW, "New folder", Icons.Rounded.CreateNewFolder)
-                if (folder.isNotEmpty()) FolderPath.parent(folder).let { Spot(it, if (it.isEmpty()) root.substringAfterLast('/') else FolderPath.name(it), Icons.Rounded.ArrowUpward) }
-                for (f in folders) Spot(f, FolderPath.name(f), Icons.Rounded.Folder)
+                if (folder.isNotEmpty()) FolderPath.parent(folder).let { Spot(full(it), if (it.isEmpty()) root.substringAfterLast('/') else FolderPath.name(it), Icons.Rounded.ArrowUpward) }
+                for (f in folders) if (carry.fits(full(f))) Spot(full(f), FolderPath.name(f), Icons.Rounded.Folder)
             }
         }
     }
 }
 
-/** Files and folders on their way to another folder, which is looked for by opening it. */
+/** Files and folders on their way to another folder, which is looked for by opening it. Folders of the downloads folder start with [DIR]. */
 internal class Held(val ids: List<String>, val copy: Boolean)
 
 /** Lies over the bottom of the list while something is on its way, with what puts it down here. */
 @Composable
-internal fun HeldBar(held: Held?, busy: Boolean, onHere: () -> Unit, onNew: () -> Unit, onStop: () -> Unit, modifier: Modifier) {
+internal fun HeldBar(held: Held?, busy: Boolean, tiny: Boolean, onHere: () -> Unit, onNew: () -> Unit, onStop: () -> Unit, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     // Kept while the bar slides away, so its words don't go first.
     var last by remember { mutableStateOf(held) }
@@ -247,12 +367,13 @@ internal fun HeldBar(held: Held?, busy: Boolean, onHere: () -> Unit, onNew: () -
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onStop, enabled = !busy) { Icon(Icons.Rounded.Close, "Stop") }
-            Text("${h.ids.size} to ${if (h.copy) "copy" else "move"}", Modifier.weight(1f).padding(horizontal = 4.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton(onNew, enabled = !busy) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
+            if (tiny) Text("${h.ids.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            else Text("${h.ids.size} to ${if (h.copy) "copy" else "move"}", Modifier.weight(1f).padding(horizontal = 4.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!tiny) IconButton(onNew, enabled = !busy) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
             androidx.compose.material3.Button(onHere, enabled = !busy) {
-                Icon(if (h.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (h.copy) "Copy here" else "Move here")
+                Icon(if (h.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove, if (!tiny) null else if (h.copy) "Copy here" else "Move here", Modifier.size(18.dp))
+                if (!tiny) Spacer(Modifier.width(8.dp))
+                if (!tiny) Text(if (h.copy) "Copy here" else "Move here")
             }
         }
     }
@@ -272,10 +393,10 @@ internal suspend fun AppState.newDownloadFolder(parent: String, all: List<String
 }
 
 /** Lets the person pick one of the folders in the downloads folder, or make one. "" is the downloads folder itself. */
-internal suspend fun AppState.pickDownloadFolder(root: String, all: List<String>, current: String, except: String? = null): String? {
+internal suspend fun AppState.pickDownloadFolder(root: String, all: List<String>, current: String, except: String? = null, title: String = "Move to"): String? {
     val list = all.filter { except == null || !FolderPath.isInside(it, except) }
     val to = ui.pick(
-        "Move to", Icons.AutoMirrored.Rounded.DriveFileMove,
+        title, Icons.AutoMirrored.Rounded.DriveFileMove,
         listOf(Choice(Carry.NEW, "New folder") { SettingIcon(Icons.Rounded.CreateNewFolder) }, Choice("", root) { SettingIcon(Icons.Rounded.FolderSpecial) }) +
             list.map { f -> Choice(f, FolderPath.name(f), FolderPath.parent(f).ifEmpty { null }) { SettingIcon(Icons.Rounded.Folder) } },
         current,

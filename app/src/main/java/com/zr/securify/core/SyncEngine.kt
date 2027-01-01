@@ -401,8 +401,8 @@ class SyncEngine(
          * aren't synced. A lock that could be switched off from elsewhere wouldn't be one.
          */
         private val OWN = setOf(
-            "openTabs", "openLayout", "starting", GoogleBackup.KEY_ACCOUNT, GoogleBackup.KEY_LAST, GoogleBackup.KEY_AUTO, GoogleBackup.KEY_SYNC, GoogleBackup.KEY_SYNCED,
-            "lockApp", "lockSecure", "lockAfter", "highRefresh", "refreshAdaptive", "sidePanelWidth", "gridCols", "devDock", "devShare", "openWith", "lastBookmarkFolder",
+            "openTabs", "openLayout", "starting", GoogleBackup.KEY_ACCOUNT, GoogleBackup.KEY_LAST, GoogleBackup.KEY_AUTO, GoogleBackup.KEY_SYNC, GoogleBackup.KEY_SYNCED, GoogleBackup.KEY_OFTEN,
+            "lockApp", "lockSecure", "lockAfter", "highRefresh", "refreshAdaptive", "sidePanelWidth", "dockWidth", "lastName", "filePanes", "filesPinned", "linksBehind", "favFiles", "gridCols", "devDock", "devShare", "openWith", "lastBookmarkFolder",
             "diagEnabled", "diagDetailed", "extensions", "userScripts", "extChecked",
         )
 

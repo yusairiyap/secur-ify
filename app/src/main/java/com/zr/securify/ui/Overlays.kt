@@ -136,6 +136,9 @@ class OverlayScope(private val ui: Ui, private val overlay: Overlay) {
     /** Closes it, answering whoever opened it with [value]. */
     fun close(value: Any? = null) = ui.close(overlay, value)
 
+    /** Whether nothing lies over it. What's part of the browser's own screen is under anything that opens. */
+    val onTop get() = ui.overlays.lastOrNull { !it.closing }.let { it == null || it === overlay }
+
     /** Fades a floating menu out without closing it, so a finger that started on it can keep dragging. */
     fun ghost(on: Boolean) { overlay.ghost = on }
 }
@@ -535,7 +538,7 @@ private fun PopCard(content: @Composable () -> Unit) {
 @Composable
 fun sidePanelsOn(): Boolean = LocalApp.current.settings.sidePanels && isTablet()
 
-private val SideMin = 320.dp
+internal val SideMin = 320.dp
 
 /**
  * A panel as a rounded pane that slides in on the right, or the left. Drag its inner edge to

@@ -167,6 +167,14 @@ class AddonsTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun `closed in the background for memory is no crash`() {
+        val low = android.app.ApplicationExitInfo.REASON_LOW_MEMORY
+        assertTrue(com.zr.securify.core.LastExit.wasBehind(low, 400)) // cached
+        assertFalse(com.zr.securify.core.LastExit.wasBehind(low, 100)) // on screen
+        assertFalse(com.zr.securify.core.LastExit.wasBehind(low, 125)) // playing
+        assertFalse(com.zr.securify.core.LastExit.wasBehind(android.app.ApplicationExitInfo.REASON_ANR, 400))
+    }
+
     @Test fun `a crash is put down to the build that ran then`() {
         val b = listOf(com.zr.securify.core.LastExit.AppBuild("aaa/171", 100), com.zr.securify.core.LastExit.AppBuild("bbb/172", 200))
         fun at(t: Long) = com.zr.securify.core.LastExit.whichBuild(b, t)

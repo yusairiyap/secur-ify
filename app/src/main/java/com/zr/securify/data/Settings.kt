@@ -39,6 +39,8 @@ class Settings(private val sp: SavedPrefs) {
     var lastTabCloses by mutableStateOf<Boolean>(true)
     /** Links opened in a new tab stay behind the one you're reading. */
     var newTabsInBackground by mutableStateOf<Boolean>(false)
+    /** A tap on a link opens it in a tab behind the page, until it's switched off again. */
+    var linksBehind by mutableStateOf<Boolean>(false)
     var tabStrip by mutableStateOf<Boolean>(true)
     /** In a desktop window, tabs in the title bar, like Chrome. */
     var captionTabs by mutableStateOf<Boolean>(true)
@@ -71,6 +73,8 @@ class Settings(private val sp: SavedPrefs) {
     var menuOrder by mutableStateOf<List<String>>(emptyList())
     /** The buttons after the address bar, in order. */
     var barButtons by mutableStateOf<List<String>>(listOf("secureToggle", "reload", "resetIdentity", "pageMedia"))
+    /** The user's buttons on the left of the address bar, after the first one, in order. */
+    var barLeft by mutableStateOf<List<String>>(emptyList())
     /** What the button before the address bar does: site, home or back. */
     var barLead by mutableStateOf("site")
 
@@ -80,6 +84,10 @@ class Settings(private val sp: SavedPrefs) {
     var menuLabels by mutableStateOf<Map<String, String>>(emptyMap())
     var menuHintSeen by mutableStateOf<Boolean>(false)
     var downloadSort by mutableStateOf<String>("newest")
+    /** The files panel stays beside the pages instead of over them. Tablets only. */
+    var filesPinned by mutableStateOf<Boolean>(false)
+    /** Favourite files and folders, as in [Favourites]. */
+    var favFiles by mutableStateOf<List<String>>(emptyList())
     var downloadGrid by mutableStateOf<Boolean>(true)
     var libraryGrid by mutableStateOf<Boolean>(true)
     var searchSuggestions by mutableStateOf<Boolean>(true)
@@ -109,8 +117,12 @@ class Settings(private val sp: SavedPrefs) {
     var stripTrackingParams by mutableStateOf<Boolean>(true)
     var blockPopups by mutableStateOf<Boolean>(true)
     var saveToPhone by mutableStateOf<Boolean>(true)
-    /** Pictures you upload are made smaller first, at [uploadQuality] percent. */
+    /** Pictures you upload can be made smaller first, at [uploadQuality] percent. */
     var shrinkUploads by mutableStateOf<Boolean>(true)
+    /** With [shrinkUploads]: always, without asking, and also when you drop them on a page. */
+    var shrinkAlways by mutableStateOf<Boolean>(false)
+    /** WebP and AVIF pictures go to pages as JPG, which more of them take. */
+    var webpToJpg by mutableStateOf<Boolean>(true)
     var uploadQuality by mutableStateOf<Int>(75)
     /** Lets you zoom on pages that try to stop it. */
     var forceZoom by mutableStateOf<Boolean>(false)
@@ -118,6 +130,16 @@ class Settings(private val sp: SavedPrefs) {
     var showNetErrors by mutableStateOf<Boolean>(false)
     /** How many connections a big download uses at once. */
     var downloadThreads by mutableStateOf<Int>(4)
+    /** Shows each download's details before it starts. */
+    var downloadAsk by mutableStateOf<Boolean>(true)
+    /** Gives a download the last name that was typed, with the date and time after it. */
+    var nameAgain by mutableStateOf<Boolean>(false)
+    var lastName by mutableStateOf<String>("")
+    /** The panes the files panel was left with, when there were several. */
+    var filePanes by mutableStateOf<String>("")
+    /** Puts each kind of file in a folder of its own, and the folders picked for them, by [FileKind.key]. */
+    var kindSort by mutableStateOf<Boolean>(false)
+    var kindPlaces by mutableStateOf<Map<String, String>>(emptyMap())
     /** File type (like "application/pdf") to the app that always opens it, as "package/class". */
     var openWith by mutableStateOf<Map<String, String>>(emptyMap())
     var darkPages by mutableStateOf<Boolean>(false)
@@ -229,6 +251,8 @@ class Settings(private val sp: SavedPrefs) {
     var showBadges by mutableStateOf<Boolean>(true)
     /** The right pane's width in dp, as last dragged. */
     var sidePanelWidth by mutableStateOf<Int>(SIDE_PANEL_WIDTH)
+    /** The width of the files pinned beside the page. 0 is the same as [sidePanelWidth]. */
+    var dockWidth by mutableStateOf<Int>(0)
     /** How sharp picture and video previews are: "light", "balanced" or "sharp". */
     var thumbQuality by mutableStateOf<String>("balanced")
     /** The setup guide has been seen (or skipped). */
@@ -293,11 +317,16 @@ class Settings(private val sp: SavedPrefs) {
             "darkPages" to darkPages,
             "blockPopups" to blockPopups,
             "shrinkUploads" to shrinkUploads,
+            "shrinkAlways" to shrinkAlways,
+            "webpToJpg" to webpToJpg,
             "uploadQuality" to uploadQuality,
             "forceZoom" to forceZoom,
+            "linksBehind" to linksBehind,
             "showNetErrors" to showNetErrors,
             "saveToPhone" to true,
             "downloadThreads" to downloadThreads,
+            "downloadAsk" to downloadAsk,
+            "kindFolders" to FileKind.folders(kindSort, kindPlaces),
             "videoDownload" to videoDownload,
             "videoButton" to videoButton,
             "videoButtonFullscreen" to videoButtonFullscreen,
@@ -377,8 +406,9 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("siteIcons")?.let { siteIcons = it }
         sp.getStringList("menuOrder")?.let { menuOrder = it }
         sp.getStringList("barButtons")?.let { barButtons = it }
+        sp.getStringList("barLeft")?.let { barLeft = it }
         // The "Save from page" button joins the top bar once, for people who had their own buttons before it existed.
-        if (sp.getBool("pageMediaAdded") != true && "pageMedia" !in barButtons) {
+        if (sp.getBool("pageMediaAdded") != true && "pageMedia" !in barButtons + barLeft) {
             val at = barButtons.indexOf("reload").takeIf { it >= 0 }?.plus(1) ?: barButtons.size
             barButtons = barButtons.toMutableList().apply { add(at, "pageMedia") }
         }
@@ -389,7 +419,7 @@ class Settings(private val sp: SavedPrefs) {
             if (r >= 0 && m >= 0 && m == r - 1) barButtons = barButtons.toMutableList().apply { removeAt(m); add(r, "pageMedia") }
         }
         // Reset identity used to live in the reload slot in secure tabs; it gets its own button, right after reload.
-        if (sp.getBool("resetSplit") != true && "resetIdentity" !in barButtons) {
+        if (sp.getBool("resetSplit") != true && "resetIdentity" !in barButtons + barLeft) {
             val r = barButtons.indexOf("reload")
             if (r >= 0) barButtons = barButtons.toMutableList().apply { add(r + 1, "resetIdentity") }
         }
@@ -399,6 +429,8 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("menuLabels")?.let { raw -> runCatching { val o = JSONObject(raw); menuLabels = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("menuHintSeen")?.let { menuHintSeen = it }
         sp.getString("downloadSort")?.let { downloadSort = it }
+        sp.getBool("filesPinned")?.let { filesPinned = it }
+        sp.getStringList("favFiles")?.let { favFiles = it }
         sp.getBool("downloadGrid")?.let { downloadGrid = it }
         sp.getBool("libraryGrid")?.let { libraryGrid = it }
         sp.getBool("searchSuggestions")?.let { searchSuggestions = it }
@@ -428,11 +460,20 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("blockPopups")?.let { blockPopups = it }
         sp.getBool("saveToPhone")?.let { saveToPhone = it }
         sp.getBool("shrinkUploads")?.let { shrinkUploads = it }
+        sp.getBool("shrinkAlways")?.let { shrinkAlways = it }
+        sp.getBool("webpToJpg")?.let { webpToJpg = it }
         sp.getInt("uploadQuality")?.let { uploadQuality = it }
+        sp.getBool("linksBehind")?.let { linksBehind = it }
         sp.getBool("forceZoom")?.let { forceZoom = it }
         // Turned off once when it moved to Diagnostics.
         if (sp.getBool("netErrorsMoved") == true) sp.getBool("showNetErrors")?.let { showNetErrors = it }
         sp.getInt("downloadThreads")?.let { downloadThreads = it }
+        sp.getBool("downloadAsk")?.let { downloadAsk = it }
+        sp.getBool("nameAgain")?.let { nameAgain = it }
+        sp.getString("lastName")?.let { lastName = it }
+        sp.getString("filePanes")?.let { filePanes = it }
+        sp.getBool("kindSort")?.let { kindSort = it }
+        sp.getString("kindPlaces")?.let { raw -> runCatching { val o = JSONObject(raw); kindPlaces = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getString("openWith")?.let { raw -> runCatching { val o = JSONObject(raw); openWith = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("darkPages")?.let { darkPages = it }
         sp.getInt("textZoom")?.let { textZoom = it }
@@ -518,6 +559,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("showHelp")?.let { showHelp = it }
         sp.getBool("showBadges")?.let { showBadges = it }
         sp.getInt("sidePanelWidth")?.let { sidePanelWidth = it }
+        sp.getInt("dockWidth")?.let { dockWidth = it }
         sp.getString("thumbQuality")?.takeIf { it in THUMB_QUALITIES }?.let { thumbQuality = it }
         // The guide is for new people: anyone with saved settings already knows their way around.
         onboarded = sp.getBool("onboarded") ?: sp.contains("themeMode")
@@ -559,6 +601,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("siteIcons", siteIcons)
             putStringList("menuOrder", menuOrder)
             putStringList("barButtons", barButtons)
+            putStringList("barLeft", barLeft)
             putBool("pageMediaAdded", true)
             putBool("pageMediaMoved", true)
             putBool("resetSplit", true)
@@ -568,6 +611,8 @@ class Settings(private val sp: SavedPrefs) {
             putString("menuLabels", JSONObject(menuLabels).toString())
             putBool("menuHintSeen", menuHintSeen)
             putString("downloadSort", downloadSort)
+            putBool("filesPinned", filesPinned)
+            putStringList("favFiles", favFiles)
             putBool("downloadGrid", downloadGrid)
             putBool("libraryGrid", libraryGrid)
             putBool("searchSuggestions", searchSuggestions)
@@ -595,11 +640,20 @@ class Settings(private val sp: SavedPrefs) {
             putBool("blockPopups", blockPopups)
             putBool("saveToPhone", saveToPhone)
             putBool("shrinkUploads", shrinkUploads)
+            putBool("shrinkAlways", shrinkAlways)
+            putBool("webpToJpg", webpToJpg)
             putInt("uploadQuality", uploadQuality)
+            putBool("linksBehind", linksBehind)
             putBool("forceZoom", forceZoom)
             putBool("showNetErrors", showNetErrors)
             putBool("netErrorsMoved", true)
             putInt("downloadThreads", downloadThreads)
+            putBool("downloadAsk", downloadAsk)
+            putBool("nameAgain", nameAgain)
+            putString("lastName", lastName)
+            putString("filePanes", filePanes)
+            putBool("kindSort", kindSort)
+            putString("kindPlaces", JSONObject(kindPlaces).toString())
             putString("openWith", JSONObject(openWith).toString())
             putBool("darkPages", darkPages)
             putInt("textZoom", textZoom)
@@ -674,6 +728,7 @@ class Settings(private val sp: SavedPrefs) {
             putBool("showHelp", showHelp)
             putBool("showBadges", showBadges)
             putInt("sidePanelWidth", sidePanelWidth)
+            putInt("dockWidth", dockWidth)
             putString("thumbQuality", thumbQuality)
             putBool("onboarded", onboarded)
         }

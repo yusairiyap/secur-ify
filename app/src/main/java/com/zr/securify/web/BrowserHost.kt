@@ -42,14 +42,20 @@ class BrowserHost(val activity: Activity) {
     var listener: ((String, String, Map<String, Any?>) -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    val pictures: java.util.concurrent.Executor = Executors.newSingleThreadExecutor()
+
+    /** Where the screen's copies are answered while the main thread waits for one. */
+    val copies: Handler by lazy { Handler(android.os.HandlerThread("copies").apply { start() }.looper) }
     val tabs = HashMap<String, TabHolder>()
     val downloads = Downloads(this)
     /** Pictures of earlier pages, shared by all tabs. */
     val pastShots = PastShots<android.graphics.Bitmap>(12)
+    /** The last tapped page, kept only if the tap leads to another. */
+    var tapShot: TapShot? = null
 
     /** Extensions and userscripts. */
     val ext = com.zr.securify.ext.ExtHost(this)
-    private val media = MediaLibrary(activity)
+    internal val media = MediaLibrary(activity)
     private var chooserIntent: Intent? = null
 
     private var nextRequest = 1
@@ -67,7 +73,8 @@ class BrowserHost(val activity: Activity) {
     private var pendingUrl: String? = null
 
     /** The app is off screen. */
-    private var away = false
+    var away = false
+        private set
 
     /** A tab's media ended. Its page rests, unless the next song or video starts within a few seconds. */
     private val letGo: (String) -> Unit = { id ->
@@ -189,8 +196,9 @@ class BrowserHost(val activity: Activity) {
                 ))
             }
             "setPrefs" -> {
+                val behind = Prefs.linksBehind
                 call.arguments<Map<*, *>>()?.let { Prefs.update(it) }
-                tabs.values.forEach { it.applyLivePrefs() }
+                tabs.values.forEach { it.applyLivePrefs(); if (behind != Prefs.linksBehind) it.tellLinks() }
                 result.success(null)
             }
             "setNetwork" -> {
@@ -236,6 +244,8 @@ class BrowserHost(val activity: Activity) {
             "load" -> { tab(call)?.load(call.argument<String>("url")!!); result.success(null) }
             "back" -> { tab(call)?.goBack(); result.success(null) }
             "forward" -> { tab(call)?.goForward(); result.success(null) }
+            "goBy" -> { tab(call)?.goBy(call.argument<Int>("by") ?: 0); result.success(null) }
+            "pastPages" -> result.success(tab(call)?.pastPages(call.argument<Boolean>("forward") == true))
             "hardReload" -> { tab(call)?.hardReload(); result.success(null) }
             "focus" -> { tab(call)?.webView?.let { if (it.isAttachedToWindow) it.requestFocus() }; result.success(null) }
             "translateLink" -> { tab(call)?.translateLink(); result.success(null) }
@@ -246,7 +256,7 @@ class BrowserHost(val activity: Activity) {
             "navState" -> result.success(tab(call)?.navState())
             "backItem" -> result.success(
                 tab(call)?.webView?.copyBackForwardList()?.let { l ->
-                    l.getItemAtIndex(l.currentIndex - 1)?.let { mapOf("title" to (it.title ?: ""), "url" to (it.url ?: "")) }
+                    l.at(l.currentIndex - 1)?.let { mapOf("title" to (it.title ?: ""), "url" to (it.url ?: "")) }
                 },
             )
             "reset" -> {
@@ -262,11 +272,11 @@ class BrowserHost(val activity: Activity) {
             "find" -> { tab(call)?.webView?.findAllAsync(call.argument<String>("text") ?: ""); result.success(null) }
             "findNext" -> { tab(call)?.webView?.findNext(call.argument<Boolean>("forward") ?: true); result.success(null) }
             "clearFind" -> { tab(call)?.webView?.clearMatches(); result.success(null) }
-            "zoomIn" -> result.success(tab(call)?.zoomText(1))
-            "zoomOut" -> result.success(tab(call)?.zoomText(-1))
-            "zoomReset" -> result.success(tab(call)?.zoomText(0))
-            "zoomLevel" -> result.success(tab(call)?.zoomText(null))
-            "capture" -> result.success(tab(call)?.capture())
+            "zoomIn" -> result.success(tab(call)?.zoomPage(1))
+            "zoomOut" -> result.success(tab(call)?.zoomPage(-1))
+            "zoomReset" -> result.success(tab(call)?.zoomPage(0))
+            "zoomLevel" -> result.success(tab(call)?.zoomPage(null))
+            "capture" -> tab(call)?.small { result.success(it) } ?: result.success(null)
             "print" -> {
                 val wv = tab(call)?.webView ?: return result.success(null)
                 val pm = activity.getSystemService(PrintManager::class.java)
@@ -360,9 +370,12 @@ class BrowserHost(val activity: Activity) {
                 val t = tab(call)
                 val url = call.argument<String>("url")!!
                 downloads.start(t?.id ?: "", url, t?.webView?.settings?.userAgentString, null, null, -1,
-                    t?.cookieFor(url))
+                    t?.cookieFor(url), ask = call.argument<Boolean>("ask") != false)
                 result.success(null)
             }
+            // Asked before it started: go ahead under this name and in this folder, or leave it.
+            "downloadTake" -> result.success(downloads.take(call.argument<String>("id")!!, call.argument<String>("name")!!, call.argument<String>("folder")))
+            "downloadLeave" -> { downloads.leave(call.argument<String>("id")!!); result.success(null) }
             // The phone's folder is slow to read, so all of these run off the main thread.
             "downloads" -> aside(result, emptyList<Any>()) { downloads.list() }
             "downloadFolders" -> aside(result, emptyList<String>()) { downloads.folders() }
@@ -371,8 +384,11 @@ class BrowserHost(val activity: Activity) {
             "downloadFile" -> { val id = call.argument<String>("id")!!; aside(result, null) { downloads.fileOf(id) } }
             "downloadMove" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; val name = call.argument<String>("name"); if (PhoneFiles.isOne(id) || PhoneFiles.isOne(to)) files(result, false) { downloads.move(id, to, name) } else aside(result, false) { downloads.move(id, to, name) } }
             "downloadCopy" -> { val id = call.argument<String>("id")!!; val to = call.argument<String>("folder")!!; files(result, false) { downloads.copy(id, to) } }
+            "photoSave" -> { val id = call.argument<String>("id"); val made = java.io.File(call.argument<String>("made")!!); val name = call.argument<String>("name")!!; val mime = call.argument<String>("mime")!!; files(result, null) { downloads.saveEdit(id, made, name, mime) } }
+            "photoReplace" -> { val id = call.argument<String>("id")!!; val made = java.io.File(call.argument<String>("made")!!); files(result, false) { downloads.replaceWith(id, made) } }
             "phonePlaces" -> aside(result, null) { if (downloads.files.possible) mapOf("allowed" to downloads.files.allowed, "places" to downloads.files.places()) else null }
             "phoneLook" -> { val f = call.argument<String>("folder")!!; files(result, null) { downloads.look(f) } }
+            "phoneFind" -> { val wanted = call.argument<List<String>>("ids")!!; files(result, null) { downloads.find(wanted) } }
             "phoneAllow" -> {
                 // Not every maker has the page for one app; the list of all apps is the way round.
                 val opened = downloads.files.askIntents().any { runCatching { activity.startActivity(it) }.isSuccess }
@@ -380,6 +396,7 @@ class BrowserHost(val activity: Activity) {
             }
             "folderMake" -> { val f = call.argument<String>("folder")!!; aside(result, false) { downloads.makeFolder(f) } }
             "folderMove" -> { val f = call.argument<String>("folder")!!; val to = call.argument<String>("to")!!; aside(result, false) { downloads.moveFolder(f, to) } }
+            "folderPut" -> { val f = call.argument<String>("folder")!!; val to = call.argument<String>("to")!!; val copy = call.argument<Boolean>("copy") == true; files(result, false) { downloads.putFolder(f, to, copy) } }
             "folderDelete" -> { val f = call.argument<String>("folder")!!; aside(result, null) { downloads.deleteFolder(f) } }
             "downloadThumb" -> downloads.thumbnail(call.argument<String>("id")!!, call.argument<Int>("size") ?: 256) {
                 result.success(it)
@@ -459,7 +476,7 @@ class BrowserHost(val activity: Activity) {
                     fileCallback = null
                     chooserIntent = null
                     if (picked.isEmpty()) cb?.onReceiveValue(null)
-                    else media.shrinkForUpload(picked, call.argument<Boolean>("shrink") ?: Prefs.shrinkUploads) { cb?.onReceiveValue(it.toTypedArray()) }
+                    else media.shrinkForUpload(picked, (call.argument<Boolean>("shrink") ?: Prefs.shrinkUploads) && !noJpg, Prefs.webpToJpg && !noJpg) { cb?.onReceiveValue(it.toTypedArray()) }
                 }
                 result.success(null)
             }
@@ -653,15 +670,7 @@ class BrowserHost(val activity: Activity) {
 
     private fun openExternal(url: String): Boolean {
         return try {
-            val intent = if (url.startsWith("intent:")) {
-                Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                    component = null
-                    selector = null
-                }
-            } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
-            }
+            val intent = com.zr.securify.core.OtherApps.intent(url) ?: return false
             activity.startActivity(intent)
             true
         } catch (e: ActivityNotFoundException) {
@@ -670,6 +679,9 @@ class BrowserHost(val activity: Activity) {
             false
         }
     }
+
+    /** The page asked for WebP or AVIF and wouldn't take a JPG. */
+    private var noJpg = false
 
     fun showFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
         fileCallback?.onReceiveValue(null)
@@ -685,6 +697,7 @@ class BrowserHost(val activity: Activity) {
             .flatMap { it.split(',') }
             .map { it.trim().lowercase() }
             .filter { it.isNotEmpty() }
+        noJpg = accept.any { "webp" in it || "avif" in it } && accept.none { it == "*/*" || it == "image/*" || "jpg" in it || "jpeg" in it }
         val imageExt = setOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp", ".avif")
         val videoExt = setOf(".mp4", ".webm", ".mov", ".mkv", ".3gp", ".m4v")
         fun isImage(a: String) = a.startsWith("image/") || a in imageExt
@@ -723,7 +736,7 @@ class BrowserHost(val activity: Activity) {
             WebChromeClient.FileChooserParams.parseResult(resultCode, data) ?: data.data?.let { arrayOf(it) }
         }
         if (uris == null || uris.isEmpty()) cb.onReceiveValue(uris)
-        else media.shrinkForUpload(uris.toList()) { cb.onReceiveValue(it.toTypedArray()) }
+        else media.shrinkForUpload(uris.toList(), Prefs.shrinkUploads && !noJpg, jpg = Prefs.webpToJpg && !noJpg) { cb.onReceiveValue(it.toTypedArray()) }
         return true
     }
 
@@ -858,7 +871,7 @@ class BrowserHost(val activity: Activity) {
         away = false
         ext.resume()
         tabs.values.firstNotNullOfOrNull { it.webView }?.resumeTimers()
-        tabs.values.filter { it.owner != null }.forEach { it.webView?.onResume() }
+        tabs.values.filter { it.showing }.forEach { it.webView?.onResume(); it.catchUp() }
     }
 
     fun dispose() {

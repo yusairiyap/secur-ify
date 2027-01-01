@@ -212,6 +212,7 @@ class BrowserModel(
     fun ensureCreated(tab: BrowserTab) {
         if (tab.created) return
         tab.created = true
+        tab.waking = tab.reopened
         tab.desktop = settings.desktopSite
         native.send(
             "createTab",
@@ -229,7 +230,8 @@ class BrowserModel(
         }
         // From the home page, home stays on top until the new page is ready, so the
         // last page this tab showed never flashes up first.
-        if (tab.showHome) tab.revealing = true
+        // A tab a link just opened never showed home, so there its site's name stands in.
+        if (tab.showHome && !tab.arriving) tab.revealing = true
         tab.showHome = false
         tab.url = url
         tab.progress = 5
@@ -249,7 +251,7 @@ class BrowserModel(
         val at = tabs.indexOfLast { ownerOf(it) == target }
         tabs.add(if (at < 0) tabs.size else at + 1, tab)
         owner[tab.id] = target
-        if (!url.isNullOrEmpty()) tab.url = url
+        if (!url.isNullOrEmpty()) { tab.url = url; tab.arriving = true }
         if (show) {
             justOpened = tab.id
             showTab(tab.id, target)
@@ -261,7 +263,19 @@ class BrowserModel(
     /** Opens a link that came from outside (another app, a drop, a new window). */
     fun openUrl(url: String) {
         val tab = focusedTab
-        if (tab.showHome && !tab.created) navigate(tab, url) else newTab(url = url)
+        if (tab.showHome && !tab.created) { tab.fromOutside = true; navigate(tab, url) } else newTab(url = url).fromOutside = true
+    }
+
+    /** Whether a link opened [tab] and it's still at that link, not at a page someone went on to. */
+    fun justALink(tab: BrowserTab): Boolean = (tab.openerId != null || tab.fromOutside) && !tab.showHome &&
+        (tab.historyIndex <= 0 || System.currentTimeMillis() - tab.openedAt < 30_000)
+
+    /** Closes a tab that only led somewhere else. The page its link was on comes back, when it was on screen. */
+    fun closeLeftOver(tab: BrowserTab) {
+        val pane = paneOfTab(tab.id)
+        val back = openerOf(tab)
+        closeTab(tab.id)
+        if (pane != null && back != null && pane in panes) showTab(back.id, pane)
     }
 
     /**
@@ -959,7 +973,9 @@ class BrowserModel(
                 favicon = null
                 if (failed != null) retrying = true
             }
+            "waking" -> tab?.apply { waking = true }
             "failed" -> tab?.apply {
+                waking = false
                 failed = e["problem"] as? com.zr.securify.net.PageProblem
                 retrying = false
                 url = failed?.url ?: url
@@ -967,6 +983,7 @@ class BrowserModel(
                 progress = 100
                 favicon = null
                 revealing = false
+                arriving = false
                 backTo = null
             }
             "progress" -> tab?.apply { progress = (e["value"] as? Number)?.toInt() ?: 100 }
@@ -974,7 +991,7 @@ class BrowserModel(
                 backShot = (e["shot"] as? android.graphics.Bitmap)?.asImageBitmap()
                 backTo = (e["title"] as? String).orEmpty() to (e["url"] as? String).orEmpty()
             }
-            "visible" -> tab?.apply { revealing = false; backTo = null; opened() }
+            "visible" -> tab?.apply { revealing = false; arriving = false; waking = false; backTo = null; opened() }
             "title" -> tab?.apply { title = e["title"] as? String ?: "" }
             "favicon" -> tab?.apply { favicon = (e["bytes"] as? ByteArray)?.let { decode(it) } }
             "nav", "pageFinished" -> tab?.apply {
@@ -995,6 +1012,8 @@ class BrowserModel(
                 if (type == "pageFinished") {
                     progress = 100
                     revealing = false
+                    arriving = false
+                    waking = false
                     backTo = null
                     if (e["failed"] == true) return@apply
                     opened()
@@ -1024,10 +1043,7 @@ class BrowserModel(
                 if (t != null && e["empty"] == true && t.openerId != null && tabs.size > 1 &&
                     System.currentTimeMillis() - t.openedAt < 20_000
                 ) {
-                    val pane = paneOfTab(t.id)
-                    val back = tabById(t.openerId)
-                    closeTab(t.id)
-                    if (pane != null && back != null && pane in panes) showTab(back.id, pane)
+                    closeLeftOver(t)
                 }
             }
             "tor" -> applyTor(e)

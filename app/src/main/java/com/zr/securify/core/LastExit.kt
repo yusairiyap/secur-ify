@@ -26,9 +26,12 @@ object LastExit {
                 val newest = all.maxOfOrNull { it.timestamp }
                 for (e in all.filter { it.timestamp > seen }.sortedBy { it.timestamp }) {
                     val why = words(e.reason) ?: continue
+                    val behind = wasBehind(e.reason, e.importance)
                     val trace = if (e.reason == ApplicationExitInfo.REASON_ANR || e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) runCatching { e.traceInputStream?.use { it.readBytes() } }.getOrNull() else null
-                    val about = "${e.processName}, ${e.pss / 1024} MB, ${java.util.Date(e.timestamp)}. ${e.description.orEmpty()}"
-                    Diag.error("crash", "$why\n$about\n${whichBuild(builds, e.timestamp)}" + (trace?.let { "\n" + gist(it, e.reason == ApplicationExitInfo.REASON_ANR) } ?: "") + "\nPage engine: ${engine()}" + if (e.timestamp == newest && steps.isNotEmpty()) "\nJust before:\n$steps" else "")
+                    // Android often leaves the memory out.
+                    val size = maxOf(e.pss, e.rss) / 1024
+                    val about = "${e.processName}, ${if (size > 0) "$size MB, " else ""}${java.util.Date(e.timestamp)}. ${e.description.orEmpty()}"
+                    Diag.log(if (behind) "info" else "error", if (behind) "closed" else "crash", "${if (behind) BEHIND else why}\n$about\n${whichBuild(builds, e.timestamp)}" + (trace?.let { "\n" + gist(it, e.reason == ApplicationExitInfo.REASON_ANR) } ?: "") + "\nPage engine: ${engine()}" + if (e.timestamp == newest && steps.isNotEmpty()) "\nJust before:\n$steps" else "")
                 }
                 all.maxOfOrNull { it.timestamp }?.let { mark.writeText("$it") }
             }
@@ -54,6 +57,12 @@ object LastExit {
         val then = builds.lastOrNull { it.since <= time }
         return if (then === now) "Build: ${now.name}, the one running now" else "Build: ${then?.name ?: "an older one"}, before ${now.name} was put on"
     }
+
+    private const val BEHIND = "Android closed the app to free memory while you weren't using it. That's normal, and your tabs come back"
+
+    /** Whether Android only took the memory of an app that wasn't being used. Playing media or being on screen counts as used. */
+    fun wasBehind(reason: Int, importance: Int) =
+        reason == ApplicationExitInfo.REASON_LOW_MEMORY && importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE
 
     private fun words(reason: Int): String? = when (reason) {
         ApplicationExitInfo.REASON_ANR -> "Android closed the app because it stopped answering"

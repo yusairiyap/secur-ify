@@ -18,7 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.coroutineScope
+import kotlin.math.exp
+import kotlin.math.pow
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.toSize
@@ -78,6 +83,15 @@ class MediaZoomState(private val maxScale: Float = 8f) {
 
     fun reset() { scale = 1f; offset = Offset.Zero }
 
+    /** Zooms on the middle, [by] times as big. */
+    suspend fun step(by: Float) {
+        var had = 0f
+        Animatable(0f).animateTo(1f, tween(160)) {
+            transform(Offset(size.width / 2f, size.height / 2f), by.toDouble().pow((value - had).toDouble()).toFloat(), Offset.Zero)
+            had = value
+        }
+    }
+
     /** Turns a quarter turn to the right (or left), with a short slide. */
     suspend fun rotate(right: Boolean = true) {
         val a = Animatable(0f)
@@ -94,6 +108,33 @@ fun Modifier.zoomLayer(z: MediaZoomState) = graphicsLayer {
     rotationZ = z.quarter * 90f + z.liveDeg
 }
 
+/** A mouse wheel zooms smoothly in and out of the spot under the mouse. */
+private fun Modifier.wheelZoom(z: MediaZoomState, onZoomChanged: (Boolean) -> Unit) = pointerInput(z) {
+    coroutineScope {
+        var at = Offset.Zero
+        // Counted in powers, so every notch zooms by the same share, however far in it is.
+        val glide = Glide(this, 0.002f) {
+            val was = z.zoomed
+            z.transform(at, exp(it), Offset.Zero)
+            if (z.zoomed != was) onZoomChanged(z.zoomed)
+        }
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent()
+                if (e.type != PointerEventType.Scroll) continue
+                val c = e.changes.firstOrNull() ?: continue
+                if (c.isConsumed || c.scrollDelta.y == 0f) continue
+                at = c.position
+                glide.push(-c.scrollDelta.y * NOTCH)
+                c.consume()
+            }
+        }
+    }
+}
+
+/** One notch of the wheel: about a fifth bigger or smaller. */
+private const val NOTCH = 0.2f
+
 /** What a one-finger drag that isn't a pan does. 0 leaves it to the pager. */
 interface DragHandler {
     fun classify(start: Offset, horizontal: Boolean, size: Size): Int
@@ -102,7 +143,7 @@ interface DragHandler {
 }
 
 fun Modifier.zoomGestures(z: MediaZoomState, scope: CoroutineScope, handler: DragHandler, onZoomChanged: (Boolean) -> Unit) =
-    pointerInput(z) {
+    onSizeChanged { z.size = it.toSize() }.wheelZoom(z, onZoomChanged).pointerInput(z) {
         awaitEachGesture {
             z.size = this.size.toSize()
             val down = awaitFirstDown(requireUnconsumed = false)

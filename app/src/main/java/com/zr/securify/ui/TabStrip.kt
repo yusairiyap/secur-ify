@@ -62,6 +62,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -75,6 +81,9 @@ import com.zr.securify.browser.Axis
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
 import com.zr.securify.core.isTablet
+
+/** How long a new tab takes to open at the end of the strip, in milliseconds. */
+private const val ADDING = 240
 
 /** Whether panes show a tab strip (tablets, unless turned off in settings). */
 @Composable
@@ -137,7 +146,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
     // Bring the open tab into view only when it's hidden, so adding a tab at the
     // end doesn't slide the others around.
     LaunchedEffect(active, list.size) {
-        kotlinx.coroutines.delay(220)
+        kotlinx.coroutines.delay(ADDING + 20L)
         val i = list.indexOfFirst { it.id == active }
         if (i < 0) return@LaunchedEffect
         val info = state.layoutInfo
@@ -165,23 +174,57 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
         val widgetsWidth = 116.dp * app.barPlaces(widgetRoom)
         val buttons = ownButtons + widgetsWidth
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)
+        // When a new tab makes the others narrower they give way smoothly, with the new one coming in
+        // from the right. Everything else sets the width at once, as moving tabs then slide by themselves.
+        val room = remember { androidx.compose.animation.core.Animatable(width, Dp.VectorConverter) }
+        var had by remember { androidx.compose.runtime.mutableIntStateOf(list.size) }
+        val adding = list.size > had
+        LaunchedEffect(list.size, width) {
+            if (list.size > had) room.animateTo(width, androidx.compose.animation.core.tween(ADDING, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else room.snapTo(width)
+            had = list.size
+        }
+        val each = if (adding) room.value else width
+        // A tab that opened behind, out of view past the last one, lights up the strip's end instead.
+        val edge = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(paneId) {
+            androidx.compose.runtime.snapshotFlow { app.flights.landings[paneId] ?: 0 }.drop(1).collectLatest {
+                kotlinx.coroutines.delay(ADDING.toLong())
+                val last = model.tabsIn(paneId).lastIndex
+                if (state.layoutInfo.visibleItemsInfo.any { i -> i.index == last }) return@collectLatest
+                app.flights.lit.clear()
+                edge.animateTo(1f, androidx.compose.animation.core.tween(120))
+                edge.animateTo(0f, androidx.compose.animation.core.tween(800))
+            }
+        }
+        val light = MaterialTheme.colorScheme.primary
         // The tabs take only the room they need, so the + sits right after the last one.
         val stripWidth by animateDpAsState(
             (width * list.size).coerceAtMost(maxWidth - buttons - 48.dp).coerceAtLeast(0.dp),
-            androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            androidx.compose.animation.core.tween(ADDING, easing = androidx.compose.animation.core.FastOutSlowInEasing),
             label = "stripWidth",
         )
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             // In the window's title bar the system takes touches for moving the window,
             // so the tabs and buttons ask for their own touches; the empty part still moves it.
             val own = if (caption != null) Modifier.systemGestureExclusion() else Modifier
-            LazyRow(Modifier.width(stripWidth).fillMaxHeight().then(own).wheelAcross(state), state = state) {
+            androidx.compose.runtime.DisposableEffect(paneId) { app.flights.strips.add(paneId); onDispose { app.flights.strips.remove(paneId) } }
+            LazyRow(
+                Modifier.width(stripWidth).fillMaxHeight().then(own).wheelAcross(state).drawWithContent {
+                    drawContent()
+                    if (edge.value > 0f) {
+                        val from = size.width - 72.dp.toPx()
+                        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, light.copy(alpha = 0.5f * edge.value)), startX = from, endX = size.width), topLeft = Offset(from, 0f))
+                    }
+                },
+                state = state,
+            ) {
                 itemsIndexed(list, key = { _, t -> t.id }) { _, tab ->
                     StripTab(
-                        paneId, tab, width, tab.id == active,
+                        paneId, tab, each, tab.id == active,
                         Modifier.animateItem(
                             fadeInSpec = androidx.compose.animation.core.tween(200),
-                            placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            // While the widths move, the places follow from them.
+                            placementSpec = if (adding && each != width) null else androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                             fadeOutSpec = androidx.compose.animation.core.tween(150),
                         ),
                     )
@@ -226,12 +269,22 @@ private fun StripTab(paneId: String, tab: BrowserTab, width: Dp, active: Boolean
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     val dragging = app.drag.tab?.id == tab.id
+    // Opened behind, it's lit up for a moment, to be seen at the edge of your eye.
+    val glow = remember(tab.id) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(tab.id) {
+        androidx.compose.runtime.snapshotFlow { tab.id in app.flights.lit }.first { it }
+        app.flights.lit.remove(tab.id)
+        glow.animateTo(1f, androidx.compose.animation.core.tween(150))
+        glow.animateTo(0f, androidx.compose.animation.core.tween(900))
+    }
+    val light = MaterialTheme.colorScheme.primary
     androidx.compose.runtime.DisposableEffect(tab.id, paneId) { onDispose { app.drag.stripTabs.remove(tab.id) } }
     Box(
         modifier
             .width(width)
             .fillMaxHeight()
             .alpha(if (dragging) 0.4f else 1f)
+            .drawBehind { if (glow.value > 0f) drawRoundRect(light.copy(alpha = 0.3f * glow.value), size = androidx.compose.ui.geometry.Size(size.width - 4.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx())) }
             .onGloballyPositioned { app.drag.stripTabs[tab.id] = paneId to it.boundsInRoot() },
     ) {
         Box(
@@ -310,9 +363,12 @@ fun TabFace(tab: BrowserTab, active: Boolean, onClose: (() -> Unit)?, floating: 
             .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // A page that takes this long may never finish, and a turning ring keeps the whole screen drawing.
+        var slow by remember(tab.id) { mutableStateOf(false) }
+        LaunchedEffect(tab.id, tab.url, tab.loading) { slow = false; if (tab.loading) { kotlinx.coroutines.delay(20_000); slow = true } }
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
             when {
-                tab.loading && !home -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
+                tab.loading && !home && !slow -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
                 home -> Icon(Icons.Rounded.Home, null, Modifier.size(16.dp), tint = text)
                 else -> SiteIcon(tab.shownUrl, 16.dp, tab.shownIcon, tab.shownTitle, lookUp = false)
             }

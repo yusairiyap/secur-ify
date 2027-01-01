@@ -20,7 +20,13 @@ private fun keyName(k: Int): String = when (k) {
     KeyEvent.KEYCODE_TAB -> "Tab"
     KeyEvent.KEYCODE_DPAD_LEFT -> "←"
     KeyEvent.KEYCODE_DPAD_RIGHT -> "→"
+    KeyEvent.KEYCODE_FORWARD_DEL -> "Delete"
+    KeyEvent.KEYCODE_DEL -> "Backspace"
+    KeyEvent.KEYCODE_ENTER -> "Enter"
+    KeyEvent.KEYCODE_ESCAPE -> "Esc"
     KeyEvent.KEYCODE_MOVE_HOME -> "Home"
+    KeyEvent.KEYCODE_MOVE_END -> "End"
+    KeyEvent.KEYCODE_SPACE -> "Space"
     KeyEvent.KEYCODE_EQUALS -> "+"
     KeyEvent.KEYCODE_MINUS -> "-"
     KeyEvent.KEYCODE_COMMA -> ","
@@ -93,3 +99,60 @@ enum class Shortcut(val group: String, val label: String, vararg val combos: Com
         }
     }
 }
+
+/**
+ * What a keyboard does in the files panel, once it's what was touched last. These come before the
+ * browser's own there, so F5 looks at the folder again and not at the page.
+ */
+enum class FileKey(val label: String, vararg val combos: Combo) {
+    ALL("Pick everything", ctrl(KeyEvent.KEYCODE_A)),
+    DELETE("Delete what's picked", Combo(KeyEvent.KEYCODE_FORWARD_DEL), Combo(KeyEvent.KEYCODE_FORWARD_DEL, shift = true)),
+    COPY("Copy", ctrl(KeyEvent.KEYCODE_C)),
+    CUT("Move", ctrl(KeyEvent.KEYCODE_X)),
+    PASTE("Put it here", ctrl(KeyEvent.KEYCODE_V)),
+    RENAME("Rename", Combo(KeyEvent.KEYCODE_F2)),
+    OPEN("Open", Combo(KeyEvent.KEYCODE_ENTER), Combo(KeyEvent.KEYCODE_NUMPAD_ENTER)),
+    UP("Up one folder", Combo(KeyEvent.KEYCODE_DEL), alt(KeyEvent.KEYCODE_DPAD_UP), alt(KeyEvent.KEYCODE_DPAD_LEFT)),
+    NEW_FOLDER("New folder", ctrlShift(KeyEvent.KEYCODE_N)),
+    REFRESH("Look again", Combo(KeyEvent.KEYCODE_F5), ctrl(KeyEvent.KEYCODE_R)),
+    STOP("Stop picking", Combo(KeyEvent.KEYCODE_ESCAPE)),
+    ;
+
+    companion object {
+        fun of(key: Int, ctrl: Boolean, shift: Boolean, alt: Boolean): FileKey? = Combo(key, ctrl, shift, alt).let { c -> entries.firstOrNull { c in it.combos } }
+    }
+}
+
+/** What a keyboard does in the viewer for pictures and videos, over the whole screen or in a pane. */
+enum class ViewKey(val label: String, vararg val combos: Combo, val repeats: Boolean = false) {
+    NEXT("Next picture or video", Combo(KeyEvent.KEYCODE_DPAD_RIGHT), Combo(KeyEvent.KEYCODE_PAGE_DOWN), Combo(KeyEvent.KEYCODE_MEDIA_NEXT), repeats = true),
+    LAST("Previous picture or video", Combo(KeyEvent.KEYCODE_DPAD_LEFT), Combo(KeyEvent.KEYCODE_PAGE_UP), Combo(KeyEvent.KEYCODE_MEDIA_PREVIOUS), repeats = true),
+    START("The first one", Combo(KeyEvent.KEYCODE_MOVE_HOME)),
+    END("The one at the end", Combo(KeyEvent.KEYCODE_MOVE_END)),
+    PLAY("Play or pause a video", Combo(KeyEvent.KEYCODE_SPACE), Combo(KeyEvent.KEYCODE_K), Combo(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)),
+    SKIP("Skip 10 seconds", Combo(KeyEvent.KEYCODE_DPAD_RIGHT, shift = true), Combo(KeyEvent.KEYCODE_L), Combo(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD), repeats = true),
+    SKIP_BACK("Go back 10 seconds", Combo(KeyEvent.KEYCODE_DPAD_LEFT, shift = true), Combo(KeyEvent.KEYCODE_J), Combo(KeyEvent.KEYCODE_MEDIA_REWIND), repeats = true),
+    MUTE("Sound on or off", Combo(KeyEvent.KEYCODE_M)),
+    ZOOM_IN("Zoom in", Combo(KeyEvent.KEYCODE_EQUALS), Combo(KeyEvent.KEYCODE_EQUALS, shift = true), ctrl(KeyEvent.KEYCODE_EQUALS), Combo(KeyEvent.KEYCODE_PLUS), Combo(KeyEvent.KEYCODE_NUMPAD_ADD), repeats = true),
+    ZOOM_OUT("Zoom out", Combo(KeyEvent.KEYCODE_MINUS), ctrl(KeyEvent.KEYCODE_MINUS), Combo(KeyEvent.KEYCODE_NUMPAD_SUBTRACT), repeats = true),
+    ZOOM_RESET("Whole picture", Combo(KeyEvent.KEYCODE_0), ctrl(KeyEvent.KEYCODE_0), Combo(KeyEvent.KEYCODE_NUMPAD_0)),
+    TURN("Turn a picture right", Combo(KeyEvent.KEYCODE_R)),
+    TURN_BACK("Turn a picture left", Combo(KeyEvent.KEYCODE_R, shift = true)),
+    CLOSE("Close it", Combo(KeyEvent.KEYCODE_ESCAPE)),
+    ;
+
+    companion object {
+        fun of(key: Int, ctrl: Boolean, shift: Boolean, alt: Boolean): ViewKey? = Combo(key, ctrl, shift, alt).let { c -> entries.firstOrNull { c in it.combos } }
+    }
+}
+
+/** A viewer that's open, as the keyboard sees it: whether the keys are for it, and what they do. */
+class ViewKeys(val mine: () -> Boolean, val run: (ViewKey) -> Boolean)
+
+/** The files panel, as the keyboard sees it. */
+class FileKeys(
+    /** Whether the keys are for the panel: nothing lies over it, and beside the page it was touched last. */
+    val mine: () -> Boolean,
+    /** Does it, and answers whether there was anything to do. */
+    val run: (FileKey) -> Boolean,
+)

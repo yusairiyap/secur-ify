@@ -68,6 +68,20 @@ class TabHolder(
     var webView: WebView? = null
         private set
     var owner: Any? = null
+
+    /**
+     * Still in the window behind the tab that shows, asleep. Taken out of the window a page view throws away all it
+     * has drawn, and has to draw the page again from nothing when its tab is opened.
+     */
+    var resting = false
+        private set
+
+    /** On the screen in a pane. */
+    val showing get() = owner != null && !resting
+
+    /** What to open once the tab is looked at again, after the engine's process stopped behind its back. */
+    private var later: String? = null
+    val waits get() = later != null
     private var generation = 0
     private var profileName = DEFAULT_PROFILE
 
@@ -355,6 +369,17 @@ class TabHolder(
         }
     }
 
+    // Every frame of the page, so a link inside one opens behind too. The page's own never makes room for others.
+    private var linkMain: androidx.webkit.JavaScriptReplyProxy? = null
+    private val linkFrames = ArrayDeque<androidx.webkit.JavaScriptReplyProxy>()
+    private fun greet(isMain: Boolean, frame: androidx.webkit.JavaScriptReplyProxy) {
+        if (isMain) { linkMain = frame; tellZoom() } else { linkFrames += frame; if (linkFrames.size > 24) linkFrames.removeFirst() }
+        if (Prefs.linksBehind) runCatching { frame.postMessage("1") }
+    }
+
+    /** Tells the page whether a tap on a link opens it in a tab behind. */
+    fun tellLinks() { for (f in linkFrames + listOfNotNull(linkMain)) runCatching { f.postMessage(if (Prefs.linksBehind) "1" else "0") } }
+
     val currentUrl: String? get() = webView?.url ?: lastUrl
 
     /**
@@ -369,6 +394,7 @@ class TabHolder(
         }
 
     private fun create() {
+        if (!secure) HomeJar.roomier()
         val activity = host.activity
         val wv = PageView(activity, { textButtons() }, { translatesByItself() }, { MediaCenter.holds(id) }) { textHeld() }
         if (secure && Features.multiProfile) {
@@ -394,7 +420,7 @@ class TabHolder(
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            textZoom = zoomPercent
+            textZoom = Prefs.textZoom
             setGeolocationEnabled(true)
         }
         applyUserAgent(wv)
@@ -408,7 +434,7 @@ class TabHolder(
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet())
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-            WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages)
+            runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.darkPages) }
         }
         // Going back shows the earlier page at once from memory, the way Chrome does,
         // instead of loading it again. Normal tabs only: secure tabs keep nothing.
@@ -446,7 +472,9 @@ class TabHolder(
                 }
                 WebViewCompat.addDocumentStartJavaScript(wv, SCROLL_SCRIPT, setOf("*"))
                 // A mouse: right click menus, and middle or Ctrl clicks that open links in new tabs.
-                WebViewCompat.addWebMessageListener(wv, MOUSE_BRIDGE, setOf("*")) { _, message, _, _, _ -> onMouseMessage(message.data) }
+                WebViewCompat.addWebMessageListener(wv, MOUSE_BRIDGE, setOf("*")) { _, message, _, isMain, reply ->
+                    if (message.data?.contains("\"hello\"") == true) greet(isMain, reply) else onMouseMessage(message.data)
+                }
                 WebViewCompat.addDocumentStartJavaScript(wv, MOUSE_SCRIPT, setOf("*"))
                 // Videos: a download button on each one, and "Download video" when you hold one.
                 WebViewCompat.addWebMessageListener(wv, VIDEO_BRIDGE, setOf("*")) { _, message, _, isMain, reply ->
@@ -564,6 +592,7 @@ class TabHolder(
                     // A tap may have let the text go, and a scroll has moved it.
                     if (translateOnLift || following) liftToTranslate()
                     touchUpAt = android.os.SystemClock.uptimeMillis()
+                    if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && kotlin.math.hypot(where[0] + ev.x * sx - touchX, where[1] + ev.y * sx - touchY) < 12f * v.resources.displayMetrics.density) pictureAtTap()
                 }
             }
             false
@@ -573,13 +602,30 @@ class TabHolder(
             sendRead()
             host.slide(id)?.scrolled(y - oldY, y, wv.pageBelow(), android.os.SystemClock.uptimeMillis())
         }
+        // Turned, split or beside a pinned panel: the zoom goes by the new width.
+        wv.addOnLayoutChangeListener { _, l, _, right, _, oldL, _, oldR, _ -> if (right - l != oldR - oldL) wv.post { if (webView === wv) tellZoom() } }
         val pageDrop = PageDrop(host, wv)
         wv.setOnDragListener { _, event -> pageDrop.onDrag(event) }
         refresh.addView(wv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         webView = wv
     }
 
+    /** In desktop view, but on a page that's asked for as a phone. */
+    private var phoneHere = false
+
+    private fun phoneFor(url: String?) = desktop && url != null && SignInPages.asPhone(runCatching { Uri.parse(url).host }.getOrNull())
+
+    /** Says what [url] should be told this is; true when that's different from before. Not while a page loads: WebView would open that one again. */
+    private fun fitAgent(wv: WebView, url: String?): Boolean {
+        val phone = phoneFor(url)
+        if (phone == phoneHere) return false
+        phoneHere = phone
+        applyUserAgent(wv)
+        return true
+    }
+
     private fun applyUserAgent(wv: WebView) {
+        val desktop = desktop && !phoneHere
         val ua = UserAgents.build(host.activity, desktop)
         wv.settings.userAgentString = ua
         wv.settings.useWideViewPort = true
@@ -648,32 +694,43 @@ class TabHolder(
 
     /** Settings that change open tabs at once: pull to refresh and its colour. */
     fun applyLivePrefs() {
-        webView?.settings?.textZoom = zoomPercent
+        webView?.settings?.textZoom = Prefs.textZoom
         refresh.isEnabled = Prefs.pullToRefresh
         refresh.setColorSchemeColors(Prefs.accentColor)
     }
 
-    /** This tab's own text size from the zoom buttons; null follows Settings. */
-    private var ownZoom: Int? = null
-    private val zoomPercent get() = ownZoom ?: Prefs.textZoom
+    /** This tab's page zoom from the zoom buttons. The text size in Settings is a thing of its own, and both count. */
+    private var zoomPercent = 100
+    // Once a page was zoomed it keeps being told, as it may come back from memory at an older size.
+    private var zoomUsed = false
 
     /**
-     * Zooms the page's text, so lines wrap again to fit, unlike a pinch that
-     * only magnifies. [step] is 1 for bigger, -1 for smaller, 0 for the size in
-     * Settings (which also undoes a pinch) and null just to ask. Returns the size.
+     * Zooms the whole page: it's laid out for a narrower or wider screen and drawn to fit, so
+     * everything grows and lines wrap again, unlike a pinch that only magnifies. [step] is 1 for
+     * bigger, -1 for smaller, 0 for full size (which also undoes a pinch) and null just to ask.
+     * Returns the size.
      */
-    fun zoomText(step: Int?): Int {
+    fun zoomPage(step: Int?): Int {
         when {
             step == null -> return zoomPercent
-            step > 0 -> ownZoom = ZOOM_STEPS.firstOrNull { it > zoomPercent } ?: zoomPercent
-            step < 0 -> ownZoom = ZOOM_STEPS.lastOrNull { it < zoomPercent } ?: zoomPercent
+            step > 0 -> zoomPercent = ZOOM_STEPS.firstOrNull { it > zoomPercent } ?: zoomPercent
+            step < 0 -> zoomPercent = ZOOM_STEPS.lastOrNull { it < zoomPercent } ?: zoomPercent
             else -> {
-                ownZoom = null
+                zoomPercent = 100
                 webView?.let { var n = 0; while (n++ < 30 && it.zoomOut()) {} }
             }
         }
-        webView?.settings?.textZoom = zoomPercent
+        if (zoomPercent != 100) zoomUsed = true
+        tellZoom()
         return zoomPercent
+    }
+
+    /** Lays the open page out for the zoom and the room it has now. */
+    private fun tellZoom() {
+        val wv = webView ?: return
+        if (!zoomUsed || wv.width <= 0) return
+        val room = wv.width / wv.resources.displayMetrics.density
+        wv.evaluateJavascript("$ZOOM_SCRIPT(${zoomPercent / 100f},$room,${Prefs.forceZoom})", null)
     }
 
     /** The page being opened, and what went wrong with it if it failed. WebView then has its own error page open. */
@@ -687,7 +744,10 @@ class TabHolder(
     // ---- Pictures of earlier pages ----
 
     /** Normal tabs only, in memory only. */
-    fun forgetShots() = host.pastShots.forget(id)
+    fun forgetShots() {
+        host.pastShots.forget(id)
+        if (host.tapShot?.tab == id) host.tapShot = null
+    }
 
     /**
      * Takes a picture of the page about to be left. From the screen when [quick], which costs nothing
@@ -695,32 +755,125 @@ class TabHolder(
      */
     private fun pictureOfThis(quick: Boolean) {
         val wv = webView ?: return
-        if (secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown) return
+        if (secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown || resting) return
         val list = wv.copyBackForwardList()
         val at = list.currentIndex
         val url = list.currentItem?.url ?: return
-        if (!quick || host.covered?.let { c -> val w = IntArray(2); wv.getLocationInWindow(w); c(w[0] + wv.width / 2f, w[1] + wv.height / 2f, false) } == true) {
+        if (host.tapShot?.tab == id) host.tapShot = null
+        if (!quick || underSomething(wv)) {
             snapshot(half = true)?.let { host.pastShots.put(id, at, url, it) }
             return
         }
+        copyScreen(wv) { host.pastShots.put(id, at, url, it) }
+    }
+
+    private fun underSomething(wv: WebView): Boolean =
+        host.covered?.let { c -> val w = IntArray(2); wv.getLocationInWindow(w); c(w[0] + wv.width / 2f, w[1] + wv.height / 2f, false) } == true
+
+    private var looked = 0L
+
+    /**
+     * Keeps the page as the screen shows it now, for when its tab is opened again. Copied from the screen, so it
+     * doesn't hold anything up. [got] is told null when that can't be done, like with something lying over the page.
+     */
+    fun look(got: (Bitmap?) -> Unit = {}) {
+        val wv = webView
+        if (wv == null || !showing || secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown) return got(null)
+        val list = wv.copyBackForwardList()
+        val at = list.currentIndex
+        val url = list.currentItem?.url ?: return got(null)
+        val now = android.os.SystemClock.uptimeMillis()
+        if (underSomething(wv)) {
+            // An old picture could be of another place on the page.
+            if (now - looked > 15_000) host.pastShots.drop(id, at)
+            return got(null)
+        }
+        copyScreen(wv, { got(null) }) { looked = now; host.pastShots.put(id, at, url, it); got(it) }
+    }
+
+    /** A small picture for lists of tabs and pages, as a JPEG. */
+    fun small(got: (ByteArray?) -> Unit) = look { bmp ->
+        if (bmp == null) got(capture())
+        else host.pictures.execute {
+            val jpeg = runCatching {
+                val tiny = Bitmap.createScaledBitmap(bmp, (bmp.width * 0.6f).toInt().coerceAtLeast(1), (bmp.height * 0.6f).toInt().coerceAtLeast(1), true)
+                ByteArrayOutputStream().also { tiny.compress(Bitmap.CompressFormat.JPEG, 60, it) }.toByteArray()
+            }.getOrNull()
+            main.post { got(jpeg) }
+        }
+    }
+
+    /** The page for the moment after its tab closed. From the screen when that's quick, or else drawn once more. */
+    fun lastFrame(): Bitmap? {
+        val wv = webView ?: return null
+        if (!showing || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown || underSomething(wv)) return snapshot()
+        val spot = IntArray(2).also { wv.getLocationInWindow(it) }
+        return runCatching {
+            val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.RGB_565)
+            val done = java.util.concurrent.CountDownLatch(1)
+            var ok = false
+            android.view.PixelCopy.request(host.activity.window, android.graphics.Rect(spot[0], spot[1], spot[0] + wv.width, spot[1] + wv.height), bmp, { r ->
+                ok = r == android.view.PixelCopy.SUCCESS
+                done.countDown()
+            }, host.copies)
+            bmp.takeIf { done.await(60, java.util.concurrent.TimeUnit.MILLISECONDS) && ok }
+        }.getOrNull() ?: snapshot()
+    }
+
+    private fun copyScreen(wv: WebView, none: () -> Unit = {}, got: (Bitmap) -> Unit) {
         val spot = IntArray(2).also { wv.getLocationInWindow(it) }
         val bmp = Bitmap.createBitmap((wv.width / 2).coerceAtLeast(1), (wv.height / 2).coerceAtLeast(1), Bitmap.Config.RGB_565)
         runCatching {
             android.view.PixelCopy.request(host.activity.window, android.graphics.Rect(spot[0], spot[1], spot[0] + wv.width, spot[1] + wv.height), bmp, { r ->
-                if (r == android.view.PixelCopy.SUCCESS && webView === wv && !secure) host.pastShots.put(id, at, url, bmp)
+                if (r == android.view.PixelCopy.SUCCESS && webView === wv && !secure) got(bmp) else none()
             }, main)
-        }
+        }.onFailure { none() }
+    }
+
+    /**
+     * Sites that change pages by script say so only once it's done, and a link may open a tab over this one.
+     * So a tap keeps what was tapped, and [keepTapped] puts it away if that led somewhere.
+     */
+    private fun pictureAtTap() {
+        val wv = webView ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (secure || failure != null || wv.width <= 0 || wv.height <= 0 || !wv.isAttachedToWindow || !wv.isShown || resting) return
+        if (host.tapShot?.let { it.tab == id && now - it.time < 300 } == true || host.covered?.invoke(touchX, touchY, false) == true) return
+        val at = wv.copyBackForwardList().currentIndex
+        copyScreen(wv) { host.tapShot = TapShot(id, at, now, it) }
+    }
+
+    /** [on]: how many pages on from the tapped one this tab is now. */
+    private fun keepTapped(on: Int) {
+        val s = host.tapShot?.takeIf { it.tab == id && android.os.SystemClock.uptimeMillis() - it.time < 5000 } ?: return
+        val list = webView?.copyBackForwardList() ?: return
+        if (secure || list.currentIndex != s.at + on) return
+        list.at(s.at)?.url?.let { host.pastShots.put(id, s.at, it, s.shot) }
+        host.tapShot = null
+    }
+
+    /** This tab as it was when a link in it opened another one. */
+    fun lastLook(): Bitmap? {
+        val l = webView?.copyBackForwardList() ?: return null
+        return host.pastShots.get(id, l.currentIndex, l.currentItem?.url)
     }
 
     /** The page Back goes to: its picture, if there is one. */
     fun backShot(): Bitmap? {
         val l = webView?.copyBackForwardList() ?: return null
-        return host.pastShots.get(id, l.currentIndex - 1, l.getItemAtIndex(l.currentIndex - 1)?.url)
+        return host.pastShots.get(id, l.currentIndex - 1, l.at(l.currentIndex - 1)?.url)
     }
 
     /** Going back, until the earlier page is there. */
     private var backing = false
     private var backedAt = 0L
+    private var backPictured = false
+
+    /** Tells that the earlier page can be seen, a little later: its picture hides it still finding its place. */
+    private fun seenSoon(view: WebView, url: String, wait: Long) {
+        val which = backedAt
+        main.postDelayed({ if (webView === view && backedAt == which) host.emit(id, "visible", mapOf("url" to url)) }, wait)
+    }
 
     fun goForward() {
         fresh()
@@ -728,14 +881,30 @@ class TabHolder(
         webView?.goForward()
     }
 
+    /** Some steps at once: back when [by] is below zero. */
+    fun goBy(by: Int) {
+        if (by == -1) return goBack()
+        fresh()
+        pictureOfThis(quick = true)
+        webView?.goBackOrForward(by)
+    }
+
+    /** The pages Back or Forward would come to, the nearest first. */
+    fun pastPages(forward: Boolean): List<Map<String, Any?>> {
+        val list = webView?.copyBackForwardList() ?: return emptyList()
+        val steps = if (forward) 1..8 else (-1 downTo -8)
+        return steps.mapNotNull { by -> (list.currentIndex + by).takeIf { it in 0 until list.size }?.let { list.getItemAtIndex(it) }?.let { mapOf("by" to by, "title" to (it.title ?: ""), "url" to (it.url ?: "")) } }
+    }
+
     fun goBack() {
         val wv = webView ?: return
         fresh()
         if (!wv.canGoBack()) return
         val shot = backShot()
-        val to = wv.copyBackForwardList().let { it.getItemAtIndex(it.currentIndex - 1) }
+        val to = wv.copyBackForwardList().let { it.at(it.currentIndex - 1) }
         backing = true
         backedAt = System.currentTimeMillis()
+        backPictured = shot != null
         if (shot != null) host.emit(id, "goingBack", mapOf("title" to to?.title, "url" to to?.url, "shot" to shot))
         wv.goBack()
     }
@@ -774,6 +943,7 @@ class TabHolder(
     }
 
     fun reload() {
+        later?.let { return load(it) }
         if (used && failure == null && host.ext.prepare(this)) return refit(null)
         val wv = webView ?: return
         val missed = failure?.url
@@ -796,6 +966,7 @@ class TabHolder(
     }
 
     fun load(url: String, cached: Boolean = false, refit: Boolean = true) {
+        later = null
         if (used) pictureOfThis(quick = false)
         if (refit && used && host.ext.prepare(this)) return refit(url)
         used = true
@@ -807,7 +978,21 @@ class TabHolder(
         // A tab reopened after the app restarts shows the saved copy of its page at once,
         // without waiting for the network; the next load goes back to normal.
         if (cached && !secure) webView?.settings?.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-        webView?.loadUrl(clean)
+        webView?.let {
+            if (phoneFor(clean) != phoneHere) { it.stopLoading(); fitAgent(it, clean) }
+            it.loadUrl(clean)
+        }
+        sleepUnseen(30_000)
+    }
+
+    /**
+     * A tab opened behind goes to sleep once its page is there, or after a while if it never gets there. WebView takes
+     * a page for one on the screen until it has been shown once, so its scripts, timers and adverts would run on
+     * at full speed for as long as the tab waits. Loading carries on asleep, and [attached] wakes it.
+     */
+    private fun sleepUnseen(wait: Long) {
+        val view = webView ?: return
+        if (!showing) main.postDelayed({ if (webView === view && !showing && !MediaCenter.holds(id)) view.onPause() }, wait)
     }
 
     /** Turns secure mode on or off for this tab: a new WebView in the matching profile. */
@@ -828,6 +1013,7 @@ class TabHolder(
 
     fun changeDesktop(value: Boolean, reload: Boolean = true) {
         desktop = value
+        phoneHere = phoneFor(webView?.url)
         webView?.let { applyUserAgent(it); applyDesktopView(it); if (reload) it.reload() }
     }
 
@@ -846,17 +1032,47 @@ class TabHolder(
     }
 
     fun attached() {
+        resting = false
         webView?.onResume()
+        catchUp()
+    }
+
+    /** Opens the page that waited for the tab to be looked at. */
+    fun catchUp() {
+        val url = later ?: return
+        if (host.away || !showing) return
+        host.emit(id, "waking")
+        load(url)
+    }
+
+    /** Another tab shows in its pane now, and this one waits behind it with its page still drawn. */
+    fun rest(behind: Boolean) {
+        if (!behind) return rest()
+        if (resting || owner == null) return
+        keepTapped(0)
+        resting = true
+        if (frame.hasFocus()) frame.clearFocus()
+        if (!MediaCenter.holds(id)) webView?.onPause()
+    }
+
+    /** Memory is short: out of the window, so what it has drawn goes. The page itself stays. */
+    fun letGo() {
+        if (!resting) return
+        (frame.parent as? android.view.ViewGroup)?.removeView(frame)
+        owner = null
+        detached()
     }
 
     fun detached() {
+        resting = false
+        keepTapped(0)
         // Media playing here carries on when you switch tabs or go to the home page.
         if (MediaCenter.holds(id)) host.park(frame) else webView?.onPause()
     }
 
     /** Its media is over: a page that isn't showing goes to sleep like any other. */
     fun rest() {
-        if (owner != null) return
+        if (showing) return
         host.unpark(frame)
         webView?.onPause()
     }
@@ -881,7 +1097,7 @@ class TabHolder(
             }.getOrNull()
             val bmp = bytes?.let(::smallPicture)
             main.post {
-                if (bmp != null || !o.optBoolean("screen") || owner == null) done(bmp)
+                if (bmp != null || !o.optBoolean("screen") || !showing) done(bmp)
                 else copyScreen(o, 0) { shot -> done(shot?.let { b -> val k = 640f / maxOf(b.width, b.height); if (k < 1f) Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true) else b }) }
             }
         }.start()
@@ -1107,6 +1323,12 @@ class TabHolder(
             "index" to (wv?.copyBackForwardList()?.currentIndex ?: -1),
             "secure" to secure,
         )
+    }
+
+    /** A link another app opens, not a page. */
+    private fun opensElsewhere(url: String): Boolean {
+        val scheme = url.substringBefore(':', "").lowercase()
+        return scheme.isNotEmpty() && scheme !in setOf("http", "https", "about", "data", "blob", "javascript", "file", "content", "view-source")
     }
 
     /**
@@ -1395,7 +1617,7 @@ class TabHolder(
             val scheme = request.url.scheme?.lowercase()
             if (scheme != "http" && scheme != "https") {
                 if (scheme == "about" || scheme == "data" || scheme == "blob" || scheme == "javascript") return false
-                host.emit(id, "external", mapOf("url" to url))
+                host.emit(id, "external", mapOf("url" to url, "empty" to showsNoPage, "tapped" to request.hasGesture()))
                 return true
             }
             if (!request.isForMainFrame) return false
@@ -1415,6 +1637,16 @@ class TabHolder(
             }
             asked = url
             prepareSite(url)
+            // On the way to a sign-in page or back from one: this request already says the wrong thing, so it's made again.
+            if (phoneFor(url) != phoneHere) {
+                val to = when {
+                    shielded && Prefs.httpsOnlySecure && scheme == "http" -> "https" + url.substring(4)
+                    Prefs.stripTrackingParams && !request.isRedirect -> Prefs.stripTracking(url)
+                    else -> url
+                }
+                main.post { if (webView === view) { view.stopLoading(); fitAgent(view, to); view.loadUrl(to) } }
+                return true
+            }
             if (shielded && Prefs.httpsOnlySecure && scheme == "http") {
                 view.loadUrl("https" + url.substring(4))
                 return true
@@ -1471,19 +1703,22 @@ class TabHolder(
 
         override fun onPageCommitVisible(view: WebView, url: String) {
             if (failure != null) return
-            host.emit(id, "visible", mapOf("url" to url))
+            if (backing && backPictured) seenSoon(view, url, 300) else host.emit(id, "visible", mapOf("url" to url))
         }
 
         override fun onPageFinished(view: WebView, url: String) {
             lastUrl = url
             if (view.settings.cacheMode != WebSettings.LOAD_DEFAULT) view.settings.cacheMode = WebSettings.LOAD_DEFAULT
             refresh.isRefreshing = false
+            // Got here some other way, like Back or a form. Only a sign-in page is worth opening again for it.
+            if (failure == null && fitAgent(view, url) && phoneHere) view.reload()
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
             host.emit(id, "pageFinished", navState())
             host.ext.tabEvent(id, "finished", url)
             if (failure == null) countMedia(view, url)
             whyLoaded(view)
+            sleepUnseen(2_000)
         }
 
         /** Counts pictures and videos a little after the page settles, and again later for late loaders. */
@@ -1503,11 +1738,13 @@ class TabHolder(
             val moved = !isReload && url != lastUrl
             lastUrl = url
             host.emit(id, "nav", navState())
+            if (moved && !backing) keepTapped(1)
             // A page from memory is there at once, and may not say so in any other way.
             if (backing) view.postVisualStateCallback(System.nanoTime(), object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
                     if (webView !== view || view.progress < 100) return
-                    host.emit(id, "visible", mapOf("url" to url))
+                    // One that a script puts back is drawn a moment after this.
+                    seenSoon(view, url, 150)
                     whyLoaded(view)
                 }
             })
@@ -1574,8 +1811,11 @@ class TabHolder(
             if (again) host.emit(id, "addonsRest", mapOf("names" to with))
             destroyWebView()
             create()
-            if (url != null) load(url)
-            host.emit(id, "crashed", mapOf("url" to url))
+            if (showing && !host.away) {
+                if (url != null) load(url)
+                host.emit(id, "crashed", mapOf("url" to url))
+                // All tabs share the process. Opening them all again at once would hold up the one being looked at.
+            } else later = url?.takeIf { it.startsWith("http") }
             return true
         }
     }
@@ -1623,6 +1863,11 @@ class TabHolder(
                     }
                     if (Prefs.blockPopups && popupLooksLikeAd(url)) {
                         host.emit(id, "popupBlocked", mapOf("url" to url))
+                        return
+                    }
+                    // A link for another app needs no tab.
+                    if (opensElsewhere(url)) {
+                        host.emit(id, "external", mapOf("url" to url, "tapped" to true, "window" to true))
                         return
                     }
                     host.emit(id, "newTab", mapOf("url" to url, "secure" to secure))
@@ -1744,6 +1989,21 @@ class TabHolder(
                 if (!e.isTrusted || e.button !== 0 || e.defaultPrevented || !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
                 open(e, !e.shiftKey);
               });
+              // Links open behind: every tap does what Ctrl does. Heard before the page hears it, since many sites
+              // open their links themselves. Places on this same page and downloads stay as they are.
+              var behind = false;
+              bridge.onmessage = function (m) { behind = m.data === '1'; };
+              function hello() { send({ k: 'hello' }); }
+              hello();
+              window.addEventListener('pageshow', function (e) { if (e.persisted) hello(); });
+              window.addEventListener('click', function (e) {
+                if (!behind || !e.isTrusted || e.button !== 0) return;
+                var l = link(e);
+                if (!l || (l.indexOf('#') >= 0 && l.split('#')[0] === location.href.split('#')[0])) return;
+                if (path(e).some(function (n) { return n.hasAttribute && n.hasAttribute('download'); })) return;
+                e.stopImmediatePropagation();
+                open(e, true);
+              }, true);
               window.addEventListener('dragstart', function (e) {
                 if (!mouse || !e.isTrusted) return;
                 var l = link(e), t = e.target;
@@ -1758,6 +2018,8 @@ class TabHolder(
         /** Turns a phone-width viewport into a computer-width one, for desktop view. */
         val DESKTOP_SCRIPT = """
             (function(){
+              // These come as phone pages, and would be tiny.
+              if (/^accounts\.(google\.[a-z.]+|youtube\.com)$/.test(location.hostname)) return;
               var W = 1100;
               function fix(m){
                 if (!m || !m.getAttribute) return;
@@ -1775,6 +2037,55 @@ class TabHolder(
             })();
         """.trimIndent()
 
+        /**
+         * Zooms a page by its viewport: (zoom, width of the page's room in CSS pixels, pinching always allowed).
+         * It keeps what the page asked for, which may come or change later, and works from that.
+         */
+        val ZOOM_SCRIPT = """
+            (function(z, room, pinch){
+              var S = window.__sfzm;
+              if (!S) {
+                S = { asked: new Map(), ours: new Map(), n: 0 };
+                try { Object.defineProperty(window, '__sfzm', { value: S }); } catch (e) { return; }
+                S.apply = function () {
+                  var all = document.querySelectorAll('meta[name="viewport" i]'), m = all[all.length - 1];
+                  if (!m) {
+                    // Without one, a page is laid out 980 wide. It may still be on its way while loading.
+                    if (document.readyState === 'loading' || !document.head) return;
+                    m = document.createElement('meta'); m.name = 'viewport'; m.content = 'width=980'; document.head.appendChild(m);
+                  }
+                  var now = m.getAttribute('content') || '';
+                  if (now !== S.ours.get(m)) S.asked.set(m, now);
+                  var asked = S.asked.get(m), w = /(^|[\s,;])width\s*=\s*([\d.]+)/i.exec(asked);
+                  var base = w && +w[2] > 0 ? +w[2] : S.room;
+                  var wide = Math.max(1, Math.round(base / S.z)), scale = S.room / wide;
+                  var text = 'width=' + wide + ', initial-scale=' + scale.toFixed(4);
+                  // Pages can't go below a quarter unless they say so.
+                  if (scale < 0.25) text += ', minimum-scale=' + (scale - 0.001).toFixed(4);
+                  if (!S.pinch && /user-scalable\s*=\s*(no|0)/i.test(asked)) text += ', user-scalable=no';
+                  if (now === text) return;
+                  S.ours.set(m, text);
+                  // What's at the top stays there.
+                  var root = document.scrollingElement, el = root && root.scrollTop > 0 ? document.elementFromPoint(innerWidth / 2, 1) : null;
+                  var top = el ? el.getBoundingClientRect() : null, part = top && top.height ? -top.top / top.height : 0;
+                  m.setAttribute('content', text);
+                  if (el) requestAnimationFrame(function () { requestAnimationFrame(function () {
+                    var r = el.getBoundingClientRect(); if (el.isConnected && r.height) window.scrollBy({ top: r.top + part * r.height, behavior: 'instant' });
+                  }); });
+                };
+                // A page that insists on its own size gets its way in the end.
+                new MutationObserver(function (rs) {
+                  for (var i = 0; i < rs.length; i++) {
+                    var r = rs[i], hit = r.type === 'attributes' ? r.target.nodeName === 'META' : [].some.call(r.addedNodes, function (n) { return n.nodeName === 'META' || (n.nodeName === 'HEAD'); });
+                    if (hit) { if (S.n++ < 40) S.apply(); return; }
+                  }
+                }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['content'] });
+                document.addEventListener('DOMContentLoaded', function () { S.apply(); });
+              }
+              S.z = z; S.room = room; S.pinch = pinch; S.n = 0;
+              S.apply();
+            })
+        """.trimIndent()
         val FORCE_ZOOM_SCRIPT = """
             (function(){
               function fix() {
@@ -1906,6 +2217,9 @@ class TabHolder(
         """.trimIndent()
     }
 }
+
+/** The page at [i], or null when there's none: a page view that was just made has no pages yet. */
+internal fun android.webkit.WebBackForwardList.at(i: Int): android.webkit.WebHistoryItem? = if (i in 0 until size) getItemAtIndex(i) else null
 
 /** What the installed WebView supports, checked once. */
 object Features {

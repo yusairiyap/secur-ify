@@ -291,7 +291,7 @@ private fun HomeBody(tab: BrowserTab, paneId: String, wide: Boolean) {
         ) {
             Box(Modifier.width(gridW).height(maxOf(rowH * rows, viewH - topPad - 96.dp))) {
                 // Holding an empty spot starts editing.
-                Box(Modifier.matchParentSize().pointerInput(editing) { if (!editing) detectTapGestures(onLongPress = { setEditing(true) }) })
+                Box(Modifier.matchParentSize().rightHold(if (editing) null else ({ setEditing(true) })).pointerInput(editing) { if (!editing) detectTapGestures(onLongPress = { setEditing(true) }) })
                 androidx.compose.animation.AnimatedVisibility(
                     editing, Modifier.matchParentSize(),
                     enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260)),

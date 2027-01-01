@@ -28,8 +28,11 @@ class AppState(
     val ui: Ui,
 ) {
     val drag = TabDrag(this)
+    /** A page is asking to open another app. One question at a time is enough. */
+    internal var asksToLeave = false
     val dev = DevTools(this)
     val keys = KeyDesk(this)
+    val dock = FilesDock(this)
     val reader = Reader(this)
     val addons = Addons(this)
     /** Where each pane's menu button is, for what hangs under the toolbar. */
@@ -40,6 +43,9 @@ class AppState(
     internal val menuSpots = HashMap<String, androidx.compose.ui.geometry.Rect>()
     val saved by lazy { com.zr.securify.data.SavedPages(activity) }
 
+    /** Downloads that wait to be looked at before they start. */
+    val asks = androidx.compose.runtime.mutableStateListOf<Map<String, Any?>>()
+
     /** How far each pane's bars have slid away while its page scrolls down. */
     private val slides = HashMap<String, com.zr.securify.browser.BarSlide>()
     fun slide(paneId: String) = slides.getOrPut(paneId) { com.zr.securify.browser.BarSlide() }
@@ -48,6 +54,11 @@ class AppState(
     val ghosts = androidx.compose.runtime.mutableStateListOf<PaneGhost>()
 
     init {
+        // A favourite stays one wherever it goes.
+        host.downloads.onMoved = { from, to ->
+            val now = com.zr.securify.data.Favourites.moved(settings.favFiles, from, to)
+            if (now != settings.favFiles) settings.update { favFiles = now }
+        }
         model.beforePaneClose = { pane ->
             val r = drag.panes[pane]
             if (r != null) {
@@ -64,7 +75,7 @@ class AppState(
         // A closing tab leaves a picture of its page behind, so the pane never flashes
         // white while the tab before it draws.
         model.beforeClose = { id ->
-            host.tabs[id]?.snapshot()?.let { bmp ->
+            if (id !in TabDraw.slid) host.tabs[id]?.lastFrame()?.let { bmp ->
                 TabDraw.shots[id] = bmp.asImageBitmap()
                 ui.launch {
                     kotlinx.coroutines.delay(2500)
@@ -74,7 +85,7 @@ class AppState(
         }
     }
 
-    /** A back swipe in progress that will step back in a page's history. */
+    /** A back swipe in progress on a page. */
     val backPeek = BackPeek()
     val flights = TabFlights()
 
@@ -198,11 +209,14 @@ class TabDrag(private val app: AppState) {
         }
     }
 
+    /** Held, but not moved. */
+    val still get() = tab != null && travel < 24f
+
     /** Ends the drag. Returns true when the tab barely moved (a long-press). */
     fun end(): Boolean {
         val t = tab ?: return false
         val m = app.model
-        val still = travel < 24f
+        val still = still
         if (!still) {
             val strip = stripTabs.entries.firstOrNull { it.value.second.contains(position) }
             if (strip != null && strip.key != t.id && m.ownerOf(t) != strip.value.first) {

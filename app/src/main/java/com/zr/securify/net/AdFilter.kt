@@ -191,6 +191,7 @@ object AdFilter {
         val from = listOf(files.map { Triple(it.path, it.length(), it.lastModified()) }, config.customRules)
         if (from != readFrom) {
             onWork?.invoke(Work(0, 0))
+            val began = System.nanoTime()
             try {
                 read(files, config.customRules)
             } finally {
@@ -198,7 +199,7 @@ object AdFilter {
             }
             readFrom = from
             val r = Runtime.getRuntime()
-            com.zr.securify.Diag.log("info", "ad blocker", "%,d rules ready, %d of %d MB memory in use".format(ruleCount, (r.totalMemory() - r.freeMemory()) shr 20, r.maxMemory() shr 20))
+            com.zr.securify.Diag.log("info", "ad blocker", "%,d rules ready in %.1f seconds, %d of %d MB memory in use".format(ruleCount, (System.nanoTime() - began) / 1e9, (r.totalMemory() - r.freeMemory()) shr 20, r.maxMemory() shr 20))
         }
         loadedAt = files.maxOfOrNull { it.lastModified() } ?: System.currentTimeMillis()
         return true
@@ -381,10 +382,13 @@ object AdFilter {
 
     private fun parseHide(domainsPart: String, selector0: String, unhide: Boolean): Hide? {
         var selector = selector0.trim().replace(":-abp-has(", ":has(")
-        if (selector.isEmpty() || selector.startsWith("+js") || selector.startsWith("^") || unsupportedSelector.containsMatchIn(selector)) return null
+        if (selector.isEmpty() || selector.startsWith("+js") || selector.startsWith("^")) return null
+        // Most selectors are a plain class or id. Patterns are slow to run on a phone, so only the others go through them.
+        val steps = ':' in selector
+        if (steps && unsupportedSelector.containsMatchIn(selector)) return null
         val domains = domainsOf(domainsPart)
         val everywhere = domains.all { it.startsWith("~") }
-        if (!unhide && procedural.containsMatchIn(selector)) {
+        if (steps && !unhide && procedural.containsMatchIn(selector)) {
             // Only for named sites: running these on every page would slow pages down.
             return if (everywhere || !cosmeticSafe(selector)) null else Hide(HideKind.PROCEDURAL, domains, selector)
         }
@@ -411,15 +415,19 @@ object AdFilter {
         return depth == 0 && !sel.contains("</") && sel.length < 600
     }
 
-    private val keyRx = Regex("([.#])([A-Za-z_][A-Za-z0-9_-]*)")
+    private fun isLetter(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c == '_'
 
-    /** The first class (".x") or id ("#x") a selector names, as "c:x" or "i:x". */
-    private fun keyOf(selector: String): String? {
-        val m = keyRx.find(selector) ?: return null
+    /** The first class (".x") or id ("#x") a selector names, as "c:x" or "i:x". Read by hand: see [parseHide]. */
+    internal fun keyOf(selector: String): String? {
+        var at = 0
+        while (at < selector.length - 1 && !((selector[at] == '.' || selector[at] == '#') && isLetter(selector[at + 1]))) at++
+        if (at >= selector.length - 1) return null
+        var end = at + 2
+        while (end < selector.length && (isLetter(selector[end]) || selector[end] in '0'..'9' || selector[end] == '-')) end++
         // A class or id inside :not() doesn't say the element has it.
-        val before = selector.substring(0, m.range.first)
-        if (before.contains(":not(") && !before.substringAfterLast(":not(").contains(')')) return null
-        return (if (m.groupValues[1] == ".") "c:" else "i:") + m.groupValues[2]
+        val not = selector.lastIndexOf(":not(", at)
+        if (not in 0 until at && selector.indexOf(')', not) !in not until at) return null
+        return (if (selector[at] == '.') "c:" else "i:") + selector.substring(at + 1, end)
     }
 
     private fun parseNetwork(line0: String): Any? {
@@ -524,19 +532,28 @@ object AdFilter {
         return end > 0
     }
 
-    private val tokenRx = Regex("[a-z0-9%]{2,}")
+    private fun inToken(c: Char) = c in 'a'..'z' || c in '0'..'9' || c == '%'
+
+    /** Calls [use] with where each word of two letters or more starts and ends. */
+    private inline fun words(s: String, use: (from: Int, to: Int) -> Unit) {
+        var a = 0
+        while (a < s.length) {
+            var b = a
+            while (b < s.length && inToken(s[b])) b++
+            if (b - a >= 2) use(a, b)
+            a = b + 1
+        }
+    }
 
     /** The longest word in a pattern that isn't cut by a "*", so it must appear whole in a matching address. */
-    private fun bestToken(p: String): String? {
-        var best: String? = null
-        for (m in tokenRx.findAll(p)) {
-            val a = m.range.first
-            val b = m.range.last + 1
-            if (a > 0 && p[a - 1] == '*') continue
-            if (b < p.length && p[b] == '*') continue
-            if (best == null || m.value.length > best.length) best = m.value
+    internal fun bestToken(p: String): String? {
+        var from = 0
+        var to = 0
+        words(p) { a, b ->
+            val cut = (a > 0 && p[a - 1] == '*') || (b < p.length && p[b] == '*')
+            if (!cut && b - a > to - from) { from = a; to = b }
         }
-        return best
+        return if (to > from) p.substring(from, to) else null
     }
 
     // ---- Matching ---------------------------------------------------------------
@@ -661,10 +678,9 @@ object AdFilter {
             h = h.substring(dot + 1)
         }
         val seen = HashSet<String>()
-        for (m in tokenRx.findAll(url)) {
-            val t = m.value
-            if (!seen.add(t)) continue
-            tokens.forEach(t) { at -> val r = e.rule(at); if (r != null && optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost) && matchPattern(r, url, hs, he)) return r }
+        words(url) { from, to ->
+            val t = url.substring(from, to)
+            if (seen.add(t)) tokens.forEach(t) { at -> val r = e.rule(at); if (r != null && optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost) && matchPattern(r, url, hs, he)) return r }
         }
         for (r in loose) if (optionsMatch(r, reqHost, pageHost, popup, kind) && cssOk(r, kind, reqHost, pageHost) && matchPattern(r, url, hs, he)) return r
         return null

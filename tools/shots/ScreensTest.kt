@@ -68,6 +68,15 @@ abstract class ScreensBase {
         for (a in listOf(0, 1)) act.dispatchKeyEvent(KeyEvent(t, t, a, code, 0, meta))
         idle()
     }
+    /**
+     * Android's native side looks its classes up once, on whichever thread needs them first. When that's a thread
+     * reading a picture, the look-up fails here and takes the whole run down, so it's done up front.
+     */
+    @org.junit.Before fun nativeSide() {
+        val f = File.createTempFile("warm", ".png"); val b = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        java.io.FileInputStream(f).use { android.graphics.BitmapFactory.decodeFileDescriptor(it.fd) }; b.copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(64)); f.delete()
+    }
     fun start(devTools: Boolean) {
         act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         app.settings.update { onboarded = true; this.devTools = devTools }
@@ -166,6 +175,95 @@ class ScreensTestTools : ScreensBase() {
             check(m.focusedTab.id == t.id) { "The page you're on should stay" }
         }
     }
+    /** Lines of text and a picture on a page, which is blank here, so it can be told from what lies over it. */
+    private fun article(id: String, tint: Int) {
+        val box = act.window.decorView.findViewWithTag<android.view.ViewGroup>(id) ?: return
+        box.addView(object : android.view.View(act) {
+            override fun onDraw(c: Canvas) {
+                val p = android.graphics.Paint(1); val w = width.toFloat(); c.drawColor(0xFFFFFFFF.toInt())
+                p.color = tint; c.drawRoundRect(20f, 24f, w - 20f, 190f, 14f, 14f, p); p.color = 0xFF30343B.toInt(); c.drawRoundRect(20f, 214f, w * 0.7f, 234f, 6f, 6f, p)
+                p.color = 0xFFC3C8D0.toInt(); var y = 258f; var n = 0; while (y < height) { c.drawRoundRect(20f, y, w - 20f - (n * 37 % 90), y + 9f, 4f, 4f, p); y += if (++n % 6 == 0) 40f else 20f }
+            }
+        }, android.widget.FrameLayout.LayoutParams(-1, -1)); box.invalidate()
+    }
+    /**
+     * On a phone, a link opened behind sends a small card from the finger into the counter, which counts only then, and
+     * one opened in front opens out from the card, never showing the home page. On a tablet nothing moves over the page:
+     * the tab opens at the strip's end, moving no other, and a page in front is there at once.
+     */
+    private fun linkTab(name: String, strip: Boolean, mode: Int = 1) {
+        start(false); app.settings.update { themeMode = mode }; val m = app.model; val t = m.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; t.arriving = false; idle(6000); app.ui.closeAll(); idle(); article(t.id, 0xFF7FA8F5.toInt())
+        fun tap(x: Float, y: Float) { for (a in 0..1) { val n = android.os.SystemClock.uptimeMillis(); act.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(n, n, a, x, y, 0)) } }
+        fun frames(n: Int, each: (Int) -> Unit) { for (i in 0 until n) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); each(i) } }
+        fun texts(x: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(x)).fetchSemanticsNodes()
+        val w = act.window.decorView.width; val x = w * 0.3f; val y = 520f; val old = app.drag.stripTabs[t.id]?.second
+        tap(x, y); val b = m.newTab(secure = false, url = "https://news.test/story", show = false, opener = t.id)
+        val way = ArrayList<androidx.compose.ui.geometry.Offset>(); var air = 0; val wide = ArrayList<Float>()
+        frames(60) { i ->
+            if (app.flights.flying(b.id)) air = i
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag("flight"), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { way += it.boundsInRoot.center }
+            app.drag.stripTabs[b.id]?.let { wide += it.second.width }
+            if (strip) check(app.drag.stripTabs[t.id]!!.second == old) { "the other tabs should stay where they are" }
+            if (i in listOf(4, 8, 12, 16, 22, 28, 34, 40)) shot("link-$name-behind${i / 10}${i % 10}", 0)
+        }
+        println("LINK $name way ${way.map { "${it.x.toInt()},${it.y.toInt()}" }} air $air wide ${wide.map { it.toInt() }}")
+        if (strip) check(way.isEmpty()) { "no card on a tablet" } else check(way.size > 15 && kotlin.math.abs(way.first().x - x) < 8 && kotlin.math.abs(way.first().y - y) < 40) { "should start at the finger: ${way.firstOrNull()} for $x $y" }
+        check(way.zipWithNext().all { (p, q) -> (q - p).getDistance() < 80f }) { "no jumps on the way" }; check(m.focusedTab.id == t.id)
+        if (strip) { check(air == 0); check(app.drag.stripTabs[b.id]!!.second.width > 90f) }
+        else { check(air in 20..45) { "in the air until frame $air" }; check(texts("3").isNotEmpty()) { "counted once it lands" } }
+        idle(1500); check(app.flights.list.isEmpty()); shot("link-$name-landed")
+        tap(x, y); val f = m.newTab(secure = false, url = "https://shop.test/item", opener = t.id)
+        frames(40) { i -> check(texts("Good morning").isEmpty() && texts("Good evening").isEmpty() && texts("Good night").isEmpty() && texts("Good afternoon").isEmpty()) { "home in frame $i" }; if (strip && i == 2) check(m.justOpened == null) { "there at once" }; if (i in listOf(3, 5, 7, 9, 12, 16, 24)) shot("link-$name-front${i / 10}${i % 10}", 0) }
+        shot("link-$name-arriving", 400); check(texts("shop.test").isNotEmpty()); article(f.id, 0xFFFFB07C.toInt()); f.arriving = false; idle(900); check(m.justOpened == null); shot("link-$name-open")
+        // Two quickly after each other: the last one wins and nothing is left half open.
+        tap(x, y); m.newTab(secure = false, url = "https://one.test/", opener = t.id); frames(5) {}; val last = m.newTab(secure = false, url = "https://two.test/", opener = t.id); idle(2000); check(m.focusedTab.id == last.id && m.justOpened == null); shot("link-$name-two")
+        // From the + button, the home page itself shows in the card.
+        tap(w * 0.6f, 20f); m.newTab(secure = false); frames(24) { i -> if (i in listOf(6, 9)) shot("link-$name-plus$i", 0) }; idle(900); shot("link-$name-plus")
+        if (strip) {
+            // Once the strip is full the others give way, and one that opens past its end lights that up.
+            val widths = ArrayList<Int>()
+            repeat(4) { k ->
+                m.newTab(secure = false, url = "https://more$k.test/", show = false, opener = t.id)
+                frames(24) { i ->
+                    val row = m.tabsIn(m.focusedPane).mapNotNull { app.drag.stripTabs[it.id]?.second }.filter { it.width > 1f }
+                    check(row.zipWithNext().all { (p, q) -> kotlin.math.abs(q.left - p.right) < 1.5f }) { "side by side in frame $i: $row" }
+                    widths += row.first().width.toInt(); if (k == 0 && i in listOf(3, 6, 9, 14)) shot("link-$name-full${i / 10}${i % 10}", 0)
+                }
+                idle(900)
+            }
+            println("LINK $name widths $widths"); check(widths.zipWithNext().all { (p, q) -> q <= p && p - q < 14 }) { "they give way smoothly: $widths" }
+            repeat(6) { m.newTab(secure = false, url = "https://past$it.test/", show = false, opener = t.id); idle(900) }; shot("link-$name-many")
+            m.newTab(secure = false, url = "https://end.test/", show = false, opener = t.id); idle(500); shot("link-$name-end", 0); idle(1500); check(app.flights.lit.isEmpty())
+            // Without the strip the counter takes it in, still with no card.
+            app.settings.update { tabStrip = false }; idle(900); val had = m.tabs.size
+            m.newTab(secure = false, url = "https://none.test/", show = false, opener = t.id); frames(3) {}; check(app.flights.list.isEmpty() && app.flights.lit.isEmpty()); idle(600); check(texts("${had + 1}").isNotEmpty()) { "counted" }; shot("link-$name-nostrip")
+        }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun linkTabDark() = linkTab("dark", false, 2)
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun linkTabPhone() = linkTab("phone", false)
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun linkTabTablet() = linkTab("tablet", true)
+
+    /** How many frames of [ms] change anything on the screen. An animation that never ends counts in every one. */
+    private fun stirs(ms: Int): Int {
+        var wrote = false; var n = 0; val h = androidx.compose.runtime.snapshots.Snapshot.registerGlobalWriteObserver { wrote = true }
+        repeat(ms / 16) { wrote = false; shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (wrote) n++ }
+        h.dispose(); return n
+    }
+    /** Once a new tab is there nothing keeps moving, and the ring of a page that never finishes stops after a while. */
+    private fun rests(name: String) {
+        start(false); val m = app.model
+        fun done(t: com.zr.securify.browser.BrowserTab) { t.progress = 100; t.arriving = false }
+        val t = m.newTab(secure = false, url = "https://a.test/"); idle(200); done(t); idle(6000)
+        val before = stirs(3000)
+        val front = m.newTab(secure = false, url = "https://front.test/", opener = t.id); idle(200); done(front); val opening = stirs(2000); val opened = stirs(3000)
+        val behind = m.newTab(secure = false, url = "https://behind.test/", show = false, opener = front.id); idle(100); done(behind); val flying = stirs(2000); val flown = stirs(3000)
+        val stuck = m.newTab(secure = false, url = "https://stuck.test/", show = false, opener = front.id); idle(3000); val loading = stirs(3000); idle(20_000); val still = stirs(3000)
+        println("LINK $name frames that change: before $before opening $opening opened $opened behind $flying after $flown loading $loading stuck $still")
+        check(opening in 1..100 && opened <= before + 3) { "still after opening: $opened" }; check(flown <= before + 3) { "still after one behind: $flown" }; check(still <= before + 3) { "still with a page that never finishes: $still, ${stuck.progress}" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun restsPhone() = rests("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun restsTablet() = rests("tablet")
+
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun backgroundTabPhone() = backgroundTab("bg-phone")
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun backgroundTabTablet() = backgroundTab("bg-tablet")
 
@@ -244,6 +342,83 @@ class ScreensTestTools : ScreensBase() {
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTestTabs : ScreensBase() {
+    /** Going from tab to tab: the ones used last wait drawn behind, and one whose page is gone opens it only when it's looked at. */
+    private fun quickly(name: String) {
+        com.zr.securify.ui.TabDraw.room = 4; start(false)
+        val t = (1..7).map { i -> app.model.newTab(secure = i == 7, url = "https://site$i.test/").also { it.title = "Site $i"; idle(1500) } }
+        fun hold(i: Int) = app.host.tabs[t[i - 1].id] ?: error("no page view $i")
+        fun go(i: Int, ms: Long = 1200) { app.model.showTab(t[i - 1].id, app.model.focusedPane); idle(ms) }
+        fun inWindow() = (1..7).filter { app.host.tabs[t[it - 1].id]?.frame?.isAttachedToWindow == true }
+        check(hold(7).showing && inWindow() == listOf(3, 4, 5, 6, 7)) { "four wait behind the last: ${inWindow()}" }
+        check((3..6).all { hold(it).resting && !hold(it).showing && shadowOf(hold(it).webView).wasOnPauseCalled() }) { "asleep" }
+        val was = hold(4).frame; val parent = was.parent
+        go(4); check(hold(4).showing && hold(4).frame === was && was.parent === parent) { "never left the window" }; check(hold(7).resting && inWindow() == listOf(3, 4, 5, 6, 7)); shot("quick-$name")
+        check(shadowOf(hold(4).webView).wasOnResumeCalled())
+        // The mouse gets to the page that shows, and to none that waits: a click with it goes to the views themselves,
+        // the ones made last first, and tabs 5 to 7 were made after this one.
+        val clicked = ArrayList<Int>(); for (i in 3..7) hold(i).frame.setOnGenericMotionListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_BUTTON_PRESS) clicked += i; e.actionMasked == android.view.MotionEvent.ACTION_BUTTON_PRESS }
+        // As a stylus: the simulator keeps no place for a mouse's cursor, and a stylus finds its way to the views the same.
+        fun click() {
+            val at = IntArray(2); val v = hold(4).frame; v.getLocationInWindow(at); val now = android.os.SystemClock.uptimeMillis()
+            val p = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }; val c = android.view.MotionEvent.PointerCoords().apply { x = at[0] + v.width / 2f; y = at[1] + v.height / 2f; pressure = 1f }
+            rule.runOnUiThread { act.dispatchGenericMotionEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_BUTTON_PRESS, 1, arrayOf(p), arrayOf(c), 0, android.view.MotionEvent.BUTTON_PRIMARY, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0)) }
+        }
+        click(); check(clicked == listOf(4)) { "clicked $clicked" }
+        go(1); check(hold(1).showing && inWindow() == listOf(1, 4, 5, 6, 7)) { "the one used longest ago went: ${inWindow()}" }
+        // Quicker than anything can draw, and back at once.
+        for (i in listOf(5, 6, 5, 4, 5)) go(i, 30); idle(3000); check(hold(5).showing && (1..7).count { hold(it).showing } == 1) { "one shows" }
+        // Closed while it waits, and gone home.
+        app.model.closeTab(t[5].id); idle(900); check(app.host.tabs[t[5].id] == null && hold(5).showing); check(6 !in inWindow())
+        // The page engine's process stops: only the page on screen opens again now.
+        val gone = Gone()
+        for (i in listOf(4, 5, 7)) { val w = hold(i).webView!!; w.webViewClient.onRenderProcessGone(w, gone) }; idle(900)
+        check(shadowOf(hold(5).webView).lastLoadedUrl == "https://site5.test/") { "the one on screen: ${shadowOf(hold(5).webView).lastLoadedUrl}" }
+        check(shadowOf(hold(4).webView).lastLoadedUrl == null && hold(4).waits) { "not one behind it" }
+        go(4); check(shadowOf(hold(4).webView).lastLoadedUrl == "https://site4.test/" && !hold(4).waits) { "opened when looked at" }
+        // Memory is short: they leave the window and still come back.
+        act.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND); idle(); check(inWindow() == listOf(4)) { "${inWindow()}" }; go(5); check(hold(5).showing && hold(5).frame.isAttachedToWindow)
+        // Moved to another pane while it waits.
+        app.model.splitPane(app.model.focusedPane, Axis.values()[0]); idle(1500); val two = app.model.focusedPane; app.model.showTab(t[3].id, two); idle(1500); check(hold(4).showing && hold(5).showing) { "one in each pane" }; shot("quick-panes-$name"); com.zr.securify.ui.TabDraw.room = -1
+    }
+    class Gone : android.webkit.RenderProcessGoneDetail() { override fun didCrash() = false; override fun rendererPriorityAtExit() = 0 }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun quickPhone() = quickly("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun quickTablet() = quickly("tablet")
+
+    /** "Open Play Store?": which app it is, and the tab that only led there going away after. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun leaving() {
+        start(false); app.settings.update { themeMode = 2 }
+        val pm = shadowOf(act.packageManager)
+        fun put(pkg: String, name: String, scheme: String) {
+            val c = android.content.ComponentName(pkg, "$pkg.Main")
+            pm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg; this.name = name; nonLocalizedLabel = name } })
+            pm.addActivityIfNotPresent(c); pm.addIntentFilterForActivity(c, android.content.IntentFilter(android.content.Intent.ACTION_VIEW).apply { addCategory(android.content.Intent.CATEGORY_DEFAULT); addCategory(android.content.Intent.CATEGORY_BROWSABLE); addDataScheme(scheme) })
+            pm.setApplicationIcon(pkg, android.graphics.drawable.ColorDrawable(if (name == "Shop") 0xFFE53935.toInt() else 0xFF43A047.toInt()))
+        }
+        put("com.android.vending", "Google Play Store", "market"); put("com.shop.android", "Shop", "shop"); put("org.chat", "Chat", "chat"); put("org.talk", "Talk", "share"); put("org.words", "Words", "share")
+        fun has(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes().isNotEmpty()
+        fun says(t: String) { for (i in 0 until 60) { idle(100); if (has(t)) return idle(600); Thread.sleep(10) }; error("never said: $t") }
+        fun tap(t: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(t) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900) }
+        fun leave(t: com.zr.securify.browser.BrowserTab, url: String, tapped: Boolean = true, window: Boolean = false) { app.host.emit(t.id, "external", mapOf("url" to url, "empty" to false, "tapped" to tapped, "window" to window)); idle(200) }
+        fun went(): String? = shadowOf(act).nextStartedActivity?.dataString
+        while (went() != null) Unit
+        val m = app.model; val home = m.newTab(secure = false, url = "https://news.test/"); home.title = "News"; idle()
+        // A link that opened a Play page: named, and the tab goes once the store is up.
+        val play = m.newTab(secure = false, url = "https://play.google.com/store/apps/details?id=x", opener = home.id); play.title = "Shop"; idle()
+        leave(play, "market://details?id=x"); leave(play, "market://details?id=x"); says("Open Google Play Store?"); check(has("From play.google.com. This tab closes after")); shotAll("leave-store")
+        check(app.ui.overlays.size == 1) { "asked twice" }; tap("Stay here"); check(m.tabById(play.id) != null && went() == null) { "stayed" }
+        leave(play, "market://details?id=x"); says("Open Google Play Store?"); tap("Open"); check(went() == "market://details?id=x"); check(m.tabById(play.id) == null && m.focusedTab.id == home.id) { "back to the page with the link" }
+        // The shop's own page, from another app.
+        m.openUrl("https://www.shop.com.my/item"); idle(); val shop = m.focusedTab; leave(shop, "shop://item/1"); says("Open Shop?"); shotAll("leave-shop"); tap("Open"); check(m.tabById(shop.id) == null) { "the shop's page is left over" }; check(went() == "shop://item/1")
+        // A page being read, with a share button or a number to call, stays.
+        val read = m.newTab(secure = false, url = "https://story.test/1", opener = home.id); idle(); leave(read, "chat://send?text=x"); says("Open Chat?"); check(has("From story.test")); shotAll("leave-stays"); tap("Open"); check(m.tabById(read.id) != null) { "the page being read" }; went()
+        leave(read, "tel:123", tapped = false); says("Open your phone app?"); tap("Stay here")
+        // Sent on by the page itself, so nothing was there to read. A tab opened by hand stays all the same.
+        leave(home, "chat://a", tapped = false); says("Open Chat?"); tap("Open"); check(m.tabById(home.id) != null); went()
+        leave(read, "chat://a", tapped = false); says("Open Chat?"); tap("Open"); check(m.tabById(read.id) == null); went()
+        // Two that can, and none that's known.
+        pm.setShouldShowActivityChooser(true); leave(home, "share://x"); says("Open Talk or Words?"); shotAll("leave-two"); tap("Stay here"); leave(home, "odd://x", window = true); says("Open in another app?"); shotAll("leave-unknown"); tap("Stay here"); check(app.ui.overlays.isEmpty())
+    }
+
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
     fun board() {
         start(false); tabs()
@@ -361,6 +536,96 @@ class ScreensTestPanes : ScreensBase() {
                 check(m.panes == listOf(keep)) { "$y ${m.panes}" }
             }
         }
+    }
+}
+
+/** The user's buttons on either side of the address, and moving them there. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTestSides : ScreensBase() {
+    private fun at(name: String) = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(name)).fetchSemanticsNodes().last().boundsInRoot
+    private fun text(name: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(name)).fetchSemanticsNodes().last().boundsInRoot
+    private fun page() { val t = app.model.newTab(secure = false, url = "https://a.test/"); t.title = "A test page"; idle() }
+    private fun bar(name: String) {
+        start(false); page()
+        app.settings.update { barButtons = listOf("reload", "bookmark"); barLeft = listOf("back", "home") }
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; shot("sides-$name-$mode", 1200) }
+        check(at("Back").right <= at("Home").left + 1 && at("Home").right < text("a.test").left) { "left ${at("Back")} ${at("Home")} ${text("a.test")}" }
+        // A phone with the menu up here has room for two buttons; with the bottom bar, there's more.
+        if (name != "tablet") {
+            check(rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Bookmark this page")).fetchSemanticsNodes().isEmpty()) { "too many" }
+            app.settings.update { bottomBar = true; barButtons = listOf("bookmark", "reload") }; shot("sides-$name-bottom", 1200)
+        }
+        check(at("Bookmark this page").left > text("a.test").right) { "right" }
+        app.settings.update { barLeft = emptyList(); themeMode = 1 }; idle(1200)
+        // The bottom bar has a home button of its own.
+        if (name == "tablet") check(rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Home")).fetchSemanticsNodes().isEmpty()) { "gone" }
+        app.settings.update { barLeft = listOf("resetIdentity", "secureToggle"); barButtons = listOf("downloads") }
+        app.model.newTab(secure = true, url = "https://b.test/"); shot("sides-$name-secure", 1200)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp-port-xhdpi") fun small() = bar("small")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h640dp-port-xhdpi") fun phone() = bar("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun tablet() = bar("tablet")
+
+    private fun has(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes().isNotEmpty()
+    private fun click(t: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(t) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900) }
+    private fun press(x: Float, y: Float) {
+        val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }); val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f })
+        val t = android.os.SystemClock.uptimeMillis()
+        for ((a, b) in listOf(0 to android.view.MotionEvent.BUTTON_SECONDARY, 1 to 0)) { app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis(), a, 1, p, c, 0, b, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)); idle(50) }; idle(900)
+    }
+    /** Each button of the toolbar has a menu of its own, on a hold and on a right click. */
+    private fun menus(name: String) {
+        start(false); page(); val s = app.settings; s.update { barButtons = listOf("reload", "back"); barLeft = emptyList() }; idle(1200)
+        // Held, also one that can't be tapped right now.
+        for (b in listOf("Reload", "Back")) {
+            val label = if (b == "Reload" && rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Reload")).fetchSemanticsNodes().isEmpty()) "Stop" else b
+            val spot = at(label).center; touch(0, spot.x, spot.y); idle(900); touch(1, spot.x, spot.y); idle(900); shot("menus-$name-$b")
+            check(app.ui.overlays.size == 1 && has("Customize toolbar") && has(if (b == "Reload") "Pull down to refresh" else "No earlier pages")) { "$b: ${app.ui.overlays.size}" }
+            // A switch changes at once and the menu stays.
+            if (b == "Reload") { val was = s.pullToRefresh; click("Pull down to refresh"); check(s.pullToRefresh != was && has("Customize toolbar")) { "switch" } }
+            app.ui.closeAll(); idle(600)
+        }
+        val r = at("Back").center; press(r.x, r.y); check(has("Customize toolbar") && has("No earlier pages")) { "right click" }; click("Customize toolbar"); check(has("Add a button")) { "editor" }; app.ui.closeAll(); idle(600)
+        // The first button and the menu button too.
+        val lead = androidx.compose.ui.geometry.Offset(at("Menu").width, at("Menu").center.y); press(lead.x, lead.y); shot("menus-$name-site"); check(has("Site info") && has("Customize toolbar")) { "site" }; app.ui.closeAll(); idle(600)
+        touch(0, lead.x, lead.y); idle(900); touch(1, lead.x, lead.y); idle(900); shot("menus-$name-held"); check(app.ui.overlays.size == 1 && has("Site info") && has("Customize toolbar")) { "site held" }; app.ui.closeAll(); idle(600)
+        press(at("Menu").center.x, at("Menu").center.y); shot("menus-$name-menu"); check(has("Edit menu") && has("Customize toolbar")) { "menu" }; app.ui.closeAll(); idle(600)
+        // Every button there is, on a page and on the home page.
+        for (home in listOf(false, true)) { val t = app.model.focusedTab; t.showHome = home; idle()
+            for (d in BarButtons.all.map { it.id } + listOf("site", "tabs", "menu")) { app.showButtonMenu(d, app.model.focusedPane, t, androidx.compose.ui.geometry.Offset(r.x, 60f)); if (home || d !in listOf("downloads", "pageMedia", "bookmark", "secureToggle", "dark", "zoom", "tabs", "adblock", "newTab")) idle(500) else shot("menus-$name-all-$d", 900); check(has("Customize toolbar")) { "$d has no menu" }; app.ui.closeAll(); idle(400) } }
+        // The bottom bar's.
+        if (name == "phone") { app.model.focusedTab.showHome = false; s.update { bottomBar = true }; idle(1200); val m = at("Menu").center; press(m.x, m.y); shot("menus-$name-bottom"); check(has("Customize toolbar")) { "bottom" }; app.ui.closeAll() }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun menusTablet() = menus("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-xhdpi") fun menusPhone() = menus("phone")
+
+    private var downAt = 0L
+    private fun touch(what: Int, x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis(); if (what == 0) downAt = now
+        app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(downAt, now, what, x, y, 0)); idle(16)
+    }
+    private fun carry(from: androidx.compose.ui.geometry.Rect, to: androidx.compose.ui.geometry.Rect, shot: String? = null) {
+        val x = from.left + 90f; val y = from.center.y; val end = to.center.y
+        touch(0, x, y); idle(900); for (i in 1..12) touch(2, x, y + (end - y) * i / 12)
+        if (shot != null) shot(shot, 400); touch(1, x, end); idle(1200)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1100dp-h1500dp-port-mdpi")
+    fun editor() {
+        start(false); page(); val s = app.settings
+        app.editTopBar(); shot("sides-editor", 1500)
+        fun tap(name: String) { rule.onNode(androidx.compose.ui.test.hasContentDescription(name)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle(900) }
+        tap("Move Reload to the left"); check(s.barLeft == listOf("reload") && "reload" !in s.barButtons) { "tap ${s.barLeft} ${s.barButtons}" }
+        val address = { rule.onAllNodes(androidx.compose.ui.test.hasText("Address")).fetchSemanticsNodes().map { it.boundsInRoot }.maxBy { it.top } }
+        carry(text("Save from page"), address(), "sides-editor-drag")
+        check(s.barLeft == listOf("reload", "pageMedia")) { "drag ${s.barLeft} ${s.barButtons}" }
+        shot("sides-editor-after", 600)
+        carry(address(), text("Secure mode")); check(s.barLeft.size == 3 && s.barLeft.last() == "secureToggle") { "address ${s.barLeft} ${s.barButtons}" }
+        tap("Remove Reload"); check("reload" !in s.barLeft + s.barButtons) { "remove" }
+        tap("Move Secure mode to the right"); check(s.barButtons.first() == "secureToggle") { "back ${s.barButtons}" }
+        tap("Add Home"); check(s.barButtons.last() == "home") { "add" }
+        rule.onNode(androidx.compose.ui.test.hasText("Reset")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle(900)
+        check(s.barLeft.isEmpty() && s.barButtons == BarButtons.defaults) { "reset" }
     }
 }
 
@@ -892,21 +1157,54 @@ class ScreensTestAddons : ScreensBase() {
         sheetShot("extensions-phone-menu")
     }
 
-    /** Swiping back shows the earlier page as it was left, and it stays until the page itself is there. */
-    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun backPicture() {
-        begin(false)
-        val t = app.model.focusedTab
-        val b = Bitmap.createBitmap(205, 360, Bitmap.Config.RGB_565); val c = Canvas(b); c.drawColor(-1)
-        val p = android.graphics.Paint().apply { isAntiAlias = true; color = 0xFF2F6FDE.toInt() }; c.drawRect(0f, 0f, 205f, 60f, p)
-        p.color = 0xFF222222.toInt(); p.textSize = 16f; c.drawText("All recipes", 12f, 90f, p); p.color = 0xFFDDDDDD.toInt(); for (i in 0..5) c.drawRect(12f, 110f + i * 40, 193f, 138f + i * 40, p)
-        app.backPeek.shot = b.asImageBitmap(); app.backPeek.earlier = "All recipes" to "https://www.food.test/"
-        app.ui.launch { app.backPeek.follow(app.model.focusedPane, 0.9f, true) }; shot("back-swipe", 500)
-        app.ui.launch {
-            app.backPeek.leave(); t.backShot = b.asImageBitmap(); t.backTo = "All recipes" to "https://www.food.test/"; app.backPeek.rest()
-        }
-        shot("back-cover", 900); check(t.backTo != null && app.backPeek.pane == null && app.backPeek.away.value == 0f)
-        app.model.native.let { t.backTo = null }; idle(900); check(t.backShot == null) { "the picture should be gone" }
+    private fun demoPage(w: Int, h: Int, name: String, colour: Int): Bitmap {
+        val b = Bitmap.createBitmap(w / 2, h / 2, Bitmap.Config.RGB_565); val c = Canvas(b); c.drawColor(-1); val r = w / 2f
+        val p = android.graphics.Paint().apply { isAntiAlias = true; color = colour }; c.drawRect(0f, 0f, r, 60f, p)
+        p.color = 0xFF222222.toInt(); p.textSize = 16f; c.drawText(name, 12f, 90f, p); p.color = 0xFFDDDDDD.toInt(); for (i in 0..5) c.drawRect(12f, 110f + i * 40, r - 12, 138f + i * 40, p)
+        return b
     }
+    /**
+     * A back swipe moves the page aside over the earlier one, and letting go carries on from there: at no
+     * moment does the page come back, and what showed behind it stays until the earlier page is there.
+     */
+    private fun backSwipe(name: String, dark: Boolean) {
+        begin(dark); val m = app.model; val back = act.onBackPressedDispatcher; val peek = app.backPeek
+        val clock = androidx.compose.runtime.BroadcastFrameClock(); val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate + clock); var ms = 0L
+        fun event(p: Float) = androidx.activity.BackEventCompat(10f + p * 300, 400f, p, androidx.activity.BackEventCompat.EDGE_LEFT)
+        fun frames(n: Int, each: (Int) -> Unit = {}) { for (i in 0 until n) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); ms += 16; clock.sendFrame(ms * 1_000_000); rule.mainClock.advanceTimeBy(16); each(i) } }
+        fun swipe(pic: String? = null) { back.dispatchOnBackStarted(event(0f)); frames(2); for (i in 1..6) { back.dispatchOnBackProgressed(event(i * 0.08f)); frames(1) }; pic?.let { shot("back-$name-$it", 0) } }
+        val t = m.newTab(secure = false, url = "https://www.food.test/"); idle(3000); t.arriving = false
+        val box = checkNotNull(peek.spots[m.focusedPane]) { "no place for the page" }
+        val earlier = demoPage(box.width.toInt(), box.height.toInt(), "All recipes", 0xFF2F6FDE.toInt())
+        fun ready() { t.canBack = true; t.homeIndex = null; t.historyIndex = 1; t.showHome = false; idle(300) }
+        // Changing one's mind puts the page back.
+        ready(); swipe("swipe-plain"); check(peek.pane != null && kotlin.math.abs(peek.away - 0.48f * 0.85f) < 0.01f) { "${peek.away}" }
+        back.dispatchOnBackCancelled(); var before = peek.away; frames(40) { check(peek.away <= before + 0.001f); before = peek.away }; check(peek.pane == null && t.backTo == null)
+        for (withPicture in listOf(true, false)) for (slides in listOf(true, false)) {
+            ready()
+            // The simulator has no history to go back in, so the swipe's parts are put together here.
+            peek.begin(m.focusedPane, "All recipes" to "https://www.food.test/", if (withPicture) earlier.asImageBitmap() else null, null)
+            for (i in 1..6) { peek.follow(i * 0.08f, true); frames(1) }
+            val at = "${if (withPicture) "picture" else "icon"}${if (slides) "" else "-late"}"; if (slides) shot("back-$name-$at-0", 0)
+            var went = -1; var now = 0; val gone = kotlinx.coroutines.CompletableDeferred<androidx.compose.ui.graphics.ImageBitmap?>(if (slides) demoPage(box.width.toInt(), box.height.toInt(), "Tomato soup", 0xFFD9552B.toInt()).asImageBitmap() else null)
+            run { peek.leave(scope, gone) { went = now; t.backShot = if (withPicture) earlier.asImageBitmap() else null; t.backTo = "All recipes" to "https://www.food.test/" } }
+            before = peek.away
+            frames(40) { i -> now = i; if (peek.pane != null) { check(peek.away >= before - 0.001f) { "the page came back in frame $i" }; before = peek.away } else check(t.backTo != null) { "bare in frame $i" }; if (slides && i in listOf(4, 9)) shot("back-$name-$at-$i", 0) }
+            check(if (slides) went in 0..2 else went > 8) { "stepped back in frame $went" }; check(peek.pane == null && peek.away == 0f && peek.leaving == null)
+            if (slides) shot("back-$name-$at-cover", 0)
+            t.backTo = null; idle(900); check(t.backShot == null) { "the picture should be gone" }
+        }
+        // Two swipes right after each other: the first still counts.
+        var steps = 0; repeat(2) { peek.begin(m.focusedPane, "a" to "https://a.test/", null, null); peek.follow(0.3f, true); peek.leave(scope, null) { steps++ }; frames(2) }; frames(40); check(steps == 2) { "$steps steps" }
+        // To the home page: it's there in full once the page is off.
+        t.homeIndex = 1; t.historyIndex = 1; swipe("home-0"); back.onBackPressed(); frames(5); shot("back-$name-home-5", 0); frames(16); check(t.showHome && peek.pane == null); shot("back-$name-home-landed", 0); idle(900)
+        // To the tab a link came from.
+        t.showHome = false; t.homeIndex = null; idle(500)
+        val child = m.newTab(secure = false, url = "https://shop.test/item", opener = t.id); idle(1500); child.arriving = false; child.homeIndex = null; child.canBack = false; idle(300); check(m.backKind(child) == "opener") { m.backKind(child) }
+        swipe("opener-0"); back.onBackPressed(); frames(60); check(m.focusedTab.id == t.id && m.tabById(child.id) == null && peek.pane == null); idle(1500); check(t.backTo == null); shot("back-$name-opener-landed", 0)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun backSwipePhone() = backSwipe("phone", false)
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun backSwipeTablet() = backSwipe("tablet", true)
 
     /** Two quick taps on a line in the menu open its screen once. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun doubleTap() {
@@ -1270,6 +1568,27 @@ class ScreensTestProfiles : ScreensBase() {
     }
 
     /** Two devices that change the same profiles end up the same, whoever goes first, and nothing gets lost. */
+    /** How often it syncs: the choices, what the page says, and that opening the app in between leaves the connection alone. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun howOften() {
+        start(false); app.settings.update { showHelp = true }; val O = com.zr.securify.core.SyncOften.entries
+        fun set(on: Any, what: String, type: Class<*>, v: Any?) = on.javaClass.getDeclaredMethod("set$what", type).apply { isAccessible = true }.invoke(on, v)
+        fun <T> field(n: String): T = @Suppress("UNCHECKED_CAST") (app.sync.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(app.sync) as T)
+        fun has(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        app.google.lastSync = System.currentTimeMillis() - 1_200_000; app.google.changeSync(true); set(app.google, "Account", String::class.java, "sam@example.com")
+        app.ui.launch { app.ui.screen<Unit> { SettingsPageScreen(SettingsPage.BACKUP) { close() } } }; idle(1500); check(has("How often") && has("Right away")); shot("often-live")
+        rule.onAllNodesWithText("How often").onFirst().performClick(); shotAll("often-pick", 1500); rule.onAllNodesWithText("Every hour").onFirst().performClick(); idle(1500)
+        check(app.google.often.label == "Every hour") { app.google.often }; check(has("next after")) { "when it's next" }; check(has("Changes follow at the next sync")) { "the switch says so" }; shot("often-hour")
+        // Looked at 20 minutes ago: opened again, and used for a while, nothing is tried. A round without a real account fails, so it would show.
+        app.sync.stop(); idle(300); app.sync.start(); idle(8_000); check(field<Long>("ran") == 0L && app.sync.problem == null) { "it synced before it was due: ${app.sync.problem}" }
+        app.google.changeOften(O.last()); app.google.lastSync = 0; app.sync.paced(); idle(8_000); check(field<Long>("ran") == 0L) { "by hand means by hand" }; shot("often-hand")
+        // Leaving with a change writes it down and doesn't go online.
+        app.settings.update { themeMode = 2 }; idle(300); app.sync.stop(); for (i in 0 until 20) { idle(100); Thread.sleep(10) }; check(field<Long>("ran") == 0L && !field<Boolean>("unnoted")) { "written down" }
+        // Due again: now it tries.
+        app.google.changeOften(O[1]); app.google.lastSync = System.currentTimeMillis() - 1_200_000; app.sync.start(); app.sync.paced()
+        if (com.zr.securify.net.Online.now == com.zr.securify.net.Online.State.ON) { for (i in 0 until 60) { idle(200); if (field<Long>("ran") > 0L) break; Thread.sleep(20) }; check(field<Long>("ran") > 0L) { "due, but not tried" } }
+        app.sync.stop(); app.google.changeSync(false)
+    }
+
     @Test @Config(sdk = [35]) fun syncsTwoDevices() {
         start(false); people()
         val a: android.content.Context = act; val b: android.content.Context = Other(act, File(act.cacheDir, "other").apply { deleteRecursively() })
@@ -1680,7 +1999,7 @@ class ScreensTestDownloads : ScreensBase() {
     private fun oneByOne(name: String) {
         ready(); app.host.downloads.saveBytes("", "Bridge.jpg", "image/jpeg", fine(2400, 1600)); app.host.downloads.saveBytes("", "Poster.jpg", "image/jpeg", fine(900, 1500)); until("saved") { File(spot, "Poster.jpg").exists() }; idle(3500)
         app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); shotAll("one-$name-grid")
-        if (name == "tablet") { val at = texts("Lake.jpg").first().boundsInRoot.center; for (i in 0 until 6) if (app.settings.gridCols["downloads"] != 1) pinch(at.x, at.y - 40, true) } else click(named("Show one by one"))
+        if (name == "tablet") { val at = texts("Garden").first().boundsInRoot.center; for (i in 0 until 6) if (app.settings.gridCols["downloads"] != 1) pinch(at.x, at.y - 60, true) } else click(named("Show one by one"))
         check(app.settings.gridCols["downloads"] == 1 && app.settings.downloadGrid) { "columns: ${app.settings.gridCols}" }
         looked(); shotAll("one-$name")
         // As many pixels as the tile has on screen, and in its own shape.
@@ -1702,6 +2021,7 @@ class ScreensTestDownloads : ScreensBase() {
         fail = 1; got = null; app.ui.scope.launch { got = store.fetch(app.model.native, "z", 100) }; idle(300); check(got == null && store.again("z") == 1)
         app.ui.scope.launch { got = store.fetch(app.model.native, "z", 100) }; idle(900); check(got === pic && store.again("z") == null)
         // A picture a server called a plain file.
+        app.settings.update { downloadAsk = false }; app.model.applyPrefs()
         app.host.downloads.start("", "data:application/octet-stream;base64," + android.util.Base64.encodeToString(picture(0xFF2A6FB5.toInt(), 0xFFF2C38A.toInt()), android.util.Base64.NO_WRAP), null, "attachment; filename=\"Vague.jpg\"", "application/octet-stream", -1, null)
         until("vague") { names()["/Vague.jpg"]?.get("status") == "done" }; check(names()["/Vague.jpg"]!!["mime"] == "image/jpeg") { names()["/Vague.jpg"].toString() }
         check(app.host.downloads.preview("Vague.jpg", 256, false) != null)
@@ -1799,6 +2119,432 @@ class ScreensTestDownloads : ScreensBase() {
         check(app.ui.overlays.size == 1 && topOf("Shot 30.jpg") == row) { "was at $row, now ${topOf("Shot 30.jpg")}, ${app.ui.overlays.size} open" }
         swipe(top(), 1f, true); check(texts("Camera").isNotEmpty() && texts("Shot 30.jpg").isEmpty()); swipe(top(), 1f, true); swipe(top(), 1f, true); idle(900); check(app.ui.overlays.isEmpty()) { "the last Back closes the panel" }
     }
+    /** A house front seen from below: its walls lean in, for perspective to put right. */
+    private fun house(w: Int, h: Int, see: Boolean = false): ByteArray {
+        val flat = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(flat); val p = android.graphics.Paint(1); val f = w / 1200f
+        fun box(l: Float, t: Float, r: Float, b: Float, ink: Long) { p.color = ink.toInt(); c.drawRect(l * f, t * f, r * f, b * f, p) }
+        box(180f, 120f, 1020f, 900f, 0xFFE8C9A0); box(150f, 90f, 1050f, 130f, 0xFF8C5A3C)
+        for (row in 0..2) for (col in 0..4) { val x = 240f + col * 150; val y = 180f + row * 215; box(x - 8, y - 8, x + 98, y + 138, 0xFFFFF6E6); box(x, y, x + 90, y + 130, if ((row + col) % 4 == 1) 0xFFFFD98A else 0xFF3F6C8F); box(x + 42, y, x + 48, y + 130, 0xFFFFF6E6); box(x, y + 60, x + 90, y + 66, 0xFFFFF6E6) }
+        box(150f, 380f, 1050f, 392f, 0xFFB98A64); box(150f, 595f, 1050f, 607f, 0xFFB98A64)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val o = Canvas(out)
+        if (!see) { p.shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF6FA8DC.toInt(), 0xFFF6E3C5.toInt(), android.graphics.Shader.TileMode.CLAMP); o.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p); p.shader = null; p.color = 0xFF5E7F56.toInt(); o.drawRect(0f, h * 0.93f, w.toFloat(), h.toFloat(), p) }
+        val m = android.graphics.Matrix().apply { setValues(com.zr.securify.data.EditMath.perspective(com.zr.securify.data.Geometry(tiltY = 16f, rotate = 3f), w.toFloat(), h.toFloat())) }
+        o.drawBitmap(flat, m, android.graphics.Paint(3))
+        return java.io.ByteArrayOutputStream().also { out.compress(if (see) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+    }
+    private fun text(t: String) = androidx.compose.ui.test.hasText(t)
+    private fun hasOne(m: androidx.compose.ui.test.SemanticsMatcher) = rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()
+    private fun slide(title: String, to: Float) { rule.runOnUiThread { rule.onAllNodes(named(title)).fetchSemanticsNodes().first { androidx.compose.ui.semantics.SemanticsActions.SetProgress in it.config }.config[androidx.compose.ui.semantics.SemanticsActions.SetProgress].action!!.invoke(to) }; idle(300) }
+    private fun dragOn(x: Float, y: Float, dx: Float, dy: Float) { touch(0, x, y); for (i in 1..6) touch(2, x + dx * i / 6, y + dy * i / 6); touch(1, x + dx, y + dy); idle(300) }
+    private fun size(f: File) = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeFile(f.path, it) }.let { Triple(it.outWidth, it.outHeight, it.outMimeType) }
+
+    /** The picture editor, from the viewer to a saved file and back, with every tool. */
+    private fun editor(name: String) {
+        ready(); allow(); val home = File(disk, "DCIM/Camera/House.jpg").apply { writeBytes(house(1200, 960)) }; val before = home.readBytes()
+        fun d(f: File) = mapOf("id" to "file:" + f.path, "name" to f.name, "mime" to "image/jpeg", "path" to f.path)
+        app.ui.launch { app.showDownloadViewer(listOf(d(home)), 0) }; idle(1500); looked(); shotAll("edit-$name-viewer")
+        click(named("Edit")); until("editor") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }; looked(); shotAll("edit-$name-crop")
+        val at = rule.onAllNodes(named("Picture")).fetchSemanticsNodes().first().boundsInRoot
+        // The whole frame's corner, dragged in; the frame keeps its shape once it has one.
+        click(text("4:5")); shotAll("edit-$name-crop45"); click(named("Undo"))
+        click(text("Perspective")); idle(500); shotAll("edit-$name-tilt0")
+        dragOn(at.center.x, at.center.y, at.width / 8, at.height / 8); shotAll("edit-$name-tilt"); click(named("Undo")); check(!hasOne(text("-7.5°")))
+        click(text("Automatic")); click(text("Upright")); until("lined up") { !hasOne(text("Finding straight lines")) }; looked(); shotAll("edit-$name-auto")
+        click(text("Tilt")); idle(300); shotAll("edit-$name-auto-tilt")
+        click(text("Fill")); shotAll("edit-$name-fill"); click(text("Blur")); shotAll("edit-$name-blur"); click(text("Crop").let { m -> m and androidx.compose.ui.test.hasClickAction() }); idle(300)
+        click(text("Perspective")); click(text("Free")); dragOn(at.center.x - 60, at.center.y - 60, 40f, 30f); shotAll("edit-$name-free")
+        click(text("Scale")); slide("Stretch wide", 0.2f); shotAll("edit-$name-scale")
+        click(text("Adjust")); idle(300); click(text("Auto")); looked(); slide("Exposure", 0.06f); looked(); shotAll("edit-$name-adjust")
+        click(text("Looks")); looked(); shotAll("edit-$name-looks"); click(text("Vivid")); looked(); shotAll("edit-$name-look")
+        // Leaving asks first.
+        rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; idle(600); check(hasOne(text("Leave without saving?"))); shotAll("edit-$name-leave"); click(text("Keep editing")); idle(400)
+        click(text("Save")); idle(600); shotAll("edit-$name-save"); click(text("Save a copy")); val copy = File(home.parentFile, "House_edited.jpg"); until("saved") { copy.exists() && app.ui.overlays.size == 1 }; looked(); shotAll("edit-$name-saved")
+        check(home.readBytes().contentEquals(before)) { "the original changed" }; check(size(copy).third == "image/jpeg" && size(copy).first > 200) { size(copy) }
+        check(hasOne(text("House_edited.jpg"))) { "the copy should be the one shown" }
+        // Turned and put in its own place.
+        click(named("Edit")); until("again") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }; val (w, h) = size(copy).let { it.first to it.second }
+        click(text("Turn")); click(text("Save")); idle(500); click(text("Replace the original")); idle(500); click(text("Replace")); until("replaced") { size(copy).first == h && app.ui.overlays.size == 1 }; check(size(copy).second == w)
+        check(home.parentFile!!.listFiles()!!.none { it.name.endsWith(".part") } && act.cacheDir.listFiles()!!.none { it.name.startsWith("edit-") }) { "something was left behind" }
+        looked(); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun editorPhone() = editor("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun editorTablet() = editor("tablet")
+
+    /** Saving in the downloads folder, in both of its places; see-through pictures stay see-through; pictures from a page. */
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp-port-mdpi") fun editorKeeps() {
+        ready(); app.settings.update { themeMode = 2 }
+        app.host.downloads.saveBytes("", "Sign.png", "image/png", house(900, 700, see = true)); until("there") { File(spot, "Sign.png").exists() }; idle(3500)
+        fun open() { app.ui.launch { app.editFile(app.host.downloads.list().first { it["name"] == "Sign.png" }) }; until("editor") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }; looked() }
+        open(); shotAll("edit-small"); click(text("Square")); click(text("Save")); idle(500); click(text("Replace the original")); idle(500); click(text("Replace")); until("replaced") { size(File(spot, "Sign.png")) == Triple(700, 700, "image/png") }
+        until("closed") { app.ui.overlays.isEmpty() }; check(File(act.filesDir, "downloads/Sign.png").readBytes().contentEquals(File(spot, "Sign.png").readBytes())) { "the two places differ" }
+        val b = android.graphics.BitmapFactory.decodeFile(File(spot, "Sign.png").path); check(b.getPixel(2, 2) ushr 24 == 0 && b.getPixel(350, 350) ushr 24 == 255) { "it was see-through at the edge" }
+        open(); click(text("Turn")); click(text("Save")); idle(500); click(text("Save a copy")); until("copy") { File(spot, "Sign_edited.png").exists() && "/Sign_edited.png" in names() }; until("closed") { app.ui.overlays.isEmpty() }
+        // One that's only in the phone's folder, and one from a page, whose name says nothing.
+        val beds = File(spot, "Garden/2026/Beds.jpg"); app.ui.launch { app.editFile(app.host.downloads.list().first { it["name"] == "Beds.jpg" }) }; until("editor") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }
+        click(text("Turn")); click(text("Save")); idle(500); click(text("Replace the original")); idle(500); click(text("Replace")); until("beds") { size(beds).first == 380 && size(beds).second == 400 }; until("closed") { app.ui.overlays.isEmpty() }
+        val page = house(300, 240); app.ui.launch { app.editPhoto(com.zr.securify.core.PhotoSource("photo", bytes = page), null) }; until("editor") { hasOne(text("Perspective")) && !hasOne(text("Opening")) }
+        click(text("Mirror")); click(text("Save")); idle(500); check(!hasOne(text("Replace the original"))); click(text("Save a copy")); until("from a page") { File(spot, "photo_edited.jpg").exists() }; until("closed") { app.ui.overlays.isEmpty() }
+        app.ui.launch { app.editPhoto(com.zr.securify.core.PhotoSource("x.jpg", bytes = ByteArray(50)), null) }; until("no picture") { hasOne(text("Couldn't open this picture")) }; app.ui.closeAll(); idle(900)
+    }
+
+    /** The panel pinned beside a page: the page makes room once, and Back is for the side touched last. */
+    /** Links that open in a tab behind: switched from the toolbar and from the menu, and both show which it is. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun linksBehind() {
+        ready(); app.settings.update { barButtons = listOf("linksBehind") }; app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; idle(1500); shotAll("links-off")
+        click(named("Open links behind")); idle(500); check(app.settings.linksBehind && com.zr.securify.web.Prefs.linksBehind); shotAll("links-on"); idle(6000)
+        click(named("Menu")); idle(900); shotAll("links-menu"); app.ui.closeAll(); idle(600)
+        click(named("Open links behind")); idle(500); check(!app.settings.linksBehind && !com.zr.securify.web.Prefs.linksBehind); app.ui.closeAll(); idle(600)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun pinned() {
+        ready(); allow(); for ((n, a) in listOf("a" to 0xFF2A6FB5, "b" to 0xFF2E7D4F, "c" to 0xFF5B3E8E)) File(disk, "Pictures/Trips/$n.jpg").writeBytes(picture(a.toInt(), 0xFFF2C38A.toInt()))
+        val m = app.model; m.newTab(secure = false, url = "https://a.test/").title = "A test page"; idle(1500)
+        fun page() = act.window.decorView.findViewWithTag<android.view.View>(m.focusedTab.id)!!.width
+        val pad = Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
+        act.window.decorView.draw(pad); val full = page(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); shotAll("pin-over"); check(page() == full)
+        val sizes = ArrayList<Int>(); fun look(n: Int) = repeat(n) { idle(100); act.window.decorView.draw(pad); page().let { if (it != (sizes.lastOrNull() ?: full)) sizes += it } }
+        click(named("Pin beside the page")); look(20); looked(); shotAll("pin-on"); check(app.settings.filesPinned && app.dock.open && app.ui.overlays.isEmpty()); check(sizes.size == 1 && sizes[0] < full - 300) { "one new size, not $sizes from $full" }
+        // In a folder: Back is the page's until the panel is touched.
+        click(text("Garden")); until("in") { texts("Seed list.pdf").isNotEmpty() }; looked(); check(!app.dock.hasBack)
+        dragOn(1100f, 700f, 0f, 2f); check(app.dock.hasBack); rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; looked(); check(texts("Seed list.pdf").isEmpty() && app.dock.open)
+        dragOn(300f, 400f, 0f, 2f); check(!app.dock.hasBack)
+        // A picture lies over everything and comes back to the same.
+        click(text("Lake.jpg")); idle(900); check(app.ui.overlays.size == 1); app.ui.closeAll(); looked(); check(app.dock.open && texts("Garden").isNotEmpty())
+        click(named("Phone")); until("phone") { texts("DCIM").isNotEmpty() }; looked(); shotAll("pin-phone"); app.settings.update { themeMode = 2 }; idle(1500); shotAll("pin-dark"); app.settings.update { themeMode = 1 }; idle(900)
+        sizes.clear(); sizes += page(); app.tapDownloads(); look(12); check(!app.dock.open && page() == full && sizes.size == 2) { "$sizes" }; app.tapDownloads(); look(12); check(app.dock.open && app.ui.overlays.isEmpty())
+        click(named("Unpin")); look(20); check(!app.settings.filesPinned && !app.dock.open && app.ui.overlays.size == 1 && page() == full); app.ui.closeAll(); idle(900)
+    }
+
+    /** The mouse: a button pressed and let go, or the wheel turned by [turn]. */
+    private fun mouse(x: Float, y: Float, button: Int = android.view.MotionEvent.BUTTON_PRIMARY, meta: Int = 0, turn: Float = 0f) {
+        val now = android.os.SystemClock.uptimeMillis(); val v = app.activity.window.decorView
+        val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE })
+        val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f; if (turn != 0f) setAxisValue(android.view.MotionEvent.AXIS_VSCROLL, turn) })
+        fun e(what: Int, held: Int) = android.view.MotionEvent.obtain(now, android.os.SystemClock.uptimeMillis(), what, 1, p, c, meta, held, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)
+        if (turn != 0f) { act.dispatchGenericMotionEvent(e(android.view.MotionEvent.ACTION_SCROLL, 0)); idle(500); return }
+        v.dispatchTouchEvent(e(android.view.MotionEvent.ACTION_DOWN, button)); idle(50); v.dispatchTouchEvent(e(android.view.MotionEvent.ACTION_UP, 0)); idle(700)
+    }
+    private fun at(t: String) = texts(t).first().boundsInRoot.center
+    private val right = android.view.MotionEvent.BUTTON_SECONDARY
+    private val ctrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+    /** Android tells that something in its folders changed. */
+    private fun changed() { act.contentResolver.notifyChange(android.provider.MediaStore.Files.getContentUri("external"), null) }
+
+    /** Files beside the page with a mouse and a keyboard: menus, two panes, a picture in one of them, picking and the keys. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun panes() {
+        ready(); allow(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900)
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
+        at("Lake.jpg").let { mouse(it.x, it.y, right) }; shotAll("mouse-menu"); check(hasOne(text("View in this pane")) && hasOne(text("Rename")))
+        click(text("View in this pane")); looked(); shotAll("mouse-viewer"); check(app.ui.overlays.isEmpty() && texts("Garden").isEmpty() && texts("Lake.jpg").isNotEmpty()) { "the picture should be in the pane" }
+        app.dock.hasBack = true; key(KeyEvent.KEYCODE_ESCAPE); looked(); check(texts("Garden").isNotEmpty())
+        // A folder opened under the one it's in.
+        at("Garden").let { mouse(it.x, it.y, right) }; click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked(); shotAll("panes-two")
+        check(texts("Lake.jpg").isNotEmpty() && texts("Recipes").isNotEmpty())
+        val edge = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot; dragOn(edge.center.x, edge.center.y, 0f, 40f); looked(); shotAll("panes-sized")
+        val now = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot; check(now.center.y in edge.center.y + 15..edge.center.y + 42) { "$edge then $now" }
+        // What somebody else puts there shows by itself.
+        File(spot, "Garden/Aphids.txt").writeText("x"); changed(); until("new file") { texts("Aphids.txt").isNotEmpty() }
+        // Carried from one pane to the empty room of the other.
+        val from = at("Lake.jpg"); touch(0, from.x, from.y); idle(700); val room = now.bottom + 60
+        for (i in 1..8) touch(2, from.x + i, from.y + 5f * i); for (i in 1..8) touch(2, from.x + 8 + (1100f - from.x - 8) * i / 8, from.y + 40 + (room - from.y - 40) * i / 8); idle(400); shotAll("panes-carry"); touch(1, 1100f, room)
+        until("dropped") { File(spot, "Garden/Lake.jpg").exists() }; check(!File(spot, "Lake.jpg").exists()); looked()
+        // A picture in the lower one leaves the upper one alone.
+        click(text("Lake.jpg")); idle(900); check(app.ui.overlays.size == 1); app.ui.closeAll(); looked()
+        at("Lake.jpg").let { mouse(it.x, it.y, right) }; click(text("View in this pane")); looked(); shotAll("panes-viewer"); check(texts("Recipes").isNotEmpty() && texts("Seed list.pdf").isEmpty()); key(KeyEvent.KEYCODE_ESCAPE); looked(); check(texts("Seed list.pdf").isNotEmpty())
+        click(named("Close this pane")); looked(); check(texts("Seed list.pdf").isEmpty() && texts("Recipes").isNotEmpty())
+        // Files and folders picked with Ctrl, then the keys.
+        at("Hills.jpg").let { mouse(it.x, it.y, meta = ctrl) }; at("Recipes").let { mouse(it.x, it.y, meta = ctrl) }; check(hasOne(text("2 picked"))); shotAll("mouse-picked"); check(app.ui.overlays.isEmpty())
+        key(KeyEvent.KEYCODE_ESCAPE); check(!hasOne(text("2 picked"))); key(KeyEvent.KEYCODE_A, ctrl); check(hasOne(text("4 picked"))) { "all: " + listOf("3 picked", "5 picked", "2 picked").filter { hasOne(text(it)) } }
+        key(KeyEvent.KEYCODE_ESCAPE); at("Hills.jpg").let { mouse(it.x, it.y, meta = ctrl) }; at("Recipes").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_C, ctrl); check(hasOne(text("2 to copy"))); at("Garden").let { mouse(it.x, it.y) }; looked(); key(KeyEvent.KEYCODE_V, ctrl)
+        until("copied") { File(spot, "Garden/Hills.jpg").exists() && File(spot, "Garden/Recipes").isDirectory }; check(File(spot, "Hills.jpg").exists() && File(spot, "Recipes").isDirectory); looked()
+        key(KeyEvent.KEYCODE_DEL); looked(); check(texts("Seed list.pdf").isEmpty() && app.model.focusedTab.url == "https://a.test/")
+        at("Hills.jpg").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_F2); check(app.ui.overlays.size == 1); app.ui.closeAll(); looked()
+        at("Recipes").let { mouse(it.x, it.y, meta = ctrl) }; key(KeyEvent.KEYCODE_FORWARD_DEL); check(hasOne(text("Delete 2 files and folders?"))); shotAll("mouse-delete"); click(text("Delete")); until("gone") { !File(spot, "Hills.jpg").exists() && !File(spot, "Recipes").exists() }; looked()
+        // Ctrl and the wheel changes the grid, not the page.
+        val g = at("Garden"); val zoom = app.settings.gridCols["downloads"]; mouse(g.x, g.y, meta = ctrl, turn = -1f); mouse(g.x, g.y, meta = ctrl, turn = -1f); val more = app.settings.gridCols["downloads"]!!; check(more > (zoom ?: 2)) { "$zoom then $more" }; looked(); shotAll("mouse-grid-small")
+        mouse(g.x, g.y, meta = ctrl, turn = 1f); check(app.settings.gridCols["downloads"] == more - 1)
+        // As thin as it gets, with panes in it.
+        app.settings.update { gridCols = emptyMap(); dockWidth = 150 }; looked(); shotAll("panes-thin"); app.settings.update { downloadGrid = false; themeMode = 2 }; looked(); shotAll("panes-thin-list"); app.settings.update { downloadGrid = true; dockWidth = 220 }; looked(); shotAll("panes-220")
+        click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); shotAll("panes-thin-menu")
+        app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
+    }
+
+    /** One long press or mouse drag along [stops], let go at the last. */
+    private fun haul(stops: List<androidx.compose.ui.geometry.Offset>, mouse: Boolean, look: String? = null) {
+        val v = app.activity.window.decorView; val down = android.os.SystemClock.uptimeMillis()
+        val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = if (mouse) android.view.MotionEvent.TOOL_TYPE_MOUSE else android.view.MotionEvent.TOOL_TYPE_FINGER })
+        fun e(what: Int, o: androidx.compose.ui.geometry.Offset) {
+            val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { x = o.x; y = o.y; pressure = 1f; size = 1f })
+            v.dispatchTouchEvent(android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), what, 1, p, c, 0, if (mouse && what != 1) android.view.MotionEvent.BUTTON_PRIMARY else 0, 1f, 1f, 0, 0, if (mouse) android.view.InputDevice.SOURCE_MOUSE else android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)); idle(16)
+        }
+        e(0, stops[0]); if (!mouse) idle(700)
+        for (i in 1 until stops.size) for (k in 1..10) e(2, stops[i - 1] + (stops[i] - stops[i - 1]) * (k / 10f))
+        idle(400); look?.let { shotAll(it) }; e(1, stops.last()); idle(500)
+    }
+
+    /** The box a mouse draws from an empty spot, with files picked before it, off a file, and past the edge of a long folder. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun pickBox() {
+        ready(); allow(); many(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900)
+        fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x, y)
+        fun count() = (0..70).firstOrNull { hasOne(text("$it picked")) } ?: 0
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() && texts("Manual.pdf").isNotEmpty() }; looked()
+        // From the room under the files up over two of the three.
+        val row = listOf("Lake.jpg", "Hills.jpg", "Manual.pdf").map { at(it) }.sortedBy { it.x }; val under = row[0].y + 60
+        haul(listOf(o(row[1].x + 20, under), o(row[0].x, row[0].y - 20)), mouse = true, look = "box-two"); check(count() == 2) { "two: ${count()}" }; shotAll("box-after")
+        // Up over everything, folders too, and back again: only what's still in it stays, with what was picked before.
+        haul(listOf(o(row[2].x + 20, under), o(row[2].x - 5, row[0].y - 20)), mouse = true); check(count() == 3) { "joined: ${count()}" }
+        key(KeyEvent.KEYCODE_ESCAPE); looked(); check(count() == 0)
+        haul(listOf(o(row[2].x + 20, under), o(row[0].x, at("Garden").y - 20)), mouse = true, look = "box-all"); check(count() == 5) { "all: ${count()}" }; key(KeyEvent.KEYCODE_ESCAPE); looked()
+        haul(listOf(o(row[2].x + 20, under), o(row[0].x, at("Garden").y - 20), o(row[2].x + 10, row[2].y)), mouse = true); check(count() == 1) { "shrunk: ${count()}" }; key(KeyEvent.KEYCODE_ESCAPE); looked()
+        // A finger there scrolls as ever, and on a file the mouse carries it.
+        haul(listOf(o(row[2].x + 20, under), o(row[0].x, row[0].y)), mouse = false); check(count() == 0) { "a finger draws no box" }
+        app.ui.closeAll(); app.dock.close(); idle(900)
+        // A long folder: held at the bottom edge it scrolls along, and what went out of view stays picked.
+        app.openFiles(); until("places") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked()
+        val first = texts("Shot 59.jpg").first().boundsInRoot; val left = 1280f - 440f + 8f
+        haul(listOf(o(left, first.top - 60), o(1200f, 792f)), mouse = true, look = "box-scrolls"); for (i in 0 until 40) if (count() == 0) mouse(1100f, 400f, turn = 3f); looked(); val some = count(); check(some > 24) { "scrolled along: $some" }; shotAll("box-scrolled")
+        app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
+    }
+
+    /** Several panes come back as they were left: after closing the panel, and after the app was away. */
+    private fun keptPanes(name: String) {
+        ready(); allow(); many(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
+        fun edge() = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().map { it.boundsInRoot.top }
+        // One pane alone starts at the top as ever.
+        click(text("Garden").let { it and androidx.compose.ui.test.hasClickAction() }); until("in") { texts("Seed list.pdf").isNotEmpty() }; app.ui.closeAll(); idle(900); app.openDownloads(); until("top") { texts("Lake.jpg").isNotEmpty() }; looked(); check(edge().isEmpty())
+        click(named("More of Garden").let { m -> if (rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()) m else named("More") and androidx.compose.ui.test.hasClickAction() }); click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked()
+        val was = edge(); check(was.size == 1); shotAll("kept-before-$name")
+        app.ui.closeAll(); idle(900); check(edge().isEmpty()); check("Garden" in app.settings.filePanes) { app.settings.filePanes }
+        app.openDownloads(); until("back") { texts("Seed list.pdf").isNotEmpty() && texts("Lake.jpg").isNotEmpty() }; looked(); check(edge() == was) { "${edge()} was $was" }; shotAll("kept-after-$name")
+        // Asked for the phone's files, the first pane shows them and the other stays.
+        app.ui.closeAll(); idle(900); app.openFiles(); until("phone") { texts("DCIM").isNotEmpty() }; looked(); check(texts("Seed list.pdf").isNotEmpty() && edge().size == 1); shotAll("kept-files-$name")
+        click(text("DCIM").let { it and androidx.compose.ui.test.hasClickAction() }); until("dcim") { texts("Camera").isNotEmpty() }; app.ui.closeAll(); idle(900)
+        // The app was away meanwhile, and one of the folders with it.
+        val left = app.settings.filePanes; check("DCIM" in left && "Garden" in left) { left }; File(disk, "DCIM").renameTo(File(disk, "Pictures old"))
+        act = Robolectric.buildActivity(MainActivity::class.java).setup().get(); idle(2500); app.ui.closeAll(); idle(); check(app.settings.filePanes == left)
+        app.openDownloads(); until("again") { texts("Seed list.pdf").isNotEmpty() && texts("Documents").isNotEmpty() }; looked(); check(edge().size == 1); shotAll("kept-restart-$name")
+        // Closed by hand, a pane stays closed.
+        click(named("Close this pane")); looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900); check(app.settings.filePanes.isEmpty()); app.openDownloads(); until("one") { texts("Lake.jpg").isNotEmpty() }; looked(); check(edge().isEmpty()); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun keptTablet() = keptPanes("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun keptPhone() = keptPanes("phone")
+
+    /** What's above the files stays put while they scroll and while a folder opens or closes, with the buttons for what's picked. */
+    private fun sticky(name: String) {
+        ready(); allow(); many(); if (name == "phone") app.settings.update { themeMode = 2 }; app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; looked()
+        // The buttons, the places and the path. Only one of each, however many folders show.
+        fun stays() = listOf(named("New folder"), named("Favourites")).map { m -> rule.onAllNodes(m and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().also { check(it.size == 1) { "${it.size} on $name" } }.single().boundsInRoot }
+        val was = stays()
+        fun into(t: String, look: String? = null) {
+            rule.runOnUiThread { rule.onAllNodes(text(t) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
+            for (i in 0 until 60) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(3); if (i == 10 && look != null) shotAll("sticky-$look-$name", 0); check(stays() == was) { "moved in frame $i: ${stays()} was $was" } }
+            looked()
+        }
+        into("DCIM", "in"); into("Camera"); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked(); check(stays() == was)
+        scrollTo("file:" + File(disk, "DCIM/Camera/Shot 30.jpg").path); check(stays() == was && texts("Shot 59.jpg").isEmpty() && texts("Camera").isNotEmpty()) { "scrolled away" }; shotAll("sticky-scrolled-$name")
+        // Picked far down the list, and deleted without scrolling back up.
+        rule.runOnUiThread { rule.onAllNodes(text("Shot 30.jpg")).fetchSemanticsNodes().first { androidx.compose.ui.semantics.SemanticsActions.OnLongClick in it.config }.config[androidx.compose.ui.semantics.SemanticsActions.OnLongClick].action!!.invoke() }; looked()
+        check(hasOne(text("1 picked")) && hasOne(named("Delete picked"))); shotAll("sticky-picked-$name"); click(named("Delete picked")); looked(); shotAll("sticky-delete-$name"); check(hasOne(text("Delete"))) { "it should ask" }
+        click(text("Cancel")); looked(); click(named("Stop picking")); looked(); check(stays() == was)
+        // Under the finger only the files and the words move, and back again.
+        swipe(top(), 0.8f, null); check(stays() == was) { "moved with the finger" }; check(texts("Shot 30.jpg").isNotEmpty()); shotAll("sticky-back-$name", 0)
+        rule.runOnUiThread { top().dispatchOnBackCancelled() }; looked(); check(stays() == was && texts("Shot 30.jpg").isNotEmpty())
+        swipe(top(), 0.8f, true); check(stays() == was && texts("Shot 30.jpg").isEmpty() && texts("Camera").isNotEmpty()); shotAll("sticky-out-$name")
+        app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun stickyTablet() = sticky("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun stickyPhone() = sticky("phone")
+    /** Held sideways there's less room: only the name and the buttons stay. */
+    @Test @Config(sdk = [35], qualifiers = "w800dp-h360dp-land-mdpi") fun stickySideways() {
+        ready(); allow(); many(); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); idle(1500); looked(); shotAll("sticky-sideways")
+        scrollTo("file:" + File(disk, "DCIM/Camera/Shot 30.jpg").path); check(hasOne(named("New folder")) && !hasOne(named("Favourites"))); shotAll("sticky-sideways-scrolled"); app.ui.closeAll(); idle(900)
+    }
+
+    /** Several picked files and folders carried together: to a folder, to another pane and out to a page; and the tick on a group. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun together() {
+        ready(); allow(); app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900)
+        for (n in listOf("One.txt", "Two.txt", "Three.txt")) app.host.downloads.saveBytes("", n, "text/plain", ByteArray(900)); until("three") { File(spot, "Three.txt").exists() }
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() && texts("Two.txt").isNotEmpty() }; looked()
+        fun pick(t: String) = at(t).let { mouse(it.x, it.y, meta = ctrl) }
+        // The tick on a heading: some, all, none.
+        check(rule.onAllNodes(named("Pick all of Today")).fetchSemanticsNodes().isEmpty()) { "no tick until something is picked" }
+        pick("One.txt"); looked(); shotAll("ticks-some"); click(named("Pick all of Today")); looked(); shotAll("ticks-all")
+        val all = names().keys.count { it.startsWith("/") }; check(hasOne(text("$all picked"))) { "all of today should be $all" }
+        click(named("Pick all of Today")); looked(); check(!hasOne(text("$all picked")) && rule.onAllNodes(named("Pick all of Today")).fetchSemanticsNodes().isEmpty())
+        // Two files, held by finger on one that's picked, dropped on a folder.
+        pick("One.txt"); pick("Two.txt"); check(hasOne(text("2 picked")))
+        haul(listOf(at("Two.txt"), at("Two.txt") + androidx.compose.ui.geometry.Offset(30f, 30f), at("Recipes")), mouse = false, look = "together-carry")
+        until("both in") { File(spot, "Recipes/One.txt").exists() && File(spot, "Recipes/Two.txt").exists() }; check(!File(spot, "One.txt").exists() && File(spot, "Three.txt").exists()); looked(); check(!hasOne(text("2 picked")))
+        // A file and a folder, by mouse with no hold, into the folder that's open in the pane below.
+        at("Garden").let { mouse(it.x, it.y, right) }; click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked()
+        pick("Three.txt"); pick("Recipes"); check(hasOne(text("2 picked")))
+        val edge = rule.onAllNodes(named("Drag to resize the panes")).fetchSemanticsNodes().single().boundsInRoot
+        haul(listOf(at("Recipes"), androidx.compose.ui.geometry.Offset(1100f, edge.bottom + 60)), mouse = true, look = "together-panes")
+        until("moved over") { File(spot, "Garden/Three.txt").exists() && File(spot, "Garden/Recipes/One.txt").exists() }; check(!File(spot, "Recipes").exists()); looked()
+        // Never into itself: the folder's own pane doesn't light up, and nothing moves.
+        haul(listOf(at("Garden"), androidx.compose.ui.geometry.Offset(1100f, edge.bottom + 60)), mouse = true, look = "together-self"); looked(); check(File(spot, "Garden/Recipes/One.txt").exists() && !File(spot, "Garden/Garden").exists())
+        click(named("Close this pane")); looked()
+        // Out of the panel, onto the page: every picked file goes in one drag.
+        pick("Lake.jpg"); pick("Hills.jpg")
+        val d = app.host.downloads; val clip = com.zr.securify.web.OwnFiles.clip("2 files", listOf("/Lake.jpg", "/Hills.jpg").map { "image/jpeg" to d.contentUri(names()[it]!!["id"] as String)!! })
+        check(clip.itemCount == 2 && com.zr.securify.web.OwnFiles.isOne(clip.description) && com.zr.securify.web.OwnFiles.typeOf(clip, 1) == "image/jpeg")
+        haul(listOf(at("Lake.jpg"), androidx.compose.ui.geometry.Offset(300f, 400f)), mouse = true); looked(); shotAll("together-out"); check(File(spot, "Lake.jpg").exists() && File(spot, "Hills.jpg").exists())
+        key(KeyEvent.KEYCODE_ESCAPE); looked()
+        // The same folder reached as a place on the phone: it knows it's there already.
+        val far = "file:" + File(disk, "Download/secur-ify").apply { mkdirs(); File(this, "Garden/2026").mkdirs() }.path
+        check(ask("folderPut", "folder" to "Garden", "to" to "$far/Garden/2026", "copy" to false) == false && File(spot, "Garden/Three.txt").exists()) { "a folder went into itself" }
+        check(ask("downloadMove", "id" to names()["/Lake.jpg"]!!["id"], "folder" to far) == true && File(spot, "Lake.jpg").exists() && !File(disk, "Download/secur-ify/Lake.jpg").exists()) { "it was there already" }
+        check(ask("downloadMove", "id" to "$far/Garden", "folder" to "Garden/2026") == false && File(disk, "Download/secur-ify/Garden/2026").exists()) { "the phone's side went into itself" }
+        app.ui.closeAll(); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0 }; idle(900)
+    }
+
+    /** The same on a phone, where the panel is a window of its own. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun panesPhone() {
+        ready(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
+        click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); shotAll("panes-phone-menu"); click(text("Open below")); until("below") { texts("Seed list.pdf").isNotEmpty() }; looked(); shotAll("panes-phone")
+        app.settings.update { themeMode = 2 }; looked(); shotAll("panes-phone-dark"); app.ui.closeAll(); idle(900)
+    }
+
+    /** The viewer from the keyboard: over the whole screen, in a pane, and in the panel's own window on a phone. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun viewKeys() {
+        ready(); allow(); many(); app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Shot 59.jpg").isNotEmpty() }; looked()
+        fun at(): Int = (1..60).firstOrNull { hasOne(text("$it of 54")) } ?: 0
+        click(text("Shot 59.jpg")); idle(900); looked(); val first = at(); check(first > 0) { "no viewer" }
+        fun press(what: String, code: Int, want: Int, meta: Int = 0) { key(code, meta); looked(); check(at() == want) { "$what: ${at()}, not $want" } }
+        press("right", KeyEvent.KEYCODE_DPAD_RIGHT, first + 1); press("page down", KeyEvent.KEYCODE_PAGE_DOWN, first + 2); press("media next", KeyEvent.KEYCODE_MEDIA_NEXT, first + 3); press("left", KeyEvent.KEYCODE_DPAD_LEFT, first + 2); shotAll("keys-next")
+        // Quick presses add up.
+        for (i in 1..3) for (a in 0..1) act.dispatchKeyEvent(KeyEvent(0, 0, a, KeyEvent.KEYCODE_DPAD_RIGHT, 0)); looked(); check(at() == first + 5) { "three at once: ${at()}" }
+        press("end", KeyEvent.KEYCODE_MOVE_END, 54); press("past the end", KeyEvent.KEYCODE_DPAD_RIGHT, 54); press("home", KeyEvent.KEYCODE_MOVE_HOME, 1); press("before the first", KeyEvent.KEYCODE_DPAD_LEFT, 1)
+        key(KeyEvent.KEYCODE_EQUALS); key(KeyEvent.KEYCODE_EQUALS); shotAll("keys-zoom"); press("zoomed", KeyEvent.KEYCODE_DPAD_RIGHT, 2); key(KeyEvent.KEYCODE_DPAD_LEFT); key(KeyEvent.KEYCODE_0); key(KeyEvent.KEYCODE_R); looked(); shotAll("keys-turned")
+        // Under a sheet the keys aren't the viewer's.
+        app.openShortcuts(); looked(); check(hasOne(text("Next picture or video"))); val was = at(); key(KeyEvent.KEYCODE_DPAD_RIGHT); looked(); key(KeyEvent.KEYCODE_ESCAPE); looked(); check(at() == was) { "moved under a sheet" }
+        key(KeyEvent.KEYCODE_ESCAPE); looked(); idle(900); check(at() == 0 && texts("Camera").isNotEmpty()) { "Escape closes it" }; app.ui.closeAll(); idle(900)
+        // In a pane beside the page, only once it was touched.
+        app.model.newTab(secure = false, url = "https://a.test/").title = "A test page"; app.settings.update { filesPinned = true; dockWidth = 440; gridCols = mapOf("downloads" to 4) }; idle(900); app.openDownloads(); until("dock") { texts("Lake.jpg").isNotEmpty() }; looked()
+        at("Lake.jpg").let { mouse(it.x, it.y, right) }; click(text("View in this pane")); looked(); fun small() = (1..2).firstOrNull { hasOne(text("$it of 2")) } ?: 0
+        val one = small(); check(one > 0) { "not in the pane" }; val go = if (one == 1) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT; val back = if (one == 1) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        app.dock.hasBack = true; key(go); looked(); check(small() == 3 - one) { "in the pane: ${small()}" }; app.dock.hasBack = false; key(back); looked(); check(small() == 3 - one) { "the page was touched last" }
+        app.dock.hasBack = true; key(KeyEvent.KEYCODE_ESCAPE); looked(); check(small() == 0 && texts("Garden").isNotEmpty()); app.dock.close(); app.settings.update { filesPinned = false; dockWidth = 0; gridCols = emptyMap() }; idle(900)
+    }
+    /** A video's own keys. Nothing plays here, so it's what the viewer says it did. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun viewKeysVideo() {
+        ready(); rule.runOnUiThread { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { app.showViewer(listOf(com.zr.securify.ui.ViewerItem("v", "Clip.mp4", path = "/none/Clip.mp4", video = true), com.zr.securify.ui.ViewerItem("p", "Still.jpg", path = "/none/Still.jpg")), 0) } }; idle(1200); check(hasOne(text("1 of 2"))) { "no viewer" }
+        fun says(code: Int, vararg what: String, meta: Int = 0) { for (a in 0..1) act.dispatchKeyEvent(KeyEvent(0, 0, a, code, 0, meta)); idle(200); check(what.any { hasOne(text(it)) }) { "${what.first()} not said" }; idle(1200) }
+        says(KeyEvent.KEYCODE_M, "Muted", "Sound on"); says(KeyEvent.KEYCODE_L, "+10s"); says(KeyEvent.KEYCODE_DPAD_LEFT, "-10s", meta = KeyEvent.META_SHIFT_ON); says(KeyEvent.KEYCODE_SPACE, "Playing", "Paused"); check(hasOne(text("1 of 2")))
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); looked(); check(hasOne(text("2 of 2"))) { "the next one" }; key(KeyEvent.KEYCODE_SPACE); key(KeyEvent.KEYCODE_ESCAPE); looked(); idle(900); check(!hasOne(text("2 of 2"))) { "Escape closes it" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun viewKeysPhone() {
+        ready(); app.openDownloads(); until("listed") { texts("Lake.jpg").isNotEmpty() }; looked(); fun small() = (1..2).firstOrNull { hasOne(text("$it of 2")) } ?: 0
+        rule.runOnUiThread { rule.onAllNodes(named("More") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().filter { it.boundsInRoot.top > texts("Today").first().boundsInRoot.top }.first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900); click(text("View in this pane")); looked()
+        val one = small(); check(one > 0) { "not in the pane" }; rule.runOnUiThread { app.keys.onFileKey(KeyEvent(KeyEvent.ACTION_DOWN, if (one == 1) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)) }; looked(); check(small() == 3 - one) { "${small()}" }; app.ui.closeAll(); idle(900)
+    }
+
+    /** The wheel in the viewer: bigger where the mouse is, and along the strip of pictures. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun wheel() {
+        ready(); allow(); for (i in 10..59) File(disk, "DCIM/Camera/Shot $i.jpg").writeBytes(picture(0xFF000000.toInt() or (i * 40503 * 77), 0xFFF2C38A.toInt()))
+        app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; click(text("DCIM")); until("in") { texts("Camera").isNotEmpty() }; click(text("Camera")); until("photos") { texts("Bridge.jpg").isNotEmpty() || texts("Shot 59.jpg").isNotEmpty() }; looked()
+        val one = texts("Bridge.jpg").ifEmpty { texts("Shot 59.jpg") }.first(); mouse(one.boundsInRoot.center.x, one.boundsInRoot.center.y); idle(900); looked(); shotAll("wheel-0"); check(app.ui.overlays.any { it.kind == OverlayKind.SCREEN })
+        mouse(400f, 300f, turn = 1f); mouse(400f, 300f, turn = 1f); mouse(400f, 300f, turn = 1f); shotAll("wheel-in"); for (i in 0 until 6) mouse(400f, 300f, turn = -1f); shotAll("wheel-out")
+        for (i in 0 until 8) mouse(640f, 760f, turn = -1f); looked(); shotAll("wheel-strip"); mouse(640f, 400f, right); shotAll("wheel-menu"); app.ui.closeAll(); idle(900)
+    }
+
+    /** A download shows what it is first, takes another name, and goes to the folder for its kind. */
+    private fun asks(name: String) {
+        ready(); fun go(n: String, mime: String, body: ByteArray) = rule.runOnUiThread { app.host.downloads.start("", "data:$mime;base64," + android.util.Base64.encodeToString(body, android.util.Base64.NO_WRAP), null, "attachment; filename=\"$n\"", mime, -1, null) }
+        go("IMG_2071.jpg", "image/jpeg", fine(1200, 800)); until("asked") { hasOne(text("1200 × 800")) }; looked(); shotAll("ask-$name"); check(!File(spot, "IMG_2071.jpg").exists() && names()["/IMG_2071.jpg"] == null)
+        rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString("Bridge at dawn")) }; idle(300); shotAll("ask-$name-named")
+        click(text("Download")); until("saved") { File(spot, "Bridge at dawn.jpg").exists() }; idle(900); check(app.ui.overlays.isEmpty() && app.asks.isEmpty()); check(size(File(spot, "Bridge at dawn.jpg")).first == 1200)
+        // The name typed last, with the date and time, once that's ticked.
+        go("IMG_2072.jpg", "image/jpeg", fine(900, 600)); until("asked for another") { hasOne(text("900 × 600")) }; check(hasOne(text("IMG_2072.jpg")) && app.settings.lastName == "Bridge at dawn" && !app.settings.nameAgain) { app.settings.lastName }
+        click(text("Use the last name")); looked(); shotAll("ask-$name-again"); click(text("Download")); until("saved again") { spot.listFiles()!!.any { Regex("Bridge at dawn \\d{4}-\\d\\d-\\d\\d \\d\\d-\\d\\d-\\d\\d\\.jpg").matches(it.name) } }; idle(900); check(app.settings.nameAgain && app.settings.lastName == "Bridge at dawn")
+        app.settings.update { nameAgain = false }
+        // Several at once share one panel, and closing it starts none of them.
+        go("a.zip", "application/zip", ByteArray(90_000)); go("b.pdf", "application/pdf", ByteArray(3_000)); until("two") { hasOne(text("Download 2 files?")) }; looked(); shotAll("ask-$name-two"); app.ui.closeAll(); looked(); check(app.asks.isEmpty() && names().keys.none { it == "/a.zip" || it == "/b.pdf" })
+        // Folders by kind, and no question once that's off.
+        app.settings.update { kindSort = true; downloadAsk = false; themeMode = 2 }; app.model.applyPrefs(); go("c.zip", "application/zip", ByteArray(900)); go("d.png", "image/png", picture(1, 2)); until("sorted") { File(spot, "Zip files/c.zip").exists() && File(spot, "Pictures/d.png").exists() }; check(app.ui.overlays.isEmpty() && "Zip files/c.zip" in names()) { names().keys }
+        app.settings.update { downloadAsk = true }; app.model.applyPrefs(); go("e.zip", "application/zip", ByteArray(2_400_000)); until("asked again") { hasOne(text("Zip files")) }; looked(); shotAll("ask-$name-dark"); click(text("Download")); until("in its folder") { File(spot, "Zip files/e.zip").exists() }; idle(900)
+        check(File(act.filesDir, "downloads").listFiles()!!.none { it.name.endsWith(".part") }) { "something was left behind" }
+        app.settings.update { kindSort = false }; app.model.applyPrefs(); app.ui.closeAll(); idle(900)
+    }
+    /** WebP goes to pages as JPG, with white where it was see-through, unless that's off or it moves. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-mdpi") fun webpUploads() {
+        ready(); val b = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888); Canvas(b).drawRect(30f, 0f, 60f, 40f, android.graphics.Paint().apply { color = 0xFFCC2020.toInt() })
+        val webp = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }.toByteArray(); check(com.zr.securify.web.ToJpg.isWebp(webp))
+        app.host.downloads.saveBytes("", "Leaf.webp", "image/webp", webp); app.host.downloads.saveBytes("", "Lake.png", "image/png", house(90, 70, see = true)); until("saved") { File(spot, "Leaf.webp").exists() && File(spot, "Lake.png").exists() }; idle(900)
+        (androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
+        fun sent(jpg: Boolean): List<Pair<String?, ByteArray>> { var r: List<android.net.Uri>? = null; app.host.media.shrinkForUpload(listOf("Leaf.webp", "Lake.png").map { app.host.downloads.contentUri(it)!! }, shrink = false, jpg = jpg) { r = it }; until("ready") { r != null }; return r!!.map { u -> u.lastPathSegment to act.contentResolver.openInputStream(u)!!.use { it.readBytes() } } }
+        val (leaf, lake) = sent(true); check(leaf.first!!.endsWith("Leaf.jpg") && leaf.second[0] == 0xFF.toByte() && leaf.second[1] == 0xD8.toByte()) { leaf.first!! }; check(lake.first!!.endsWith("Lake.png"))
+        val out = android.graphics.BitmapFactory.decodeByteArray(leaf.second, 0, leaf.second.size); check(out.width == 60 && out.height == 40); val p = out.getPixel(5, 20); check(android.graphics.Color.red(p) > 245 && android.graphics.Color.green(p) > 245 && android.graphics.Color.blue(p) > 245) { Integer.toHexString(p) }; check(android.graphics.Color.red(out.getPixel(50, 20)) > 150)
+        check(sent(false)[0].second.contentEquals(webp)) { "it should go as it is" }; check(com.zr.securify.web.Prefs.webpToJpg)
+        app.settings.update { webpToJpg = false }; app.model.applyPrefs(); check(!com.zr.securify.web.Prefs.webpToJpg); app.settings.update { webpToJpg = true }; app.model.applyPrefs(); app.ui.closeAll(); idle(900)
+    }
+    /** Always smaller: a photo, a screenshot that could be see-through but isn't, one that is, and a moving one; and the choice in Settings. */
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun smallerUploads() {
+        ready(); val up = com.zr.securify.web.UploadPicture
+        // Grain, like a camera's: flat colours are smaller as PNG and would rightly be left alone.
+        val r = java.util.Random(4); val photo = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888)
+        fun v(b: Int) = (b + r.nextInt(24)).coerceIn(0, 255)
+        photo.setPixels(IntArray(600 * 400) { i -> android.graphics.Color.rgb(v(i % 600 / 3), v(i / 600 / 2), v(90)) }, 0, 600, 0, 0, 600, 400)
+        fun file(b: Bitmap, f: Bitmap.CompressFormat, q: Int) = java.io.ByteArrayOutputStream().also { b.compress(f, q, it) }.toByteArray()
+        val jpg = file(photo, Bitmap.CompressFormat.JPEG, 98); val png = file(photo, Bitmap.CompressFormat.PNG, 100)
+        fun jpeg(b: ByteArray) = b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()
+        val low = up.make(jpg, "image/jpeg", true, true, 30)!!; val high = up.make(jpg, "image/jpeg", true, true, 90)!!; check(low.bytes.size < high.bytes.size && high.bytes.size < jpg.size && jpeg(low.bytes)) { "${low.bytes.size} ${high.bytes.size} ${jpg.size}" }
+        check(up.make(jpg, "image/jpeg", false, true) == null) { "off leaves it alone" }
+        check(up.make(png, "image/png", true, true, 75)?.let { it.end == "jpg" && it.bytes.size < png.size } == true) { "a screenshot is not see-through" }
+        photo.setPixel(5, 5, 0); val hole = file(photo, Bitmap.CompressFormat.PNG, 100); check(up.make(hole, "image/png", true, true, 75) == null) { "see-through parts are kept" }; check(up.make(hole, "image/png", true, false, 75)?.end == "webp")
+        check(up.make("GIF89a".toByteArray() + ByteArray(90), "image/png", true, true) == null)
+        app.ui.launch { app.ui.screen<Unit>(area = com.zr.securify.data.ThemeArea.SETTINGS) { SettingsScreen() } }; idle(1500)
+        rule.runOnUiThread { rule.onAllNodes(text("Browsing") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(1200)
+        rule.onNode(text("Always")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus); idle(500); click(text("Always")); idle(600); check(app.settings.shrinkAlways && app.settings.shrinkUploads && com.zr.securify.web.Prefs.shrinkAlways); shotAll("smaller-always")
+        click(text("Off") and androidx.compose.ui.test.hasAnySibling(text("Always"))); idle(600); check(!app.settings.shrinkUploads && !app.settings.shrinkAlways)
+        app.settings.update { shrinkUploads = true }; app.model.applyPrefs(); app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun asksPhone() = asks("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun asksTablet() = asks("tablet")
+
+    /** Folders with what's in them on the front, and favourites from both places, which follow what they stand for. */
+    private fun fronts(name: String) {
+        ready(); allow(); val cam = File(disk, "DCIM/Camera"); File(cam, "House.jpg").writeBytes(house(900, 720)); File(cam, "Bridge.jpg").delete()
+        for ((d, n) in listOf("Pictures/Trips" to 1, "Pictures/Family" to 2, "Pictures/Garden" to 3, "Pictures/Work" to 0)) { File(disk, d).mkdirs(); for (i in 0 until n) File(disk, "$d/$i.jpg").writeBytes(picture(listOf(0xFFB5432A, 0xFF2A8AB5, 0xFF7A9E2E)[i].toInt(), 0xFFF2E3A8.toInt())) }
+        if (name == "phone") app.settings.update { themeMode = 2 }
+        app.openFiles(); until("listed") { texts("DCIM").isNotEmpty() }; looked(); looked(); shotAll("front-$name-root")
+        click(text("Pictures")); until("in") { texts("Family").isNotEmpty() }; looked(); looked(); shotAll("front-$name"); app.settings.update { downloadGrid = false }; looked(); shotAll("front-$name-list"); app.settings.update { downloadGrid = true }; idle(900)
+        app.settings.update { favFiles = listOf("file:${disk.path}/Pictures/Family/", "file:${cam.path}/House.jpg", "dl:Garden/", "dl:Lake.jpg", "file:${disk.path}/gone.jpg") }
+        click(named("Favourites")); until("favourites") { texts("Lake.jpg").isNotEmpty() && texts("Family").isNotEmpty() }; looked(); looked(); shotAll("front-$name-favourites"); check(texts("Garden").isNotEmpty() && texts("House.jpg").isNotEmpty() && texts("gone.jpg").isEmpty())
+        // Renamed and moved, they're still favourites; deleted, they're not.
+        check(ask("downloadMove", "id" to "file:${cam.path}/House.jpg", "folder" to "file:${disk.path}/Pictures/Family", "name" to "Our house.jpg") == true); check(ask("folderMove", "folder" to "file:${disk.path}/Pictures/Family", "to" to "file:${disk.path}/Pictures/Us") == true)
+        check(ask("downloadMove", "id" to names()["/Lake.jpg"]!!["id"], "folder" to "file:${disk.path}/Pictures") == true); ask("folderDelete", "folder" to "Garden"); idle(300)
+        val now = app.settings.favFiles; check(now == listOf("file:${disk.path}/Pictures/Us/", "file:${disk.path}/Pictures/Us/Our house.jpg", "file:${disk.path}/Pictures/Lake.jpg", "file:${disk.path}/gone.jpg")) { "$now" }
+        looked(); check(texts("Us").isNotEmpty() && texts("Our house.jpg").isNotEmpty() && texts("Garden").isEmpty())
+        click(text("Us")); until("opened") { texts("0.jpg").isNotEmpty() && texts("Lake.jpg").isEmpty() }; app.settings.update { favFiles = emptyList() }; click(named("Favourites")); until("none") { texts("No favourites yet").isNotEmpty() }; looked(); shotAll("front-$name-none")
+        app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun frontsPhone() = fronts("phone")
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun frontsTablet() = fronts("tablet")
+
+    /** The places are chips that turn into each other on one page, small ones when the panel is, and Back from a favourite goes to the favourites. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun places() {
+        ready(); allow(); app.settings.update { filesPinned = true; sidePanelWidth = 320; themeMode = 2; favFiles = listOf("file:${disk.path}/DCIM/Camera/", "dl:Garden/") }
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); shotAll("place-narrow")
+        fun wide(n: String) = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(n) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().single().boundsInRoot.width
+        for (n in listOf("Downloads", "Phone", "Favourites")) check(wide(n) == 48f) { "$n is ${wide(n)} wide" }
+        app.settings.update { sidePanelWidth = 440 }; looked(); check(wide("Downloads") > 100f); check(wide("Phone") == 48f); shotAll("place-wide")
+        // One chip opens while the other closes, and there's never a second set of them.
+        fun over(to: String, from: String) { val seen = ArrayList<Pair<Float, Float>>(); rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(to) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().single().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; for (i in 0 until 40) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(5); seen += wide(from) to wide(to); if (i == 7) shotAll("place-$to", 0) }
+            check(seen.count { it.second > 52f && it.second < seen.last().second - 4 } >= 2) { "$to: $seen" }; check(seen.last().first == 48f) { "$from stays open: $seen" }; looked() }
+        over("Phone", "Downloads"); check(texts("DCIM").isNotEmpty() && texts("Garden").isEmpty()); over("Favourites", "Phone"); check(texts("Camera").isNotEmpty() && texts("Garden").isNotEmpty())
+        fun back() { dragOn(1100f, 780f, 0f, 2f); rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed() }; looked() }
+        fun atFavourites() = texts("Camera").isNotEmpty() && texts("Garden").isNotEmpty() && texts("Favourites").isNotEmpty()
+        // Straight back to the favourites, from the phone, from Downloads and from deeper in.
+        click(text("Camera")); until("camera") { texts("Coast.jpg").isNotEmpty() }; looked(); back(); check(atFavourites()) { "not back at the favourites" }
+        click(text("Garden")); until("garden") { texts("Seed list.pdf").isNotEmpty() }; looked(); click(text("2026")); looked(); check(texts("Seed list.pdf").isEmpty()); back(); check(texts("Seed list.pdf").isNotEmpty()); back(); check(atFavourites()) { "not back from Garden" }
+        // Gone up by hand, it's an ordinary folder again.
+        click(text("Camera")); until("camera") { texts("Coast.jpg").isNotEmpty() }; looked(); click(text("DCIM")); looked(); check(texts("Coast.jpg").isEmpty()); back(); check(texts("Documents").isNotEmpty()) { "should be the phone" }
+        // From deep inside to another place, still on the same page.
+        click(text("DCIM")); looked(); over("Downloads", "Phone"); check(texts("Garden").isNotEmpty() && texts("Camera").isEmpty()); click(text("Garden")); until("garden") { texts("Seed list.pdf").isNotEmpty() }; looked(); back(); check(texts("Recipes").isNotEmpty())
+        app.settings.update { filesPinned = false }; app.ui.closeAll(); idle(900)
+    }
+
     /** Each state of a download has its own icon, drawn here side by side. */
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun notificationIcons() {
         start(false); shadowOf(act.application).grantPermissions("android.permission.POST_NOTIFICATIONS")
@@ -1814,12 +2560,12 @@ class ScreensTestDownloads : ScreensBase() {
     }
 
     /**
-     * An empty bit of the panel keeps its colour through a step, in and out, but for the moment the shade along the
+     * An empty bit of the panel, between the filters and the files, keeps its colour through a step, in and out, but for the moment the shade along the
      * card's edge goes over it. Android's own shadows aren't drawn here, so what those do needs a real screen.
      */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun stepsDontFlicker() {
         ready(); app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked()
-        val v = act.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val x = v.width - 14; val y = v.height - 60
+        val v = act.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val x = v.width - 14; val y = 252
         fun colour(): Int { v.draw(Canvas(b)); return b.getPixel(x, y) }
         val was = colour()
         fun watch(what: String) { val off = ArrayList<Int>(); for (i in 0 until 45) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(16); if (i % 4 == 0) Thread.sleep(3); if (colour() != was) off += i }; println("OFF $what $off"); check(off.size <= 4 && off.none { it > 24 }) { "$what: another colour in frames $off" } }

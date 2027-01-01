@@ -1,5 +1,6 @@
 package com.zr.securify.ui
 
+import androidx.compose.material.icons.rounded.FlipToBack
 import com.zr.securify.core.isTablet
 import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.Icons
@@ -63,11 +64,25 @@ fun AppState.openLibrary(tab: BrowserTab, page: Int) = ui.launch {
 fun AppState.openDownloads(restore: Boolean = false) = ui.launch {
     // Opening Downloads counts as seeing what finished.
     model.downloadsUnseen.clear()
+    if (docks()) return@launch dock.show(restore = restore)
     ui.sheet<Unit>(area = ThemeArea.DOWNLOADS) { DownloadsSheet(restore) }
 }
 
+/** The Downloads button and shortcut: a second time puts a pinned panel away, which has nothing beside it to tap. */
+fun AppState.tapDownloads() { if (dock.open) dock.close() else openDownloads() }
+
+/** Whether the files panel opens beside the pages: when it's pinned and there's room. */
+private fun AppState.docks() = settings.filesPinned && activity.resources.configuration.let { minOf(it.screenWidthDp, it.screenHeightDp) >= 600 }
+
 /** The downloads panel, showing the rest of the phone's files. */
-fun AppState.openFiles() = ui.launch { ui.sheet<Unit>(area = ThemeArea.DOWNLOADS) { DownloadsSheet(phoneFirst = true) } }
+fun AppState.openFiles() = ui.launch { if (docks()) dock.show(phoneFirst = true) else ui.sheet<Unit>(area = ThemeArea.DOWNLOADS) { DownloadsSheet(phoneFirst = true) } }
+
+/** Switches between opening tapped links here and in tabs behind the page. */
+fun AppState.toggleLinksBehind() {
+    settings.update { linksBehind = !linksBehind }
+    model.applyPrefs()
+    ui.notify(if (settings.linksBehind) "Links open in tabs behind" else "Links open here again", androidx.compose.material.icons.Icons.Rounded.FlipToBack)
+}
 
 fun AppState.openSettings() = ui.launch { ui.screen<Unit>(area = ThemeArea.SETTINGS) { SettingsScreen() } }
 

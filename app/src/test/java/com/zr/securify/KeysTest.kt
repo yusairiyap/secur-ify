@@ -34,6 +34,40 @@ class KeysTest {
         assertEquals(all.size, now.size)
     }
 
+    @Test fun viewerKeysDontClash() {
+        val v = com.zr.securify.ui.ViewKey
+        val all = com.zr.securify.ui.ViewKey.entries.flatMap { it.combos.toList() }
+        assertEquals(all.size, all.toSet().size)
+        assertEquals(com.zr.securify.ui.ViewKey.NEXT, v.of(KeyEvent.KEYCODE_DPAD_RIGHT, false, false, false))
+        assertEquals(com.zr.securify.ui.ViewKey.LAST, v.of(KeyEvent.KEYCODE_MEDIA_PREVIOUS, false, false, false))
+        assertEquals(com.zr.securify.ui.ViewKey.SKIP, v.of(KeyEvent.KEYCODE_DPAD_RIGHT, false, true, false))
+        // Every key in the list has a name to show.
+        assertEquals(emptyList<String>(), com.zr.securify.ui.ViewKey.entries.filter { it.combos.first().text.isBlank() || it.combos.first().text.endsWith("+ ") }.map { it.name })
+    }
+
+    @Test
+    fun filesHaveKeysOfTheirOwn() {
+        val k = com.zr.securify.ui.FileKey
+        val all = com.zr.securify.ui.FileKey.entries.flatMap { it.combos.toList() }
+        assertEquals(all.size, all.toSet().size)
+        assertTrue(all.all { it.text.substringAfterLast(" + ").isNotEmpty() || it.key == KeyEvent.KEYCODE_NUMPAD_ENTER || it.key == KeyEvent.KEYCODE_DPAD_UP })
+        assertEquals(com.zr.securify.ui.FileKey.ALL, k.of(KeyEvent.KEYCODE_A, true, false, false))
+        assertEquals(com.zr.securify.ui.FileKey.DELETE, k.of(KeyEvent.KEYCODE_FORWARD_DEL, false, false, false))
+        assertEquals(com.zr.securify.ui.FileKey.UP, k.of(KeyEvent.KEYCODE_DEL, false, false, false))
+        // The browser's own, which go on working there.
+        assertNull(k.of(KeyEvent.KEYCODE_T, true, false, false))
+        assertNull(k.of(KeyEvent.KEYCODE_A, false, false, false))
+    }
+
+    @Test
+    fun aTurnedWheelGlidesTheSameOnAnyScreen() {
+        val g = com.zr.securify.ui.Glide
+        fun after(frame: Long) = generateSequence(0L to 1f) { (t, left) -> t + frame to left * (1f - g.share(frame)) }.first { it.first >= 100_000_000L }.second
+        assertEquals(after(20_000_000L), after(10_000_000L), 0.001f)
+        assertEquals(0f, g.share(0L), 0f)
+        assertTrue(g.share(16_666_667L) in 0.2f..0.4f)
+    }
+
     private fun of(key: Int, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false) = Shortcut.of(key, ctrl, shift, alt)
 
     @Test

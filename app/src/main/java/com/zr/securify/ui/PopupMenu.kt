@@ -179,6 +179,8 @@ fun FloatingRow(
     /** Touch handling of its own, like a drag. It gets each touch before the tap does. */
     touch: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
+    /** In place of [icon], for one that's a picture. */
+    leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -193,12 +195,14 @@ fun FloatingRow(
             .padding(horizontal = 6.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (active) cs.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .rightHold(onLongClick.takeIf { enabled })
             .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
             .then(touch)
             .heightIn(min = 44.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
+        if (leading != null) { leading(); Spacer(Modifier.width(14.dp)) }
         if (icon != null) {
             Icon(icon, null, Modifier.size(20.dp), tint = if (active) cs.primary else if (tint != null || !enabled) fg else cs.onSurfaceVariant)
             Spacer(Modifier.width(14.dp))

@@ -320,11 +320,11 @@ fun ToolWidgetFace(own: ToolWidget, floating: Boolean, modifier: Modifier = Modi
     val cover = playingCover(own)
     val w = if (cover == null) own else own.withColors(mapOf(ToolWidget.INK to 0xFFFFFFFF.toInt(), ToolWidget.ACCENT to 0xFFFFFFFF.toInt()))
     val back = w.color(ToolWidget.BACK)?.let { Color(it) }
-    val touch = if (onTap != null || onHold != null) Modifier.combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
+    val touch = if (onTap != null || onHold != null) Modifier.rightHold(onHold).combinedClickable(onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
     if (bare) {
         // Part of a shared tab-shaped bar, which draws what's behind it (BarBack).
         // The bar lights it up too (BarGlow), told by [touches], so the light has the shape of its background.
-        val press = if (onTap != null || onHold != null) Modifier.combinedClickable(touches, null, onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
+        val press = if (onTap != null || onHold != null) Modifier.rightHold(onHold).combinedClickable(touches, null, onClick = { onTap?.invoke() }, onLongClick = onHold) else Modifier
         // The air at the sides can be tapped too. The slideshow is all picture and needs none.
         val air = if (w.type == "media" || LocalFaceRoom.current.isFinite) 0.dp else 4.dp
         Box(modifier.fillMaxHeight().then(press).padding(horizontal = air), contentAlignment = Alignment.Center) { WidgetPaint(w) { FaceOf(w, false, scale, wide, bare = true) } }
@@ -367,9 +367,10 @@ private fun FaceOf(w: ToolWidget, floating: Boolean, scale: Float, wide: Boolean
 
 @Composable
 private fun SpeedFace(w: ToolWidget, floating: Boolean, scale: Float) {
-    DisposableEffect(Unit) {
+    // Only counts while the app is on the screen.
+    androidx.lifecycle.compose.LifecycleStartEffect(Unit) {
         NetMeter.acquire()
-        onDispose { NetMeter.release() }
+        onStopOrDispose { NetMeter.release() }
     }
     val cs = MaterialTheme.colorScheme
     val show = w.text("show", "both")

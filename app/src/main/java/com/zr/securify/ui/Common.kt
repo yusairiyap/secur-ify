@@ -156,17 +156,26 @@ fun SectionTitle(text: String) {
  * moving a tab to another pane only moves its frame and the page keeps running.
  */
 @Composable
-fun WebTabView(host: BrowserHost, tabId: String, modifier: Modifier = Modifier) {
+fun WebTabView(host: BrowserHost, tabId: String, modifier: Modifier = Modifier, resting: Boolean = false) {
     AndroidView(
         factory = { ctx -> FrameLayout(ctx) },
         modifier = modifier,
-        update = { box -> attachTab(host, box, tabId, 0) },
+        update = { box ->
+            box.standAside(resting)
+            if (resting) host.tabs[tabId]?.takeIf { it.owner === box }?.rest(behind = true) else attachTab(host, box, tabId, 0)
+        },
         onRelease = { box ->
             host.tabs.values.filter { it.owner === box }.forEach { it.owner = null; it.detached() }
             box.removeAllViews()
         },
     )
 }
+
+/**
+ * While its tab waits behind another, the view that holds this one keeps its old place in the window. Mouse clicks and
+ * drops go by that, whatever Compose shows there, so they'd reach the waiting page: it's moved well clear instead.
+ */
+internal fun android.view.View.standAside(on: Boolean) { (parent as? android.view.View)?.translationX = if (on) -100_000f else 0f }
 
 private fun attachTab(host: BrowserHost, box: FrameLayout, tabId: String, tries: Int) {
     box.tag = tabId
@@ -176,7 +185,12 @@ private fun attachTab(host: BrowserHost, box: FrameLayout, tabId: String, tries:
         if (tries < 20) box.postDelayed({ if (box.tag == tabId) attachTab(host, box, tabId, tries + 1) }, 50)
         return
     }
-    if (tab.frame.parent === box) return
+    if (tab.frame.parent === box) {
+        if (!tab.resting) return
+        // It waited behind another tab, so it's drawn already.
+        tab.attached()
+        return tellDrawn(tab)
+    }
     host.tabs.values.filter { it.owner === box && it !== tab }.forEach { it.owner = null; it.detached() }
     box.removeAllViews()
     (tab.frame.parent as? ViewGroup)?.let { old ->
@@ -185,7 +199,12 @@ private fun attachTab(host: BrowserHost, box: FrameLayout, tabId: String, tries:
     box.addView(tab.frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     tab.owner = box
     tab.attached()
-    // Tells the pane when the page has really drawn here, so the tab before it can go.
+    tellDrawn(tab)
+}
+
+/** Tells the pane when the page has really drawn here, so what covers it can go. */
+internal fun tellDrawn(tab: com.zr.securify.web.TabHolder) {
+    val tabId = tab.id
     TabDraw.ready[tabId] = false
     val wv = tab.webView
     if (wv == null) TabDraw.ready[tabId] = true
@@ -198,8 +217,17 @@ private fun attachTab(host: BrowserHost, box: FrameLayout, tabId: String, tries:
 object TabDraw {
     val ready = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
 
+    /** How many pages may wait drawn behind the one that shows, or below zero while nobody has looked. */
+    var room = -1
+
+    /** The page of [tab] can be seen. */
+    fun there(tab: com.zr.securify.browser.BrowserTab) = tab.failed != null || tab.created && ready[tab.id] == true && !tab.waking
+
     /** Pictures of tabs that just closed, shown in their place until the next tab has drawn. */
     val shots = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+    /** Tabs that closed by a back swipe: they've slid off already, so nothing stands in for them. */
+    val slid = HashSet<String>()
 
     /** The last drawn frame of each tab's home page, kept until the tab is gone. */
     val layers = HashMap<String, androidx.compose.ui.graphics.layer.GraphicsLayer>()

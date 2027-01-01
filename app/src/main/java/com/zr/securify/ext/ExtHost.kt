@@ -834,7 +834,7 @@ class ExtHost(val browser: BrowserHost) {
             "downloads.download" -> {
                 val url = o.optString("url")
                 if (!url.startsWith("http")) return fail("Only web addresses can be downloaded")
-                browser.downloads.start(w.active().takeIf { !it.secure }?.id ?: "", url, UserAgents.build(activity, false), o.optString("filename").takeIf { it.isNotEmpty() }?.let { "attachment; filename=\"${it.substringAfterLast('/').replace("\"", "")}\"" }, null, -1, com.zr.securify.web.HomeJar.cookies.getCookie(url))
+                browser.downloads.start(w.active().takeIf { !it.secure }?.id ?: "", url, UserAgents.build(activity, false), o.optString("filename").takeIf { it.isNotEmpty() }?.let { "attachment; filename=\"${it.substringAfterLast('/').replace("\"", "")}\"" }, null, -1, com.zr.securify.web.HomeJar.cookies.getCookie(url), ask = false)
                 done(++lastQuestion)
             }
             "downloads.search" -> done(JSONArray())
@@ -1131,7 +1131,7 @@ class ExtHost(val browser: BrowserHost) {
             "gm.note" -> if (may("notification")) { val o = a.optJSONObject(0) ?: JSONObject(); w.say(s, o.optString("title"), o.optString("text")) { done(true) } }
             "gm.download" -> if (may("download") && a.optString(0).startsWith("http")) {
                 val name = a.optString(1).substringAfterLast('/').replace("\"", "")
-                browser.downloads.start(holder.id, a.optString(0), holder.webView?.settings?.userAgentString, name.takeIf { it.isNotEmpty() }?.let { "attachment; filename=\"$it\"" }, null, -1, holder.cookieFor(a.optString(0)))
+                browser.downloads.start(holder.id, a.optString(0), holder.webView?.settings?.userAgentString, name.takeIf { it.isNotEmpty() }?.let { "attachment; filename=\"$it\"" }, null, -1, holder.cookieFor(a.optString(0)), ask = false)
                 done(null)
             } else fail("Not allowed")
             "gm.menu" -> if (c.top) menus.getOrPut(holder.id) { mutableStateListOf() }.let { l -> l.removeAll { it.ctx === c && it.id == a.optString(0) }; l += Command(s, a.optString(0), a.optString(1).take(80), c) }

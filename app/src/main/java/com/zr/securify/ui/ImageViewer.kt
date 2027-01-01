@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -53,6 +54,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -63,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -78,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zr.securify.core.Upright
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -123,8 +128,10 @@ suspend fun AppState.showViewer(
     onDelete: (suspend (String) -> Unit)? = null,
     pickLabel: String? = null,
     actions: List<ViewerAction> = emptyList(),
+    /** Opens the editor on a picture, and answers with what was saved. */
+    onEdit: (suspend (ViewerItem) -> PhotoSaved?)? = null,
 ): Int? = ui.screen(Enter.FADE, transparent = true) {
-    ImageViewer(items, initial, onShare, onOpenElsewhere, onDelete, pickLabel, actions)
+    ImageViewer(items, initial, onShare, onOpenElsewhere, onDelete, pickLabel, actions, onEdit)
 }
 
 private const val DRAG_CLOSE = 1
@@ -142,7 +149,29 @@ fun OverlayScope.ImageViewer(
     onDelete: (suspend (String) -> Unit)?,
     pickLabel: String?,
     actions: List<ViewerAction> = emptyList(),
+    onEdit: (suspend (ViewerItem) -> PhotoSaved?)? = null,
+) = MediaViewer(source, initial, { close(it) }, false, { onTop }, onShare, onOpenElsewhere, onDelete, pickLabel, actions, onEdit)
+
+/**
+ * The viewer itself. It fills the screen, or just the room it's given when it's [inPane]: then it leaves
+ * the edges of the screen alone, and what needs a lot of room makes do with less.
+ */
+@Composable
+fun MediaViewer(
+    source: List<ViewerItem>,
+    initial: Int,
+    onClose: (Int?) -> Unit,
+    inPane: Boolean = false,
+    /** Whether a keyboard's keys are for this one. */
+    hasKeys: () -> Boolean = { false },
+    onShare: ((String) -> Unit)? = null,
+    onOpenElsewhere: ((String) -> Unit)? = null,
+    onDelete: (suspend (String) -> Unit)? = null,
+    pickLabel: String? = null,
+    actions: List<ViewerAction> = emptyList(),
+    onEdit: (suspend (ViewerItem) -> PhotoSaved?)? = null,
 ) {
+    fun close(picked: Int? = null) = onClose(picked)
     val items = remember { mutableStateListOf<ViewerItem>().apply { addAll(source) } }
     val pager = rememberPagerState(initialPage = initial.coerceIn(0, (source.size - 1).coerceAtLeast(0))) { items.size }
     var chrome by remember { mutableStateOf(true) }
@@ -156,6 +185,8 @@ fun OverlayScope.ImageViewer(
     val index = pager.currentPage.coerceIn(0, items.size - 1)
     val item = items[index]
     val fade = (1f - abs(drag.value) / 500f).coerceIn(0f, 1f)
+    // How often each picture was changed here, so it's read again.
+    val edits = remember { mutableStateMapOf<String, Int>() }
     fun zoomOf(it: ViewerItem) = zooms.getOrPut(it.id) { MediaZoomState(8f) }
 
     fun dismissDrag(dy: Float) { scope.launch { drag.snapTo(dy) } }
@@ -167,7 +198,85 @@ fun OverlayScope.ImageViewer(
         if (items.isEmpty()) close()
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fade))) {
+    fun edit(it: ViewerItem) = scope.launch {
+        val saved = onEdit?.invoke(it) ?: return@launch
+        val copy = saved.copy
+        if (copy == null) {
+            stripCache.remove(it.id)
+            zoomOf(it).reset()
+            locks[it.id] = false
+            edits[it.id] = (edits[it.id] ?: 0) + 1
+        } else {
+            // The copy goes beside the picture it was made from, and is what you see.
+            val at = items.indexOf(it) + 1
+            items.add(at, copy)
+            pager.scrollToPage(at)
+        }
+    }
+
+    val video = remember { arrayOfNulls<(ViewKey) -> Boolean>(1) }
+    fun goTo(i: Int) { if (i in items.indices) scope.launch { pager.animateScrollToPage(i) } }
+    fun zoomBy(by: Float) { val it = item; scope.launch { zoomOf(it).step(by); locks[it.id] = zoomOf(it).zoomed } }
+    val onKey by rememberUpdatedState { k: ViewKey ->
+        when (k) {
+            // From where it's going, so quick presses add up.
+            ViewKey.NEXT -> goTo(pager.targetPage + 1)
+            ViewKey.LAST -> goTo(pager.targetPage - 1)
+            ViewKey.START -> goTo(0)
+            ViewKey.END -> goTo(items.lastIndex)
+            ViewKey.ZOOM_IN -> zoomBy(1.4f)
+            ViewKey.ZOOM_OUT -> zoomBy(1 / 1.4f)
+            ViewKey.ZOOM_RESET -> zoomBy(1 / zoomOf(item).scale)
+            ViewKey.TURN, ViewKey.TURN_BACK -> if (!item.video) scope.launch { zoomOf(item).rotate(k == ViewKey.TURN) }
+            ViewKey.CLOSE -> close()
+            // For a picture these do nothing, and neither does what lies under it.
+            else -> video[0]?.invoke(k)
+        }
+        true
+    }
+    val mine by rememberUpdatedState(hasKeys)
+    val app = LocalApp.current
+    DisposableEffect(Unit) {
+        val keys = ViewKeys({ mine() }) { onKey(it) }
+        app.keys.viewers.add(keys)
+        onDispose { app.keys.viewers.remove(keys) }
+    }
+
+    /** The menu's rows. With [all], also what usually has a button of its own. */
+    @Composable
+    fun Choices(all: Boolean, done: () -> Unit) {
+        if (all && onEdit != null && !item.video) DropdownMenuItem({ Text("Edit") }, { done(); edit(item) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
+        if (all && onShare != null) DropdownMenuItem({ Text("Share") }, { done(); onShare(item.id) }, leadingIcon = { Icon(Icons.Outlined.Share, null) })
+        for (a in actions) {
+            DropdownMenuItem({ Text(a.label) }, {
+                done()
+                val target = item
+                scope.launch {
+                    a.run(target)
+                    if (a.removes) remove(target)
+                }
+            }, leadingIcon = { Icon(a.icon, null) })
+        }
+        if (onOpenElsewhere != null) DropdownMenuItem({ Text("Open in another app") }, { done(); onOpenElsewhere(item.id) }, leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) })
+        if (!item.video) {
+            if (all) DropdownMenuItem({ Text("Turn right") }, { done(); scope.launch { zoomOf(item).rotate(true) } }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.RotateRight, null) })
+            DropdownMenuItem({ Text("Turn left") }, { done(); scope.launch { zoomOf(item).rotate(false) } }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.RotateLeft, null) })
+        }
+        if (onDelete != null) DropdownMenuItem({ Text("Delete") }, {
+            done()
+            val target = item
+            scope.launch {
+                onDelete(target.id)
+                remove(target)
+            }
+        }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) })
+    }
+
+    val spot = remember { MenuSpot() }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().background(Color.Black.copy(alpha = fade)).rightMenu(spot)) {
+        // A small pane has room for the picture and little else.
+        val slim = inPane && maxWidth < 280.dp
+        val low = inPane && maxHeight < 260.dp
         HorizontalPager(
             pager,
             Modifier.fillMaxSize().graphicsLayer { translationY = drag.value },
@@ -187,10 +296,12 @@ fun OverlayScope.ImageViewer(
                     onLockChanged = { l -> locks[it.id] = l },
                     onDismissDrag = ::dismissDrag,
                     onDismissEnd = ::dismissEnd,
-                    controlsLift = if (items.size > 1) 76.dp else 0.dp,
+                    controlsLift = if (items.size > 1 && !low) 76.dp else 0.dp,
+                    inPane = inPane,
+                    onKeys = { k -> video[0] = k },
                 )
             } else {
-                ZoomImage(it, zoomOf(it), onTap = { chrome = !chrome }, onLock = { l -> locks[it.id] = l }, onDismissDrag = ::dismissDrag, onDismissEnd = ::dismissEnd)
+                ZoomImage(it, edits[it.id] ?: 0, zoomOf(it), onTap = { chrome = !chrome }, onLock = { l -> locks[it.id] = l }, onDismissDrag = ::dismissDrag, onDismissEnd = ::dismissEnd)
             }
         }
         AnimatedVisibility(chrome && drag.value == 0f, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
@@ -198,7 +309,7 @@ fun OverlayScope.ImageViewer(
                 Row(
                     Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color(0xAA000000), Color.Transparent)))
-                        .statusBarsPadding(),
+                        .then(if (inPane) Modifier else Modifier.statusBarsPadding()),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
@@ -206,48 +317,20 @@ fun OverlayScope.ImageViewer(
                         Text(item.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (items.size > 1) Text("${index + 1} of ${items.size}", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                     }
-                    if (!item.video) {
+                    if (!item.video && !slim) {
                         IconButton({ scope.launch { zoomOf(item).rotate(true) } }) {
                             Icon(Icons.AutoMirrored.Rounded.RotateRight, "Turn right", tint = Color.White)
                         }
                     }
-                    if (onShare != null) IconButton({ onShare(item.id) }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
+                    if (onEdit != null && !item.video && !slim) IconButton({ edit(item) }) { Icon(Icons.Rounded.Edit, "Edit", tint = Color.White) }
+                    if (onShare != null && !slim) IconButton({ onShare(item.id) }) { Icon(Icons.Outlined.Share, "Share", tint = Color.White) }
                     val more = onOpenElsewhere != null || onDelete != null || actions.isNotEmpty() || !item.video
                     if (more) Box {
                         IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
-                        DropdownMenu(menu, { menu = false }) {
-                            for (a in actions) {
-                                DropdownMenuItem({ Text(a.label) }, {
-                                    menu = false
-                                    val target = item
-                                    scope.launch {
-                                        a.run(target)
-                                        if (a.removes) remove(target)
-                                    }
-                                }, leadingIcon = { Icon(a.icon, null) })
-                            }
-                            if (onOpenElsewhere != null) {
-                                DropdownMenuItem({ Text("Open in another app") }, { menu = false; onOpenElsewhere(item.id) },
-                                    leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) })
-                            }
-                            if (!item.video) {
-                                DropdownMenuItem({ Text("Turn left") }, { menu = false; scope.launch { zoomOf(item).rotate(false) } },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.RotateLeft, null) })
-                            }
-                            if (onDelete != null) {
-                                DropdownMenuItem({ Text("Delete") }, {
-                                    menu = false
-                                    val target = item
-                                    scope.launch {
-                                        onDelete(target.id)
-                                        remove(target)
-                                    }
-                                }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) })
-                            }
-                        }
+                        DropdownMenu(menu, { menu = false }) { Choices(all = slim) { menu = false } }
                     }
                 }
-                if (item.chips.isNotEmpty()) {
+                if (item.chips.isNotEmpty() && !low) {
                     androidx.compose.foundation.layout.FlowRow(
                         Modifier.fillMaxWidth().padding(start = 52.dp, end = 12.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -270,8 +353,8 @@ fun OverlayScope.ImageViewer(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (items.size > 1) {
-                    FileStrip(items, index, Modifier.navigationBarsPadding().padding(bottom = if (pickLabel != null) 0.dp else 12.dp)) { i ->
+                if (items.size > 1 && !low) {
+                    FileStrip(items, index, edits, (if (inPane) Modifier else Modifier.navigationBarsPadding()).padding(bottom = if (pickLabel != null) 0.dp else 12.dp)) { i ->
                         scope.launch { pager.animateScrollToPage(i) }
                     }
                 }
@@ -287,6 +370,8 @@ fun OverlayScope.ImageViewer(
                 }
             }
         }
+        // A right click has everything, whatever is on the bar.
+        SpotMenu(spot) { Choices(all = true, spot::close) }
     }
 }
 
@@ -309,7 +394,10 @@ internal suspend fun decodeViewerItem(context: Context, item: ViewerItem, maxSid
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val bmp = if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) else BitmapFactory.decodeFile(item.path, opts)
+        // Phone photos are often saved sideways, with a note saying which way is up.
+        val bmp = Upright.decode({ bytes?.inputStream() ?: File(item.path!!).inputStream() }) {
+            if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) else BitmapFactory.decodeFile(item.path, opts)
+        }
         bmp?.asImageBitmap()
     }.getOrNull()
 }
@@ -318,6 +406,7 @@ internal suspend fun decodeViewerItem(context: Context, item: ViewerItem, maxSid
 @Composable
 private fun ZoomImage(
     item: ViewerItem,
+    version: Int,
     zoom: MediaZoomState,
     onTap: () -> Unit,
     onLock: (Boolean) -> Unit,
@@ -339,7 +428,7 @@ private fun ZoomImage(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxSide = with(LocalDensity.current) { max(maxWidth.toPx(), maxHeight.toPx()).toInt() * 2 }
-        LaunchedEffect(item.id) {
+        LaunchedEffect(item.id, version) {
             image = decodeViewerItem(context, item, maxSide.coerceAtLeast(1024))
             done = true
         }
@@ -373,7 +462,7 @@ private fun ZoomImage(
 
 /** Small previews of every file in the viewer, along the bottom. Tap one to go to it. */
 @Composable
-private fun FileStrip(list: List<ViewerItem>, current: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+private fun FileStrip(list: List<ViewerItem>, current: Int, edits: Map<String, Int>, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
     val context = LocalContext.current
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(current) {
@@ -383,7 +472,7 @@ private fun FileStrip(list: List<ViewerItem>, current: Int, modifier: Modifier =
         }
     }
     androidx.compose.foundation.lazy.LazyRow(
-        modifier.fillMaxWidth().height(64.dp),
+        modifier.fillMaxWidth().height(64.dp).wheelAcross(state),
         state = state,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
@@ -391,8 +480,9 @@ private fun FileStrip(list: List<ViewerItem>, current: Int, modifier: Modifier =
     ) {
         items(list.size, key = { list[it].id }) { i ->
             val it = list[i]
-            var thumb by remember(it.id) { mutableStateOf(stripCache[it.id]) }
-            LaunchedEffect(it.id) {
+            val version = edits[it.id] ?: 0
+            var thumb by remember(it.id, version) { mutableStateOf(stripCache[it.id]) }
+            LaunchedEffect(it.id, version) {
                 if (thumb == null) {
                     thumb = decodeViewerItem(context, it, 240)
                     thumb?.let { b -> stripCache[it.id] = b }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -52,22 +53,38 @@ import kotlin.math.sin
 
 // What downloads, bookmarks, history and the other panels share, so they all look alike.
 
-/** A panel's name, a few words about it, and its buttons. */
+/**
+ * A panel's name, a few words about it, and its buttons. When [face] changes, the picture and the name fade into
+ * the next ones; any other change shows at once. A [plain] one has no picture, for where the name needs the room.
+ * With [words] the name and what's about it are drawn by those instead, as [HeaderName] and [HeaderDetail].
+ */
 @Composable
-fun PanelHeader(icon: ImageVector, title: String, detail: String? = null, modifier: Modifier = Modifier, lead: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+fun PanelHeader(icon: ImageVector, title: String, detail: String? = null, modifier: Modifier = Modifier, lead: (@Composable () -> Unit)? = null, face: Any = Unit, plain: Boolean = false, words: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (lead != null) lead() else SettingIcon(icon, on = true, size = 44.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!detail.isNullOrEmpty()) Text(
-                detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+        // No change of size: the room for the name differs with the buttons, and it would slide about while it fades.
+        val turn = androidx.compose.animation.ContentTransform(fadeIn(Motion.fade()), fadeOut(Motion.fade()), sizeTransform = null)
+        if (!plain) {
+            if (lead != null) lead() else AnimatedContent(face to icon, transitionSpec = { turn }, contentKey = { it.first }, label = "face") { SettingIcon(it.second, on = true, size = 44.dp) }
+            Spacer(Modifier.width(14.dp))
+        }
+        if (words != null) Box(Modifier.weight(1f)) { words() }
+        else AnimatedContent(Triple(face, title, detail), Modifier.weight(1f), transitionSpec = { turn }, contentAlignment = Alignment.CenterStart, contentKey = { it.first }, label = "name") { (_, name, about) ->
+            Column(Modifier.fillMaxWidth()) {
+                HeaderName(name, plain)
+                if (!about.isNullOrEmpty()) HeaderDetail(about)
+            }
         }
         actions()
     }
 }
+
+@Composable
+fun HeaderName(name: String, plain: Boolean = false) =
+    Text(name, style = if (plain) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+@Composable
+fun HeaderDetail(about: String) =
+    Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 /**
  * A whole panel: its header stays put while [content] scrolls under it. As a pane beside the page
@@ -88,7 +105,7 @@ fun Panel(
     val side = LocalSidePanel.current
     val most = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
     Column(if (side) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max = most)) {
-        PanelHeader(icon, title, detail, Modifier.padding(horizontal = 20.dp), lead, actions)
+        PanelHeader(icon, title, detail, Modifier.padding(horizontal = 20.dp), lead, actions = actions)
         Spacer(Modifier.height(10.dp))
         // On a phone held sideways it would leave no room for the rest, so there it scrolls along.
         val roomy = LocalConfiguration.current.screenHeightDp >= 480
@@ -148,9 +165,9 @@ fun EmptyState(icon: ImageVector, title: String, hint: String? = null, modifier:
     }
 }
 
-/** A filter as a picture and a number. Only the picked one spells out its name. */
+/** A filter as a picture and a number. Only the picked one spells out its name, unless there's no room ([named] off). */
 @Composable
-fun FilterPill(icon: ImageVector, label: String, count: Int?, picked: Boolean, onPick: () -> Unit) {
+fun FilterPill(icon: ImageVector, label: String, count: Int?, picked: Boolean, named: Boolean = true, onPick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val back by animateColorAsState(if (picked) cs.primary else cs.surfaceContainerHighest, Motion.fade(), label = "pillBack")
     val ink by animateColorAsState(if (picked) cs.onPrimary else cs.onSurfaceVariant, Motion.fade(), label = "pillInk")
@@ -163,7 +180,7 @@ fun FilterPill(icon: ImageVector, label: String, count: Int?, picked: Boolean, o
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = ink)
-        AnimatedVisibility(picked, enter = expandHorizontally(Motion.move()) + fadeIn(), exit = shrinkHorizontally(Motion.move()) + fadeOut()) {
+        AnimatedVisibility(picked && named, enter = expandHorizontally(Motion.move()) + fadeIn(), exit = shrinkHorizontally(Motion.move()) + fadeOut()) {
             Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
         }
         if (count != null) Text("$count", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = ink.copy(alpha = 0.75f), maxLines = 1)

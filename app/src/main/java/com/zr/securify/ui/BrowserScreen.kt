@@ -1,5 +1,8 @@
 package com.zr.securify.ui
 
+import androidx.compose.ui.unit.dp
+import com.zr.securify.core.OtherApps
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -14,6 +17,7 @@ import com.zr.securify.core.LocalBaseTheme
 import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.rounded.Check
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import android.net.Uri
@@ -76,60 +80,66 @@ fun BrowserScreen() {
         if (!app.settings.onboarded && app.activity.intent?.action != android.content.Intent.ACTION_VIEW) app.openSetupGuide()
     }
     // Closing the only tab closes the app, with a fresh tab ready for next time.
+    val tablet = com.zr.securify.core.isTablet()
+    androidx.compose.runtime.SideEffect { app.flights.tablet = tablet }
     LaunchedEffect(Unit) {
         model.onBackgroundTab = {
             // The bars slide back if scrolling had hidden them, so the tab can be seen landing.
             app.showBars(model.ownerOf(it))
-            app.flights.launch(it)
+            app.flights.launch(it, model.ownerOf(it))
         }
     }
     LaunchedEffect(Unit) { model.onLastTabClosed = { if (app.settings.lastTabCloses) app.activity.finish() } }
 
     // Only hold Back when the browser has a use for it, so leaving the app
     // keeps Android's predictive back animation.
-    // A back swipe that steps back in a page's history shows the page easing
-    // away as the finger moves, like Android's own back animation.
+    // On a page the swipe moves it aside, over what Back goes to.
     val backScope = rememberCoroutineScope()
     PredictiveBackHandler(enabled = ui.overlays.isEmpty() && model.canHandleBack) { progress ->
         val tab = model.focusedTab
         // Back on a page with no history goes to the home page, so the swipe shows it.
         val peek = !model.fullscreen && !tab.findOpen && !tab.showHome
         val kind = model.backKind(tab)
-        val home = kind == "home"
-        val peekAt = model.focusedPane
-        // The earlier page's name (or the tab a link came from), shown behind the page
-        // while swiping and on the cover while it loads.
-        val prev = when {
-            !peek || home -> null
-            kind == "opener" -> model.openerOf(tab)?.let { it.title to it.url }
-            else -> (runCatching { model.native.call("backItem", mapOf("id" to tab.id)) }.getOrNull() as? Map<*, *>)?.let {
-                (it["title"] as? String).orEmpty() to (it["url"] as? String).orEmpty()
-            }
-        }
-        app.backPeek.earlier = prev
-        app.backPeek.shot = if (peek && kind == "history") app.host.tabs[tab.id]?.backShot()?.asImageBitmap() else null
-        try {
-            progress.collect { e ->
-                if (peek) app.backPeek.follow(peekAt, e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT, home)
-            }
-            val shot = app.backPeek.shot
-            if (shot != null) {
-                backScope.launch {
-                    app.backPeek.leave()
-                    tab.backShot = shot
-                    tab.backTo = prev ?: ("" to "")
-                    model.handleBack()
-                    app.backPeek.rest()
+        val opener = if (kind == "opener") model.openerOf(tab) else null
+        if (peek) {
+            // The earlier page (or the tab a link came from) shows behind this one, and stays up while it loads.
+            val prev = when (kind) {
+                "home" -> null
+                "opener" -> opener?.let { it.title to it.url }
+                else -> (runCatching { model.native.call("backItem", mapOf("id" to tab.id)) }.getOrNull() as? Map<*, *>)?.let {
+                    (it["title"] as? String).orEmpty() to (it["url"] as? String).orEmpty()
                 }
-                return@PredictiveBackHandler
             }
-            if (peek && kind == "history") tab.backTo = prev ?: ("" to "")
-            if (!model.handleBack()) app.activity.moveTaskToBack(true)
-            backScope.launch { app.backPeek.settle(committed = true) }
-        } catch (c: CancellationException) {
-            backScope.launch { app.backPeek.settle(committed = false) }
-            throw c
+            val shot = when (kind) {
+                "history" -> app.host.tabs[tab.id]?.backShot()
+                "opener" -> opener?.let { app.host.tabs[it.id]?.lastLook() }
+                else -> null
+            }?.asImageBitmap()
+            app.backPeek.begin(model.focusedPane, prev, shot, if (kind == "home") tab else opener?.takeIf { it.showHome })
+            // Going home leaves the page where it is, so that can slide off itself.
+            val picture = if (kind == "home") null else app.pageNow(model.focusedPane)
+            try {
+                progress.collect { e -> app.backPeek.follow(e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT) }
+            } catch (c: CancellationException) {
+                app.backPeek.cancel(backScope)
+                throw c
+            }
+            app.backPeek.leave(backScope, picture) {
+                val to = if (kind == "history") tab else opener?.takeIf { !it.showHome }
+                if (to != null) { to.backShot = shot; to.backTo = prev ?: ("" to "") }
+                if (opener != null) { TabDraw.slid.add(tab.id); TabDraw.ready[opener.id] = false }
+                model.handleBack()
+                // A tab that's still open has nothing to load: it only has to be drawn again.
+                if (opener != null && to?.created == true) backScope.launch {
+                    kotlinx.coroutines.withTimeoutOrNull(900) { androidx.compose.runtime.snapshotFlow { TabDraw.ready[to.id] == true }.first { it } }
+                    kotlinx.coroutines.delay(48)
+                    to.backTo = null
+                }
+            }
+            return@PredictiveBackHandler
         }
+        progress.collect { }
+        if (!model.handleBack()) app.activity.moveTaskToBack(true)
     }
 
     val strip = anyTabStrip()
@@ -168,7 +178,7 @@ fun BrowserScreen() {
             .windowInsetsPadding(if (model.immersive) WindowInsets(0) else WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         KeyboardInset(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { keyboardComing, keyboardIn ->
-            Column(Modifier.fillMaxSize()) {
+            WithDock { Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
                     PaneGhostLayer()
@@ -190,7 +200,7 @@ fun BrowserScreen() {
                     Box(Modifier.overPage(slide).graphicsLayer { alpha = 1f - away; translationY = size.height * 0.6f * away }) { ThemedArea(ThemeArea.BOTTOM) { BottomToolbar() } }
                 }
                 if (!model.immersive) NavigationBarSpace()
-            }
+            } }
         }
     }
     }
@@ -245,7 +255,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "permission" -> permission(e)
         "userScript" -> addons.addScript(e["url"] as? String ?: "", model.tabById(e["tab"] as? String))
         "addonsRest" -> ui.notify("This page kept stopping", androidx.compose.material.icons.Icons.Rounded.Extension, listOf("Extensions" to { openExtensions() }), tone = NoticeTone.BAD, detail = "Its tab goes on without extensions")
-        "external" -> external(e["url"] as? String ?: "")
+        "external" -> external(e)
         "contextMenu" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
             val x = (e["x"] as? Number)?.toFloat()
@@ -313,7 +323,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 )
                 "done" -> ui.notify(
                     name,
-                    detail = fileSize((e["total"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (e["received"] as? Number)?.toLong() ?: 0L).let { if (it == "0 B") "Downloaded" else "Downloaded · $it" },
+                    detail = fileSize((e["total"] as? Number)?.toLong()?.takeIf { it > 0 } ?: (e["received"] as? Number)?.toLong() ?: 0L).let { if (it == "0 B") "Downloaded" else "Downloaded · $it" } + ((e["folder"] as? String)?.takeIf { it.isNotEmpty() }?.let { " · ${com.zr.securify.data.FolderPath.name(it)}" } ?: ""),
                     icon = Icons.Rounded.Check, download = id,
                     tone = NoticeTone.GOOD, long = true,
                     actions = listOf("Open" to { openDownloadHere(id, name, e["mime"] as? String ?: ""); Unit }, "Downloads" to { openDownloads(); Unit }),
@@ -324,6 +334,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
                 )
             }
         }
+        "downloadAsk" -> askDownload(e)
         "downloadFailed" -> ui.notify("This file can't be saved", tone = NoticeTone.BAD)
         "crashed" -> ui.notify("The page crashed and was reloaded", Icons.Rounded.Refresh)
         "toast" -> ui.toast(e["text"] as? String ?: "")
@@ -350,12 +361,37 @@ private fun AppState.permission(e: Map<String, Any?>) = ui.launch {
     model.native.call(method, mapOf("request" to e["request"], "allow" to allow))
 }
 
-private fun AppState.external(url: String) = ui.launch {
-    val scheme = runCatching { Uri.parse(url).scheme }.getOrNull() ?: "app"
-    val ok = ui.confirm("Open in another app?", yes = "Open", no = "Stay here", icon = Icons.AutoMirrored.Rounded.OpenInNew)
-    if (!ok) return@launch
-    val opened = model.native.call("openExternal", mapOf("url" to url))
-    if (opened != true) ui.toast("No app can open this link")
+/** A page wants to open another app: says which one, and closes the tab when it only led there. */
+private fun AppState.external(e: Map<String, Any?>) {
+    // Some pages ask again and again.
+    if (asksToLeave) return
+    asksToLeave = true
+    val url = e["url"] as? String ?: ""
+    ui.launch {
+        try {
+            val to = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OtherApps.find(activity, url) }
+            fun tab() = model.tabById(e["tab"] as? String)
+            fun host(of: String?) = of.orEmpty().takeIf { it.startsWith("http") }?.let { UrlUtil.host(it) }.orEmpty()
+            val page = host(tab()?.shownUrl)
+            val leaves = e["window"] != true && tab()?.let {
+                model.justALink(it) && OtherApps.leftOver(
+                    com.zr.securify.net.AdFilter.site(host(it.url)), e["empty"] == true, e["tapped"] == true,
+                    System.currentTimeMillis() - it.openedAt, OtherApps.scheme(OtherApps.intent(url), url), to.packages,
+                )
+            } == true
+            val ok = ui.dialog<Boolean>(tapOutside = true) {
+                AskCard(
+                    Icons.AutoMirrored.Rounded.OpenInNew, if (to.name != null) "Open ${to.name}?" else "Open in another app?",
+                    listOfNotNull(if (page.isNotEmpty()) "From $page" else null, if (leaves) "This tab closes after" else null).joinToString(". ").ifEmpty { null },
+                    "Open", { close(true) }, "Stay here", { close(false) },
+                    lead = to.icon?.let { b -> { androidx.compose.foundation.Image(b.asImageBitmap(), null, Modifier.size(44.dp)) } },
+                )
+            } == true
+            if (!ok) return@launch
+            if (model.native.call("openExternal", mapOf("url" to url)) != true) { ui.toast("No app can open this link"); return@launch }
+            if (leaves) tab()?.let { model.closeLeftOver(it) }
+        } finally { asksToLeave = false }
+    }
 }
 
 /** Something was dropped on the window: open links in the pane under the finger. */

@@ -16,9 +16,17 @@ object Prefs {
     @Volatile var blockPopups = true
     @Volatile var saveToPhone = true
     @Volatile var downloadThreads = 4
+    /** Shows what a download is, and asks for its name, before it starts. */
+    @Volatile var downloadAsk = true
+    /** The folder for each kind of file, by [com.zr.securify.data.FileKind.key]. Any other goes to the downloads folder itself. */
+    @Volatile var kindFolders: Map<String, String> = emptyMap()
     @Volatile var pullToRefresh = true
     @Volatile var shrinkUploads = true
+    /** Smaller without asking, and also for pictures dropped on a page. Goes with [shrinkUploads]. */
+    @Volatile var shrinkAlways = false
     @Volatile var uploadQuality = 75
+    /** WebP and AVIF pictures go to pages as JPG. */
+    @Volatile var webpToJpg = true
     @Volatile var forceZoom = false
     @Volatile var showNetErrors = false
     @Volatile var accentColor = 0xFF3D7BFF.toInt()
@@ -31,6 +39,8 @@ object Prefs {
     @Volatile var videoPeek = false
     @Volatile var protectAllTabs = false
     @Volatile var strictPopups = true
+    /** A tap on a link opens it in a tab behind the page. */
+    @Volatile var linksBehind = false
     @Volatile var devTools = false
     /** What holding text does: "button" adds Translate to its menu, "auto" translates at once, "off" neither. */
     @Volatile var translate = "button"
@@ -51,8 +61,12 @@ object Prefs {
         (map["blockPopups"] as? Boolean)?.let { blockPopups = it }
         (map["saveToPhone"] as? Boolean)?.let { saveToPhone = it }
         (map["downloadThreads"] as? Number)?.let { downloadThreads = it.toInt() }
+        (map["downloadAsk"] as? Boolean)?.let { downloadAsk = it }
+        (map["kindFolders"] as? Map<*, *>)?.let { m -> kindFolders = m.entries.associate { it.key.toString() to it.value.toString() } }
         (map["pullToRefresh"] as? Boolean)?.let { pullToRefresh = it }
         (map["shrinkUploads"] as? Boolean)?.let { shrinkUploads = it }
+        (map["webpToJpg"] as? Boolean)?.let { webpToJpg = it }
+        (map["shrinkAlways"] as? Boolean)?.let { shrinkAlways = it }
         (map["uploadQuality"] as? Number)?.let { uploadQuality = it.toInt() }
         (map["forceZoom"] as? Boolean)?.let { forceZoom = it }
         (map["showNetErrors"] as? Boolean)?.let { showNetErrors = it }
@@ -65,6 +79,7 @@ object Prefs {
         (map["videoPeek"] as? Boolean)?.let { videoPeek = it }
         (map["protectAllTabs"] as? Boolean)?.let { protectAllTabs = it }
         (map["strictPopups"] as? Boolean)?.let { strictPopups = it }
+        (map["linksBehind"] as? Boolean)?.let { linksBehind = it }
         (map["devTools"] as? Boolean)?.let { devTools = it }
         (map["translate"] as? String)?.let { translate = it }
         (map["translateSecure"] as? Boolean)?.let { translateSecure = it }

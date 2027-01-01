@@ -189,7 +189,8 @@ private fun OverlayScope.MediaPicker(req: PickRequest, pane: Boolean) {
     }
     fun keyOf(d: Map<String, Any?>) = d["uri"] as? String ?: "dl:${d["id"]}"
     // With smaller uploads on, picks wait for a choice of Add or Add smaller, even when the page takes one.
-    val twoWays = app.settings.shrinkUploads && req.images
+    val twoWays = app.settings.shrinkUploads && !app.settings.shrinkAlways && req.images
+    val always = app.settings.shrinkUploads && app.settings.shrinkAlways && req.images
     val quality = app.settings.uploadQuality
     fun finish(chosen: List<Map<String, Any?>>, shrink: Boolean) = close(
         Picked(
@@ -200,7 +201,7 @@ private fun OverlayScope.MediaPicker(req: PickRequest, pane: Boolean) {
     )
     fun tap(d: Map<String, Any?>) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (!req.multiple && !twoWays) return finish(listOf(d), false)
+        if (!req.multiple && !twoWays) return finish(listOf(d), always)
         val key = keyOf(d)
         val i = selected.indexOfFirst { it.first == key }
         if (i >= 0) selected.removeAt(i)
@@ -226,7 +227,7 @@ private fun OverlayScope.MediaPicker(req: PickRequest, pane: Boolean) {
     val shown = if (album == DOWNLOADS) downloadItems else items
     fun preview(index: Int) = app.ui.launch {
         val list = shown.toList()
-        val shrink = twoWays
+        val shrink = twoWays || always
         val picked = app.showViewer(
             list.map { d ->
                 val uri = d["uri"] as? String
@@ -383,7 +384,7 @@ private fun OverlayScope.MediaPicker(req: PickRequest, pane: Boolean) {
                     itemsIndexed(shown, key = { _, d -> keyOf(d) }) { i, d ->
                         val order = selected.indexOfFirst { it.first == keyOf(d) }
                         Box(Modifier.animateItem()) {
-                            Tile(d, native, if (order < 0) null else order + 1, req.multiple || twoWays, app.settings.pickerSizes, if (twoWays) quality else null, { tap(d) }, { preview(i) })
+                            Tile(d, native, if (order < 0) null else order + 1, req.multiple || twoWays, app.settings.pickerSizes, if (twoWays || always) quality else null, { tap(d) }, { preview(i) })
                         }
                     }
                 }
@@ -401,8 +402,8 @@ private fun OverlayScope.MediaPicker(req: PickRequest, pane: Boolean) {
                 modifier.navigationBarsPadding().padding(bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val saved = if (!twoWays && !always) 0L else chosen.sumOf { (it["size"] as? Number)?.toLong() ?: 0L } - chosen.sumOf { smallerSize(it, quality) ?: ((it["size"] as? Number)?.toLong() ?: 0L) }
                 if (twoWays) {
-                    val saved = chosen.sumOf { (it["size"] as? Number)?.toLong() ?: 0L } - chosen.sumOf { smallerSize(it, quality) ?: ((it["size"] as? Number)?.toLong() ?: 0L) }
                     ExtendedFloatingActionButton(
                         onClick = { finish(chosen, false) },
                         containerColor = cs.surfaceContainerHighest,
@@ -421,9 +422,14 @@ private fun OverlayScope.MediaPicker(req: PickRequest, pane: Boolean) {
                     )
                 } else {
                     ExtendedFloatingActionButton(
-                        onClick = { finish(chosen, false) },
-                        icon = { Icon(Icons.Rounded.Check, null) },
-                        text = { Text("Add $n") },
+                        onClick = { finish(chosen, always) },
+                        icon = { Icon(if (always) Icons.Rounded.Compress else Icons.Rounded.Check, null) },
+                        text = {
+                            Column {
+                                Text("Add $n")
+                                if (saved > 0) Text("about ${fileSize(saved)} less", style = MaterialTheme.typography.labelSmall)
+                            }
+                        },
                     )
                 }
             }
@@ -598,7 +604,7 @@ private fun Tile(d: Map<String, Any?>, native: NativeBrowser, number: Int?, mult
     val ms = (d["duration"] as? Number)?.toLong() ?: 0L
     val pad by animateDpAsState(if (isSelected) 10.dp else 0.dp, Motion.lively(), label = "tilePad")
     val corner by animateDpAsState(if (isSelected) 24.dp else 8.dp, Motion.lively(), label = "tileCorner")
-    Box(Modifier.aspectRatio(1f).combinedClickable(onClick = onTap, onLongClick = onPreview)) {
+    Box(Modifier.aspectRatio(1f).rightHold(onPreview).combinedClickable(onClick = onTap, onLongClick = onPreview)) {
         Box(Modifier.fillMaxSize().padding(pad.coerceAtLeast(0.dp)).clip(RoundedCornerShape(corner.coerceAtLeast(0.dp)))) {
             if (uri != null) MediaThumb(native, uri) else FileThumb(native, d)
         }
