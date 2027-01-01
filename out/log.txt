@@ -1,0 +1,26 @@
+unit tests: 1
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NoteBox.kt:121:25 Unresolved reference 'partition' on receiver of type 'ContentInfo'.
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NoteBox.kt:121:37 Unresolved reference 'it'.
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NoteBox.kt:122:22 Unresolved reference 'clip'.
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NoteBox.kt:122:28 Cannot infer type for type parameter 'T'. Specify it explicitly.
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NoteBox.kt:122:28 Cannot infer type for type parameter 'R'. Specify it explicitly.
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NoteBox.kt:122:34 Cannot infer type for type parameter 'T'. Specify it explicitly.
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NoteBox.kt:122:61 Unresolved reference 'itemCount'.
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NoteBox.kt:122:87 Unresolved reference 'getItemAt'.
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NotesUi.kt:271:9 None of the following candidates is applicable:
+
+fun ExtendedFloatingActionButton(onClick: () -> Unit, modifier: Modifier = ..., shape: Shape = ..., containerColor: Color = ..., contentColor: Color = ..., elevation: FloatingActionButtonElevation = ..., interactionSource: MutableInteractionSource? = ..., content: ComposableFunction1<RowScope, Unit>): Unit:
+  No parameter with name 'icon' found.
+  No parameter with name 'text' found.
+--
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NotesUi.kt:273:22 @Composable invocations can only happen from the context of a @Composable function
+e: file:///home/runner/work/secur-ify/secur-ify/app/src/main/java/com/zr/securify/ui/NotesUi.kt:273:64 @Composable invocations can only happen from the context of a @Composable function
+
+> Task :app:compileDebugKotlin FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1798828432708.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/secur-ify/secur-ify/build/reports/problems/problems-report.html
+
+--
+BUILD FAILED in 53s
+19 actionable tasks: 4 executed, 15 from cache
