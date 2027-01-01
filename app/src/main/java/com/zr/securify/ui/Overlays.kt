@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -111,6 +112,8 @@ class Overlay internal constructor(
     /** Floats beside the page instead of over it: everything around the card can still be used. */
     val live: Boolean = false,
 ) {
+    /** A [live] card that hangs from a place of its own, like a button, and stays there while they browse. */
+    val stays get() = live && anchor.isSpecified
     /** What a [live] card keeps clear of, in window pixels. */
     var spot by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
     /** Where a floating card is, in window pixels. */
@@ -187,6 +190,15 @@ class Ui(val scope: CoroutineScope) {
     suspend fun <T> popup(at: androidx.compose.ui.geometry.Offset, gentle: Boolean = false, content: @Composable OverlayScope.() -> Unit): T? {
         val o = Overlay(OverlayKind.POPUP, Enter.FADE, true, true, content, at, gentle = gentle)
         overlays.add(o)
+        @Suppress("UNCHECKED_CAST")
+        return o.result.await() as T?
+    }
+
+    /** A card that hangs from [at] like a [popup], but leaves the page usable and stays until it's closed. */
+    suspend fun <T> stay(at: androidx.compose.ui.geometry.Offset, made: (Overlay) -> Unit, content: @Composable OverlayScope.() -> Unit): T? {
+        val o = Overlay(OverlayKind.POPUP, Enter.FADE, true, true, content, at, gentle = true, live = true)
+        overlays.add(o)
+        made(o)
         @Suppress("UNCHECKED_CAST")
         return o.result.await() as T?
     }

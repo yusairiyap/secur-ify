@@ -46,6 +46,10 @@ class AppState(
     internal val menuSpots = HashMap<String, androidx.compose.ui.geometry.Rect>()
     /** Takes files that were dragged out of the files panel and are let go over the app again, at a place in the window. */
     internal var filesBack: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null
+    /** What they wrote down, for the open profile. */
+    val notes by lazy { com.zr.securify.data.NoteBook(prefs) }
+    /** The notes that float under their toolbar button, while they do. */
+    internal var notesCard by mutableStateOf<Overlay?>(null)
     val saved by lazy { com.zr.securify.data.SavedPages(activity) }
 
     /** Downloads that wait to be looked at before they start. */

@@ -81,7 +81,8 @@ class SyncRunner(private val context: Context, private val google: GoogleBackup,
         dirty = true; unnoted = true
         val now = SystemClock.elapsedRealtime()
         // Pages follow each other quickly, and nobody waits for the last one on another device.
-        val at = if (key == "history") maxOf(now + 5_000, ran + (if (metered) SLOW else 30_000)) else maxOf(now + 2_000, ran + 6_000)
+        // A note is saved over and over while it's written.
+        val at = if (key == "history" || key == "notes") maxOf(now + 5_000, ran + (if (metered) SLOW else 30_000)) else maxOf(now + 2_000, ran + 6_000)
         due = if (due == 0L) at else minOf(due, at)
     }
     private var watched = emptyList<SharedPreferences>()

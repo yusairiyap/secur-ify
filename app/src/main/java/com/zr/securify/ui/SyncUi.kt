@@ -43,12 +43,13 @@ import com.zr.securify.core.SyncEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val LISTS = setOf("bookmarks", "bookmarkFolders", "history", "shortcuts")
+private val LISTS = setOf("bookmarks", "bookmarkFolders", "history", "shortcuts", "notes")
 private val ASIDE = setOf(Shared.PAGES.id, Shared.SIGNINS.id)
 
 /** Another device changed the open profile, and it's saved here already: the screens and pages follow. */
 fun AppState.takeSynced(keys: Set<String>) {
     if (keys.any { it in LISTS }) library.reload()
+    if ("notes" in keys) notes.reload()
     if (Shared.PAGES.id in keys) saved.reload()
     if (Shared.SIGNINS.id in keys && Profiles.openId != ProfileList.FIRST && com.zr.securify.web.Features.multiProfile) {
         ui.snack("Site sign-ins are ${if (Shared.SIGNINS in Profiles.shared) "shared" else "apart"} after a restart", "Restart") {

@@ -29,7 +29,7 @@ class SyncDevice(val id: String, val name: String, val profile: String, val seen
  * One round of keeping this device and the others the same. It looks at what changed here since the
  * last round, gets what changed elsewhere, joins the two (see [SyncDoc]) and puts the result in both places.
  * Every profile has two files, so a page visited doesn't send all the bookmarks along: one for settings,
- * bookmarks and shortcuts, and one for history. An index says which profiles there are.
+ * bookmarks, shortcuts and notes, and one for history. An index says which profiles there are.
  *
  * Nothing in the app has to tell it about a change, so nothing can forget to.
  */
@@ -166,7 +166,7 @@ class SyncEngine(
     private fun foreign(owner: String) = buildList {
         if (!has(owner, Shared.BOOKMARKS)) { add("b:"); add("f:") }
         if (!has(owner, Shared.SHORTCUTS)) add("c:")
-        if (owner == SHARED) { add("s:"); add("a:") }
+        if (owner == SHARED) { add("s:"); add("a:"); add("n:") }
     }
 
     private fun here(known: SyncDoc, owner: String, part: String, raw: Raw, now: Long): SyncDoc {
@@ -181,6 +181,8 @@ class SyncEngine(
         if (owner != SHARED) {
             val (fixed, free) = raw.prefs.filterKeys { it !in LISTS }.entries.partition { bound(it.value) }
             d = SyncDiff.plain(d, "s:", free.mapNotNull { (k, v) -> pack(v)?.let { k to out(it, owner) } }.toMap(), now, fixed.map { it.key }.toSet())
+            // One that can't be read says nothing about which notes there are.
+            (raw.prefs["notes"] as? String)?.let { t -> runCatching { JSONArray(t) }.getOrNull() }?.let { d = SyncDiff.plain(d, "n:", notes(it, owner), now) }
             if (raw.ads.isNotEmpty()) d = SyncDiff.plain(d, "a:", raw.ads.entries.mapNotNull { (k, v) -> pack(v)?.let { k to it } }.toMap(), now)
         }
         if (has(owner, Shared.BOOKMARKS)) {
@@ -194,6 +196,10 @@ class SyncEngine(
     private fun links(text: String, owner: String) = SiteLink.listFromJson(text).filter { it.url.isNotEmpty() }.map { l ->
         l.url to l.copy(icon = l.icon?.let { out(it, owner) }).toJson().apply { remove("u") }
     }
+
+    /** Each note is an item of its own, so two written on two devices are both kept. */
+    private fun notes(a: JSONArray, owner: String): Map<String, String> = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        .mapNotNull { o -> o.optString("id").takeIf { it.isNotEmpty() }?.let { id -> id to out(o.apply { remove("id") }.toString(), owner) } }.toMap()
 
     private fun links(d: SyncDoc, kind: String, owner: String) = SiteLink.listToJson(SyncDiff.order(d, kind).map { (url, o) ->
         SiteLink.fromJson(o.put("u", url)).let { l -> l.copy(icon = l.icon?.let { back(it, owner) }) }
@@ -225,6 +231,9 @@ class SyncEngine(
         if (has(owner, Shared.BOOKMARKS)) {
             list("bookmarkFolders", "f:") { JSONArray(SyncDiff.order(d, "f:").map { (id, o) -> o.put("id", id) }).toString() }
             list("bookmarks", "b:") { links(d, "b:", owner) }
+        }
+        if (owner != SHARED) list("notes", "n:") {
+            JSONArray(d.live("n:").map { (id, v) -> JSONObject(back(v, owner)).put("id", id) }.sortedWith(compareBy({ it.optLong("m") }, { it.optString("id") }))).toString()
         }
         if (has(owner, Shared.SHORTCUTS)) list("shortcuts", "c:") { links(d, "c:", owner) }
         return set to ads
@@ -327,9 +336,9 @@ class SyncEngine(
         true
     }
 
-    // ---- Pictures: home backgrounds, slides, shortcut photos. Each has a name of its own and never changes. ----
+    // ---- Pictures: home backgrounds, slides, shortcut photos, those in notes. Each has a name of its own and never changes. ----
 
-    private fun picturesOf(d: SyncDoc): Set<String> = (d.live("s:").values + d.live("c:").values)
+    private fun picturesOf(d: SyncDoc): Set<String> = (d.live("s:").values + d.live("c:").values + d.live("n:").values)
         .flatMap { PICTURE.findAll(it.replace("\\/", "/")).map { m -> m.groupValues[1] } }.toSet()
 
     private fun picture(owner: String, name: String) = "sync-pic-$owner-$name"
@@ -384,7 +393,7 @@ class SyncEngine(
         private const val MOST = 500
         const val ADS = "adfilter"
         private val PICTURE = Regex("\\{here\\}/([A-Za-z0-9][A-Za-z0-9._-]*)")
-        private val LISTS = setOf("bookmarks", "bookmarkFolders", "history", "shortcuts")
+        private val LISTS = setOf("bookmarks", "bookmarkFolders", "history", "shortcuts", "notes")
         private val TOGETHER = listOf(Shared.BOOKMARKS, Shared.HISTORY, Shared.SHORTCUTS)
         /**
          * Only the switch for these is synced: the pages and sign-ins themselves stay on each device.

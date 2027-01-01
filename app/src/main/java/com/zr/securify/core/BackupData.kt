@@ -8,7 +8,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * What goes in a backup: of every profile, each saved setting, bookmark and history entry and the
+ * What goes in a backup: of every profile, each saved setting, bookmark, note and history entry and the
  * pictures they use, but not open tabs. The first profile is where the whole backup was before there
  * were profiles, so an older secur-ify can still read that part, and a backup from one still works here.
  */
@@ -118,7 +118,7 @@ object BackupData {
 
     class Info(
         val time: Long, val device: String, val bookmarks: Int, val history: Int,
-        val shortcuts: Int, val widgets: Int, val background: Boolean,
+        val shortcuts: Int, val widgets: Int, val background: Boolean, val notes: Int,
         /** Empty for a backup from before there were profiles. */
         val profiles: List<Inside>,
         /** The one that was open when it was made. */
@@ -128,6 +128,7 @@ object BackupData {
         fun summary(): String = buildList {
             add("$bookmarks bookmarks")
             add("$history history entries")
+            if (notes > 0) add(if (notes == 1) "1 note" else "$notes notes")
             if (shortcuts > 0) add("$shortcuts home shortcuts")
             if (widgets > 0) add("$widgets home widgets")
             if (background) add("your home background")
@@ -161,6 +162,7 @@ object BackupData {
             shortcuts = all.sumOf { count(it, "shortcuts") },
             widgets = all.sumOf { maxOf(count(it, "homeLayout"), count(it, "homeLayoutWide")) },
             background = all.any { !text(it, "homeBackground").isNullOrBlank() },
+            notes = all.sumOf { count(it, "notes") },
             profiles = inside.map { (p, x) -> Inside(p, has(x, Shared.BOOKMARKS, "bookmarks"), has(x, Shared.HISTORY, "history")) },
             open = o.optString("open", ProfileList.FIRST),
         )

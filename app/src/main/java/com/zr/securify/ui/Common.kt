@@ -119,7 +119,7 @@ fun BrandMark(size: Dp = 40.dp, secure: Boolean = false) {
 
 /** A rounded tile used in the menu sheet. */
 @Composable
-fun ActionTile(icon: ImageVector, label: String, active: Boolean = false, onTap: () -> Unit, enabled: Boolean = true, onHold: (() -> Unit)? = null) {
+fun ActionTile(icon: ImageVector, label: String, active: Boolean = false, onTap: () -> Unit, enabled: Boolean = true, count: Int = 0, onHold: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val bg by animateColorAsState(if (active) cs.primary else cs.surfaceContainerHighest, Motion.fade(), label = "tile")
     val corner by animateDpAsState(if (active) 16.dp else 26.dp, Motion.lively(), label = "tileShape")
@@ -133,6 +133,7 @@ fun ActionTile(icon: ImageVector, label: String, active: Boolean = false, onTap:
     ) {
         Box(Modifier.size(52.dp).background(bg, RoundedCornerShape(corner.coerceIn(0.dp, 26.dp))), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = if (active) cs.onPrimary else cs.onSurface)
+            if (count > 0) CountBadge(count, Modifier.align(Alignment.TopEnd))
         }
         Spacer(Modifier.height(6.dp))
         Text(
