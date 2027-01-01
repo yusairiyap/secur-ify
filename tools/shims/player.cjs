@@ -1,4 +1,4 @@
-// The video player's page script in a real Chrome, about 15 s: CHROMIUM=google-chrome xvfb-run -a node tools/shims/player.cjs
+// The video player's page script in a real Chrome, about 30 s: CHROMIUM=google-chrome xvfb-run -a node tools/shims/player.cjs
 // It needs a screen, a made-up one will do, since Chrome without one refuses to fill it.
 // Talks to Chrome by itself (Node 22 or later), so there's nothing to install.
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), { spawn } = require('child_process')
@@ -15,7 +15,7 @@ const page = `<!doctype html><style>body{margin:0}#box{width:640px;height:360px;
 <canvas id=c width=64 height=36 hidden></canvas><div id=box><video id=v controls></video></div><script>
 c.getContext('2d').fillRect(0,0,9,9); v.srcObject = c.captureStream(5); setInterval(() => c.getContext('2d').fillRect(0,0,9,9), 100)</script>`
 const before = `(() => { const a = Element.prototype.attachShadow; Element.prototype.attachShadow = function (o) { return window.__root = a.call(this, { ...o, mode: 'open' }) }
-  const b = window.__sfvd = { postMessage(m) { if (JSON.parse(m).kind === 'hello') setTimeout(() => b.onmessage({ data: decodeURIComponent(location.search.slice(1)) }), 0) } } })();` + SCRIPT
+  const b = window.__sfvd = { postMessage(m) { if (JSON.parse(m).kind === 'hold') window.__held = (window.__held || 0) + 1; if (JSON.parse(m).kind === 'hello') setTimeout(() => b.onmessage({ data: decodeURIComponent(location.search.slice(1)) }), 0) } } })();` + SCRIPT
 const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = document.getElementById('v'), f = document.fullscreenElement
   const skins = r ? [...r.children].filter(e => e.classList.contains('sf-l')) : []
   d({ made: skins.length, seen: skins.filter(e => e.style.display !== 'none' && e.getBoundingClientRect().width > 100).length, controls: v.controls, full: f ? f.id : '', over: !!r && r.host.matches(':popover-open') }) }, 700))`
@@ -50,6 +50,25 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
       d({ w: k.width, h: k.height, x: k.left - v.left, y: k.top - v.top, round: c.borderRadius, back: c.backgroundColor, line: c.borderTopWidth, icon: b.querySelector('svg').getAttribute('width'), controls: document.getElementById('v').controls }) }, 300) })`)
   ok('the way back from the site player looks like the download button', s.w === 40 && s.h === 40 && s.x === 8 && s.y === 8 && s.round === '19px' && s.back === 'rgba(18, 18, 24, 0.62)' && s.line === '1px' && s.icon === '20' && s.controls, s)
   s = await run(`new Promise(d => { window.__root.querySelector('.sf-l .sf-back').click(); setTimeout(() => d({ controls: document.getElementById('v').controls }), 300) })`); ok('and it brings ours back', !s.controls, s)
+  // With a mouse: the bar comes up while it moves and goes when it rests or leaves, and a right click opens the menu there.
+  const mouse = (type, x, y, more = {}) => ask('Input.dispatchMouseEvent', { type, x, y, ...more })
+  const click = async (x, y, button, buttons) => { await mouse('mousePressed', x, y, { button, buttons, clickCount: 1 }); await mouse('mouseReleased', x, y, { button, buttons: 0, clickCount: 1 }); await wait(250) }
+  const skin = () => run(`(() => { const r = window.__root, L = [...r.children].find(e => e.classList.contains('sf-l')), m = L.querySelector('.sf-menu'), k = m.getBoundingClientRect(), v = document.getElementById('v'), b = v.getBoundingClientRect()
+    return { bar: L.classList.contains('sf-on'), menu: m.classList.contains('sf-go'), x: Math.round(k.left - b.left), y: Math.round(k.top - b.top), low: Math.round(b.bottom - k.bottom), far: Math.round(b.right - k.right), paused: v.paused, held: window.__held || 0,
+      rows: [...m.querySelectorAll('.sf-main .sf-row')].filter(e => e.offsetHeight).map(e => e.dataset.a).join() } })()`)
+  await go({ ctl: true, only: false, on: true }); await run('v.muted = true; v.play().then(() => 1)'); await mouse('mouseMoved', 800, 600); await wait(3600)
+  s = await skin(); ok('playing by itself the bar is away', !s.bar && !s.paused, s)
+  await mouse('mouseMoved', 300, 150); await wait(150); s = await skin(); ok('a mouse over the video brings it up', s.bar, s)
+  await wait(2000); await mouse('mouseMoved', 320, 160); await wait(2000); s = await skin(); ok('it stays while the mouse moves now and then', s.bar, s)
+  await wait(1800); s = await skin(); ok('and goes when the mouse rests', !s.bar, s)
+  await wait(1200); s = await skin(); ok('and stays away', !s.bar, s)
+  await mouse('mouseMoved', 200, 100); await wait(150); await mouse('mouseMoved', 800, 600); await wait(900); s = await skin(); ok('leaving the video puts it away sooner', !s.bar, s)
+  await mouse('mouseMoved', 200, 20); await click(200, 20, 'right', 2); s = await skin()
+  ok('a right click opens the menu at the mouse, and the video plays on', s.menu && s.x === 200 && s.y === 20 && !s.paused && s.held === 0 && s.rows === 'mute,snap,dl,speed,loop,site', s)
+  await click(620, 340, 'right', 2); s = await skin(); ok('near the corner it stays inside', s.menu && s.far >= 8 && s.low >= 8 && s.x >= 8 && s.y >= 8, s)
+  await wait(3400); s = await skin(); ok('it waits for a choice', s.menu, s)
+  await click(20, 180, 'left', 1); s = await skin(); ok('a click beside it closes it', !s.menu && !s.paused, s)
+  await full('box'); await wait(700); await mouse('mouseMoved', 300, 300); await click(300, 300, 'right', 2); s = await skin(); ok('in full screen too', s.menu && s.bar, s); await back()
   await go({ ctl: false, only: true }); await full('box'); s = await run(look); ok('a site that is left out', s.made === 0 && s.controls, s)
   ws.close(); chrome.kill(); server.close(); await wait(300); fs.rmSync(dir, { recursive: true, force: true })
   console.log(bad ? bad + ' BAD' : 'ALL OK'); process.exit(bad ? 1 : 0)
