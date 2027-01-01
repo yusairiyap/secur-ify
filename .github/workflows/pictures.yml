@@ -80,7 +80,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
-      - run: CHROMIUM=google-chrome timeout 200 xvfb-run -a node tools/shims/player.cjs
+      - run: mkdir pics && SHOTS=pics CHROMIUM=google-chrome timeout 200 xvfb-run -a node tools/shims/player.cjs
+      - run: |
+          mkdir -p out/raw; cp pics/* out/raw/; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A out && git commit -qm "Pictures" && git push -q
   keep:
     needs: [others, pictures]
     if: false && github.actor != 'github-actions[bot]'

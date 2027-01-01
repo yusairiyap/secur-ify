@@ -50,6 +50,8 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
       d({ w: k.width, h: k.height, x: k.left - v.left, y: k.top - v.top, round: c.borderRadius, back: c.backgroundColor, line: c.borderTopWidth, icon: b.querySelector('svg').getAttribute('width'), controls: document.getElementById('v').controls }) }, 300) })`)
   ok('the way back from the site player looks like the download button', s.w === 40 && s.h === 40 && s.x === 8 && s.y === 8 && s.round === '19px' && s.back === 'rgba(18, 18, 24, 0.62)' && s.line === '1px' && s.icon === '20' && s.controls, s)
   s = await run(`new Promise(d => { window.__root.querySelector('.sf-l .sf-back').click(); setTimeout(() => d({ controls: document.getElementById('v').controls }), 300) })`); ok('and it brings ours back', !s.controls, s)
+  // Pictures to look at, with SHOTS=folder.
+  const shot = async name => process.env.SHOTS && fs.writeFileSync(path.join(process.env.SHOTS, name + '.png'), Buffer.from((await ask('Page.captureScreenshot')).result.data, 'base64'))
   // With a mouse: the bar comes up while it moves and goes when it rests or leaves, and a right click opens the menu there.
   const mouse = (type, x, y, more = {}) => ask('Input.dispatchMouseEvent', { type, x, y, ...more })
   const click = async (x, y, button, buttons) => { await mouse('mousePressed', x, y, { button, buttons, clickCount: 1 }); await mouse('mouseReleased', x, y, { button, buttons: 0, clickCount: 1 }); await wait(250) }
@@ -63,12 +65,12 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
   await wait(1800); s = await skin(); ok('and goes when the mouse rests', !s.bar, s)
   await wait(1200); s = await skin(); ok('and stays away', !s.bar, s)
   await mouse('mouseMoved', 200, 100); await wait(150); await mouse('mouseMoved', 800, 600); await wait(900); s = await skin(); ok('leaving the video puts it away sooner', !s.bar, s)
-  await mouse('mouseMoved', 200, 20); await click(200, 20, 'right', 2); s = await skin()
+  await mouse('mouseMoved', 200, 20); await click(200, 20, 'right', 2); s = await skin(); await shot('player-right-click')
   ok('a right click opens the menu at the mouse, and the video plays on', s.menu && s.x === 200 && s.y === 20 && !s.paused && s.held === 0 && s.rows === 'mute,snap,dl,speed,loop,site', s)
   await click(620, 340, 'right', 2); s = await skin(); ok('near the corner it stays inside', s.menu && s.far >= 8 && s.low >= 8 && s.x >= 8 && s.y >= 8, s)
   await wait(3400); s = await skin(); ok('it waits for a choice', s.menu, s)
   await click(20, 180, 'left', 1); s = await skin(); ok('a click beside it closes it', !s.menu && !s.paused, s)
-  await full('box'); await wait(700); await mouse('mouseMoved', 300, 300); await click(300, 300, 'right', 2); s = await skin(); ok('in full screen too', s.menu && s.bar, s); await back()
+  await full('box'); await wait(700); await mouse('mouseMoved', 300, 300); await click(300, 300, 'right', 2); s = await skin(); ok('in full screen too', s.menu && s.bar, s); await shot('player-right-click-full'); await back()
   await go({ ctl: false, only: true }); await full('box'); s = await run(look); ok('a site that is left out', s.made === 0 && s.controls, s)
   ws.close(); chrome.kill(); server.close(); await wait(300); fs.rmSync(dir, { recursive: true, force: true })
   console.log(bad ? bad + ' BAD' : 'ALL OK'); process.exit(bad ? 1 : 0)
