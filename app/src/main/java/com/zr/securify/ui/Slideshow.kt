@@ -43,6 +43,8 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import com.zr.securify.data.AreaStyle
+import kotlin.math.roundToInt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
@@ -335,14 +337,21 @@ fun Modifier.turned(degrees: Int): Modifier {
         .graphicsLayer { rotationZ = d.toFloat() }
 }
 
-/** A silent video playing [segA]..[segB] of its length over and over, filling its box. */
+/**
+ * A silent video playing [segA]..[segB] of its length over and over, filling its box as [style] frames it. Framing
+ * and [alpha] are left to the video's own view: layers of Compose stacked around a view that's redrawn for every
+ * frame and then goes away have brought Android's drawing down. The view stays when [ref] changes, for the same reason.
+ */
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoLoop(ref: String, segA: Float, segB: Float, playing: Boolean, modifier: Modifier) {
+fun VideoLoop(ref: String, segA: Float, segB: Float, playing: Boolean, modifier: Modifier, style: AreaStyle = AreaStyle(), alpha: () -> Float = { 1f }) {
     val context = LocalContext.current
     val address = MediaSources.address(ref)
-    val length by produceState(0L, address) {
-        value = withContext(Dispatchers.IO) {
+    val whole = segA <= 0f && segB >= 1f
+    // Nothing until it's known, so it isn't started twice. All of it needs no length.
+    val length by produceState<Long?>(null, address, whole) {
+        value = null
+        value = if (whole) 0L else withContext(Dispatchers.IO) {
             runCatching {
                 val r = android.media.MediaMetadataRetriever()
                 try {
@@ -352,13 +361,14 @@ fun VideoLoop(ref: String, segA: Float, segB: Float, playing: Boolean, modifier:
             }.getOrDefault(0L)
         }
     }
-    val player = remember(address) {
+    val player = remember {
         ExoPlayer.Builder(context).build().apply {
             volume = 0f
             repeatMode = Player.REPEAT_MODE_ONE
         }
     }
-    LaunchedEffect(player, length, segA, segB) {
+    LaunchedEffect(player, address, length, segA, segB) {
+        val length = length ?: return@LaunchedEffect
         val uri = if (address.startsWith("content:")) Uri.parse(address) else Uri.fromFile(File(address))
         val b = MediaItem.Builder().setUri(uri)
         if (length > 0 && (segA > 0f || segB < 1f)) {
@@ -384,27 +394,32 @@ fun VideoLoop(ref: String, segA: Float, segB: Float, playing: Boolean, modifier:
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o); player.release() }
     }
+    val framed by rememberUpdatedState(style)
     AndroidView(
         factory = { c ->
             TextureView(c).also { tv ->
                 player.setVideoTextureView(tv)
-                // Fills the box like a cropped picture instead of stretching.
-                fun fit(v: VideoSize) {
-                    val vw = tv.width.toFloat(); val vh = tv.height.toFloat()
-                    if (vw <= 0 || vh <= 0 || v.width <= 0 || v.height <= 0) return
-                    val w = v.width * v.pixelWidthHeightRatio
-                    val k = maxOf(vw / w, vh / v.height)
-                    tv.setTransform(Matrix().apply { setScale(w * k / vw, v.height * k / vh, vw / 2, vh / 2) })
-                }
                 player.addListener(object : Player.Listener {
-                    override fun onVideoSizeChanged(videoSize: VideoSize) = fit(videoSize)
+                    override fun onVideoSizeChanged(videoSize: VideoSize) = tv.fit(videoSize, framed)
                 })
-                tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fit(player.videoSize) }
+                tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> tv.fit(player.videoSize, framed) }
             }
         },
         modifier = modifier,
+        update = { tv ->
+            tv.alpha = alpha()
+            tv.fit(player.videoSize, style)
+        },
         onRelease = { player.clearVideoTextureView(it) },
     )
+}
+
+/** Fills the view like a cropped picture instead of stretching, zoomed and moved by [style]. */
+private fun TextureView.fit(v: VideoSize, style: AreaStyle) {
+    val vw = width.toFloat(); val vh = height.toFloat()
+    if (vw <= 0 || vh <= 0 || v.width <= 0 || v.height <= 0) return
+    val at = frameOf((v.width * v.pixelWidthHeightRatio).roundToInt().coerceAtLeast(1), v.height, vw, vh, style)
+    setTransform(Matrix().apply { setScale(at.width / vw, at.height / vh); postTranslate(at.left, at.top) })
 }
 
 /**

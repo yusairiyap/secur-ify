@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -40,9 +39,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,44 +80,29 @@ internal fun rememberVideoShape(path: String): VideoShape? {
     return shape
 }
 
-/** The picture or video behind a folder's files, as [back] frames it, with the panel's own colour over it. */
-@Composable
-internal fun FolderBackdrop(back: FolderBack, playing: Boolean, modifier: Modifier = Modifier) {
-    val over = LocalBaseTheme.current.backOf(ThemeArea.DOWNLOADS)
-    if (!back.video) {
-        val image = rememberThemeImage(back.src) ?: return
-        Box(modifier.drawBehind { drawFramed(image, back.framing); drawRect(over, alpha = back.fade) })
-        return
-    }
-    val shape = rememberVideoShape(back.src) ?: return
-    BoxWithConstraints(modifier.clipToBounds().drawWithContent { drawContent(); drawRect(over, alpha = back.fade) }, contentAlignment = Alignment.Center) {
-        val w = constraints.maxWidth.toFloat()
-        val h = constraints.maxHeight.toFloat()
-        if (w <= 0f || h <= 0f) return@BoxWithConstraints
-        // Laid out as big as it has to be to fill the pane, then zoomed and moved while it's drawn.
-        val plain = frameOf(shape.width, shape.height, w, h, back.framing.copy(scale = 1f, x = 0f, y = 0f))
-        val set = frameOf(shape.width, shape.height, w, h, back.framing)
-        val size = with(LocalDensity.current) { plain.width.toDp() to plain.height.toDp() }
-        VideoLoop(
-            back.src, back.from, back.to, playing,
-            Modifier.requiredSize(size.first, size.second).graphicsLayer { scaleX = back.scale; scaleY = back.scale; translationX = set.slackX * back.x; translationY = set.slackY * back.y },
-        )
-    }
-}
-
 /**
- * The background of the folder that's open in a pane. It fades in once the pane has arrived there: on the
- * way the pages are solid, and it would jump out from under them.
+ * The background of the folder that's open in a pane, with the panel's own colour over it. It fades in once the
+ * pane has arrived there: on the way the pages are solid, and it would jump out from under them.
  */
 @Composable
 internal fun PaneBackdrop(at: String, back: FolderBack?, framing: Boolean, playing: Boolean, modifier: Modifier = Modifier) {
+    val seen = remember(at, back == null) { Animatable(if (framing) 1f else 0f) }
+    LaunchedEffect(seen) { if (back != null && seen.value < 1f) { delay(280); seen.animateTo(1f, tween(260)) } }
+    val over = LocalBaseTheme.current.backOf(ThemeArea.DOWNLOADS)
+    // A video only waits, unseen, when the pane goes elsewhere. Taken out while the pages move, its view could
+    // bring the app down, and this way it's there at once on the way back. It's let go of when all is still.
+    var video by remember { mutableStateOf<FolderBack?>(null) }
+    val here = back?.takeIf { it.video }
+    if (here != null && video != here) video = here
+    LaunchedEffect(here == null) { if (here == null) { delay(VIDEO_WAITS); video = null } }
+    video?.let { VideoLoop(it.src, it.from, it.to, playing && here != null, modifier, it.framing) { if (here != null) seen.value else 0f } }
     if (back == null) return
-    androidx.compose.runtime.key(at) {
-        val seen = remember { Animatable(if (framing) 1f else 0f) }
-        LaunchedEffect(Unit) { if (seen.value < 1f) { delay(280); seen.animateTo(1f, tween(260)) } }
-        FolderBackdrop(back, playing, modifier.graphicsLayer { alpha = seen.value })
-    }
+    val image = if (back.video) null else rememberThemeImage(back.src) ?: return
+    Box(modifier.graphicsLayer { alpha = seen.value }.drawBehind { if (image != null) drawFramed(image, back.framing); drawRect(over, alpha = back.fade) })
 }
+
+/** How long the video of a folder that was left stays ready, in milliseconds. */
+private const val VIDEO_WAITS = 3000L
 
 /**
  * Framing a folder's background right where it shows, over its own files: what you see is how it will be, at the

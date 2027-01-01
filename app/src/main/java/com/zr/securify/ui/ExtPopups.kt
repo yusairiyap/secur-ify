@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -203,7 +202,7 @@ fun OverlayScope.SlideDown(
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).pointerInput(Unit) { detectTapGestures { close() } }.imePadding(),
     ) {
-        val top = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+        val top = with(density) { WindowInsets.topBars.getTop(this).toDp() }
         val around = top + 56.dp + 28.dp
         val most = maxHeight * 0.96f
         val usual = (around + (body ?: 260.dp)).coerceIn(180.dp.coerceAtMost(most), most * 0.88f)

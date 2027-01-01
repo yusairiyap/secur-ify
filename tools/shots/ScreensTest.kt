@@ -608,6 +608,17 @@ class ScreensTestSides : ScreensBase() {
     }
     private fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x, y)
 
+    /** The address page: the page it's over and the sites under it have a menu, from a right click or a hold. On the home page the site button isn't a second house. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun addressMenus() {
+        start(false); page(); app.library.toggleBookmark("Bee", "https://b.test/"); app.settings.update { barLeft = listOf("home") }; idle(1500)
+        app.openOmnibox(app.model.focusedTab); idle(1500)
+        text("A test page").center.let { press(it.x, it.y) }; shotAll("address-page-menu"); check(has("Open in new tab") && has("Copy address") && has("Open in secure tab") && !has("Open")) { "page" }
+        click("Copy address"); idle(600); check((act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.getItemAt(0)?.text.toString() == "https://a.test/") { "copied" }
+        val b = text("Bee").center; touch(0, b.x, b.y); idle(900); touch(1, b.x, b.y); idle(600); shotAll("address-site-held"); check(has("Open") && has("Edit address") && has("Share")) { "held" }
+        val n = app.model.tabs.size; click("Open in new tab"); idle(1500); check(app.model.tabs.size == n + 1 && app.model.tabs.any { it.url == "https://b.test/" } && app.ui.overlays.isEmpty()) { "new tab" }
+        app.model.goHome(app.model.focusedTab); idle(1500); shot("address-home-bar"); check(at("Site info").right <= at("Home").left + 1) { "the site button and Home side by side" }
+    }
+
     /** With the mouse: the toolbar's buttons and the menu's items change places, a menu item has a menu, and the address too. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun mouseMoves() {
         start(false); page(); val s = app.settings; s.update { barButtons = listOf("reload", "bookmark", "downloads"); barLeft = emptyList() }; idle(1500)
@@ -2148,7 +2159,7 @@ class ScreensTestDownloads : ScreensBase() {
         // From the viewer and the menu, to the home page, and back with Undo.
         app.ui.closeAll(); app.dock.close(); s.update { filesPinned = false; dockWidth = 0; gridCols = emptyMap() }; idle(900); val was = s.homeBackground
         val d = app.host.downloads.list().first { it["name"] == "Bridge.jpg" }; app.ui.launch { app.showDownloadViewer(listOf(d), 0) }; idle(1200); looked(); shotAll("backdrop-$name-viewer")
-        if (!hasOne(named("Set as home background"))) click(named("More")); shotAll("backdrop-$name-viewer-more"); click(if (hasOne(text("Set as home background"))) text("Set as home background") else named("Set as home background")); until("home") { s.homeBackground != was && app.ui.notice != null }; check(File(s.homeBackground!!).exists())
+        if (!hasOne(named("Set as home background"))) click(named("More")); shotAll("backdrop-$name-viewer-more"); check(hasOne(text("Properties")) || hasOne(named("Properties"))) { "properties in the viewer" }; click(if (hasOne(text("Set as home background"))) text("Set as home background") else named("Set as home background")); until("home") { s.homeBackground != was && app.ui.notice != null }; check(File(s.homeBackground!!).exists())
         idle(500); shotAll("backdrop-$name-said"); click(text("Undo")); idle(500); check(s.homeBackground == was); app.ui.closeAll(); idle(900)
     }
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun folderBackTablet() = folderBack("tablet")
@@ -2161,8 +2172,21 @@ class ScreensTestDownloads : ScreensBase() {
         says(18, "1920"); says(19, "1080"); says(9, "94000")
         app.settings.update { folderBacks = mapOf("dl:/" to com.zr.securify.data.FolderBack(f.path, true)) }
         app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); click(named("More for this folder")); click(text("Adjust background")); until("framing") { hasOne(text("Loop")) }; looked(); shotAll("backdrop-video")
-        check(hasOne(text("0:00.0 to 1:34"))) { "its length" }; rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed(); top().onBackPressed() }; looked(); app.ui.closeAll(); idle(900)
+        check(hasOne(text("0:00.0 to 1:34"))) { "its length" }; rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed(); top().onBackPressed() }; looked()
+        // Away to Favourites and back: the video's view stays, unseen, instead of going while the pages move. Then it's let go of.
+        fun textures() = windows().flatMap { all(it) }.filterIsInstance<android.view.TextureView>()
+        check(textures().size == 1 && textures()[0].alpha > 0.9f) { "playing: ${textures().map { it.alpha }}" }
+        fun pill(n: String) = click(named(n) and androidx.compose.ui.test.isSelectable())
+        pill("Favourites"); idle(900); check(textures().size == 1 && textures()[0].alpha == 0f) { "waits unseen: ${textures().map { it.alpha }}" }
+        pill("Downloads"); idle(1500); check(textures().size == 1 && textures()[0].alpha > 0.9f) { "back at once: ${textures().map { it.alpha }}" }
+        pill("Favourites"); idle(4000); check(textures().isEmpty()) { "let go of" }
+        app.ui.closeAll(); idle(900)
     }
+    private fun windows(): List<android.view.View> {
+        val g = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)!!
+        @Suppress("UNCHECKED_CAST") return g.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<android.view.View>
+    }
+    private fun all(v: android.view.View): List<android.view.View> = listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { all(g.getChildAt(it)) } } ?: emptyList())
 
     /** What was starred shows first in its folder, and what a file, a folder and several things are. Newer pictures open like any other. */
     private fun details(name: String) {

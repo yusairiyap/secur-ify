@@ -1059,7 +1059,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
             },
         )
     }
-    fun whereOf(d: Dl) = if (com.zr.securify.web.PhoneFiles.isOne(d.id)) d.id.removePrefix(com.zr.securify.web.PhoneFiles.MARK).substringBeforeLast('/') else FolderPath.join(Kept.root, d.folder)
+    fun whereOf(d: Dl) = folderOf(d)
     fun folderAsked(f: String): FolderAsked {
         val where = FolderPath.parent(full(f).removePrefix(com.zr.securify.web.PhoneFiles.MARK)).let { if (phone) it else FolderPath.join(Kept.root, it) }
         if (phone) return FolderAsked(FolderPath.name(f).ifEmpty { root }, where, full(f))
@@ -1554,7 +1554,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
         }
     }
 
-    if (archive == null && pane.viewing == null) PaneBackdrop(backAt(place, folder), back, pane.framing != null, playing = !app.ui.hidden(), Modifier.fillMaxSize())
+    PaneBackdrop(backAt(place, folder), back.takeIf { archive == null && pane.viewing == null }, pane.framing != null, playing = !app.ui.hidden(), Modifier.fillMaxSize())
     steps.AnimatedContent(
         Modifier.fillMaxSize(),
         transitionSpec = {
@@ -2062,6 +2062,9 @@ private fun AppState.viewerItem(d: Dl): ViewerItem {
     )
 }
 
+/** Which folder of the phone a download or a phone file is in, as the Files app names it. */
+private fun folderOf(d: Dl) = if (com.zr.securify.web.PhoneFiles.isOne(d.id)) d.id.removePrefix(com.zr.securify.web.PhoneFiles.MARK).substringBeforeLast('/') else FolderPath.join(Kept.root, d.folder)
+
 /** What the viewer's menu can do with a download. */
 private fun AppState.viewerActions(list: List<Dl>): List<ViewerAction> = listOfNotNull(
     // That opens the downloads folder, which is no use for a file from elsewhere.
@@ -2073,6 +2076,7 @@ private fun AppState.viewerActions(list: List<Dl>): List<ViewerAction> = listOfN
         openDownload(item.id, item.name, mime, choose = true)
     },
     ViewerAction(Icons.Rounded.Wallpaper, "Set as home background") { item -> list.firstOrNull { it.id == item.id }?.let { setHomeBack(backSource(it)) } },
+    ViewerAction(Icons.Outlined.Info, "Properties") { item -> list.firstOrNull { it.id == item.id }?.let { showProperties(it, folderOf(it)) } },
 )
 
 /** A downloaded picture or video, or one on the phone, for a background. */

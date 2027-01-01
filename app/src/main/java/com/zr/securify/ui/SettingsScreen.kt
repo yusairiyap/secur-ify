@@ -59,7 +59,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -253,7 +252,7 @@ private fun PageFor(target: Any, onBack: (() -> Unit)?) {
 @Composable
 fun ScreenTopBar(title: String, onBack: (() -> Unit)?, beta: Boolean = false, actions: @Composable () -> Unit = {}) {
     Row(
-        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(64.dp),
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.topBars).height(64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
