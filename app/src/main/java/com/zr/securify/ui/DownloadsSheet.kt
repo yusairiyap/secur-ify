@@ -1184,10 +1184,11 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
         add(FolderAct("Delete ${ids.size}", Icons.Outlined.DeleteOutline) { askDelete(ids) })
         add(FolderAct("Stop picking", Icons.Rounded.Close) { picked.clear() })
     }
-    fun viewActs(): List<FolderAct> = buildList {
-        if (canPut) add(FolderAct("New folder", Icons.Rounded.CreateNewFolder) { newFolder() })
+    /** What the whole folder's menu holds. With [buttons] beside it, what those do isn't said twice. */
+    fun viewActs(buttons: Boolean = false): List<FolderAct> = buildList {
+        if (canPut && !buttons) add(FolderAct("New folder", Icons.Rounded.CreateNewFolder) { newFolder() })
         if (canPut && held2 != null) add(FolderAct(if (held2.copy) "Copy ${held2.ids.size} here" else "Move ${held2.ids.size} here", if (held2.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove) { putDown() })
-        if (finished.isNotEmpty() || folders.isNotEmpty()) add(FolderAct(if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one", if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda) { pinch.next() })
+        if (!buttons && (finished.isNotEmpty() || folders.isNotEmpty())) add(FolderAct(if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one", if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda) { pinch.next() })
         if (shown.isNotEmpty()) add(FolderAct("Pick all", Icons.Rounded.SelectAll) { pane.keys?.invoke(FileKey.ALL) })
         if (!phone && shown.isNotEmpty()) add(FolderAct("Delete all here", Icons.Rounded.DeleteSweep) { askDelete(shown.map { it.id }) })
         if (Kept.panes.size < Kept.MOST) add(FolderAct("Split below", Icons.Rounded.HorizontalSplit) { shelf.split(pane, pane.place, pane.folder) })
@@ -1235,8 +1236,6 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
             } else {
                 if (!tiny) {
                     if (!phone || allowed == true && !closed && !favourites) IconButton({ newFolder() }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
-                    // Too easy to press by mistake where the camera keeps its photos.
-                    if (!phone && alone) IconButton({ askDelete(shown.map { it.id }) }, enabled = working == null && shown.isNotEmpty()) { Icon(Icons.Rounded.DeleteSweep, "Delete all here") }
                     // These stay in a folder with no files too, or the ones beside them would jump on the way in and out.
                     SortButton(sort) { s.update { downloadSort = it } }
                     if (alone) IconButton({ pinch.next() }) {
@@ -1250,6 +1249,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
                     viewActs() + (if (!tiny || finished.isEmpty()) emptyList() else sorts.filterKeys { it != sort }.map { (k, v) -> FolderAct(v.first, v.second) { s.update { downloadSort = k } } }) +
                         (if (!tiny && !bare || dock == null || !first) emptyList() else listOf(FolderAct("Unpin", Icons.Rounded.PushPin) { app.dock.pin(false) })),
                 )
+                else ActsButton(viewActs(buttons = true), "More for this folder")
                 if (!alone && !first) IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close this pane") }
                 else if ((tiny || bare) && dock != null) IconButton({ closeAll() }) { Icon(Icons.Rounded.Close, "Close", tint = cs.onSurfaceVariant) }
             }
@@ -1638,10 +1638,10 @@ internal fun Acts(acts: List<FolderAct>, close: () -> Unit) {
 
 /** What there's no room for as buttons. */
 @Composable
-private fun ActsButton(acts: List<FolderAct>) {
+private fun ActsButton(acts: List<FolderAct>, tip: String = "More") {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+        IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, tip) }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) { Acts(acts) { open = false } }
     }
 }

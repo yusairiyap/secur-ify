@@ -629,7 +629,7 @@ class Downloads(private val host: BrowserHost) {
     fun saveBytes(tabId: String, name: String, mime: String, bytes: ByteArray) {
         notifier.askPermission()
         val file = uniqueFile(name)
-        val item = Item(file.name, file, mime, "", bytes.size.toLong(), 0, "running")
+        val item = Item(file.name, file, typeFor(mime, file.name), "", bytes.size.toLong(), 0, "running")
         // The tab's address can only be read on the main thread.
         item.source = if (Looper.myLooper() == Looper.getMainLooper()) host.tabs[tabId]?.currentUrl?.takeIf { it.startsWith("http") } ?: "" else ""
         items[item.id] = item

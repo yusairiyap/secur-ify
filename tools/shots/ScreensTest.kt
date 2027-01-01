@@ -2144,11 +2144,11 @@ class ScreensTestDownloads : ScreensBase() {
         s.update { folderBacks = folderBacks + ("dl:Garden/" to b) }; check(ask("folderMove", "folder" to "Garden", "to" to "Yard") == true); idle(300); check(s.folderBacks.keys == setOf("dl:", "dl:Yard/")) { "${s.folderBacks.keys}" }
         ask("folderDelete", "folder" to "Yard"); idle(300); check(s.folderBacks.keys == setOf("dl:") && File(b.src).exists()) { "the other folder still needs it" }
         app.ui.closeAll(); app.dock.close(); idle(900); app.openDownloads(); until("again") { texts("Recipes").isNotEmpty() }; looked()
-        click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); shotAll("backdrop-$name-more"); click(text("Remove background")); looked(); check(s.folderBacks.isEmpty()); idle(9000); check(!File(b.src).exists()) { "the copy should go" }
+        click(named("More for this folder")); shotAll("backdrop-$name-more"); click(text("Remove background")); looked(); check(s.folderBacks.isEmpty()); idle(9000); check(!File(b.src).exists()) { "the copy should go" }
         // From the viewer and the menu, to the home page, and back with Undo.
         app.ui.closeAll(); app.dock.close(); s.update { filesPinned = false; dockWidth = 0; gridCols = emptyMap() }; idle(900); val was = s.homeBackground
         val d = app.host.downloads.list().first { it["name"] == "Bridge.jpg" }; app.ui.launch { app.showDownloadViewer(listOf(d), 0) }; idle(1200); looked(); shotAll("backdrop-$name-viewer")
-        if (!hasOne(named("Set as home background"))) click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); shotAll("backdrop-$name-viewer-more"); click(if (hasOne(text("Set as home background"))) text("Set as home background") else named("Set as home background")); until("home") { s.homeBackground != was }; check(File(s.homeBackground!!).exists())
+        if (!hasOne(named("Set as home background"))) click(named("More")); shotAll("backdrop-$name-viewer-more"); click(if (hasOne(text("Set as home background"))) text("Set as home background") else named("Set as home background")); until("home") { s.homeBackground != was }; check(File(s.homeBackground!!).exists())
         idle(500); shotAll("backdrop-$name-said"); click(text("Undo")); idle(500); check(s.homeBackground == was); app.ui.closeAll(); idle(900)
     }
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun folderBackTablet() = folderBack("tablet")
@@ -2160,7 +2160,7 @@ class ScreensTestDownloads : ScreensBase() {
         fun says(key: Int, what: String) = org.robolectric.shadows.ShadowMediaMetadataRetriever.addMetadata(f.path, key, what)
         says(18, "1920"); says(19, "1080"); says(9, "94000")
         app.settings.update { folderBacks = mapOf("dl:" to com.zr.securify.data.FolderBack(f.path, true)) }
-        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); click(text("Adjust background")); until("framing") { hasOne(text("Loop")) }; looked(); shotAll("backdrop-video")
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); click(named("More for this folder")); click(text("Adjust background")); until("framing") { hasOne(text("Loop")) }; looked(); shotAll("backdrop-video")
         check(hasOne(text("0:00.0 to 1:34"))) { "its length" }; rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed(); top().onBackPressed() }; looked(); app.ui.closeAll(); idle(900)
     }
 
@@ -2174,7 +2174,7 @@ class ScreensTestDownloads : ScreensBase() {
         fun y(t: String) = texts(t).filter { it.boundsInRoot.top > texts("Recipes").first().boundsInRoot.top }.minOf { it.boundsInRoot.top }
         check(topOf("Recipes")!! < topOf("Garden")!!) { "a starred folder first" }; check(y("Favourites") < y("Manual.pdf") && y("Manual.pdf") < y("Today") && y("Today") < y("Leaf.webp")) { "Favourites ${y("Favourites")} ${y("Manual.pdf")} Today ${y("Today")}" }
         val leaf = app.host.downloads.list().first { it["name"] == "Leaf.webp" }; app.ui.launch { app.showProperties(leaf, "Download/secur-ify") }; until("facts") { hasOne(text("Resolution")) }; looked(); shotAll("details-$name-file"); check(hasOne(text("WEBP picture"))); click(text("Close")); looked()
-        click(text("Garden").let { it and androidx.compose.ui.test.hasClickAction() }); until("in") { texts("Seed list.pdf").isNotEmpty() }; looked(); click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); click(text("Properties")); idle(900); shotAll("details-$name-folder"); check(hasOne(text("2 files and 1 folder"))) { "what it holds" }; click(text("Close")); looked()
+        click(text("Garden").let { it and androidx.compose.ui.test.hasClickAction() }); until("in") { texts("Seed list.pdf").isNotEmpty() }; looked(); click(named("More for this folder")); click(text("Properties")); idle(900); shotAll("details-$name-folder"); check(hasOne(text("2 files and 1 folder"))) { "what it holds" }; click(text("Close")); looked()
         // The phone's folders are added up only when that's on, and then the total is of everything in them.
         app.ui.closeAll(); idle(900); File(disk, "Documents/Big.bin").writeBytes(ByteArray(3_000_000)); File(disk, "Documents/In here").mkdirs(); File(disk, "Documents/In here/More.bin").writeBytes(ByteArray(2_000_000))
         app.openFiles(); until("phone") { texts("Documents").isNotEmpty() }; looked(); check(!hasOne(text("4.8 MB", true))) { "off at first" }

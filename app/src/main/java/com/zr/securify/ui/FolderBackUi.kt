@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.zr.securify.core.LocalBaseTheme
 import com.zr.securify.core.backOf
@@ -161,7 +163,7 @@ internal fun FrameBack(back: FolderBack, low: Boolean, onChange: (FolderBack) ->
         ) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
                 Text("Drag to move it, pinch or scroll to zoom", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                Line("Fade", "${(back.fade * 100).toInt()}%") { Slider(back.fade, { onChange(back.copy(fade = it)) }, valueRange = 0f..FolderBack.MOST_FADE) }
+                Line("Fade", "${(back.fade * 100).toInt()}%") { Slider(back.fade, { onChange(back.copy(fade = it)) }, Modifier.semantics { contentDescription = "Fade" }, valueRange = 0f..FolderBack.MOST_FADE) }
                 if (back.video) {
                     // The video starts over at each change, so it waits until the thumb rests.
                     var part by remember(back.src) { mutableStateOf(back.from..back.to) }
@@ -170,7 +172,7 @@ internal fun FrameBack(back: FolderBack, low: Boolean, onChange: (FolderBack) ->
                     Line("Loop", if (long > 0) "${clock(long * part.start)} to ${clock(long * part.endInclusive)}" else "") {
                         // At least half a second, or there would be nothing to see.
                         val least = if (long > 0) (500f / long).coerceIn(0.02f, 1f) else 0.02f
-                        RangeSlider(part, { r -> if (r.endInclusive - r.start >= least) part = r })
+                        RangeSlider(part, { r -> if (r.endInclusive - r.start >= least) part = r }, Modifier.semantics { contentDescription = "The part that loops" })
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
