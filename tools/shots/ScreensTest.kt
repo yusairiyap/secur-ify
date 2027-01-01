@@ -2156,8 +2156,9 @@ class ScreensTestDownloads : ScreensBase() {
 
     /** A video behind a folder has a part of it picked to loop. Nothing plays here, so it's the card that's looked at. */
     @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun folderBackVideo() {
-        ready(); val f = File(act.filesDir, "folder_bg_1.mp4").apply { writeBytes(ByteArray(900)) }; val r = org.robolectric.shadows.ShadowMediaMetadataRetriever::class.java
-        fun says(key: Int, v: String) = org.robolectric.shadows.ShadowMediaMetadataRetriever.addMetadata(f.path, key, v); says(18, "1920"); says(19, "1080"); says(9, "94000"); check(r != null)
+        ready(); val f = File(act.filesDir, "folder_bg_1.mp4").apply { writeBytes(ByteArray(900)) }
+        fun says(key: Int, what: String) = org.robolectric.shadows.ShadowMediaMetadataRetriever.addMetadata(f.path, key, what)
+        says(18, "1920"); says(19, "1080"); says(9, "94000")
         app.settings.update { folderBacks = mapOf("dl:" to com.zr.securify.data.FolderBack(f.path, true)) }
         app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); click(named("More").let { it and androidx.compose.ui.test.hasClickAction() }); click(text("Adjust background")); until("framing") { hasOne(text("Loop")) }; looked(); shotAll("backdrop-video")
         check(hasOne(text("0:00.0 to 1:34"))) { "its length" }; rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed(); top().onBackPressed() }; looked(); app.ui.closeAll(); idle(900)

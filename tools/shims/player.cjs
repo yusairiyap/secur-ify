@@ -4,6 +4,8 @@
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), { spawn } = require('child_process')
 const src = fs.readFileSync(path.join(__dirname, '../../app/src/main/java/com/zr/securify/web/VideoScript.kt'), 'utf8')
 const SCRIPT = src.split('SCRIPT = """')[1].split('""".trimIndent()')[0].replace(/\$\{'\$'\}/g, '$')
+  // What goes wrong is kept quiet on a real page, and said here.
+  .replace(/catch \(e\) \{\}(\s*\};\s*post\(\{ kind: 'hello')/, 'catch (e) { setTimeout(() => { throw e }) }$1')
 const wait = ms => new Promise(r => setTimeout(r, ms))
 let bad = 0
 const ok = (name, yes, x) => { console.log(yes ? 'ok  ' : 'BAD ', name, yes ? '' : JSON.stringify(x)); if (!yes) bad++ }
