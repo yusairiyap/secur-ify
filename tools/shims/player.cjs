@@ -43,6 +43,13 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
   await back(); s = await run(look); ok('gone again', s.seen === 0 && !s.over && s.controls, s)
   await go({ ctl: true, only: false }); s = await run(look); ok('everywhere: ours on the page as well', s.seen === 1 && !s.controls, s)
   await full('box'); await back(); s = await run(look); ok('and it stays after full screen', s.seen === 1 && !s.controls, s)
+  // The site's own player, from our menu, leaves one round button to come back by: the download button's twin, top left.
+  // Both are 38 px inside a 1 px edge.
+  s = await run(`new Promise(d => { const r = window.__root, L = [...r.children].find(e => e.classList.contains('sf-l')); L.querySelector('[data-a="site"]').click()
+    setTimeout(() => { const b = L.querySelector('.sf-back'), k = b.getBoundingClientRect(), v = document.getElementById('v').getBoundingClientRect(), c = getComputedStyle(b)
+      d({ w: k.width, h: k.height, x: k.left - v.left, y: k.top - v.top, round: c.borderRadius, back: c.backgroundColor, line: c.borderTopWidth, icon: b.querySelector('svg').getAttribute('width'), controls: document.getElementById('v').controls }) }, 300) })`)
+  ok('the way back from the site player looks like the download button', s.w === 40 && s.h === 40 && s.x === 8 && s.y === 8 && s.round === '19px' && s.back === 'rgba(18, 18, 24, 0.62)' && s.line === '1px' && s.icon === '20' && s.controls, s)
+  s = await run(`new Promise(d => { window.__root.querySelector('.sf-l .sf-back').click(); setTimeout(() => d({ controls: document.getElementById('v').controls }), 300) })`); ok('and it brings ours back', !s.controls, s)
   await go({ ctl: false, only: true }); await full('box'); s = await run(look); ok('a site that is left out', s.made === 0 && s.controls, s)
   ws.close(); chrome.kill(); server.close(); await wait(300); fs.rmSync(dir, { recursive: true, force: true })
   console.log(bad ? bad + ' BAD' : 'ALL OK'); process.exit(bad ? 1 : 0)

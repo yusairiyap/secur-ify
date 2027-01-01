@@ -191,8 +191,11 @@ object VideoScript {
             '.sf-sub{display:none}.sf-menu.sf-subon .sf-main{display:none}.sf-menu.sf-subon .sf-sub{display:block}' +
             '.sf-off{visibility:hidden}' +
             '.sf-flash{position:absolute;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}.sf-flash.sf-go{opacity:.7;transition:none}' +
-            '.sf-back{position:absolute!important;top:8px;right:8px;width:34px!important;height:34px!important;background:rgba(28,28,34,.7);display:none!important}' +
-            '.sf-site{background:transparent!important;pointer-events:none!important}.sf-site>*{display:none!important}.sf-site>.sf-back{display:flex!important;pointer-events:auto}' +
+            // Looks like the download button over a video, in the other top corner. The "all:unset" above needs beating.
+            '.sf-l .sf-back{position:absolute!important;top:8px!important;left:8px!important;width:38px!important;height:38px!important;border-radius:19px!important;' +
+              'background:rgba(18,18,24,.62)!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 2px 10px rgba(0,0,0,.35)!important;' +
+              'border:1px solid rgba(255,255,255,.22)!important;display:none!important}' +
+            '.sf-site{background:transparent!important;pointer-events:none!important}.sf-site>*{display:none!important}.sf-l.sf-site>.sf-back{display:flex!important;pointer-events:auto}' +
             '.sf-mi{display:none}.sf-narrow .sf-mi{display:block}.sf-narrow .sf-snap,.sf-narrow .sf-mute,.sf-narrow .sf-dl{display:none}' +
             '.sf-small .sf-d{display:none}.sf-small .sf-bar{left:6px;right:6px;bottom:6px}';
           function svg(p, s) { s = s || 24; return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="#fff"><path d="' + p + '"/></svg>'; }
@@ -274,7 +277,7 @@ object VideoScript {
               '<div class="sf-sub"><div class="sf-head" data-a="main">' + svg(P.arrowBack, 20) + '<span>Speed</span></div>' +
               [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (r) {
                 return '<div class="sf-row" data-a="rate" data-s="' + r + '"><span class="sf-tr sf-ck">' + svg(P.check, 18) + '</span><span class="sf-lb">' + (r === 1 ? 'Normal' : r + '×') + '</span></div>';
-              }).join('') + '</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 18) + '</button>' +
+              }).join('') + '</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 20) + '</button>' +
               '<div class="sf-bar"><button class="sf-play" aria-label="Play"></button><span class="sf-t">0:00</span>' +
               '<div class="sf-strip"><div class="sf-frames">' + strip + '</div><div class="sf-fill"></div><div class="sf-knob"></div></div>' +
               '<span class="sf-d">0:00</span>' +

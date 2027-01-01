@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -97,6 +98,39 @@ internal fun AppState.showProperties(d: Map<String, Any?>, where: String) = ui.l
             ),
         ) { close() }
     }
+}
+
+/** A picture from a page, which isn't a file yet: what's known once it's read, and where it's from. */
+internal fun AppState.showPageProperties(name: String, url: String, load: (suspend () -> ByteArray?)?) = ui.launch {
+    ui.dialog<Unit>(tapOutside = true) {
+        var facts by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+        LaunchedEffect(Unit) {
+            val bytes = runCatching { load?.invoke() }.getOrNull()
+            facts = withContext(Dispatchers.Default) { pageFacts(bytes) }
+        }
+        val known = facts
+        PropertiesCard(
+            name, null, icon = Icons.Rounded.Image,
+            facts = listOfNotNull(
+                "Kind" to kindName(name, known?.firstOrNull { it.first == "type" }?.second ?: "image/"),
+            ) + (known?.filter { it.first != "type" } ?: listOf("Size" to "Reading…")) + listOfNotNull(
+                UrlUtil.host(url).takeIf { it.isNotBlank() }?.let { "From" to it },
+                "Address" to url.take(300),
+            ),
+        ) { close() }
+    }
+}
+
+/** Size and resolution of a picture's [bytes], and its type as "type". */
+internal fun pageFacts(bytes: ByteArray?): List<Pair<String, String>> {
+    if (bytes == null) return listOf("Size" to "Couldn't read it")
+    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+    return listOfNotNull(
+        o.outMimeType?.let { "type" to it },
+        "Size" to if (bytes.size >= 1024) "${fileSize(bytes.size.toLong())} (${"%,d".format(bytes.size)} bytes)" else fileSize(bytes.size.toLong()),
+        if (o.outWidth > 0 && o.outHeight > 0) "Resolution" to "${o.outWidth} × ${o.outHeight}" else null,
+    )
 }
 
 /** "WEBP picture", "PDF file" and the like. */

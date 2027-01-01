@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
@@ -568,7 +569,8 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
                     when (l) {
                         "home" -> Icon(Icons.Rounded.Home, null, tint = fg.copy(alpha = if (tab.showHome) 0.5f else 1f))
                         "back" -> Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = fg.copy(alpha = if (tab.canBack && !tab.showHome) 1f else 0.38f))
-                        else -> if (tab.showHome) Icon(if (secure) Icons.Rounded.Shield else Icons.Rounded.Home, "Site info", tint = fg)
+                        // Not a house: the Home button may stand right beside it.
+                        else -> if (tab.showHome) Icon(if (secure) Icons.Rounded.Shield else Icons.Outlined.Info, "Site info", tint = fg)
                         else SiteIcon(tab.url, image = tab.favicon, title = tab.title, lookUp = false)
                     }
                 }

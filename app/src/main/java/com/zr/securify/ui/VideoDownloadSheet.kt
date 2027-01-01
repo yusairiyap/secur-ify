@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GppBad
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
@@ -161,6 +162,7 @@ fun AppState.openImageViewer(url: String, tab: BrowserTab, pane: String) = ui.la
                 cm.setPrimaryClip(ClipData.newPlainText("Address", url))
                 ui.toast("Address copied")
             },
+            ViewerAction(Icons.Outlined.Info, "Properties") { item -> showPageProperties(name, url, item.load) },
         ),
         onEdit = { item ->
             val bytes = item.load?.invoke()

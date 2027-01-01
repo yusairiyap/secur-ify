@@ -7,6 +7,10 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import android.content.ClipboardManager
@@ -133,6 +137,15 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
         if (value.isBlank()) return
         leave(value.trim())
     }
+    // What a held or right clicked site can do, besides opening here.
+    fun siteActs(url: String, open: Boolean, edit: Boolean = true) = listOfNotNull(
+        if (open) FolderAct("Open", Icons.AutoMirrored.Rounded.OpenInNew) { go(url) } else null,
+        FolderAct("Open in new tab", Icons.Rounded.Tab) { leave(); app.model.newTab(secure = secure, url = url, show = !app.settings.newTabsInBackground) },
+        if (secure) null else FolderAct("Open in secure tab", Icons.Rounded.Shield) { leave(); app.model.newTab(secure = true, url = url) },
+        FolderAct("Copy address", Icons.Rounded.ContentCopy) { app.copyText(url, "Address") },
+        FolderAct("Share", Icons.Rounded.Share) { leave(); app.model.native.send("share", mapOf("text" to url)) },
+        if (edit) FolderAct("Edit address", Icons.Rounded.Edit) { text = TextFieldValue(url, TextRange(0, url.length)) } else null,
+    )
 
     val input = text.text.trim()
     // With nothing typed, the row of site icons already shows bookmarks, so the list stays empty.
@@ -283,10 +296,15 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
             // The page you're on, like Chrome: share it, copy its address, or edit it.
             if (input.isEmpty() && page != null) item(key = "page") {
                 val (title, url) = page
+                val spot = remember { MenuSpot() }
+                val from = remember { arrayOf(Offset.Zero) }
+                Box(Modifier.onGloballyPositioned { from[0] = it.positionInRoot() }) {
+                SpotMenu(spot) { Acts(siteActs(url, open = false, edit = false), spot::close) }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-                        .background(App.colors.pill, RoundedCornerShape(24.dp))
-                        .clickable { go(url) }
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(App.colors.pill)
+                        .tapMenu({ go(url) }) { spot.at = it - from[0] }
                         .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -308,6 +326,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                         Icon(Icons.Rounded.Edit, "Edit address")
                     }
                 }
+                }
             }
             // Sites you go to most: your home screen shortcuts, bookmarks and recent pages, as icons.
             if (input.isEmpty()) {
@@ -322,8 +341,12 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                     ) {
                         items(sites, key = { "s" + it.url }) { link ->
+                            val spot = remember { MenuSpot() }
+                            val from = remember { arrayOf(Offset.Zero) }
+                            Box(Modifier.onGloballyPositioned { from[0] = it.positionInRoot() }) {
+                            SpotMenu(spot) { Acts(siteActs(link.url, open = true), spot::close) }
                             Column(
-                                Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).clickable { go(link.url) }.padding(vertical = 8.dp),
+                                Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).tapMenu({ go(link.url) }) { spot.at = it - from[0] }.padding(vertical = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Box(
@@ -336,6 +359,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                                     style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 4.dp),
                                 )
+                            }
                             }
                         }
                     }
