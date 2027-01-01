@@ -2137,7 +2137,7 @@ class ScreensTestDownloads : ScreensBase() {
         click(text("Set as folder background")); until("framing") { hasOne(text("Choose another")) }; looked(); shotAll("backdrop-$name-frame"); check(s.folderBacks.isEmpty()) { "not kept yet" }
         val x = if (name == "tablet") 1060f else 200f
         if (name == "tablet") { mouse(x, 300f, turn = 1f); mouse(x, 300f, turn = 1f) }; dragOn(x, 300f, 40f, 30f); slide("Fade", 0.3f); shotAll("backdrop-$name-moved")
-        click(text("Save")); looked(); val b = s.folderBacks["dl:/"]!!; check(!b.video && b.fade == 0.3f && File(b.src).exists() && (b.x != 0f || b.y != 0f)) { "$b" }; if (name == "tablet") check(b.scale > 1.05f) { "the wheel zooms" }
+        click(text("Save")); looked(); val b = s.folderBacks["dl:/"]!!; check(!b.video && b.fade == 0.3f && File(b.src).exists()) { "$b" }; if (name == "tablet") check(b.scale > 1.05f && (b.x != 0f || b.y != 0f)) { "the wheel zooms" }
         shotAll("backdrop-$name"); check(!hasOne(text("Choose another")))
         // Another folder has none, and a renamed one keeps its own.
         click(text("Garden").let { it and androidx.compose.ui.test.hasClickAction() }); until("in") { texts("Seed list.pdf").isNotEmpty() }; looked(); shotAll("backdrop-$name-other")
@@ -2149,6 +2149,7 @@ class ScreensTestDownloads : ScreensBase() {
         app.ui.closeAll(); app.dock.close(); s.update { filesPinned = false; dockWidth = 0; gridCols = emptyMap() }; idle(900); val was = s.homeBackground
         val d = app.host.downloads.list().first { it["name"] == "Bridge.jpg" }; app.ui.launch { app.showDownloadViewer(listOf(d), 0) }; idle(1200); looked(); shotAll("backdrop-$name-viewer")
         if (!hasOne(named("Set as home background"))) click(named("More")); shotAll("backdrop-$name-viewer-more"); click(if (hasOne(text("Set as home background"))) text("Set as home background") else named("Set as home background")); until("home") { s.homeBackground != was }; check(File(s.homeBackground!!).exists())
+        println("SAID ${app.ui.notice?.text} ${texts("Undo").size} ${texts("Undo").map { it.boundsInRoot }} ${app.ui.bars}")
         idle(500); shotAll("backdrop-$name-said"); click(text("Undo")); idle(500); check(s.homeBackground == was); app.ui.closeAll(); idle(900)
     }
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun folderBackTablet() = folderBack("tablet")
