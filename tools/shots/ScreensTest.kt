@@ -657,7 +657,7 @@ class ScreensTestSides : ScreensBase() {
         tap("New note"); idle(900); tap("Back"); idle(900); check(book.list.size == 2) { "an empty one isn't kept" }
         book.put(com.zr.securify.data.Note("x1", "example.com", com.zr.securify.data.NoteText.of("Order number\nAsk about the blue one"), 5, 5)); idle(600); click("All 3"); idle(900); shotAll("notes-$name-all"); check(has("example.com") && has("Order number") && has("Milk and eggs")) { "all" }
         // Deleting one can be taken back.
-        tap("More"); shotAll("notes-$name-menu"); check(has("Delete") && has("Copy text") && has("Move to a.test")) { "menu" }; click("Delete"); check(book.list.size == 2) { "deleted" }; rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(book.list.size == 3) { "back" }
+        tap("More"); shotAll("notes-$name-menu"); check(has("Delete") && has("Copy text") && has("Move to a.test")) { "menu" }; click("Delete"); check(book.list.size == 2) { "deleted" }; shotAll("notes-$name-deleted"); check(has("Undo")) { "Undo in sight" }; rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(book.list.size == 3) { "back" }
         // Counted on the button, and gone on another site. The floating one stays and follows along.
         check(rule.onAllNodesWithText("1").fetchSemanticsNodes().isNotEmpty()) { "badge" }
         if (wide) { app.model.navigate(app.model.focusedTab, "https://b.test/"); idle(1200); check(app.notesCard != null && !has("This site 1") && has("This site")) { "follows the page" }; app.model.navigate(app.model.focusedTab, "https://www.a.test/x"); idle(1200); shotAll("notes-$name-badge"); check(has("This site 1")); tap("Notes"); idle(900); check(app.ui.overlays.isEmpty()) { "a second tap" } }

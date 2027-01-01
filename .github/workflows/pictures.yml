@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Sides.notesTablet','Sides.notesPhone']
+        of: ['Sides.notesTablet','Sides.notesPhone','Sides.menusTablet','Sides.menusPhone','Sides.mouseMoves','Sides.editor','Sides.addressMenus','Tabs','Translate','Profiles','Addons','Panes','Downloads']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

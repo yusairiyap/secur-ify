@@ -195,12 +195,23 @@ internal fun OverlayScope.NotesPanel(start: NotesStart, card: Boolean) {
     val steps = rememberSteps(writing?.id ?: "", if (writing == null) null else "") { writing = null }
     val last = remember { arrayOfNulls<Note>(1) }
     writing?.let { last[0] = it }
-    steps.AnimatedContent(
-        if (card) Modifier.fillMaxSize() else Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.92f)),
-        transitionSpec = { Motion.step(targetState.isNotEmpty(), if (targetState.isNotEmpty()) 1 else 0) },
-    ) { id ->
-        if (id.isEmpty()) NoteList(shown, site, card, { shelf = it }, { writing = it }) { writing = fresh(if (shown == Shelf.SITE) site else "") }
-        else Box(stepCard(if (card) ThemeArea.MENU else ThemeArea.LIBRARY).fillMaxSize()) { last[0]?.let { NoteEditor(it, site, card) { writing = null } } }
+    Box(if (card) Modifier.fillMaxSize() else Modifier.fillMaxWidth().fillMaxHeight(panelShare(0.92f))) {
+        steps.AnimatedContent(
+            Modifier.fillMaxSize(),
+            transitionSpec = { Motion.step(targetState.isNotEmpty(), if (targetState.isNotEmpty()) 1 else 0) },
+        ) { id ->
+            if (id.isEmpty()) NoteList(shown, site, card, { shelf = it }, { writing = it }) { writing = fresh(if (shown == Shelf.SITE) site else "") }
+            else Box(stepCard(if (card) ThemeArea.MENU else ThemeArea.LIBRARY).fillMaxSize()) { last[0]?.let { NoteEditor(it, site, card) { writing = null } } }
+        }
+        // The bottom sheet is a window of its own over the browser's messages, and Undo has to be in reach.
+        if (!card && !LocalSidePanel.current) {
+            val n = app.ui.notice
+            val held = remember { arrayOfNulls<Notice>(1) }
+            if (n != null) held[0] = n
+            androidx.compose.animation.AnimatedVisibility(n != null, Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+                held[0]?.let { ThemedArea(ThemeArea.NOTICE) { NoticeCard(app.ui, it) } }
+            }
+        }
     }
 }
 
