@@ -619,6 +619,37 @@ class ScreensTestSides : ScreensBase() {
         app.model.goHome(app.model.focusedTab); idle(1500); shot("address-home-bar"); check(at("Site info").right <= at("Home").left + 1) { "the site button and Home side by side" }
     }
 
+    /** Desktop view says it's a computer, but not to a site whose robot check wouldn't believe it, and only that site. */
+    private fun robotChecks(own: String) {
+        start(false); page(); val t = app.model.focusedTab; app.model.setDesktop(t, true); idle(900); val h = app.host.tabs[t.id]!!
+        fun says() = h.webView!!.settings.userAgentString.let { if ("X11" in it) "computer" else if ("Mobile" in it) "phone" else "tablet" }
+        fun last() = shadowOf(h.webView!!).lastLoadedUrl
+        fun ask(url: String, main: Boolean) = object : android.webkit.WebResourceRequest {
+            override fun getUrl() = android.net.Uri.parse(url); override fun isForMainFrame() = main; override fun isRedirect() = false; override fun hasGesture() = false; override fun getMethod() = "GET"; override fun getRequestHeaders() = emptyMap<String, String>()
+        }
+        fun opens(url: String) { rule.runOnUiThread { h.webView!!.webViewClient.let { it.shouldInterceptRequest(h.webView!!, ask(url, true)); it.onPageStarted(h.webView!!, url, null) } } }
+        fun refuses(url: String, vararg more: Pair<String, String>) { opens(url); rule.runOnUiThread { h.webView!!.webViewClient.onReceivedHttpError(h.webView!!, ask(url, true), android.webkit.WebResourceResponse("text/html", "utf-8", 403, "Forbidden", mapOf(*more), java.io.ByteArrayInputStream(ByteArray(0)))) }; idle(300) }
+        fun widget() { rule.runOnUiThread { h.webView!!.webViewClient.shouldInterceptRequest(h.webView!!, ask("https://challenges.cloudflare.com/turnstile/v0/api.js", false)) }; idle(300) }
+        fun go(url: String) { app.model.navigate(t, url); idle(900) }
+        check(says() == "computer") { says() }
+        refuses("https://a.test/x"); check(says() == "computer") { "an ordinary refusal" }
+        refuses("https://www.shop.test/x?__cf_chl_rt_tk=abc", "cf-mitigated" to "challenge"); check(says() == own && last() == "https://www.shop.test/x") { "${says()} ${last()}" }
+        go("https://b.test/"); check(says() == "computer") { "elsewhere: ${says()}" }
+        go("https://accounts.google.com/"); check(says() == "phone") { "sign-in: ${says()}" }
+        go("https://login.shop.test/"); check(says() == own) { "the whole site: ${says()}" }
+        // A check inside a page: at once while it opens, and never under their fingers.
+        go("https://forum.test/"); opens("https://forum.test/"); widget(); check(says() == own && last() == "https://forum.test/") { "widget ${says()}" }
+        go("https://form.test/"); opens("https://form.test/"); idle(200); rule.runOnUiThread { for (a in 0..1) android.view.MotionEvent.obtain(1, android.os.SystemClock.uptimeMillis(), a, 50f, 50f, 0).let { h.webView!!.dispatchTouchEvent(it) } }
+        widget(); check(says() == "computer" && has("Reload")) { "typed in: ${says()}" }; shot("check-$own"); click("Reload"); check(says() == own) { "after a reload: ${says()}" }
+        // It goes on asking: then as without desktop view.
+        go("https://www.shop.test/x"); repeat(3) { refuses("https://www.shop.test/x", "cf-mitigated" to "challenge") }; check(says() == "phone") { "asked again and again: ${says()}" }
+        // A secure tab keeps what it finds to itself, and off and on starts over.
+        val s = app.model.newTab(secure = true, url = "https://www.shop.test/x"); idle(1500); check("X11" in app.host.tabs[s.id]!!.webView!!.settings.userAgentString) { "secure" }
+        app.model.setDesktop(t, false); idle(900); check(says() == "phone"); app.model.setDesktop(t, true); idle(900); go("https://www.shop.test/x"); check(says() == "computer") { "starts over: ${says()}" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun robotChecksTablet() = robotChecks("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-mdpi") fun robotChecksPhone() = robotChecks("phone")
+
     /** With the mouse: the toolbar's buttons and the menu's items change places, a menu item has a menu, and the address too. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun mouseMoves() {
         start(false); page(); val s = app.settings; s.update { barButtons = listOf("reload", "bookmark", "downloads"); barLeft = emptyList() }; idle(1500)
