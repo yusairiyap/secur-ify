@@ -183,7 +183,7 @@ object VideoScript {
             '.sf-prev canvas{width:168px;height:94px;border-radius:14px;border:1px solid rgba(255,255,255,.6);background:#000;display:block}' +
             '.sf-prev.sf-notime canvas{display:none}' +
             '.sf-prev span{padding:2px 8px;border-radius:8px;background:rgba(28,28,34,.85);font-weight:600}' +
-            '.sf-menu{position:absolute;left:0;bottom:72px;width:236px;max-height:70%;overflow-y:auto;padding:6px;border-radius:20px;background:rgba(40,40,48,.97);border:.5px solid rgba(255,255,255,.12);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none}' +
+            '.sf-menu{position:absolute;z-index:1;left:0;bottom:72px;width:236px;max-height:70%;overflow-y:auto;padding:6px;border-radius:20px;background:rgba(40,40,48,.97);border:.5px solid rgba(255,255,255,.12);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none}' +
             '.sf-menu.sf-go{display:block}' +
             '.sf-row{display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:14px;font-size:14px;cursor:pointer}.sf-row:active{background:rgba(255,255,255,.1)}' +
             '.sf-row svg{flex:none;opacity:.9}.sf-lb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sf-tr{flex:none;color:rgba(255,255,255,.62);font-variant-numeric:tabular-nums}' +

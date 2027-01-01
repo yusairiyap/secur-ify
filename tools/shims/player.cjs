@@ -56,7 +56,8 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
   const mouse = (type, x, y, more = {}) => ask('Input.dispatchMouseEvent', { type, x, y, ...more })
   const click = async (x, y, button, buttons) => { await mouse('mousePressed', x, y, { button, buttons, clickCount: 1 }); await mouse('mouseReleased', x, y, { button, buttons: 0, clickCount: 1 }); await wait(250) }
   const skin = () => run(`(() => { const r = window.__root, L = [...r.children].find(e => e.classList.contains('sf-l')), m = L.querySelector('.sf-menu'), k = m.getBoundingClientRect(), v = document.getElementById('v'), b = v.getBoundingClientRect()
-    return { bar: L.classList.contains('sf-on'), menu: m.classList.contains('sf-go'), x: Math.round(k.left - b.left), y: Math.round(k.top - b.top), low: Math.round(b.bottom - k.bottom), far: Math.round(b.right - k.right), paused: v.paused, held: window.__held || 0,
+    const last = [...m.querySelectorAll('.sf-main .sf-row')].pop(), lr = last.getBoundingClientRect(), on = r.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2)
+    return { free: !!on && last.contains(on), bar: L.classList.contains('sf-on'), menu: m.classList.contains('sf-go'), x: Math.round(k.left - b.left), y: Math.round(k.top - b.top), low: Math.round(b.bottom - k.bottom), far: Math.round(b.right - k.right), paused: v.paused, held: window.__held || 0,
       rows: [...m.querySelectorAll('.sf-main .sf-row')].filter(e => e.offsetHeight).map(e => e.dataset.a).join() } })()`)
   await go({ ctl: true, only: false, on: true }); await run('v.muted = true; v.play().then(() => 1)'); await mouse('mouseMoved', 800, 600); await wait(3600)
   s = await skin(); ok('playing by itself the bar is away', !s.bar && !s.paused, s)
@@ -70,7 +71,7 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
   await click(620, 340, 'right', 2); s = await skin(); ok('near the corner it stays inside', s.menu && s.far >= 8 && s.low >= 8 && s.x >= 8 && s.y >= 8, s)
   await wait(3400); s = await skin(); ok('it waits for a choice', s.menu, s)
   await click(20, 180, 'left', 1); s = await skin(); ok('a click beside it closes it', !s.menu && !s.paused, s)
-  await full('box'); await wait(700); await mouse('mouseMoved', 300, 300); await click(300, 300, 'right', 2); s = await skin(); ok('in full screen too', s.menu && s.bar, s); await shot('player-right-click-full'); await back()
+  await full('box'); await wait(700); await mouse('mouseMoved', 300, 300); await click(300, 300, 'right', 2); s = await skin(); ok('in full screen too', s.menu && s.bar, s); ok('over the bar, so each row can be clicked', s.free, s); await shot('player-right-click-full'); await back()
   await go({ ctl: false, only: true }); await full('box'); s = await run(look); ok('a site that is left out', s.made === 0 && s.controls, s)
   ws.close(); chrome.kill(); server.close(); await wait(300); fs.rmSync(dir, { recursive: true, force: true })
   console.log(bad ? bad + ' BAD' : 'ALL OK'); process.exit(bad ? 1 : 0)
