@@ -4,6 +4,7 @@ import androidx.compose.material.icons.rounded.FlipToBack
 import com.zr.securify.core.isTablet
 import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPasteGo

@@ -86,7 +86,7 @@ internal fun MenuItemMenu(id: String, paneId: String, tab: BrowserTab, floating:
     val s = app.settings
     // Its width is set, since a menu would otherwise ask how wide each line wants to be, and some can't tell.
     androidx.compose.foundation.layout.Column(Modifier.width(300.dp)) {
-        ButtonMenu(id, paneId, tab, emptyList(), run, ends = {
+        ButtonMenu(id, paneId, tab, emptyList(), run = run, ends = {
             val inBar = id in s.barLeft + s.barButtons
             FloatingRow(if (inBar) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.AddCircleOutline, if (inBar) "Remove from toolbar" else "Add to toolbar") {
                 s.update { if (inBar) { barLeft = barLeft - id; barButtons = barButtons - id } else barButtons = barButtons + id }
@@ -105,7 +105,7 @@ internal fun MenuItemMenu(id: String, paneId: String, tab: BrowserTab, floating:
 }
 
 @Composable
-private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<PastPage>, run: (() -> Unit) -> Unit, ends: (@Composable () -> Unit)? = null) {
+private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<PastPage>, ends: (@Composable () -> Unit)? = null, run: (() -> Unit) -> Unit) {
     val app = LocalApp.current
     val model = app.model
     val s = app.settings

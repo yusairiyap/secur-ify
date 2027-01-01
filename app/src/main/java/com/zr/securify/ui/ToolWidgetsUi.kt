@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import com.zr.securify.core.isTablet
 import androidx.compose.foundation.border
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.layout.LayoutCoordinates

@@ -19,12 +19,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.io.File
 
 /** Folder backgrounds, folder sizes, what properties say, and moving things in the bars and menus. */
-@RunWith(RobolectricTestRunner::class)
 class PanesAndMenusTest {
     @Test fun aFolderBackgroundIsSavedAndReadBack() {
         val all = mapOf("dl:Trips/" to FolderBack("/a/b.mp4", true, 2f, -0.5f, 1f, 0.25f, 0.75f, 0.3f), "file:/storage/emulated/0/DCIM/" to FolderBack("/a/c.jpg"))
