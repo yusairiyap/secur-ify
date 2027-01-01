@@ -24,7 +24,7 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
   const server = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(page) }).listen(0)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'player-'))
   const chrome = spawn(process.env.CHROMIUM || 'google-chrome', ['--no-sandbox', '--no-first-run', '--remote-debugging-port=0', '--user-data-dir=' + dir, '--window-size=1000,800', 'about:blank'], { stdio: 'ignore' })
-  let port; for (let i = 0; i < 100 && !port; i++) { await wait(100); try { port = fs.readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0] } catch (e) {} }
+  let port; for (let i = 0; i < 300 && !port; i++) { await wait(100); try { port = fs.readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0] } catch (e) {} }
   const tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page')
   const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r })
   let n = 0; const open = {}
