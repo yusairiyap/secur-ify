@@ -413,6 +413,7 @@ class TabHolder(
             textZoom = Prefs.textZoom
             setGeolocationEnabled(true)
         }
+        told = deviceFor(null)
         applyUserAgent(wv)
         applyDesktopView(wv)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
@@ -600,24 +601,55 @@ class TabHolder(
         webView = wv
     }
 
-    /** In desktop view, but on a page that's asked for as a phone. */
-    private var phoneHere = false
+    /** What the page that's open, or on its way, is told this is. */
+    private var told = Device.PHONE
 
-    private fun phoneFor(url: String?) = desktop && url != null && SignInPages.asPhone(runCatching { Uri.parse(url).host }.getOrNull())
+    /** Sites that were seen to check for robots. A secure tab has its own, and no one else hears of them. */
+    private val checks get() = if (secure) ownChecks ?: newChecks().also { ownChecks = it } else openChecks
+    private var ownChecks: SiteChecks? = null
+
+    private fun deviceFor(url: String?): Device {
+        if (!desktop) return Device.PHONE
+        val at = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return Device.COMPUTER
+        return if (SignInPages.asPhone(at)) Device.PHONE else checks.device(com.zr.securify.net.AdFilter.site(at))
+    }
 
     /** Says what [url] should be told this is; true when that's different from before. Not while a page loads: WebView would open that one again. */
     private fun fitAgent(wv: WebView, url: String?): Boolean {
-        val phone = phoneFor(url)
-        if (phone == phoneHere) return false
-        phoneHere = phone
+        val device = deviceFor(url)
+        if (device == told) return false
+        told = device
         applyUserAgent(wv)
         return true
     }
 
+    /**
+     * The page at [url] checks for robots. In desktop view it's opened again with the true answer to what this is, at
+     * once when the [whole] page is the check or nobody has touched it yet. Otherwise something typed could be lost,
+     * so they're told instead.
+     */
+    private fun checked(view: WebView, url: String, whole: Boolean) {
+        if (webView !== view || !desktop || !url.startsWith("http")) return
+        val at = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return
+        if (SignInPages.asPhone(at)) return
+        checks.seen(com.zr.securify.net.AdFilter.site(at), url, told, System.currentTimeMillis())
+        if (deviceFor(url) == told) return
+        if (!whole && (touching || touchUpAt > pageAt || android.os.SystemClock.uptimeMillis() - pageAt > 10_000)) {
+            host.emit(id, "siteCheck")
+            return
+        }
+        view.stopLoading()
+        fitAgent(view, url)
+        view.loadUrl(SiteChecks.plain(url))
+    }
+
+    /** When the page began to open, and the page whose check was last acted on. */
+    private var pageAt = 0L
+    @Volatile private var checkedOn: String? = null
+
     private fun applyUserAgent(wv: WebView) {
-        val desktop = desktop && !phoneHere
-        val ua = UserAgents.build(host.activity, desktop)
-        wv.settings.userAgentString = ua
+        val desktop = told == Device.COMPUTER
+        wv.settings.userAgentString = UserAgents.build(UserAgents.chromeMajor(host.activity), told)
         wv.settings.useWideViewPort = true
         wv.settings.loadWithOverviewMode = true
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
@@ -634,8 +666,10 @@ class TabHolder(
                 .setPlatform(if (desktop) "Linux" else "Android")
                 .setPlatformVersion(if (desktop) "" else "10.0.0")
                 .setModel("")
-                .setMobile(!desktop)
-                .setArchitecture("")
+                .setMobile(told == Device.PHONE)
+                // The same computer as in the name above, as Chrome's own desktop site says it.
+                .setArchitecture(if (desktop) "x86" else "")
+                .setBitness(if (desktop) 64 else UserAgentMetadata.BITNESS_DEFAULT)
                 .build()
             WebSettingsCompat.setUserAgentMetadata(wv.settings, meta)
         }
@@ -939,7 +973,10 @@ class TabHolder(
         val missed = failure?.url
         fresh()
         // A page refused before it began leaves the one before it in place.
-        if (missed != null && wv.url != missed) load(missed) else wv.reload()
+        if (missed != null && wv.url != missed) return load(missed)
+        // A site that was seen to check for robots since it opened gets the new answer.
+        wv.url?.let { if (deviceFor(it) != told) { wv.stopLoading(); fitAgent(wv, it) } }
+        wv.reload()
     }
 
     private fun failed(url: String, error: Int, detail: String) {
@@ -969,7 +1006,7 @@ class TabHolder(
         // without waiting for the network; the next load goes back to normal.
         if (cached && !secure) webView?.settings?.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
         webView?.let {
-            if (phoneFor(clean) != phoneHere) { it.stopLoading(); fitAgent(it, clean) }
+            if (deviceFor(clean) != told) { it.stopLoading(); fitAgent(it, clean) }
             it.loadUrl(clean)
         }
         sleepUnseen(30_000)
@@ -994,6 +1031,7 @@ class TabHolder(
         forgetShots()
         destroyWebView()
         if (wasSecure) wipeProfile(old)
+        ownChecks = null
         secure = value
         generation++
         create()
@@ -1003,7 +1041,9 @@ class TabHolder(
 
     fun changeDesktop(value: Boolean, reload: Boolean = true) {
         desktop = value
-        phoneHere = phoneFor(webView?.url)
+        // Turning it off and on again starts over.
+        if (!value) checks.forget()
+        told = deviceFor(webView?.url)
         webView?.let { applyUserAgent(it); applyDesktopView(it); if (reload) it.reload() }
     }
 
@@ -1627,8 +1667,8 @@ class TabHolder(
             }
             asked = url
             prepareSite(url)
-            // On the way to a sign-in page or back from one: this request already says the wrong thing, so it's made again.
-            if (phoneFor(url) != phoneHere) {
+            // On the way to or from a page that's told something else, like a sign-in page: this request already says the wrong thing, so it's made again.
+            if (deviceFor(url) != told) {
                 val to = when {
                     shielded && Prefs.httpsOnlySecure && scheme == "http" -> "https" + url.substring(4)
                     Prefs.stripTrackingParams && !request.isRedirect -> Prefs.stripTracking(url)
@@ -1656,6 +1696,13 @@ class TabHolder(
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (request.isForMainFrame && desktop && SiteChecks.isCheck(response.responseHeaders)) {
+                val url = request.url.toString()
+                // What the page then loads for the check says nothing new.
+                checkedOn = url
+                main.post { checked(view, url, whole = true) }
+                return
+            }
             // Only answers from the app's own proxy; a site's own error page is shown as it is.
             if (!request.isForMainFrame || request.url.scheme != "http") return
             if (response.responseHeaders?.keys?.any { it.equals(com.zr.securify.net.LocalProxy.PROBLEM, ignoreCase = true) } == true) failed(request.url.toString(), 0, "")
@@ -1674,6 +1721,7 @@ class TabHolder(
                 fresh()
             }
             lastUrl = url
+            pageAt = android.os.SystemClock.uptimeMillis()
             prepareSite(url)
             // A new page starts with the bars showing.
             host.slide(id)?.show()
@@ -1700,8 +1748,8 @@ class TabHolder(
             lastUrl = url
             if (view.settings.cacheMode != WebSettings.LOAD_DEFAULT) view.settings.cacheMode = WebSettings.LOAD_DEFAULT
             refresh.isRefreshing = false
-            // Got here some other way, like Back or a form. Only a sign-in page is worth opening again for it.
-            if (failure == null && fitAgent(view, url) && phoneHere) view.reload()
+            // Got here some other way, like Back or a form. Only a sign-in page is worth opening again for it: one with a check asks by itself.
+            if (failure == null && fitAgent(view, url) && told == Device.PHONE && SignInPages.asPhone(Uri.parse(url).host)) view.reload()
             // Also here, so turning on force zoom works on open tabs after a reload.
             if (Prefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_SCRIPT, null)
             host.emit(id, "pageFinished", navState())
@@ -1765,7 +1813,13 @@ class TabHolder(
             }
             if (request.isForMainFrame) {
                 asked = request.url.toString()
+                checkedOn = null
                 return if (com.zr.securify.ext.ExtFiles.owner(request.url.host) != null) com.zr.securify.ext.ExtFiles.none() else null
+            }
+            if (desktop && SiteChecks.isCheck(request.url.host, request.url.path)) {
+                // Once for a page, however much the check loads.
+                val page = asked
+                if (page != null && checkedOn != page) { checkedOn = page; main.post { if (asked == page) checked(view, page, whole = false) } }
             }
             val kind = kindOf(request)
             host.ext.intercept(this@TabHolder, request, pageHost, kind)?.let { return it }
@@ -2005,11 +2059,17 @@ class TabHolder(
         """.trimIndent()
 
         /** Undoes a page's "no zooming" setting, so you can always pinch to zoom. */
+        /** By the device's own screen, not by how big the window is now. */
+        private fun newChecks() = SiteChecks(android.content.res.Resources.getSystem().configuration.smallestScreenWidthDp >= 600)
+        private val openChecks by lazy { newChecks() }
+
         /** Turns a phone-width viewport into a computer-width one, for desktop view. */
         val DESKTOP_SCRIPT = """
             (function(){
               // These come as phone pages, and would be tiny.
               if (/^accounts\.(google\.[a-z.]+|youtube\.com)$/.test(location.hostname)) return;
+              // Only the page itself has a width to ask for. What's inside it, like a robot check, stays as it was made.
+              if (window.top !== window) return;
               var W = 1100;
               function fix(m){
                 if (!m || !m.getAttribute) return;
@@ -2238,12 +2298,12 @@ object UserAgents {
         return m
     }
 
-    fun build(context: android.content.Context, desktop: Boolean): String {
-        val v = chromeMajor(context)
-        return if (desktop) {
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v.0.0.0 Safari/537.36"
-        } else {
-            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v.0.0.0 Mobile Safari/537.36"
-        }
+    fun build(context: android.content.Context, desktop: Boolean): String = build(chromeMajor(context), if (desktop) Device.COMPUTER else Device.PHONE)
+
+    fun build(v: String, device: Device): String = when (device) {
+        Device.COMPUTER -> "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v.0.0.0 Safari/537.36"
+        // What Chrome says on a tablet.
+        Device.TABLET -> "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v.0.0.0 Safari/537.36"
+        Device.PHONE -> "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v.0.0.0 Mobile Safari/537.36"
     }
 }
