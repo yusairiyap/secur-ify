@@ -1,0 +1,4 @@
+unit tests: 0
+BUILD SUCCESSFUL in 1m 50s
+26 actionable tasks: 11 executed, 15 from cache
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.5.0/userguide/configuration_cache_enabling.html
