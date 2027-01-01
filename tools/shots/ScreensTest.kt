@@ -2148,7 +2148,7 @@ class ScreensTestDownloads : ScreensBase() {
         // From the viewer and the menu, to the home page, and back with Undo.
         app.ui.closeAll(); app.dock.close(); s.update { filesPinned = false; dockWidth = 0; gridCols = emptyMap() }; idle(900); val was = s.homeBackground
         val d = app.host.downloads.list().first { it["name"] == "Bridge.jpg" }; app.ui.launch { app.showDownloadViewer(listOf(d), 0) }; idle(1200); looked(); shotAll("backdrop-$name-viewer")
-        if (!hasOne(named("Set as home background"))) click(named("More")); shotAll("backdrop-$name-viewer-more"); click(if (hasOne(text("Set as home background"))) text("Set as home background") else named("Set as home background")); until("home") { s.homeBackground != was }; check(File(s.homeBackground!!).exists())
+        if (!hasOne(named("Set as home background"))) click(named("More")); shotAll("backdrop-$name-viewer-more"); click(if (hasOne(text("Set as home background"))) text("Set as home background") else named("Set as home background")); until("home") { s.homeBackground != was && app.ui.notice != null }; check(File(s.homeBackground!!).exists())
         idle(500); shotAll("backdrop-$name-said"); click(text("Undo")); idle(500); check(s.homeBackground == was); app.ui.closeAll(); idle(900)
     }
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun folderBackTablet() = folderBack("tablet")
