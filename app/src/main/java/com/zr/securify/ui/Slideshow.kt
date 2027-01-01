@@ -79,6 +79,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.zr.securify.core.orNewer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -150,7 +151,7 @@ data class SlideConfig(
 /** Turns picked sources into the pictures and videos to show. */
 object MediaSources {
     private val videoExt = setOf("mp4", "webm", "mkv", "3gp", "mov", "m4v")
-    private val imageExt = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
+    private val imageExt = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
 
     /** A source's pictures and videos as last listed, without looking again; null for a folder not listed yet. */
@@ -237,7 +238,7 @@ fun decodeSlide(context: android.content.Context, ref: String, maxWidth: Int): I
                 while (b.outWidth / (sample * 2) >= maxWidth.coerceAtLeast(64)) sample *= 2
                 com.zr.securify.core.Upright.decode({ open() }) {
                     open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-                }?.asImageBitmap()
+                }.orNewer({ open()?.use { it.readBytes() } }, maxWidth.coerceAtLeast(64) * 2)?.asImageBitmap()
             }.getOrNull()?.also { ImageMemo.put(key, it) }
         }
     }

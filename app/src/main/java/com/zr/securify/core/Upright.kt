@@ -11,6 +11,10 @@ import java.io.InputStream
  * picture the right way up.
  */
 object Upright {
+    /** The older reader knows no AVIF. The newer one does, and turns it by itself; [bytes] is the whole file. Slow. */
+    fun newer(bytes: ByteArray?, longest: Int): Bitmap? = bytes?.takeIf { it.isNotEmpty() }?.let { com.zr.securify.web.ToJpg.read(it, longest) }
+
+
     /** The note's turn and flip, read from the picture's own data. */
     fun orientation(open: () -> InputStream?): Int = runCatching {
         open()?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
@@ -37,3 +41,6 @@ object Upright {
         return apply(bmp, orientation(open))
     }
 }
+
+/** The picture as it was read, or read by [Upright.newer] when that gave nothing. */
+fun Bitmap?.orNewer(bytes: () -> ByteArray?, longest: Int): Bitmap? = this ?: runCatching { Upright.newer(bytes(), longest) }.getOrNull()

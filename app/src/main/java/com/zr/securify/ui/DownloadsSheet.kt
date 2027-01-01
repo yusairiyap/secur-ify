@@ -137,6 +137,12 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.outlined.HideImage
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.foundation.layout.wrapContentWidth
+import com.zr.securify.core.App
+import kotlinx.coroutines.isActive
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.PushPin
@@ -178,7 +184,7 @@ private val Dl.isThere get() = this["path"] != null || this["uri"] != null
  * its kind) and its name, or how many there are, under your finger, like zrGallery's. Returns false
  * when it couldn't start.
  */
-private fun startFileDrag(view: android.view.View, app: AppState, files: List<Dl>): Boolean {
+private fun startFileDrag(view: android.view.View, app: AppState, files: List<Dl>, lighter: Lighter): Boolean {
     val there = files.mapNotNull { f -> app.model.native.host.downloads.contentUri(f.id)?.let { f to it } }
     val d = there.firstOrNull()?.first ?: return false
     val count = there.size
@@ -245,11 +251,66 @@ private fun startFileDrag(view: android.view.View, app: AppState, files: List<Dl
             canvas.drawRoundRect(pill, 11 * density, 11 * density, p)
             p.color = android.graphics.Color.WHITE
             canvas.drawText(label, w / 2f, pill.centerY() - (p.ascent() + p.descent()) / 2, p)
+            // How big it arrives, when pictures are made smaller on the way: across the foot of the card.
+            lighter.text?.let { words ->
+                p.textSize = 11 * density
+                p.isFakeBoldText = true
+                val wide = (p.measureText(words) + 16 * density).coerceAtMost(w.toFloat())
+                val foot = pad + card - 6 * density
+                val badge = android.graphics.RectF(w / 2f - wide / 2, foot - 20 * density, w / 2f + wide / 2, foot)
+                p.color = 0xFF19A974.toInt()
+                canvas.drawRoundRect(badge, 10 * density, 10 * density, p)
+                p.color = android.graphics.Color.WHITE
+                p.textScaleX = ((wide - 10 * density) / p.measureText(words)).coerceAtMost(1f)
+                canvas.drawText(words, w / 2f, badge.centerY() - (p.ascent() + p.descent()) / 2, p)
+                p.textScaleX = 1f
+            }
         }
     }
     // Android refuses a drag of more addresses than it can pass on at once.
-    return runCatching { view.startDragAndDrop(clip, shadow, null, android.view.View.DRAG_FLAG_GLOBAL or android.view.View.DRAG_FLAG_GLOBAL_URI_READ) }.getOrDefault(false)
+    val on = runCatching { view.startDragAndDrop(clip, shadow, null, android.view.View.DRAG_FLAG_GLOBAL or android.view.View.DRAG_FLAG_GLOBAL_URI_READ) }.getOrDefault(false)
+    // Still being worked out when the drag began: the card under the finger is drawn again with it.
+    if (on) lighter.whenKnown { runCatching { view.updateDragShadow(shadow) } }
+    return on
 }
+
+/**
+ * How much smaller the pictures that are carried will be when they're dropped on a page, as "4.2 MB → 900 KB".
+ * Only with Smaller pictures on Always, since otherwise they go as they are, and it's only worked out while
+ * something is carried.
+ */
+@Stable
+private class Lighter(private val app: AppState) {
+    var text by mutableStateOf<String?>(null)
+        private set
+    private var job: kotlinx.coroutines.Job? = null
+    private var tell: (() -> Unit)? = null
+
+    fun begin(files: List<Dl>) {
+        stop()
+        val s = app.settings
+        val pictures = files.filter { it.mime.startsWith("image/") }
+        if (!s.shrinkUploads || !s.shrinkAlways || pictures.isEmpty() || pictures.size > MANY) return
+        job = app.ui.launch {
+            val sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                pictures.map { d -> isActive || return@withContext null; app.model.native.host.downloads.lighter(d.id, s.webpToJpg, s.uploadQuality) ?: d.total }
+            } ?: return@launch
+            val before = pictures.sumOf { it.total }
+            val after = sizes.sum()
+            text = sizeChange(before, after)
+            tell?.invoke()
+        }
+    }
+
+    fun whenKnown(go: () -> Unit) { if (text == null) tell = go }
+    fun stop() { job?.cancel(); job = null; text = null; tell = null }
+
+    /** More than these would still be at it long after they were dropped. */
+    private companion object { const val MANY = 12 }
+}
+
+/** What a badge says about a picture that's made smaller: both sizes, or just its own when nothing comes off. */
+internal fun sizeChange(before: Long, after: Long): String = if (after in 1 until before) "${fileSize(before)} → ${fileSize(after)}" else fileSize(before)
 
 /** What one of the phone's folders holds. [inside] has the folders in it and how much is in each. */
 private data class FolderLook(val files: List<Dl>, val folders: List<String>, val inside: Map<String, Int?>, val closed: Boolean)
@@ -295,6 +356,10 @@ private class FilesPane(place: String = "", folder: String = "", grows: Boolean 
     /** Brought back from the settings: its folder may be gone by now. */
     var unsure = false
     val key get() = "$place|$folder"
+    /** Brings files in from elsewhere: their ids, which move to the folder that's open. */
+    var take: ((List<String>) -> Unit)? = null
+    /** A background for the open folder that's being framed, and not saved yet. */
+    var framing by mutableStateOf<com.zr.securify.data.FolderBack?>(null)
     /** Does what a key press asks for, and answers whether there was anything to do. */
     var keys: ((FileKey) -> Boolean)? = null
     /** Whether Back has something to do in it. */
@@ -325,6 +390,8 @@ private object Kept {
     /** The pictures on the phone's folders. */
     val peeks = mutableStateMapOf<String, List<Dl>>()
     var held by mutableStateOf<Held?>(null)
+    /** Files that were dragged out of the panel, and the pane they came from. */
+    var out: Pair<List<String>, Int>? = null
 
     /** Panes put aside while a zip from elsewhere has the panel to itself. */
     private var aside: List<FilesPane>? = null
@@ -449,6 +516,7 @@ private fun ago(ms: Long): String {
 }
 
 /** Today, Yesterday, Last 7 days, Last 30 days or Older, for a file's time. */
+private const val PINNED = "Favourites"
 private val groupNames = listOf("Today", "Yesterday", "Last 7 days", "Last 30 days", "Older")
 
 private fun groupOf(ms: Long): String {
@@ -532,6 +600,14 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
     LaunchedEffect(Unit) { snapshotFlow { Kept.panes.map { listOf(it.place, it.folder, it.share, it.leaving) } }.collectLatest { kotlinx.coroutines.delay(400); Kept.save(app) } }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Kept.save(app) } }
     val carry = remember { Carry { id -> Kept.panes.firstOrNull { it.id == id }?.address } }
+    val lighter = remember { Lighter(app) }
+    // Files that were dragged out of the panel and come back to it. Let go where they came from, nothing happens;
+    // over another pane they go to its folder, as they do when they never left.
+    androidx.compose.runtime.DisposableEffect(carry) {
+        val take: (androidx.compose.ui.geometry.Offset) -> Unit = { at -> Kept.out?.let { (ids, from) -> carry.paneAt(at)?.takeIf { it != from }?.let { id -> Kept.panes.firstOrNull { it.id == id }?.take?.invoke(ids) } }; Kept.out = null }
+        app.filesBack = take
+        onDispose { if (app.filesBack === take) app.filesBack = null }
+    }
     val dock = LocalDock.current
     val shelf = remember { FilesShelf(app) }
     // Seen as they come in, while this stays open beside the page.
@@ -584,7 +660,7 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                     Box(Modifier.fillMaxWidth().weight((pane.share * pane.grown.value).coerceAtLeast(0.0001f)).clipToBounds()) {
                         // By how high it will be, so it doesn't change halfway while it grows.
                         val low = all.size > 1 && high * (pane.share / all.sumOf { it.share.toDouble() }.toFloat()) < 440.dp
-                        PaneFiles(pane, shelf, carry, first = i == 0, alone = all.size == 1, low = low, close = { shelf.shut(pane) }, closeAll = { close() })
+                        PaneFiles(pane, shelf, carry, lighter, first = i == 0, alone = all.size == 1, low = low, close = { shelf.shut(pane) }, closeAll = { close() })
                     }
                 }
             }
@@ -597,6 +673,13 @@ fun OverlayScope.DownloadsSheet(restore: Boolean = false, startArchive: Triple<S
                 }
                 if (carry.ids.size > 1) Box(Modifier.align(Alignment.TopEnd).size(26.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
                     Text("${carry.ids.size}", style = MaterialTheme.typography.labelMedium, color = cs.onPrimary)
+                }
+                // Wider than the tile it hangs under, so it's let out of it.
+                lighter.text?.let {
+                    Text(
+                        it, Modifier.align(Alignment.BottomCenter).wrapContentWidth(unbounded = true).clip(CircleShape).background(App.colors.secondary).padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall, color = cs.surface, maxLines = 1, softWrap = false,
+                    )
                 }
             }
         }
@@ -730,7 +813,7 @@ private val LeastPane = 96.dp
 
 /** One pane: a folder's files, the inside of a zip, or a picture that's looked at right here. A [low] one keeps its room for the files. */
 @Composable
-private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: Boolean, alone: Boolean, low: Boolean, close: () -> Unit, closeAll: () -> Unit) {
+private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter: Lighter, first: Boolean, alone: Boolean, low: Boolean, close: () -> Unit, closeAll: () -> Unit) {
     val app = LocalApp.current
     val model = app.model
     val s = app.settings
@@ -951,6 +1034,48 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         model.newTab(url = url)
     }
 
+    /** What the folder at [f] of [place] goes by, for its background. */
+    fun backAt(place: String, f: String) = if (place == FAVOURITES) "$FAVOURITES/" else Favourites.folder(if (place.isEmpty()) Favourites.DOWNLOADS + f else fullIn(place, f))
+    fun frame(make: suspend () -> com.zr.securify.data.FolderBack?) = app.ui.launch {
+        val at = pane.key
+        val got = make() ?: return@launch
+        // Gone elsewhere while it was read: then it's for a folder that doesn't show.
+        if (pane.key == at) { pane.framing?.let(app::forgetFolderBack); pane.viewing = null; pane.framing = got } else app.forgetFolderBack(got)
+    }
+    fun pickBack() = frame { app.pickFolderBack() }
+    fun useAsBack(d: Dl) = frame { app.folderBackOf(app.backSource(d)).also { if (it == null) failed("Couldn't read this ${if (d.mime.startsWith("video/")) "video" else "picture"}") } }
+    val back = pane.framing ?: s.folderBacks[backAt(place, folder)]
+    fun backActs(): List<FolderAct> = if (phone && allowed != true) emptyList() else s.folderBacks[backAt(place, folder)].let { old ->
+        if (old == null) listOf(FolderAct("Folder background", Icons.Rounded.Wallpaper) { pickBack() })
+        else listOf(
+            FolderAct("Adjust background", Icons.Rounded.Wallpaper) { pane.framing = old },
+            FolderAct("Remove background", Icons.Outlined.HideImage) {
+                val at = backAt(place, folder)
+                // Only out of sight at first, so it can come back.
+                s.update { folderBacks = folderBacks - at }
+                var kept = false
+                app.ui.notify("Background removed", Icons.Outlined.HideImage, listOf("Undo" to { kept = true; s.update { folderBacks = folderBacks + (at to old) } }))
+                app.ui.launch { kotlinx.coroutines.delay(8000); if (!kept) app.forgetFolderBack(old) }
+            },
+        )
+    }
+    fun whereOf(d: Dl) = if (com.zr.securify.web.PhoneFiles.isOne(d.id)) d.id.removePrefix(com.zr.securify.web.PhoneFiles.MARK).substringBeforeLast('/') else FolderPath.join(Kept.root, d.folder)
+    fun folderAsked(f: String): FolderAsked {
+        val where = FolderPath.parent(full(f).removePrefix(com.zr.securify.web.PhoneFiles.MARK)).let { if (phone) it else FolderPath.join(Kept.root, it) }
+        if (phone) return FolderAsked(FolderPath.name(f).ifEmpty { root }, where, full(f))
+        val within = own.filter { it.status == "done" && FolderPath.isInside(it.folder, f) }
+        return FolderAsked(FolderPath.name(f).ifEmpty { root }, where, null, com.zr.securify.data.FileWork.Load(within.sumOf { it.total }, within.size, Kept.ownDirs.count { it != f && FolderPath.isInside(it, f) }))
+    }
+    fun properties(ids: List<String>) {
+        val files = filesAt(place, folder).filter { it.id in ids }
+        val dirs = ids.filter { it.startsWith(DIR) }.map { it.removePrefix(DIR) }
+        if (dirs.isEmpty() && files.size == 1) app.showProperties(files[0], whereOf(files[0])) else if (files.isNotEmpty() || dirs.isNotEmpty()) app.showProperties(dirs.map(::folderAsked), files)
+    }
+    pane.take = { ids -> if (place != FAVOURITES) moveTo(ids, full(folder)) }
+    // The folders here are added up while they show, one after the other.
+    val loads = s.folderSizes && phone && place != FAVOURITES && allowed == true
+    if (loads) looks[pane.key]?.let { look -> LaunchedEffect(pane.key, look.inside) { FolderLoads.look(model.native, look.folders.map { full(it) }) } }
+
     val sort = if (sorts.containsKey(s.downloadSort)) s.downloadSort else "newest"
     val grid = s.downloadGrid
     val pinch = rememberPinchGrid("downloads", !grid, 150.dp, min = 1, max = 8, onList = { l -> s.update { downloadGrid = !l } })
@@ -970,6 +1095,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         mine,
     ) { up() }
     // After the steps, so it gets the first say.
+    androidx.activity.compose.BackHandler(pane.framing != null && mine && dockHasBack()) { pane.framing?.let(app::forgetFolderBack); pane.framing = null }
     androidx.activity.compose.BackHandler(archive == null && pane.viewing == null && selecting && mine && dockHasBack()) { picked.clear() }
 
     // What shows on the page that's open, for the keys and for picking a range: folders first, as they stand.
@@ -978,11 +1104,11 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
     val busyNow by androidx.compose.runtime.rememberUpdatedState(working != null)
     pane.keys = keys@{ k ->
         if (k == FileKey.STOP) {
-            if (pane.viewing != null) pane.viewing = null else if (picked.isNotEmpty()) picked.clear() else if (Kept.held != null) Kept.held = null else return@keys false
+            if (pane.framing != null) { pane.framing?.let(app::forgetFolderBack); pane.framing = null } else if (pane.viewing != null) pane.viewing = null else if (picked.isNotEmpty()) picked.clear() else if (Kept.held != null) Kept.held = null else return@keys false
             return@keys true
         }
-        if (k == FileKey.UP) { val any = pane.deep; up(); return@keys any }
-        if (pane.viewing != null || archive != null) return@keys false
+        if (k == FileKey.UP && pane.framing == null) { val any = pane.deep; up(); return@keys any }
+        if (pane.viewing != null || archive != null || pane.framing != null) return@keys false
         val (dirs, files) = shownNow[0]
         val one = picked.singleOrNull()
         val file = files.firstOrNull { it.id == one }
@@ -1000,7 +1126,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         }
         true
     }
-    androidx.compose.runtime.DisposableEffect(pane) { onDispose { pane.keys = null } }
+    androidx.compose.runtime.DisposableEffect(pane) { onDispose { pane.keys = null; pane.take = null } }
 
     val measure = androidx.compose.ui.text.rememberTextMeasurer()
     val chipText = MaterialTheme.typography.labelLarge
@@ -1054,16 +1180,20 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         val ids = picked.toList()
         add(FolderAct("Move ${ids.size}", Icons.AutoMirrored.Rounded.DriveFileMove) { askMove(ids) })
         add(FolderAct("Copy ${ids.size}", Icons.Rounded.ContentCopy) { hold(ids, copy = true) })
+        add(FolderAct("Properties", Icons.Outlined.Info) { properties(ids) })
         add(FolderAct("Delete ${ids.size}", Icons.Outlined.DeleteOutline) { askDelete(ids) })
         add(FolderAct("Stop picking", Icons.Rounded.Close) { picked.clear() })
     }
-    fun viewActs(): List<FolderAct> = buildList {
-        if (canPut) add(FolderAct("New folder", Icons.Rounded.CreateNewFolder) { newFolder() })
+    /** What the whole folder's menu holds. With [buttons] beside it, what those do isn't said twice. */
+    fun viewActs(buttons: Boolean = false): List<FolderAct> = buildList {
+        if (canPut && !buttons) add(FolderAct("New folder", Icons.Rounded.CreateNewFolder) { newFolder() })
         if (canPut && held2 != null) add(FolderAct(if (held2.copy) "Copy ${held2.ids.size} here" else "Move ${held2.ids.size} here", if (held2.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove) { putDown() })
-        if (finished.isNotEmpty() || folders.isNotEmpty()) add(FolderAct(if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one", if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda) { pinch.next() })
+        if (!buttons && (finished.isNotEmpty() || folders.isNotEmpty())) add(FolderAct(if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one", if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda) { pinch.next() })
         if (shown.isNotEmpty()) add(FolderAct("Pick all", Icons.Rounded.SelectAll) { pane.keys?.invoke(FileKey.ALL) })
         if (!phone && shown.isNotEmpty()) add(FolderAct("Delete all here", Icons.Rounded.DeleteSweep) { askDelete(shown.map { it.id }) })
         if (Kept.panes.size < Kept.MOST) add(FolderAct("Split below", Icons.Rounded.HorizontalSplit) { shelf.split(pane, pane.place, pane.folder) })
+        addAll(backActs())
+        if (!favourites && (!phone || allowed == true)) add(FolderAct("Properties", Icons.Outlined.Info) { app.showProperties(listOf(folderAsked(folder)), emptyList()) })
         if (!alone) add(FolderAct("Close this pane", Icons.Rounded.Close) { close() })
     }
 
@@ -1075,7 +1205,11 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         steps.AnimatedContent(Modifier.fillMaxWidth(), transitionSpec = { if (initialState.key == targetState.key) Motion.still else Motion.slip(targetState.depth - initialState.depth) }, contentKey = { it.key }) { at ->
             // Under a folder's name, what's in that folder.
             val all = if (!alone && at.folder.isNotEmpty()) hereAt(at) else finishedAt(at)
-            if (all.isNotEmpty()) HeaderDetail(if (tiny) "${all.size}" else "${all.size} ${if (all.size == 1) "file" else "files"} · ${fileSize(all.sumOf { if (it.status == "done") it.total else 0L })}")
+            val own = com.zr.securify.data.FileWork.Load(all.sumOf { if (it.status == "done") it.total else 0L }, all.size, 0)
+            // On the phone only the files right here are known, until the folders are added up too.
+            val dirs = if (loads && at.place == place) foldersAt(at.place, at.folder).map { FolderLoads.known[fullIn(at.place, it)] } else emptyList()
+            val sum = dirs.filterNotNull().fold(own) { a, b -> a + b }
+            if (sum.files > 0) HeaderDetail(if (tiny) "${sum.files}" else "${"%,d".format(sum.files)} ${if (sum.files == 1) "file" else "files"} · ${fileSize(sum.size)}${if (null in dirs) " so far" else ""}")
         }
     }
 
@@ -1102,8 +1236,6 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
             } else {
                 if (!tiny) {
                     if (!phone || allowed == true && !closed && !favourites) IconButton({ newFolder() }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
-                    // Too easy to press by mistake where the camera keeps its photos.
-                    if (!phone && alone) IconButton({ askDelete(shown.map { it.id }) }, enabled = working == null && shown.isNotEmpty()) { Icon(Icons.Rounded.DeleteSweep, "Delete all here") }
                     // These stay in a folder with no files too, or the ones beside them would jump on the way in and out.
                     SortButton(sort) { s.update { downloadSort = it } }
                     if (alone) IconButton({ pinch.next() }) {
@@ -1117,6 +1249,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     viewActs() + (if (!tiny || finished.isEmpty()) emptyList() else sorts.filterKeys { it != sort }.map { (k, v) -> FolderAct(v.first, v.second) { s.update { downloadSort = k } } }) +
                         (if (!tiny && !bare || dock == null || !first) emptyList() else listOf(FolderAct("Unpin", Icons.Rounded.PushPin) { app.dock.pin(false) })),
                 )
+                else ActsButton(viewActs(buttons = true), "More for this folder")
                 if (!alone && !first) IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close this pane") }
                 else if ((tiny || bare) && dock != null) IconButton({ closeAll() }) { Icon(Icons.Rounded.Close, "Close", tint = cs.onSurfaceVariant) }
             }
@@ -1170,9 +1303,17 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         val here = hereAt(at)
         // A camera folder can hold thousands, too many to sort again each time one is picked.
         val shown = remember(here, kind, folder, sort) { sorted(ofKind(at, here), sort) }
-        val groups = remember(shown) { shown.groupBy { groupOf(it.time) } }
-        val order = if (sort == "oldest") groupNames.reversed() else groupNames
-        val dirs = if (kind != Kind.ALL) emptyList() else if (favourites) folders else FolderPath.inside(folder, folders)
+        // Favourites have a group of their own at the top. Among the favourites themselves it would hold everything.
+        val groups = remember(shown, s.favFiles, favourites) { shown.groupBy { if (!favourites && placeOf(it) in s.favFiles) PINNED else groupOf(it.time) } }
+        val order = listOf(PINNED) + if (sort == "oldest") groupNames.reversed() else groupNames
+        val dirs = (if (kind != Kind.ALL) emptyList() else if (favourites) folders else FolderPath.inside(folder, folders)).let { all ->
+            // The ones that are favourites come first, like the files do.
+            val up = if (favourites || s.favFiles.isEmpty()) all else all.sortedByDescending { Favourites.folder(if (phone) fullIn(place, it) else Favourites.DOWNLOADS + it) in s.favFiles }
+            if (sort != "largest" && sort != "smallest") return@let up
+            // By size once every one of them is known. Before that they'd keep changing places.
+            val sizes = all.associateWith { f -> if (phone) FolderLoads.known[fullIn(place, f)]?.size.takeIf { loads } else items.sumOf { if (it.status == "done" && FolderPath.isInside(it.folder, f)) it.total else 0L } }
+            if (null in sizes.values) up else if (sort == "largest") all.sortedByDescending { sizes[it] } else all.sortedBy { sizes[it] }
+        }
         if (at.key == pane.key) androidx.compose.runtime.SideEffect { shownNow[0] = dirs to order.filter { folded[it] != true }.flatMap { groups[it].orEmpty() } }
         val counts = Kind.entries.associateWith { k -> if (k == Kind.ALL) here.size else here.count { kindOf(it) == k } }
         LaunchedEffect(single, shown) { if (single) FileThumbs.measure(model.native, shown) }
@@ -1202,6 +1343,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 val ids = if (id in picked) picked.toList() else listOf(id)
                 carry.begin(ids, what, pane.id, ids.filter { it.startsWith(DIR) }.map { full(it.removePrefix(DIR)) })
+                lighter.begin(items.filter { it.id in ids })
             },
             move = { at ->
                 val files = if (carry.pane.contains(at)) emptyList() else carry.ids.toSet().let { ids -> items.filter { it.id in ids } }
@@ -1214,7 +1356,8 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     val stay = carry.ids.size - files.size
                     carry.end()
                     // The one under the finger goes on top.
-                    if (startFileDrag(dragView, app, files.sortedByDescending { it.id == id })) {
+                    if (startFileDrag(dragView, app, files.sortedByDescending { it.id == id }, lighter)) {
+                        Kept.out = files.map { it.id } to pane.id
                         if (stay > 0) app.ui.toast(if (stay == 1) "The folder stays here" else "The folders stay here")
                         if (dock == null) app.ui.launch { kotlinx.coroutines.delay(150); closeAll() }
                     } else failed(if (files.size == 1) "Couldn't pick up this file" else "Couldn't pick up these files")
@@ -1226,6 +1369,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                 val ids = carry.ids
                 val outside = !carry.pane.contains(carry.at)
                 carry.end()
+                lighter.stop()
                 // Dropped on the empty part of another pane, it goes to the folder that's open there.
                 val to = if (spot?.to == Carry.HERE) Kept.panes.firstOrNull { it.id == spot.pane }?.address else spot?.to
                 if (dropped && outside) app.ui.toast("Folders can't be dragged out, but files can")
@@ -1304,13 +1448,17 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                     add(FolderAct("Move", Icons.AutoMirrored.Rounded.DriveFileMove) { askMoveFolder(f) })
                     add(FolderAct("Copy", Icons.Rounded.ContentCopy) { hold(listOf(DIR + f), copy = true) })
                     add(FolderAct("Pick", Icons.Rounded.CheckCircleOutline) { toggle(DIR + f) })
+                    add(FolderAct("Properties", Icons.Outlined.Info) { properties(listOf(DIR + f)) })
                     add(FolderAct("Delete", Icons.Outlined.DeleteOutline) { deleteFolder(f) })
                 }
                 // Among the favourites a folder is only looked at.
                 Box(Modifier.animateItem().carried(DIR + f, emptyMap(), !favourites)) {
                     FolderTile(
                         FolderPath.name(spot).removePrefix(Favourites.DOWNLOADS),
-                        if (far) look?.inside?.get(f).let { n -> if (n == null) "Closed by Android" else if (n == 0) "Empty" else if (n == 1) "1 inside" else "$n inside" } else if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}",
+                        if (far) look?.inside?.get(f).let { n ->
+                            val load = if (loads) FolderLoads.known[spot] else null
+                            if (n == null) "Closed by Android" else if (n == 0) "Empty" else (if (n == 1) "1 inside" else "$n inside") + if (load != null) " · ${fileSize(load.size)}" else ""
+                        } else if (within.isEmpty()) "Empty" else "${within.size} · ${fileSize(within.sumOf { it.total })}",
                         grid, single, if (grid) small else tiny, low, carry.on && target != null && carry.over == target, DIR + f in picked, starred, front, model.native,
                         onOpen = {
                             if (!favourites && pickClick(DIR + f)) Unit
@@ -1351,6 +1499,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                                     if (all) picked.addAll(list.map { it.id }.filter { it !in picked }) else list.forEach { picked.remove(it.id) }
                                 }
                             }
+                            if (g == PINNED) Icon(Icons.Rounded.Star, null, Modifier.padding(end = 6.dp).size(18.dp), tint = cs.primary)
                             Text(g, style = MaterialTheme.typography.titleSmall, color = cs.primary)
                             Spacer(Modifier.width(8.dp))
                             Text("${list.size}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -1366,6 +1515,10 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                             if (done && d.isViewable && d.isThere) add(FolderAct("View in this pane", Icons.Rounded.PhotoSizeSelectLarge) { view(d, shown) })
                             if (done) add(FolderAct("Open with", Icons.AutoMirrored.Rounded.OpenInNew) { app.openDownload(d.id, d.name, d.mime, choose = true) })
                             if (done && d.isThere && d.mime.startsWith("image/")) add(FolderAct("Edit", Icons.Rounded.Edit) { edit(d) })
+                            if (done && d.isThere && d.isViewable) {
+                                add(FolderAct("Set as home background", Icons.Rounded.Wallpaper) { app.ui.launch { app.setHomeBack(app.backSource(d)) } })
+                                if (!favourites) add(FolderAct("Set as folder background", Icons.Rounded.Folder) { useAsBack(d) })
+                            }
                             if (done) add(FolderAct("Share", Icons.Rounded.Share) { actLater("downloadShare", d.id) })
                             if (d.status == "failed") add(FolderAct(if (d["resumable"] == true) "Carry on" else "Try again", Icons.Rounded.Refresh) { actLater(retryOf(d), d.id) })
                             if (!(d["source"] as? String).isNullOrBlank()) add(FolderAct("Go to its page", Icons.Rounded.Language) { source(d) })
@@ -1374,6 +1527,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
                             if (done) add(FolderAct("Move", Icons.AutoMirrored.Rounded.DriveFileMove) { askMove(listOf(d.id)) })
                             if (done) add(FolderAct("Copy", Icons.Rounded.ContentCopy) { hold(listOf(d.id), copy = true) })
                             add(FolderAct("Pick", Icons.Rounded.CheckCircleOutline) { toggle(d.id) })
+                            if (done) add(FolderAct("Properties", Icons.Outlined.Info) { app.showProperties(d, whereOf(d)) })
                             add(FolderAct("Delete", Icons.Outlined.DeleteOutline) { askDelete(listOf(d.id)) })
                         }
                         val tap: () -> Unit = {
@@ -1400,6 +1554,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         }
     }
 
+    if (archive == null && pane.viewing == null) PaneBackdrop(backAt(place, folder), back, pane.framing != null, playing = !app.ui.hidden(), Modifier.fillMaxSize())
     steps.AnimatedContent(
         Modifier.fillMaxSize(),
         transitionSpec = {
@@ -1448,17 +1603,26 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, first: B
         }
     }
         if (ring > 0f) Box(Modifier.fillMaxSize().padding(4.dp).border(3.dp, cs.primary.copy(alpha = ring), RoundedCornerShape(24.dp)))
+        pane.framing?.let { now ->
+            FrameBack(
+                now, low, onChange = { if (pane.framing != null) pane.framing = it }, onOther = { pickBack() },
+                onCancel = { app.forgetFolderBack(now); pane.framing = null },
+                onSave = { app.setFolderBack(backAt(place, folder), now); pane.framing = null },
+            )
+        }
         val listed = archive == null && pane.viewing == null
         val dirs = if (kind == Kind.ALL) FolderPath.inside(folder, foldersAt(place, folder)) else emptyList()
         HeldBar(held.takeIf { listed && place != FAVOURITES }, working != null, tiny, { putDown() }, { newFolder() }, { Kept.held = null }, Modifier.align(Alignment.BottomCenter))
         if (place != FAVOURITES && carry.from == pane.id) DropTray(carry, pane.id, folder, root, dirs, ::full, Modifier.align(Alignment.BottomCenter))
         SpotMenu(room) {
-            if (listed) Acts(buildList {
+            if (listed && pane.framing == null) Acts(buildList {
                 if (canPut) add(FolderAct("New folder", Icons.Rounded.CreateNewFolder) { newFolder() })
                 if (canPut && held != null) add(FolderAct(if (held.copy) "Copy ${held.ids.size} here" else "Move ${held.ids.size} here", if (held.copy) Icons.Rounded.ContentCopy else Icons.AutoMirrored.Rounded.DriveFileMove) { putDown() })
                 add(FolderAct("Pick all", Icons.Rounded.SelectAll) { pane.keys?.invoke(FileKey.ALL) })
                 add(FolderAct(if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one", if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda) { pinch.next() })
                 if (Kept.panes.size < Kept.MOST) add(FolderAct("Split below", Icons.Rounded.HorizontalSplit) { shelf.split(pane, place, folder) })
+                addAll(backActs())
+                if (!favourites && (!phone || allowed == true)) add(FolderAct("Properties", Icons.Outlined.Info) { app.showProperties(listOf(folderAsked(folder)), emptyList()) })
                 if (!alone) add(FolderAct("Close this pane", Icons.Rounded.Close) { close() })
                 add(FolderAct("Look again", Icons.Rounded.Refresh) { app.ui.launch { shelf.refresh() } })
             }) { room.close() }
@@ -1474,10 +1638,10 @@ internal fun Acts(acts: List<FolderAct>, close: () -> Unit) {
 
 /** What there's no room for as buttons. */
 @Composable
-private fun ActsButton(acts: List<FolderAct>) {
+private fun ActsButton(acts: List<FolderAct>, tip: String = "More") {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+        IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, tip) }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) { Acts(acts) { open = false } }
     }
 }
@@ -1908,7 +2072,11 @@ private fun AppState.viewerActions(list: List<Dl>): List<ViewerAction> = listOfN
         val mime = list.firstOrNull { it.id == item.id }?.mime ?: ""
         openDownload(item.id, item.name, mime, choose = true)
     },
+    ViewerAction(Icons.Rounded.Wallpaper, "Set as home background") { item -> list.firstOrNull { it.id == item.id }?.let { setHomeBack(backSource(it)) } },
 )
+
+/** A downloaded picture or video, or one on the phone, for a background. */
+private fun AppState.backSource(d: Dl) = BackSource(d.name, d.mime.startsWith("video/"), model.native.host.downloads.contentUri(d.id) ?: (d["uri"] as? String)?.let(android.net.Uri::parse), d["path"] as? String, d.total)
 
 private suspend fun AppState.deleteViewed(id: String) {
     runCatching { model.native.call("downloadDelete", mapOf("id" to id)) }

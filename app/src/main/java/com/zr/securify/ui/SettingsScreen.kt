@@ -69,6 +69,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.rounded.Movie
@@ -637,6 +639,11 @@ private fun PageGroups(page: SettingsPage) {
                 ) { v -> prefs { videoControls = v } }
                 if (s.videoControls) {
                     SwitchRow(
+                        Icons.Rounded.Fullscreen, "Only in full screen",
+                        "Pages keep their own player", s.videoFullOnly,
+                    ) { v -> prefs { videoFullOnly = v } }
+                    PlayerOffRow()
+                    SwitchRow(
                         Icons.Rounded.Movie, "Preview while seeking",
                         "Uses extra data. Not on every video", s.videoPeek,
                     ) { v -> prefs { videoPeek = v } }
@@ -871,6 +878,9 @@ private fun PageGroups(page: SettingsPage) {
                 )
                 SwitchRow(Icons.Rounded.FactCheck, "Ask before each download", "Shows its size and lets you change the name", s.downloadAsk) { v -> prefs { downloadAsk = v } }
             }
+            SettingsGroup("Files panel") {
+                SwitchRow(Icons.Rounded.DataUsage, "Folder sizes", "Adds up what's in each. Uses more battery", s.folderSizes) { v -> s.update { folderSizes = v } }
+            }
             SettingsGroup("Folders by kind") {
                 SwitchRow(Icons.Rounded.CreateNewFolder, "A folder for each kind", "Off: all in the downloads folder", s.kindSort) { v -> prefs { kindSort = v } }
                 if (s.kindSort) for (k in com.zr.securify.data.FileKind.entries) {
@@ -1041,6 +1051,42 @@ private fun ProxyForm(onSave: (Settings.() -> Unit) -> Unit) {
             },
             modifier = Modifier.align(Alignment.End),
         ) { Text("Save proxy") }
+    }
+}
+
+/** Sites that keep their own video player: see them, take one off, or add one. */
+@Composable
+private fun PlayerOffRow() {
+    val app = LocalApp.current
+    val n = app.settings.playerOffSites.size
+    SettingRow(
+        Icons.Rounded.VideocamOff, "Sites left out", value = if (n == 0) "None" else "$n",
+        help = "They keep their own video player",
+        onTap = { app.ui.launch { app.ui.sheet<Unit> { PlayerOffSheet() } } },
+    )
+}
+
+@Composable
+private fun OverlayScope.PlayerOffSheet() {
+    val app = LocalApp.current
+    val s = app.settings
+    fun save(list: List<String>) {
+        s.update { playerOffSites = list.distinct().sorted() }
+        app.model.applyPrefs()
+    }
+    Panel(Icons.Rounded.VideocamOff, "Sites left out", if (s.playerOffSites.isEmpty()) "The secur-ify player works on every site" else "These keep their own video player") {
+        for (site in s.playerOffSites) {
+            SettingRow(null, site, art = { SiteIcon("https://$site", 40.dp, title = site) }, trailing = {
+                IconButton({ save(s.playerOffSites - site) }) { Icon(Icons.Outlined.DeleteOutline, "Remove $site") }
+            })
+        }
+        SheetRow(Icons.Rounded.Add, "Add a site") {
+            app.ui.launch {
+                val typed = app.ui.prompt("Leave out", hint = "example.com", icon = Icons.Rounded.VideocamOff)?.trim() ?: return@launch
+                val site = adSiteOf(if (typed.contains("://")) typed else "https://$typed")
+                if (site.isNotEmpty()) save(s.playerOffSites + site)
+            }
+        }
     }
 }
 

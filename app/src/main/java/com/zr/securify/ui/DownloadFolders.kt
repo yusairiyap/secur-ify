@@ -112,6 +112,8 @@ class Carry(private val openIn: (pane: Int) -> String? = { null }) {
     /** Where a whole pane is. */
     fun area(pane: Int, where: Rect?) { if (where == null) areas.remove(pane) else areas[pane] = where }
 
+    fun paneAt(at: Offset): Int? = areas.entries.firstOrNull { it.value.contains(at) }?.key
+
     fun begin(ids: List<String>, what: Map<String, Any?>, from: Int, folders: List<String> = emptyList()) { this.ids = ids; this.what = what; this.from = from; this.folders = folders }
 
     /** Whether what's carried can go in the folder at this address. */

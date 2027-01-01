@@ -79,6 +79,30 @@ class Photos(private val activity: ComponentActivity) {
         return uri
     }
 
+    /**
+     * Keeps a copy of a file the app already has, like a download, for a background: a picture no bigger than
+     * [maxSide], a video as it is. [stem] is what the copy is called, without its ending. Null when it can't be read.
+     */
+    suspend fun keep(uri: Uri, stem: String, maxSide: Int, video: Boolean, end: String = "mp4"): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!video) return@runCatching keepImage(uri, stem, maxSide)
+            val file = File(Profiles.dir(activity), "$stem.$end")
+            val ok = runCatching { activity.contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(file).use { input.copyTo(it) } } }.getOrNull() != null
+            if (ok) file.absolutePath else { file.delete(); null }
+        }.getOrNull()
+    }
+
+    /** Lets the person pick one photo or video and keeps a copy of it. */
+    suspend fun pickOneAndKeep(prefix: String, maxSide: Int): String? {
+        val uri = suspendCancellableCoroutine<Uri?> { c ->
+            waiting?.let { if (it.isActive) it.resume(null) }
+            waiting = c
+            launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        } ?: return null
+        val type = activity.contentResolver.getType(uri).orEmpty()
+        return keep(uri, "${prefix}_${System.currentTimeMillis()}", maxSide, type.startsWith("video/"), android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "mp4")
+    }
+
     private fun keepImage(uri: Uri, name: String, maxSide: Int): String? {
         val resolver = activity.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -87,7 +111,7 @@ class Photos(private val activity: ComponentActivity) {
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
         val bmp = Upright.decode({ resolver.openInputStream(uri) }) {
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-        } ?: return null
+        }.orNewer({ resolver.openInputStream(uri)?.use { it.readBytes() } }, maxSide) ?: return null
         val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
         val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
         val file = File(Profiles.dir(activity), "$name.jpg")
@@ -114,7 +138,7 @@ class Photos(private val activity: ComponentActivity) {
                 while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
                 val bmp = Upright.decode({ resolver.openInputStream(uri) }) {
                     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-                } ?: return@runCatching null
+                }.orNewer({ resolver.openInputStream(uri)?.use { it.readBytes() } }, maxSide) ?: return@runCatching null
                 val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
                 val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
                 val file = File(if (prefix == "shortcut") Profiles.dirOf(activity, Shared.SHORTCUTS) else Profiles.dir(activity), "${prefix}_${System.currentTimeMillis()}.${if (png) "png" else "jpg"}")

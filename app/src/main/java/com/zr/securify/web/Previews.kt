@@ -137,15 +137,25 @@ class Previews(private val context: Context) {
     }
 
     /** Width over height of a picture, read from its first bytes, or null. */
-    fun shape(f: Seen): Float? {
-        if (!f.mime.startsWith("image/")) return null
+    fun shape(f: Seen): Float? = if (!f.mime.startsWith("image/")) null else sizeOf(f)?.let { (w, h) -> w / h.toFloat() }
+
+    /** How many pixels wide and high a picture shows, or null. */
+    fun sizeOf(f: Seen): Pair<Int, Int>? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         fun open() = (if (f.file != null) f.file.inputStream() else context.contentResolver.openInputStream(f.uri)) ?: throw IOException("no file")
-        return runCatching {
+        val plain = runCatching {
             open().use { BitmapFactory.decodeStream(it, null, o) }
             if (o.outWidth <= 0 || o.outHeight <= 0) null
-            else if (turnOf(::open) % 180 == 0) o.outWidth / o.outHeight.toFloat() else o.outHeight / o.outWidth.toFloat()
+            else if (turnOf(::open) % 180 == 0) o.outWidth to o.outHeight else o.outHeight to o.outWidth
         }.getOrNull()
+        if (plain != null) return plain
+        // AVIF, which the older reader doesn't know. The newer one only says how big it is while it reads it, as small as can be.
+        var size: Pair<Int, Int>? = null
+        runCatching {
+            val source = if (f.file != null) ImageDecoder.createSource(f.file) else ImageDecoder.createSource(context.contentResolver, f.uri)
+            ImageDecoder.decodeBitmap(source) { d, info, _ -> size = info.size.width to info.size.height; d.setTargetSampleSize(16); d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }.recycle()
+        }
+        return size?.takeIf { it.first > 0 && it.second > 0 }
     }
 }
 
