@@ -118,9 +118,11 @@ class NoteBox(context: Context, start: NoteText, private val colors: NoteColors,
 
     @androidx.annotation.RequiresApi(31)
     private fun takeIn(got: ContentInfo): ContentInfo? {
-        val parts = got.partition { it.uri != null }
-        parts.first?.clip?.let { c -> onPictures((0 until c.itemCount).mapNotNull { c.getItemAt(it).uri }) }
-        return parts.second
+        val pics = (0 until got.clip.itemCount).mapNotNull { got.clip.getItemAt(it).uri }
+        // Words go on to Android, which puts them in.
+        if (pics.isEmpty()) return got
+        onPictures(pics)
+        return null
     }
 
     private fun done(typing: Boolean) {

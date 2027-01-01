@@ -269,7 +269,7 @@ private fun OverlayScope.NoteList(shelf: Shelf, site: String, card: Boolean, onS
             }
         }
         ExtendedFloatingActionButton(
-            onNew, Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            onClick = onNew, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
             icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("New note") },
         )
     }
