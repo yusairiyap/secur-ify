@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   compile:
-    if: false && github.actor != 'github-actions[bot]'
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -20,10 +20,9 @@ jobs:
           r=0; ./gradlew --console=plain compileDebugKotlin > c.log 2>&1 || r=$?
           grep -E '^e: |^w: .*(FolderBackUi|FileProperties|MouseCarry|FileFacts)' c.log | sed 's#file://.*/securify/##' | sort -u | head -60 || tail -30 c.log
           [ $r = 0 ] || exit $r
-          tools/shots.sh '*NoSuchScreens*' > t.log 2>&1 || true; if grep -E '^e: ' t.log | sed 's#file://.*/securify/##' | sort -u; then exit 1; fi
+          tools/shots.sh '*NoSuchScreens*' > t.log 2>&1 || true; grep -E '^e: ' t.log | sed 's#file://.*/securify/##' | sort -u; ! grep -q '^e: ' t.log
   others:
-    needs: compile
-    if: false && github.actor != 'github-actions[bot]'
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -52,8 +51,7 @@ jobs:
         if: always()
         with: { name: "pics-${{ strategy.job-index }}", path: pics, if-no-files-found: ignore }
   pictures:
-    needs: compile
-    if: false && github.actor != 'github-actions[bot]'
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
