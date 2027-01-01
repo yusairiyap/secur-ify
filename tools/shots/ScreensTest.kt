@@ -647,7 +647,7 @@ class ScreensTestSides : ScreensBase() {
         val n = b.now; val at = n.text.indexOf("Book"); check(n.looks[0].size == 175 && n.looks[at].bold && !n.looks[at + 5].bold && n.looks[n.text.indexOf("then")].color != 0 && n.pics.size == 1) { "${n.runs.map { "${it.from} ${it.look}" }}" }
         rule.runOnUiThread { b.setSelection(at + 5, at + 8) }; tap("Highlight"); rule.onAllNodes(swatch).fetchSemanticsNodes()[0].let { x -> rule.runOnUiThread { x.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() } }; idle(300); tap("Highlight")
         check(b.now.looks[at + 5].back != 0 && b.now.looks[at + 9].back == 0); tap("Undo"); check(b.now.looks[at + 5].back == 0) { "undo" }; tap("Redo"); check(b.now.looks[at + 5].back != 0) { "redo" }
-        for (mode in listOf(2, 1)) { s.update { themeMode = mode }; idle(900); val x = box()!!; check(x.now.pics.size == 1 && x.now.looks[0].size == 175) { "it's all there in the other colours" }; repeat(6) { idle(200); Thread.sleep(50) }; shotAll("notes-$name-written-$mode") }
+        for (mode in listOf(2, 1)) { s.update { themeMode = mode }; idle(900); val x = box()!!; check(x.now.pics.size == 1 && x.now.looks[0].size == 175 && x.canUndo) { "it's all there in the other colours" }; shotAll("notes-$name-written-$mode"); Thread.sleep(600); shotAll("notes-$name-written-$mode") }
         idle(1200); check(book.count("a.test") == 1 && book.list.single().body == box()!!.now && book.list.single().site == "a.test") { "saved by itself: ${book.list.size}" }
         // The picture's own menu.
         box()!!.let { x -> val i = x.now.text.indexOf(com.zr.securify.data.NoteText.PIC); rule.runOnUiThread { x.onPicture(i, 80f, 120f) }; idle(600); shotAll("notes-$name-picture"); check(has("Full width") && has("Remove") && has("Open")); click("Small"); check(x.now.pics.single().share == 30) }
@@ -655,7 +655,7 @@ class ScreensTestSides : ScreensBase() {
         // A general one, started from the list, and one that's left empty.
         click("General"); tap("New note"); idle(900); type("Milk and eggs"); tap("Back"); idle(900); check(book.list.map { it.site }.toSet() == setOf("a.test", "")) { "${book.list.map { it.site }}" }
         tap("New note"); idle(900); tap("Back"); idle(900); check(book.list.size == 2) { "an empty one isn't kept" }
-        book.put(com.zr.securify.data.Note("x1", "example.com", com.zr.securify.data.NoteText.of("Order number\nAsk about the blue one"), 5, 5)); click("All 3"); idle(900); shotAll("notes-$name-all"); check(has("example.com") && has("Order number") && has("Milk and eggs")) { "all" }
+        book.put(com.zr.securify.data.Note("x1", "example.com", com.zr.securify.data.NoteText.of("Order number\nAsk about the blue one"), 5, 5)); idle(600); click("All 3"); idle(900); shotAll("notes-$name-all"); check(has("example.com") && has("Order number") && has("Milk and eggs")) { "all" }
         // Deleting one can be taken back.
         tap("More"); shotAll("notes-$name-menu"); check(has("Delete") && has("Copy text") && has("Move to a.test")) { "menu" }; click("Delete"); check(book.list.size == 2) { "deleted" }; rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(book.list.size == 3) { "back" }
         // Counted on the button, and gone on another site. The floating one stays and follows along.

@@ -128,6 +128,7 @@ import com.zr.securify.data.Note
 import com.zr.securify.data.NoteBook
 import com.zr.securify.data.NoteLook
 import com.zr.securify.data.NotePic
+import com.zr.securify.data.NoteSteps
 import com.zr.securify.data.NoteText
 import com.zr.securify.data.ThemeArea
 import kotlinx.coroutines.Dispatchers
@@ -412,8 +413,9 @@ private fun OverlayScope.NoteEditor(first: Note, here: String, card: Boolean, on
     var edits by remember { mutableIntStateOf(0) }
     val gone = remember { booleanArrayOf(false) }
     val kept = remember { arrayOf(first.body) }
+    val steps = remember { NoteSteps(first.body) }
     // Made again in other colours when the app turns dark.
-    val scroll = remember(colors) { NoteScroll(NoteBox(context, kept[0], colors).apply { hint = "Write something" }) }
+    val scroll = remember(colors) { NoteScroll(NoteBox(context, kept[0], colors, steps).apply { hint = "Write something" }) }
     val box = scroll.box
     var tray by remember { mutableStateOf<Tray?>(null) }
     val picture = remember { MenuSpot() }
@@ -481,19 +483,22 @@ private fun OverlayScope.NoteEditor(first: Note, here: String, card: Boolean, on
         }
         AnimatedContent(tray, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) }, label = "tray") { t -> if (t != null) TrayBox(t, box, colors) else Spacer(Modifier.fillMaxWidth()) }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp)).background(cs.surfaceContainerHigh).horizontalScroll(rememberScrollState()).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp)).background(cs.surfaceContainerHigh).padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             val l = box.look
             fun open(t: Tray) { tray = if (tray == t) null else t }
-            LookButton(Icons.Rounded.FormatBold, "Bold", l.bold) { box.change { it.copy(bold = !l.bold) } }
-            LookButton(Icons.Rounded.FormatItalic, "Italic", l.italic) { box.change { it.copy(italic = !l.italic) } }
-            LookButton(Icons.Rounded.FormatUnderlined, "Underline", l.under) { box.change { it.copy(under = !l.under) } }
-            LookButton(Icons.Rounded.FormatStrikethrough, "Strike through", l.strike) { box.change { it.copy(strike = !l.strike) } }
-            LookButton(Icons.Rounded.FormatSize, "Text size", l.size != 0, tray == Tray.SIZE) { open(Tray.SIZE) }
-            LookButton(Icons.Rounded.FormatColorText, "Text colour", false, tray == Tray.COLOR, if (l.color == 0) null else Color(colors.color(l.color, 0))) { open(Tray.COLOR) }
-            LookButton(Icons.Rounded.FormatColorFill, "Highlight", false, tray == Tray.MARKER, if (l.back == 0) null else Color(colors.back(l.back))) { open(Tray.MARKER) }
-            LookButton(Icons.AutoMirrored.Rounded.FormatListBulleted, "List", box.item) { box.list() }
+            Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                LookButton(Icons.Rounded.FormatBold, "Bold", l.bold) { box.change { it.copy(bold = !l.bold) } }
+                LookButton(Icons.Rounded.FormatItalic, "Italic", l.italic) { box.change { it.copy(italic = !l.italic) } }
+                LookButton(Icons.Rounded.FormatUnderlined, "Underline", l.under) { box.change { it.copy(under = !l.under) } }
+                LookButton(Icons.Rounded.FormatSize, "Text size", l.size != 0, tray == Tray.SIZE) { open(Tray.SIZE) }
+                LookButton(Icons.Rounded.FormatColorText, "Text colour", false, tray == Tray.COLOR, if (l.color == 0) null else Color(colors.color(l.color, 0))) { open(Tray.COLOR) }
+                LookButton(Icons.Rounded.FormatColorFill, "Highlight", false, tray == Tray.MARKER, if (l.back == 0) null else Color(colors.back(l.back))) { open(Tray.MARKER) }
+                LookButton(Icons.AutoMirrored.Rounded.FormatListBulleted, "List", box.item) { box.list() }
+                LookButton(Icons.Rounded.FormatStrikethrough, "Strike through", l.strike) { box.change { it.copy(strike = !l.strike) } }
+            }
+            // Always in sight, however narrow it is.
             LookButton(Icons.Rounded.AddPhotoAlternate, "Add pictures", false) { add(null) }
         }
     }

@@ -53,7 +53,7 @@ class NoteColors(val ink: Int, val ground: Int, val accent: Int, val picked: Int
  * things can't take a colour or a picture along.
  */
 @SuppressLint("ViewConstructor", "AppCompatCustomView", "ClickableViewAccessibility")
-class NoteBox(context: Context, start: NoteText, private val colors: NoteColors, private val load: (NotePic, Int) -> Bitmap? = ::readPicture) : EditText(context) {
+class NoteBox(context: Context, start: NoteText, private val colors: NoteColors, private val steps: NoteSteps) : EditText(context) {
     var now by mutableStateOf(start)
         private set
     /** How what's picked looks, or what's typed next. */
@@ -61,9 +61,9 @@ class NoteBox(context: Context, start: NoteText, private val colors: NoteColors,
         private set
     var item by mutableStateOf(false)
         private set
-    var canUndo by mutableStateOf(false)
+    var canUndo by mutableStateOf(steps.canUndo)
         private set
-    var canRedo by mutableStateOf(false)
+    var canRedo by mutableStateOf(steps.canRedo)
         private set
     var onEdit: () -> Unit = {}
     /** Pictures that were pasted or dropped, or came from the keyboard. */
@@ -71,7 +71,6 @@ class NoteBox(context: Context, start: NoteText, private val colors: NoteColors,
     /** A picture was tapped: which letter it is, and where in the field. */
     var onPicture: (at: Int, x: Float, y: Float) -> Unit = { _, _, _ -> }
 
-    private val steps = NoteSteps(start)
     private val dense = resources.displayMetrics.density
     private val shots = HashMap<String, Bitmap>()
     private val asked = HashSet<String>()
@@ -316,7 +315,7 @@ class NoteBox(context: Context, start: NoteText, private val colors: NoteColors,
 
     private fun shot(p: NotePic): Bitmap? = shots[p.path] ?: run {
         if (asked.add(p.path)) reader.execute {
-            val b = load(p, maxOf(resources.displayMetrics.widthPixels, 600).coerceAtMost(1600))
+            val b = readPicture(p, maxOf(resources.displayMetrics.widthPixels, 600).coerceAtMost(1600))
             if (b != null) post { shots[p.path] = b; invalidate() }
         }
         null
