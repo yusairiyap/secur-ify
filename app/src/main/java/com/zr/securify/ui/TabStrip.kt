@@ -109,13 +109,21 @@ fun anyTabStrip(): Boolean = tabStripShown() || captionTabsShown()
 /** Room the window's own buttons take at each end of the title bar. */
 class CaptionArea(val height: Dp, val start: Dp, val end: Dp)
 
+/**
+ * How far from the right end of a desktop window's title bar the tabs and widgets stop, in dp. Samsung keeps about
+ * 60 dp free in front of its four buttons, and says it needs that too. [near] is how much of it may be used: never
+ * so much that it comes within four buttons of the end, so on other phones nothing changes.
+ */
+internal fun captionEnd(asked: Float, near: Int): Float = asked - (asked - 4 * 47f).coerceIn(0f, near.coerceAtLeast(0).toFloat())
+
 @Composable
 fun captionArea(): CaptionArea {
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val h = WindowInsets.captionBar.getTop(density)
     val w = view.width
-    return androidx.compose.runtime.remember(h, w) {
+    val near = LocalApp.current.settings.captionNear
+    return androidx.compose.runtime.remember(h, w, near) {
         var l = 0
         var r = 0
         var found = false
@@ -126,7 +134,7 @@ fun captionArea(): CaptionArea {
                 if (rc.centerX() < w / 2) l = maxOf(l, rc.right) else r = maxOf(r, w - rc.left)
             }
         }
-        with(density) { CaptionArea(h.toDp(), l.toDp(), if (found) r.toDp() else 140.dp) }
+        with(density) { CaptionArea(h.toDp(), l.toDp(), if (found) captionEnd(r.toDp().value, near).dp else 140.dp) }
     }
 }
 

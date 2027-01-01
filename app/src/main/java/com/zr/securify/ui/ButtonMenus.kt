@@ -2,6 +2,10 @@ package com.zr.securify.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
@@ -25,6 +29,8 @@ import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.SwipeDown
 import androidx.compose.material.icons.rounded.Tab
@@ -70,8 +76,36 @@ fun AppState.showButtonMenu(id: String, paneId: String, tab: BrowserTab, at: Off
 /** Opens one page of Settings by itself. */
 fun AppState.openSettings(page: SettingsPage) = ui.launch { ui.screen<Unit>(area = ThemeArea.SETTINGS) { SettingsPageScreen(page) { close() } } }
 
+/**
+ * What belongs to the item [id] of the page menu, for a right click on it. [floating] says which of the two menus it's in,
+ * and [edit] opens that one's editor. It ends with what can be done with the item itself.
+ */
 @Composable
-private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<PastPage>, run: (() -> Unit) -> Unit) {
+internal fun MenuItemMenu(id: String, paneId: String, tab: BrowserTab, floating: Boolean, run: (() -> Unit) -> Unit, done: () -> Unit, edit: () -> Unit) {
+    val app = LocalApp.current
+    val s = app.settings
+    // Its width is set, since a menu would otherwise ask how wide each line wants to be, and some can't tell.
+    androidx.compose.foundation.layout.Column(Modifier.width(300.dp)) {
+        ButtonMenu(id, paneId, tab, emptyList(), run = run, ends = {
+            val inBar = id in s.barLeft + s.barButtons
+            FloatingRow(if (inBar) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.AddCircleOutline, if (inBar) "Remove from toolbar" else "Add to toolbar") {
+                s.update { if (inBar) { barLeft = barLeft - id; barButtons = barButtons - id } else barButtons = barButtons + id }
+                done()
+            }
+            // The way to Settings stays, or there would be no way back to it here.
+            if (id != "settings") FloatingRow(Icons.Rounded.VisibilityOff, "Hide from menu") {
+                val was = s.menuHiddenOf(floating)
+                s.setMenuHidden(floating, was + id)
+                done()
+                app.ui.snack("${MenuItems.byId(id)?.label ?: "It"} is hidden", "Undo") { s.setMenuHidden(floating, was) }
+            }
+            FloatingRow(Icons.Outlined.Edit, "Edit menu") { edit() }
+        })
+    }
+}
+
+@Composable
+private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<PastPage>, ends: (@Composable () -> Unit)? = null, run: (() -> Unit) -> Unit) {
     val app = LocalApp.current
     val model = app.model
     val s = app.settings
@@ -188,6 +222,12 @@ private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<P
             SwitchLine(Icons.Rounded.Block, "On for all sites", s.blockTrackers) { s.update { blockTrackers = !blockTrackers }; model.applyNetwork() }
             settings("Security", SettingsPage.SECURITY)
         }
+        "videoPlayer" -> {
+            entry("videoPlayer")
+            switch(Icons.Rounded.SmartDisplay, "On for all other sites", s.videoControls) { videoControls = it }
+            if (s.videoControls) switch(Icons.Rounded.Fullscreen, "Only in full screen", s.videoFullOnly) { videoFullOnly = it }
+            settings("Browsing", SettingsPage.PAGES)
+        }
         "extensions" -> { entry("extensions"); act(Icons.Rounded.Extension, "Manage extensions") { app.openExtensions() } }
         "history" -> { entry("history"); switch(Icons.Rounded.History, "Keep history", s.history) { history = it }; settings("Tab", SettingsPage.TABS) }
         "split", "layouts", "closePane" -> { entry("split"); entry("layouts"); entry("closePane") }
@@ -203,7 +243,7 @@ private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<P
         else -> entry(id)
     }
     FloatingDivider()
-    FloatingRow(Icons.Rounded.Tune, "Customize toolbar") { run { app.editTopBar() } }
+    if (ends != null) ends() else FloatingRow(Icons.Rounded.Tune, "Customize toolbar") { run { app.editTopBar() } }
 }
 
 /** A line of a floating menu that's on or off. */
