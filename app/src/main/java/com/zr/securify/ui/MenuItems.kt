@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.FlipToBack
 import androidx.compose.material.icons.rounded.VerticalSplit
@@ -69,6 +71,7 @@ object MenuItems {
         MenuDef("zoom", Icons.Rounded.ZoomIn, "Zoom", "When a page is open"),
         MenuDef("identity", Icons.Rounded.CleaningServices, "Clear site data", "New identity in secure tabs"),
         MenuDef("adblock", Icons.Rounded.GppGood, "Ad blocker", "On or off for this site"),
+        MenuDef("videoPlayer", Icons.Rounded.SmartDisplay, "Video player", "Leave this site out of the secur-ify player"),
         MenuDef("extensions", Icons.Rounded.Extension, "Extensions"),
         MenuDef("addHome", Icons.Rounded.AddToHomeScreen, "Add to home", "When a page is open"),
         MenuDef("print", Icons.Outlined.Print, "Print or PDF", "When a page is open"),
@@ -156,6 +159,11 @@ object MenuItems {
                     !hasPage -> off("When a page is open")
                     app.adBlockedOn(tab.url) -> e(label = "Ad blocker on", active = true) { app.toggleAdBlock(tab) }
                     else -> e(icon = Icons.Outlined.GppBad, label = "Ad blocker off") { app.toggleAdBlock(tab) }
+                }
+                "videoPlayer" -> when {
+                    !hasPage -> off("When a page is open")
+                    settings.videoControls && app.playerOn(tab.url) -> e(label = "Video player on", active = true) { app.togglePlayer(tab) }
+                    else -> e(icon = Icons.Rounded.VideocamOff, label = "Video player off") { app.togglePlayer(tab) }
                 }
                 "extensions" -> e { app.showAddonMenu(null, menu = true) }
                 "bookmarks" -> e { app.openLibrary(tab, 0) }

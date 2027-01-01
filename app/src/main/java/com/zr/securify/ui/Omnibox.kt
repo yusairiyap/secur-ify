@@ -36,6 +36,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.ui.draw.clip
@@ -87,7 +90,6 @@ import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import com.zr.securify.core.App
@@ -215,7 +217,22 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                     Icon(Icons.Rounded.Shield, null, Modifier.size(18.dp).graphicsLayer { alpha = late() }, tint = App.colors.secondary)
                     Spacer(Modifier.width(10.dp))
                 }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                val spotted = remember { MenuSpot() }
+                // A right click picks all of it, like a desktop browser does.
+                LaunchedEffect(spotted.at) { if (spotted.at != null) text = text.copy(selection = TextRange(0, text.text.length)) }
+                Box(Modifier.weight(1f).fillMaxHeight().rightMenu(spotted), contentAlignment = Alignment.CenterStart) {
+                    SpotMenu(spotted) {
+                        val has = text.text.isNotEmpty()
+                        Acts(
+                            listOfNotNull(
+                                if (has) FolderAct("Copy", Icons.Rounded.ContentCopy) { app.copyText(text.text, "Address") } else null,
+                                if (has) FolderAct("Cut", Icons.Rounded.ContentCut) { app.copyText(text.text, "Address"); text = TextFieldValue("") } else null,
+                                FolderAct("Paste", Icons.Rounded.ContentPaste) { app.pasted().let { text = TextFieldValue(it, TextRange(it.length)) } },
+                                FolderAct("Paste and go", Icons.Rounded.ContentPasteGo) { go(app.pasted()) },
+                                if (has) FolderAct("Clear", Icons.Rounded.Close) { text = TextFieldValue("") } else null,
+                            ), spotted::close,
+                        )
+                    }
                     // The home page's bar brings its magnifier, which fades as the words slide into its place.
                     if (bar != null) Icon(Icons.Rounded.Search, null, Modifier.graphicsLayer { translationX = 4.dp.toPx(); alpha = if (going) 0f else (1f - grown() * 2.6f).coerceIn(0f, 1f) }, tint = cs.primary)
                     if (text.text.isEmpty()) {

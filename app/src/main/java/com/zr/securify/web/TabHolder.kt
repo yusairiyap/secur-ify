@@ -147,17 +147,7 @@ class TabHolder(
     }
 
     /** True for a site you turned ad blocking off for, or a page on it. */
-    private fun excluded(host: String): Boolean {
-        val list = Prefs.adAllow
-        if (list.isEmpty() || host.isEmpty()) return false
-        var h = host.removePrefix("www.")
-        while (true) {
-            if (h in list) return true
-            val dot = h.indexOf('.')
-            if (dot < 0 || h.indexOf('.', dot + 1) < 0) return false
-            h = h.substring(dot + 1)
-        }
-    }
+    private fun excluded(host: String): Boolean = Prefs.listed(host, Prefs.adAllow)
 
     /** Media addresses this page loaded, newest first. */
     fun sniffedMedia(): List<String> = synchronized(media) { media.reversed() }
@@ -1576,7 +1566,7 @@ class TabHolder(
                 runCatching {
                     reply.postMessage(
                         "{\"on\":$on,\"button\":${on && Prefs.videoButton},\"full\":${Prefs.videoButtonFullscreen}," +
-                            "\"ctl\":${Prefs.videoControls},\"peek\":${Prefs.videoPeek},\"split\":${host.splitPanes}}",
+                            "\"ctl\":${Prefs.videoControls && !Prefs.listed(pageHost, Prefs.playerOff)},\"only\":${Prefs.videoFullOnly},\"peek\":${Prefs.videoPeek},\"split\":${host.splitPanes}}",
                     )
                 }
             }

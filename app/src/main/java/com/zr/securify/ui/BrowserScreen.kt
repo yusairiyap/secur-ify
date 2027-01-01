@@ -206,6 +206,7 @@ fun BrowserScreen() {
     }
     OverlayHost(ui)
     TabFlightLayer(app.flights)
+    BarCarryLayer(app.barCarry)
     NoticeHost(ui)
     AppLockLayer()
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.border
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -721,8 +722,17 @@ private fun BarBack(w: ToolWidget, at: Int, softStart: Boolean, softEnd: Boolean
 @Composable
 fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, room: Dp = Dp.Infinity, end: (@Composable (Color?) -> Unit)? = null) {
     val app = LocalApp.current
-    val list = ToolWidgetKinds.fitBar(app.toolWidgets, max)
-    if (list.isEmpty()) return
+    val settled = ToolWidgetKinds.fitBar(app.toolWidgets, max)
+    if (settled.isEmpty()) return
+    val carry = app.barCarry
+    // While the mouse carries one, the others make room where it would go, or close up when it's out of the bar.
+    val moving = carry.widget != null && carry.pane == paneId
+    val list = if (!moving) settled else carry.order.mapNotNull { id -> settled.firstOrNull { it.first.id == id } }
+    val slack = with(LocalDensity.current) { 18.dp.toPx() }
+    val pad = with(LocalDensity.current) { 8.dp.toPx() }
+    DisposableEffect(paneId, max) { carry.rooms[paneId] = max; onDispose { carry.widgets.remove(paneId); carry.rooms.remove(paneId) } }
+    /** Where each one is, for the mouse, and how it gives way. */
+    fun Modifier.spot(id: String) = onGloballyPositioned { carry.spots[carry.key(paneId, id)] = it.wholeBoundsInRoot() }.glides(moving).leftBehind(carry.widget == id)
     val mine = !app.model.multiPane || app.model.focusedPane == paneId
     val haptics = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
@@ -731,13 +741,29 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, room: Dp = Dp
     val round = if (room.isFinite) ADDRESS_HEIGHT / 2 else 12.dp
     @Composable
     fun Sized(wide: Boolean, face: @Composable () -> Unit) = CompositionLocalProvider(LocalFaceRoom provides (if (wide) place * 2 else place), content = face)
-    AnimatedVisibility(mine, enter = fadeIn(tween(200)) + scaleIn(tween(200), 0.9f), exit = fadeOut(tween(150)) + scaleOut(tween(150), 0.9f)) {
-        if (tabLook) {
+    AnimatedVisibility(
+        mine,
+        Modifier.onGloballyPositioned { if (carry.widget == null) carry.widgets[paneId] = it.boundsInRoot() }.mouseCarry(
+            find = { p -> carry.spotAt(paneId, p, settled.map { it.first.id }) },
+            start = { id, at -> haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); carry.lift(paneId, id, true, settled.map { it.first.id }, at, carry.widgets[paneId] ?: Rect.Zero) },
+            move = { carry.follow(it, slack) },
+            end = { dropped ->
+                val id = carry.widget
+                val area = app.drag.area
+                if (dropped && id != null && carry.out && area != null) { carry.float(id, area, pad); carry.drop(false) }
+                else carry.drop(dropped)?.let { now -> app.saveToolWidgets(app.toolWidgets.byId(app.toolWidgets.map { it.id }.withOrder(now))) }
+            },
+        ),
+        enter = fadeIn(tween(200)) + scaleIn(tween(200), 0.9f), exit = fadeOut(tween(150)) + scaleOut(tween(150), 0.9f),
+    ) {
+        val landing = if (carry.back) Modifier.border(2.dp, cs.primary, RoundedCornerShape(12.dp)) else Modifier
+        if (list.isEmpty()) Box(Modifier.size(1.dp))
+        else if (tabLook) {
             // One piece shaped like a tab, in the open tab's colour, blending from widget to widget, or with thin lines between them.
             // Against the screen's edge it runs right into it, without a corner or a gap.
             val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp) else RoundedCornerShape(round)
             Row(
-                Modifier.padding(horizontal = 4.dp).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(ADDRESS_HEIGHT))
+                Modifier.padding(horizontal = 4.dp).then(landing).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(ADDRESS_HEIGHT))
                     .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -745,7 +771,7 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, room: Dp = Dp
                     val wide = list[i].second
                     Sized(wide) {
                         ToolWidgetFace(
-                            w, floating = false, bare = true, wide = wide, touches = touches,
+                            w, floating = false, bare = true, wide = wide, touches = touches, modifier = Modifier.spot(w.id),
                             onTap = { app.tapWidget(w, wide) },
                             onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
                         )
@@ -754,12 +780,12 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, room: Dp = Dp
                 }
             }
         } else {
-            Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = 4.dp).then(landing), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((w, wide) in list) androidx.compose.runtime.key(w.id) {
                     Sized(wide) {
                         ToolWidgetFace(
                             w, floating = false, wide = wide, corner = round,
-                            modifier = if (room.isFinite) Modifier.height(ADDRESS_HEIGHT) else Modifier,
+                            modifier = Modifier.spot(w.id).then(if (room.isFinite) Modifier.height(ADDRESS_HEIGHT) else Modifier),
                             onTap = { app.tapWidget(w, wide) },
                             onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.showWidgetOptions(w.id) },
                         )
@@ -822,6 +848,10 @@ fun FloatingWidgetLayer() {
             }
             val lift by animateFloatAsState(if (dragging) 1.06f else 1f, spring(stiffness = 600f), label = "lift")
             val alpha = w.text("opacity", "0.85").toFloatOrNull() ?: 0.85f
+            val carry = app.barCarry
+            val reach = with(density) { 12.dp.toPx() }
+            val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
+            val finger = remember { arrayOf(Offset.Zero) }
             Box(
                 Modifier
                     .offset { IntOffset(x.value.roundToInt(), y.value.roundToInt()) }
@@ -830,11 +860,15 @@ fun FloatingWidgetLayer() {
                         scaleX = lift; scaleY = lift
                         this.alpha = if (placed) (if (dragging) 1f else alpha) else 0f
                     }
+                    .onGloballyPositioned { here[0] = it }
                     .pointerInput(w.id, roomX, roomY) {
                         detectDragGestures(
                             onDragStart = { dragging = true; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                             onDragEnd = {
                                 dragging = false
+                                // Let go over the widgets in the bar, it joins them.
+                                carry.back = false
+                                carry.barAt(finger[0], reach)?.let { bar -> carry.dock(w.id, bar, finger[0].x); return@detectDragGestures }
                                 var fx = if (roomX > 0) ((x.value - pad) / roomX).coerceIn(0f, 1f) else 0f
                                 val fy = if (roomY > 0) ((y.value - pad) / roomY).coerceIn(0f, 1f) else 0f
                                 // Settles against the nearer side, like a chat bubble.
@@ -845,9 +879,10 @@ fun FloatingWidgetLayer() {
                                 }
                                 app.changeToolWidget(w.id) { it.copy(x = fx, y = fy) }
                             },
-                            onDragCancel = { dragging = false },
+                            onDragCancel = { dragging = false; carry.back = false },
                         ) { change, amount ->
                             change.consume()
+                            here[0]?.takeIf { it.isAttached }?.let { finger[0] = it.localToRoot(change.position); carry.back = carry.barAt(finger[0], reach) != null }
                             scope.launch {
                                 x.snapTo((x.value + amount.x).coerceIn(pad, pad + roomX))
                                 y.snapTo((y.value + amount.y).coerceIn(pad, pad + roomY))
@@ -1078,6 +1113,11 @@ fun WidgetGroups() {
             Icons.Rounded.VerticalSplit, "Lines between widgets", "Off: colours blend together",
             app.settings.barWidgetLines,
         ) { v -> app.settings.update { barWidgetLines = v } }
+        // Only a desktop window has a title bar.
+        if (app.settings.captionTabs && (isTablet() || captionTabsShown())) SliderRow(
+            Icons.Rounded.VerticalSplit, "Nearer the window buttons", app.settings.captionNear.toFloat(), 0f..60f, 14,
+            help = "For a desktop window's title bar", show = { "${it.toInt()} dp" },
+        ) { v -> app.settings.update { captionNear = v.toInt() } }
     }
 }
 

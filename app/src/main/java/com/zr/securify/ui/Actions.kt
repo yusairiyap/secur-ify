@@ -5,6 +5,13 @@ import com.zr.securify.core.isTablet
 import com.zr.securify.data.ThemeArea
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GppGood
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPasteGo
+import androidx.compose.material.icons.rounded.CopyAll
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.outlined.GppBad
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.UrlUtil
@@ -32,6 +39,37 @@ fun AppState.openOmnibox(tab: BrowserTab, edit: Boolean = false, typing: Boolean
     }
     if (!input.isNullOrEmpty()) model.navigate(tab, input)
     keys.focusPage(tab)
+}
+
+/** Whether something that could be pasted as text was copied. Looking at the text itself would make Android say so. */
+internal fun AppState.canPaste(): Boolean = runCatching {
+    (activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClipDescription?.hasMimeType("text/*") == true
+}.getOrDefault(false)
+
+internal fun AppState.pasted(): String = runCatching {
+    (activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString()?.trim()
+}.getOrNull().orEmpty()
+
+/** A right click on the address: all of it is picked, with what can be done with it. */
+internal fun AppState.showAddressMenu(tab: BrowserTab, paneId: String, at: androidx.compose.ui.geometry.Offset) = ui.launch {
+    model.focusPane(paneId)
+    val page = !tab.showHome && tab.url.isNotEmpty()
+    addressPicked = paneId
+    try {
+        ui.popup<Unit>(at) {
+            fun run(act: () -> Unit) { close(); act() }
+            FloatingCard(width = 280.dp) {
+                FloatingRow(Icons.Rounded.ContentCopy, "Copy", enabled = page) { run { copyText(tab.url, "Address") } }
+                FloatingRow(Icons.Rounded.ContentPasteGo, "Paste and go", enabled = canPaste()) { run { pasted().let { if (it.isNotEmpty()) model.navigate(tab, it) } } }
+                FloatingRow(Icons.Rounded.Edit, if (page) "Edit address" else "Type an address") { run { openOmnibox(tab, edit = page) } }
+                if (page) {
+                    FloatingDivider()
+                    FloatingRow(Icons.Rounded.CopyAll, "Duplicate tab") { run { model.duplicateTab(tab.id) } }
+                    FloatingRow(Icons.Rounded.Share, "Share") { run { model.native.send("share", mapOf("text" to tab.url)) } }
+                }
+            }
+        }
+    } finally { if (addressPicked == paneId) addressPicked = null }
 }
 
 /**
@@ -130,6 +168,31 @@ fun AppState.toggleAdBlock(tab: BrowserTab) {
     ui.notify(
         if (wasOn) "Ads allowed on $site" else "Blocking ads on $site",
         if (wasOn) Icons.Outlined.GppBad else Icons.Rounded.GppGood,
+        actions = listOf("Undo" to { apply(!wasOn) }),
+    )
+}
+
+/** Whether secur-ify's own video player works on this page's site, when it's on at all. */
+fun AppState.playerOn(url: String): Boolean = !com.zr.securify.web.Prefs.listed(com.zr.securify.core.UrlUtil.host(url).lowercase(), settings.playerOffSites.toSet())
+
+/** Leaves the tab's site out of secur-ify's video player, or takes it back in, then reloads it. */
+fun AppState.togglePlayer(tab: BrowserTab) {
+    val site = adSiteOf(tab.url)
+    if (site.isEmpty()) return
+    if (!settings.videoControls) {
+        ui.snack("The secur-ify player is off", "Settings") { openSettings(SettingsPage.PAGES) }
+        return
+    }
+    val wasOn = playerOn(tab.url)
+    fun apply(out: Boolean) {
+        settings.update { playerOffSites = if (out) (playerOffSites + site).distinct().sorted() else playerOffSites.filter { site != it && !site.endsWith(".$it") } }
+        model.applyPrefs()
+        model.native.tab("reload", tab.id)
+    }
+    apply(wasOn)
+    ui.notify(
+        if (wasOn) "$site keeps its own video player" else "The secur-ify player is back on $site",
+        if (wasOn) Icons.Rounded.VideocamOff else Icons.Rounded.SmartDisplay,
         actions = listOf("Undo" to { apply(!wasOn) }),
     )
 }

@@ -11,7 +11,7 @@ object VideoScript {
         (function(){
           var bridge = window.__sfvd; if (!bridge) return;
           try { delete window.__sfvd; } catch (e) {}
-          var on = false, button = false, full = false, prot = false, ctl = false, peek = false;
+          var on = false, button = false, full = false, prot = false, ctl = false, only = false, peek = false;
           function post(o) { try { bridge.postMessage(JSON.stringify(o)); } catch (e) {} }
           try {
             if (navigator.requestMediaKeySystemAccess) {
@@ -222,6 +222,8 @@ object VideoScript {
             return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
           }
           function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
+          /** What fills the screen right now holds this video, or is it. */
+          function fills(v) { var f = fsEl(); return !!f && (f === v || f.contains(v)); }
           var snapWait = null, hideStyle = null;
           function addHideStyle() {
             if (hideStyle) return;
@@ -545,7 +547,7 @@ object VideoScript {
               fits: function (r) {
                 if (!(r.width >= 200 && r.height >= 110)) return false;
                 // Muted looping clips without controls are decoration, not something to watch.
-                if (v.muted && v.loop && !v.controls && !L.__used) return false;
+                if (v.muted && v.loop && !v.controls && !L.__used && !fills(v)) return false;
                 return true;
               },
               place: function (r) {
@@ -561,12 +563,18 @@ object VideoScript {
                   L.style.display = 'block';
                   L.__used = true;
                   // The page's own controls would sit under ours, so they go away while ours are on.
-                  if (v.controls) { v.controls = false; v.__sfControls = true; }
+                  if (v.controls && !site) { v.controls = false; v.__sfControls = true; }
                   update();
                   if (v.paused) show();
                 }
               },
-              hide: function () { L.style.display = 'none'; showSite(); },
+              hide: function () {
+                if (L.style.display === 'none') return;
+                L.style.display = 'none';
+                menu.classList.remove('sf-go', 'sf-subon');
+                showSite();
+                if (v.__sfControls) { v.controls = true; v.__sfControls = false; }
+              },
               remove: function () { try { L.remove(); } catch (e) {} showSite(); if (v.__sfControls) v.controls = true; if (pv) { try { pv.removeAttribute('src'); pv.load(); } catch (e) {} } }
             };
           }
@@ -576,9 +584,11 @@ object VideoScript {
             for (var i = 0; i < items.length; i++) {
               var it = items[i], r = it.v.getBoundingClientRect();
               var seen = it.v.isConnected && r.bottom > 40 && r.top < innerHeight - 40 && r.right > 40 && r.left < innerWidth;
-              var skinned = false;
+              var skinned = false, ours = ctl && (!only || fills(it.v));
+              // Made when it's first needed, so a page of videos that never fill the screen costs nothing.
+              if (ours && seen && !it.s) it.s = skin(it.v);
               if (it.s) {
-                if (seen && it.s.fits(r)) { it.s.place(r); skinned = true; } else it.s.hide();
+                if (ours && seen && it.s.fits(r)) { it.s.place(r); skinned = true; } else it.s.hide();
               }
               if (it.b) {
                 var show = seen && !skinned && r.width >= 120 && r.height >= 68 && !(inFull && !full);
@@ -598,6 +608,13 @@ object VideoScript {
             var fs = document.fullscreenElement || document.webkitFullscreenElement;
             var parent = fs && fs.tagName !== 'VIDEO' ? fs : document.documentElement;
             if (host.parentNode !== parent) { try { parent.appendChild(host); } catch (e) {} }
+            // A site that fills the screen with the bare video leaves no room beside it: nothing goes over that
+            // but what Android draws on top of everything, which a popover is.
+            try {
+              var bare = ctl && !!fs && fs.tagName === 'VIDEO' && !!host.showPopover;
+              if (bare && !host.hasAttribute('popover')) { host.setAttribute('popover', 'manual'); host.showPopover(); }
+              else if (!bare && host.hasAttribute('popover')) { host.hidePopover(); host.removeAttribute('popover'); }
+            } catch (e) {}
             var vs = document.querySelectorAll('video');
             items = items.filter(function (it) {
               if (it.v.isConnected) return true;
@@ -608,7 +625,7 @@ object VideoScript {
             for (var i = 0; i < vs.length; i++) {
               var known = false;
               for (var k = 0; k < items.length; k++) if (items[k].v === vs[i]) { known = true; break; }
-              if (!known) items.push({ v: vs[i], b: (on && button) ? make(vs[i]) : null, s: ctl ? skin(vs[i]) : null });
+              if (!known) items.push({ v: vs[i], b: (on && button) ? make(vs[i]) : null, s: null });
             }
             schedule();
           }
@@ -642,7 +659,7 @@ object VideoScript {
                 else if (!fake && window === window.top) fakeOn(pickTarget(), false);
                 return;
               }
-              on = !!o.on; button = !!o.button; full = !!o.full; ctl = !!o.ctl; peek = !!o.peek; split = !!o.split;
+              on = !!o.on; button = !!o.button; full = !!o.full; ctl = !!o.ctl; only = !!o.only; peek = !!o.peek; split = !!o.split;
               if (ctl) addHideStyle();
               if ((on && button) || ctl) start();
             } catch (e) {}

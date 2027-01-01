@@ -148,7 +148,7 @@ class Downloads(private val host: BrowserHost) {
     private fun typeOf(e: PhoneFolder.Entry) = typeFor(e.mime, e.name)
 
     /** Many servers call every file a plain download. Its name knows better, and without a type a picture would get no preview. */
-    private fun typeFor(told: String?, name: String) = told?.takeIf { it.isNotBlank() && it.substringBefore(';').trim().lowercase() !in VAGUE } ?: mimeOf(name)
+    private fun typeFor(told: String?, name: String) = told?.takeIf { it.isNotBlank() && it.substringBefore(';').trim().lowercase() !in VAGUE && !(com.zr.securify.data.FileKind.typeOf(name)?.startsWith("image/") == true && !it.startsWith("image/")) } ?: mimeOf(name)
     /** The first part of a picture, which says how many pixels it has, and the most that's fetched before it's wanted. */
     private val LOOK_SOME get() = 256 * 1024L
     private val LOOK_MOST get() = 12 * 1024 * 1024L
@@ -1195,7 +1195,7 @@ class Downloads(private val host: BrowserHost) {
     }
 
     private fun mimeOf(name: String): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+        com.zr.securify.data.FileKind.typeOf(name) ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             ?: "application/octet-stream"
 
     /** A content address a page can read, for a finished download. */
@@ -1376,6 +1376,17 @@ class Downloads(private val host: BrowserHost) {
      * picture itself at [px] wide. Null when it has none; throws when it should be tried again. Slow.
      */
     fun preview(id: String, px: Int, big: Boolean): Bitmap? = seen(id)?.let { if (big) previews.big(it, px) else previews.small(it, px) }
+
+    /** What there is to say about a file beyond its name and size, as it's shown: a name for each fact, and the fact. Slow. */
+    fun facts(id: String): List<Pair<String, String>> = seen(id)?.let { FileFacts(host.activity).read(it) }.orEmpty()
+
+    /** How many bytes a picture is once it's made smaller for a page, as [PageDrop] does it. Null when it goes as it is. Slow. */
+    fun lighter(id: String, jpg: Boolean, quality: Int): Long? = seen(id)?.let { f ->
+        runCatching { UploadPicture.make(read(id).use { it.readBytes() }, f.mime, shrink = true, jpg = jpg, quality = quality) }.getOrNull()?.bytes?.size?.toLong()
+    }
+
+    /** Adds up a folder on the phone, by its address. Null when it can't be read or [go] said to stop. Slow. */
+    fun measure(folder: String, go: (FileWork.Load) -> Boolean): FileWork.Load? = files.of(folder)?.takeIf { it.isDirectory }?.let { runCatching { FileWork.measure(it, go) }.getOrNull() }
 
     /** Width over height of a picture, or null. Slow. */
     fun shape(id: String): Float? = runCatching { seen(id)?.let(previews::shape) }.getOrNull()

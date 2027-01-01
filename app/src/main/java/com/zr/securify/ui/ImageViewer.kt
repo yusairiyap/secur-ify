@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zr.securify.core.Upright
+import com.zr.securify.core.orNewer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -397,7 +398,7 @@ internal suspend fun decodeViewerItem(context: Context, item: ViewerItem, maxSid
         // Phone photos are often saved sideways, with a note saying which way is up.
         val bmp = Upright.decode({ bytes?.inputStream() ?: File(item.path!!).inputStream() }) {
             if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) else BitmapFactory.decodeFile(item.path, opts)
-        }
+        }.orNewer({ bytes ?: File(item.path!!).readBytes() }, maxSide)
         bmp?.asImageBitmap()
     }.getOrNull()
 }

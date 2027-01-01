@@ -16,6 +16,36 @@ object FileWork {
         return Listing(files, dirs.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }))
     }
 
+    /** What a folder holds, with everything in the folders inside it: how much, how many files and how many folders. */
+    data class Load(val size: Long, val files: Int, val folders: Int) {
+        operator fun plus(o: Load) = Load(size + o.size, files + o.files, folders + o.folders)
+        companion object { val NONE = Load(0, 0, 0) }
+    }
+
+    /**
+     * Adds up a folder, hidden files and all. What Android keeps closed counts as nothing. Goes through every file, so it
+     * asks [go] along the way whether to carry on, and tells it how far it is. Null when it was stopped.
+     */
+    fun measure(folder: File, go: (Load) -> Boolean = { true }): Load? {
+        var size = 0L
+        var files = 0
+        var folders = -1
+        var seen = 0
+        var stopped = false
+        fun next(): java.nio.file.FileVisitResult {
+            if (++seen % 200 == 0 && !go(Load(size, files, folders.coerceAtLeast(0)))) { stopped = true; return java.nio.file.FileVisitResult.TERMINATE }
+            return java.nio.file.FileVisitResult.CONTINUE
+        }
+        java.nio.file.Files.walkFileTree(folder.toPath(), object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+            override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes) = next().also { folders++ }
+            // The size comes along with the name here. Asking for it file by file takes several times as long.
+            override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes) = next().also { size += attrs.size(); files++ }
+            override fun visitFileFailed(file: java.nio.file.Path, exc: java.io.IOException) = java.nio.file.FileVisitResult.CONTINUE
+            override fun postVisitDirectory(dir: java.nio.file.Path, exc: java.io.IOException?) = java.nio.file.FileVisitResult.CONTINUE
+        })
+        return if (stopped) null else Load(size, files, folders.coerceAtLeast(0))
+    }
+
     /**
      * The newest few files in [folder] that [fits], for the pictures on a folder. When it has none itself, like
      * DCIM, the folders in it are looked at. Doesn't go far: a folder can hold thousands.

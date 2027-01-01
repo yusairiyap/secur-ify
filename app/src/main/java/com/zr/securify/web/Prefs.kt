@@ -34,6 +34,10 @@ object Prefs {
     @Volatile var videoButton = true
     @Volatile var videoButtonFullscreen = false
     @Volatile var videoControls = false
+    /** The app's own player takes over only while a video fills the screen; on the page the site's stays. */
+    @Volatile var videoFullOnly = true
+    /** Sites that always keep their own player, by host. */
+    @Volatile var playerOff: Set<String> = emptySet()
     /** Sites where ad and tracker blocking is off, by host. */
     @Volatile var adAllow: Set<String> = emptySet()
     @Volatile var videoPeek = false
@@ -75,6 +79,8 @@ object Prefs {
         (map["videoButton"] as? Boolean)?.let { videoButton = it }
         (map["videoButtonFullscreen"] as? Boolean)?.let { videoButtonFullscreen = it }
         (map["videoControls"] as? Boolean)?.let { videoControls = it }
+        (map["videoFullOnly"] as? Boolean)?.let { videoFullOnly = it }
+        (map["playerOff"] as? List<*>)?.let { l -> playerOff = l.mapNotNull { it as? String }.toSet() }
         (map["adAllow"] as? List<*>)?.let { l -> adAllow = l.mapNotNull { it as? String }.toSet() }
         (map["videoPeek"] as? Boolean)?.let { videoPeek = it }
         (map["protectAllTabs"] as? Boolean)?.let { protectAllTabs = it }
@@ -83,6 +89,18 @@ object Prefs {
         (map["devTools"] as? Boolean)?.let { devTools = it }
         (map["translate"] as? String)?.let { translate = it }
         (map["translateSecure"] as? Boolean)?.let { translateSecure = it }
+    }
+
+    /** Whether [host] is one of the sites in [list], or a part of one, like "m.example.com" of "example.com". */
+    fun listed(host: String, list: Set<String>): Boolean {
+        if (list.isEmpty() || host.isEmpty()) return false
+        var h = host.removePrefix("www.")
+        while (true) {
+            if (h in list) return true
+            val dot = h.indexOf('.')
+            if (dot < 0 || h.indexOf('.', dot + 1) < 0) return false
+            h = h.substring(dot + 1)
+        }
     }
 
     private val trackingParams = setOf(
