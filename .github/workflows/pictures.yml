@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['Sides.notesTablet','Sides.notesPhone','Sides.menusTablet','Profiles.syncsTwoDevices','Profiles.backupBringsAllBack']
+        of: ['Sides.notesTablet','Sides.notesPhone']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

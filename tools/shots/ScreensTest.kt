@@ -637,7 +637,7 @@ class ScreensTestSides : ScreensBase() {
         tap("Notes"); idle(900); shotAll("notes-$name-empty"); check(has("No notes here yet") && has("This site") && has("General")) { "empty" }
         check((app.notesCard != null) == wide && app.ui.overlays.size == 1) { "floats on a tablet only" }
         if (wide) { check(app.ui.clear && app.notesCard!!.card.top >= at("Notes").bottom - 4 && app.notesCard!!.card.top < 130) { "under the button: ${app.notesCard!!.card} ${at("Notes")}" } }
-        click("New note"); idle(900); val b = box()!!; check(has("a.test")) { "for this site" }
+        tap("New note"); idle(900); val b = box()!!; check(has("a.test")) { "for this site" }
         // Written with the buttons, the way a person would.
         tap("Text size"); click("Title"); type("Trip ideas"); type("\n"); check(b.look.size == 0) { "after a title it's ordinary again" }
         tap("Bold"); type("Book"); tap("Bold"); type(" the train, "); tap("Text colour"); idle(300)
@@ -653,8 +653,8 @@ class ScreensTestSides : ScreensBase() {
         box()!!.let { x -> val i = x.now.text.indexOf(com.zr.securify.data.NoteText.PIC); rule.runOnUiThread { x.onPicture(i, 80f, 120f) }; idle(600); shotAll("notes-$name-picture"); check(has("Full width") && has("Remove") && has("Open")); click("Small"); check(x.now.pics.single().share == 30) }
         tap("Back"); idle(900); check(has("Trip ideas") && has("This site 1")) { "in the list" }; shotAll("notes-$name-list")
         // A general one, started from the list, and one that's left empty.
-        click("General"); click("New note"); idle(900); type("Milk and eggs"); tap("Back"); idle(900); check(book.list.map { it.site }.toSet() == setOf("a.test", "")) { "${book.list.map { it.site }}" }
-        click("New note"); idle(900); tap("Back"); idle(900); check(book.list.size == 2) { "an empty one isn't kept" }
+        click("General"); tap("New note"); idle(900); type("Milk and eggs"); tap("Back"); idle(900); check(book.list.map { it.site }.toSet() == setOf("a.test", "")) { "${book.list.map { it.site }}" }
+        tap("New note"); idle(900); tap("Back"); idle(900); check(book.list.size == 2) { "an empty one isn't kept" }
         book.put(com.zr.securify.data.Note("x1", "example.com", com.zr.securify.data.NoteText.of("Order number\nAsk about the blue one"), 5, 5)); click("All 3"); idle(900); shotAll("notes-$name-all"); check(has("example.com") && has("Order number") && has("Milk and eggs")) { "all" }
         // Deleting one can be taken back.
         tap("More"); shotAll("notes-$name-menu"); check(has("Delete") && has("Copy text") && has("Move to a.test")) { "menu" }; click("Delete"); check(book.list.size == 2) { "deleted" }; rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(book.list.size == 3) { "back" }
