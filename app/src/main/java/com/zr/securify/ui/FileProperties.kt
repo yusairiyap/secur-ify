@@ -134,7 +134,7 @@ internal fun AppState.showProperties(folders: List<FolderAsked>, files: List<Map
             facts = listOfNotNull(
                 "Size" to fileSize(all.size) + if (done && all.size >= 1024) " (${"%,d".format(all.size)} bytes)" else "",
                 "Holds" to listOfNotNull(count(all.files, "file"), if (all.folders > 0) count(all.folders, "folder") else null).joinToString(" and "),
-                alone?.let { "Where" to it.where },
+                alone?.let { "Where" to it.where.trimEnd('/') },
             ),
         ) { close() }
     }

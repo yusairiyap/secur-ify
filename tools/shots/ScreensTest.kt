@@ -2137,12 +2137,12 @@ class ScreensTestDownloads : ScreensBase() {
         click(text("Set as folder background")); until("framing") { hasOne(text("Choose another")) }; looked(); shotAll("backdrop-$name-frame"); check(s.folderBacks.isEmpty()) { "not kept yet" }
         val x = if (name == "tablet") 1060f else 200f
         if (name == "tablet") { mouse(x, 300f, turn = 1f); mouse(x, 300f, turn = 1f) }; dragOn(x, 300f, 40f, 30f); slide("Fade", 0.3f); shotAll("backdrop-$name-moved")
-        click(text("Save")); looked(); val b = s.folderBacks["dl:"]!!; check(!b.video && b.fade == 0.3f && File(b.src).exists() && (b.x != 0f || b.y != 0f)) { "$b" }; if (name == "tablet") check(b.scale > 1.05f) { "the wheel zooms" }
+        click(text("Save")); looked(); val b = s.folderBacks["dl:/"]!!; check(!b.video && b.fade == 0.3f && File(b.src).exists() && (b.x != 0f || b.y != 0f)) { "$b" }; if (name == "tablet") check(b.scale > 1.05f) { "the wheel zooms" }
         shotAll("backdrop-$name"); check(!hasOne(text("Choose another")))
         // Another folder has none, and a renamed one keeps its own.
         click(text("Garden").let { it and androidx.compose.ui.test.hasClickAction() }); until("in") { texts("Seed list.pdf").isNotEmpty() }; looked(); shotAll("backdrop-$name-other")
-        s.update { folderBacks = folderBacks + ("dl:Garden/" to b) }; check(ask("folderMove", "folder" to "Garden", "to" to "Yard") == true); idle(300); check(s.folderBacks.keys == setOf("dl:", "dl:Yard/")) { "${s.folderBacks.keys}" }
-        ask("folderDelete", "folder" to "Yard"); idle(300); check(s.folderBacks.keys == setOf("dl:") && File(b.src).exists()) { "the other folder still needs it" }
+        s.update { folderBacks = folderBacks + ("dl:Garden/" to b) }; check(ask("folderMove", "folder" to "Garden", "to" to "Yard") == true); idle(300); check(s.folderBacks.keys == setOf("dl:/", "dl:Yard/")) { "${s.folderBacks.keys}" }
+        ask("folderDelete", "folder" to "Yard"); idle(300); check(s.folderBacks.keys == setOf("dl:/") && File(b.src).exists()) { "the other folder still needs it" }
         app.ui.closeAll(); app.dock.close(); idle(900); app.openDownloads(); until("again") { texts("Recipes").isNotEmpty() }; looked()
         click(named("More for this folder")); shotAll("backdrop-$name-more"); click(text("Remove background")); looked(); check(s.folderBacks.isEmpty()); idle(9000); check(!File(b.src).exists()) { "the copy should go" }
         // From the viewer and the menu, to the home page, and back with Undo.
@@ -2159,7 +2159,7 @@ class ScreensTestDownloads : ScreensBase() {
         ready(); val f = File(act.filesDir, "folder_bg_1.mp4").apply { writeBytes(ByteArray(900)) }
         fun says(key: Int, what: String) = org.robolectric.shadows.ShadowMediaMetadataRetriever.addMetadata(f.path, key, what)
         says(18, "1920"); says(19, "1080"); says(9, "94000")
-        app.settings.update { folderBacks = mapOf("dl:" to com.zr.securify.data.FolderBack(f.path, true)) }
+        app.settings.update { folderBacks = mapOf("dl:/" to com.zr.securify.data.FolderBack(f.path, true)) }
         app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; looked(); click(named("More for this folder")); click(text("Adjust background")); until("framing") { hasOne(text("Loop")) }; looked(); shotAll("backdrop-video")
         check(hasOne(text("0:00.0 to 1:34"))) { "its length" }; rule.runOnUiThread { act.onBackPressedDispatcher.onBackPressed(); top().onBackPressed() }; looked(); app.ui.closeAll(); idle(900)
     }
