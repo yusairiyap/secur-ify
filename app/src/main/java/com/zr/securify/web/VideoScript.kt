@@ -630,8 +630,10 @@ object VideoScript {
             schedule();
           }
           function start() {
-            if (host) return;
+            // The app can answer before the page has anything in it.
             if (!document.documentElement) { document.addEventListener('DOMContentLoaded', start); return; }
+            if (ctl) addHideStyle();
+            if (host) return;
             host = document.createElement('sf-video-tools');
             host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
             root = host.attachShadow({ mode: 'closed' });
@@ -660,7 +662,6 @@ object VideoScript {
                 return;
               }
               on = !!o.on; button = !!o.button; full = !!o.full; ctl = !!o.ctl; only = !!o.only; peek = !!o.peek; split = !!o.split;
-              if (ctl) addHideStyle();
               if ((on && button) || ctl) start();
             } catch (e) {}
           };
