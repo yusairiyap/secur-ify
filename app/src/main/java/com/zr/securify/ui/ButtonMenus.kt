@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
@@ -189,6 +190,12 @@ private fun ButtonMenu(id: String, paneId: String, tab: BrowserTab, past: List<P
             if (isTablet()) SwitchLine(Icons.Rounded.PushPin, "Pin beside the page", s.filesPinned) { if (app.dock.open) app.dock.pin(!s.filesPinned) else s.update { filesPinned = !filesPinned } }
             askFirst()
             settings("Download", SettingsPage.DOWNLOADS)
+        }
+        "notes" -> {
+            val site = app.noteSite(tab)
+            act(Icons.Rounded.EditNote, if (site.isEmpty()) "New note" else "New note for this site") { app.openNotes(new = site) }
+            if (site.isNotEmpty()) act(Icons.Rounded.EditNote, "New general note") { app.openNotes(new = "") }
+            entry("notes")
         }
         "pageMedia" -> {
             entry("pageMedia")

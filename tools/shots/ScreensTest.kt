@@ -619,6 +619,61 @@ class ScreensTestSides : ScreensBase() {
         app.model.goHome(app.model.focusedTab); idle(1500); shot("address-home-bar"); check(at("Site info").right <= at("Home").left + 1) { "the site button and Home side by side" }
     }
 
+    private fun box(): NoteBox? { val g = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)!!
+        @Suppress("UNCHECKED_CAST") val all = g.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<android.view.View>
+        fun find(v: android.view.View): NoteBox? = v as? NoteBox ?: (v as? android.view.ViewGroup)?.let { p -> (0 until p.childCount).firstNotNullOfOrNull { find(p.getChildAt(it)) } }
+        return all.firstNotNullOfOrNull(::find)
+    }
+    private fun tap(name: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(name) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(600) }
+    private val swatch = androidx.compose.ui.test.SemanticsMatcher("a colour") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Use this colour" }
+    private fun type(t: String) { val b = box()!!; rule.runOnUiThread { for (c in t) b.text.replace(b.selectionStart, b.selectionEnd, c.toString()) }; idle(300) }
+    private fun photo(name: String): com.zr.securify.data.NotePic { val f = File(act.filesDir, name); val b = Bitmap.createBitmap(800, 500, Bitmap.Config.ARGB_8888)
+        Canvas(b).apply { drawColor(0xFF9FC6E8.toInt()); val p = android.graphics.Paint(1); p.color = 0xFFF7D774.toInt(); drawCircle(620f, 130f, 60f, p); p.color = 0xFF4E8A5B.toInt(); drawCircle(200f, 640f, 360f, p); p.color = 0xFF3C6E49.toInt(); drawCircle(640f, 700f, 380f, p) }
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }; return com.zr.securify.data.NotePic(f.path, 800, 500) }
+
+    /** Notes: for the site that's open and general ones, written with looks and a picture, counted on the button, from the toolbar, the menu and the keyboard. */
+    private fun notes(name: String) {
+        start(false); page(); val s = app.settings; val book = app.notes; val wide = name == "tablet"; s.update { showHelp = true; barButtons = listOf("notes", "reload") }; idle(1200)
+        tap("Notes"); idle(900); shotAll("notes-$name-empty"); check(has("No notes here yet") && has("This site") && has("General")) { "empty" }
+        check((app.notesCard != null) == wide && app.ui.overlays.size == 1) { "floats on a tablet only" }
+        if (wide) { check(app.ui.clear && app.notesCard!!.card.top >= at("Notes").bottom - 4 && app.notesCard!!.card.top < 130) { "under the button: ${app.notesCard!!.card} ${at("Notes")}" } }
+        tap("New note"); idle(900); val b = box()!!; check(has("a.test")) { "for this site" }
+        // Written with the buttons, the way a person would.
+        tap("Text size"); click("Title"); type("Trip ideas"); type("\n"); check(b.look.size == 0) { "after a title it's ordinary again" }
+        tap("Bold"); type("Book"); tap("Bold"); type(" the train, "); tap("Text colour"); idle(300)
+        rule.onAllNodes(swatch).fetchSemanticsNodes()[3].let { n -> rule.runOnUiThread { n.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() } }; idle(300); type("then pack"); shotAll("notes-$name-colours"); tap("Text colour")
+        type("\n"); tap("List"); type("passport\ncharger\n\n"); check(b.text.toString() == "Trip ideas\nBook the train, then pack\n•  passport\n•  charger\n") { b.text }
+        rule.runOnUiThread { b.put(listOf(photo("note_a.jpg"))) }; repeat(6) { idle(200); Thread.sleep(50) }
+        val n = b.now; val at = n.text.indexOf("Book"); check(n.looks[0].size == 175 && n.looks[at].bold && !n.looks[at + 5].bold && n.looks[n.text.indexOf("then")].color != 0 && n.pics.size == 1) { "${n.runs.map { "${it.from} ${it.look}" }}" }
+        rule.runOnUiThread { b.setSelection(at + 5, at + 8) }; tap("Highlight"); rule.onAllNodes(swatch).fetchSemanticsNodes()[0].let { x -> rule.runOnUiThread { x.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() } }; idle(300); tap("Highlight")
+        check(b.now.looks[at + 5].back != 0 && b.now.looks[at + 9].back == 0); tap("Undo"); check(b.now.looks[at + 5].back == 0) { "undo" }; tap("Redo"); check(b.now.looks[at + 5].back != 0) { "redo" }
+        for (mode in listOf(2, 1)) { s.update { themeMode = mode }; idle(900); val x = box()!!; check(x.now.pics.size == 1 && x.now.looks[0].size == 175 && x.canUndo) { "it's all there in the other colours" }; shotAll("notes-$name-written-$mode"); Thread.sleep(600); shotAll("notes-$name-written-$mode") }
+        idle(1200); check(book.count("a.test") == 1 && book.list.single().body == box()!!.now && book.list.single().site == "a.test") { "saved by itself: ${book.list.size}" }
+        // The picture's own menu.
+        box()!!.let { x -> val i = x.now.text.indexOf(com.zr.securify.data.NoteText.PIC); rule.runOnUiThread { x.onPicture(i, 80f, 120f) }; idle(600); shotAll("notes-$name-picture"); check(has("Full width") && has("Remove") && has("Open")); click("Small"); check(x.now.pics.single().share == 30) }
+        tap("Back"); idle(900); check(has("Trip ideas") && has("This site 1")) { "in the list" }; shotAll("notes-$name-list")
+        // A general one, started from the list, and one that's left empty.
+        click("General"); tap("New note"); idle(900); type("Milk and eggs"); tap("Back"); idle(900); check(book.list.map { it.site }.toSet() == setOf("a.test", "")) { "${book.list.map { it.site }}" }
+        tap("New note"); idle(900); tap("Back"); idle(900); check(book.list.size == 2) { "an empty one isn't kept" }
+        book.put(com.zr.securify.data.Note("x1", "example.com", com.zr.securify.data.NoteText.of("Order number\nAsk about the blue one"), 5, 5)); idle(600); click("All 3"); idle(900); shotAll("notes-$name-all"); check(has("example.com") && has("Order number") && has("Milk and eggs")) { "all" }
+        // Deleting one can be taken back.
+        tap("More"); shotAll("notes-$name-menu"); check(has("Delete") && has("Copy text") && has("Move to a.test")) { "menu" }; click("Delete"); check(book.list.size == 2) { "deleted" }; shotAll("notes-$name-deleted"); check(has("Undo")) { "Undo in sight" }; rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(book.list.size == 3) { "back" }
+        // Counted on the button, and gone on another site. The floating one stays and follows along.
+        check(rule.onAllNodesWithText("1").fetchSemanticsNodes().isNotEmpty()) { "badge" }
+        if (wide) { app.model.navigate(app.model.focusedTab, "https://b.test/"); idle(1200); check(app.notesCard != null && !has("This site 1") && has("This site")) { "follows the page" }; app.model.navigate(app.model.focusedTab, "https://www.a.test/x"); idle(1200); shotAll("notes-$name-badge"); check(has("This site 1")); tap("Notes"); idle(900); check(app.ui.overlays.isEmpty()) { "a second tap" } }
+        else { app.ui.closeAll(); idle(900); shotAll("notes-$name-badge") }
+        // From the menu, which has the number too, and the button's own menu. Not on the toolbar, the menu button has it.
+        s.update { barButtons = listOf("reload"); floatingMenu = true }; idle(900); shot("notes-$name-more"); val m = at("Menu"); check(rule.onAllNodesWithText("1").fetchSemanticsNodes().any { it.boundsInRoot.let { r -> r.left > m.left - 4 && r.right <= m.right + 8 && r.top < m.center.y } }) { "on the menu button" }
+        app.openMenu(app.model.focusedPane, o(m.left, m.bottom)); idle(1200); shotAll("notes-$name-in-menu"); click("Notes"); idle(1200); check(app.ui.overlays.size == 1 && app.ui.overlays[0].kind == OverlayKind.SHEET && has("Trip ideas")) { "from the menu" }; shotAll("notes-$name-panel"); app.ui.closeAll(); idle(900)
+        key(KeyEvent.KEYCODE_Y, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON); idle(900); check(has("Trip ideas")) { "Ctrl Shift Y" }; app.ui.closeAll(); idle(900)
+        app.showButtonMenu("notes", app.model.focusedPane, app.model.focusedTab, o(300f, 60f)); idle(900); shotAll("notes-$name-button"); click("New general note"); idle(1200); check(box() != null && has("General")) { "a general one" }; app.ui.closeAll(); idle(900)
+        // The next start has them, and the picture nobody uses is let go of.
+        val old = File(act.filesDir, "note_old.jpg").apply { writeBytes(ByteArray(9)); setLastModified(5) }; book.tidy(act.filesDir); check(!old.exists() && File(act.filesDir, "note_a.jpg").exists()) { "tidy" }
+        check(com.zr.securify.data.NoteBook(app.prefs).list.toList() == book.list.toList()) { "the next start" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun notesTablet() = notes("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun notesPhone() = notes("phone")
+
     /** Desktop view says it's a computer, but not to a site whose robot check wouldn't believe it, and only that site. */
     private fun robotChecks(own: String) {
         start(false); page(); val t = app.model.focusedTab; app.model.setDesktop(t, true); idle(900); val h = app.host.tabs[t.id]!!
@@ -1735,6 +1790,17 @@ class ScreensTestProfiles : ScreensBase() {
         on(b) { Profiles.prefs(b, "work1").edit { putInt("themeMode", 0) }; now += 1000; com.zr.securify.core.SyncEngine(b, drive, clock = { now }).note() }
         Profiles.prefs(a, "work1").edit { putInt("themeMode", 1) }; both(); same(1, on(b) { Profiles.prefs(b, "work1").getInt("themeMode") }, "the later one")
 
+        // Notes: two written at once are both kept, the later change to one wins, and their pictures come along.
+        fun notes(c: android.content.Context, id: String) = on(c) { com.zr.securify.data.Note.listFromJson(has(id, "notes", c) ?: "[]")!! }
+        fun write(c: android.content.Context, id: String, vararg n: com.zr.securify.data.Note) = on(c) { Profiles.prefs(c, id).edit { putString("notes", com.zr.securify.data.Note.listToJson(notes(c, id).filter { o -> n.none { it.id == o.id } } + n)) } }
+        val shot = File(a.filesDir, "note_1.jpg").apply { writeBytes(ByteArray(800) { 9 }) }; val T = com.zr.securify.data.NoteText
+        val one = com.zr.securify.data.Note("n1", "a.test", T.of("Red", com.zr.securify.data.NoteLook(bold = true, color = -999)).pictures(3, 3, listOf(com.zr.securify.data.NotePic(shot.path, 8, 5))).now, 5, 5)
+        app.notes.put(one); write(b, "main", com.zr.securify.data.Note("n2", "", T.of("From B / with a slash"), 6, 6)); both()
+        same(listOf("n1", "n2"), notes(b, "main").map { it.id }, "both notes"); same(notes(a, "main").map { it.body.text }, notes(b, "main").map { it.body.text }, "the same"); same(setOf("n1", "n2"), app.notes.list.map { it.id }.toSet(), "on the screen too")
+        notes(b, "main").first().let { n -> same(one.body.looks.take(3), n.body.looks.take(3), "with its looks"); val f = File(n.body.pics.single().path); org.junit.Assert.assertTrue("$f", f.path.startsWith(b.filesDir.path) && f.length() == 800L) }
+        write(b, "main", notes(b, "main")[1].copy(body = T.of("Later"), time = 9)); both(); same("Later", app.notes.note("n2")!!.body.text, "changed there"); val calm = drive.sent.size; both(); same(calm, drive.sent.size, "nothing more to send")
+        app.notes.remove(app.notes.note("n1")!!); both(); same(listOf("n2"), notes(b, "main").map { it.id }, "gone there too"); same(emptyList<String>(), notes(b, "work1").map { it.id }, "each profile its own")
+
         // Cleared history stays cleared, and new pages come after it.
         app.library.clearHistory(); both(); same(0, on(b) { com.zr.securify.data.SiteLink.listFromJson(has("main", "history", b)!!).size }, "cleared")
 
@@ -1781,6 +1847,8 @@ class ScreensTestProfiles : ScreensBase() {
         val art = File(Profiles.dir(act, "work1"), "home.png").apply { writeBytes(ByteArray(900) { 7 }) }
         Profiles.prefs(act, "work1").edit { putString("homeBackground", art.path) }
         org.junit.Assert.assertNotEquals(act.filesDir, art.parentFile)
+        val pic = File(Profiles.dir(act, "work1"), "note_1.jpg").apply { writeBytes(ByteArray(500) { 4 }) }; val written = com.zr.securify.data.Note("n1", "a.test", com.zr.securify.data.NoteText.of("Hi", com.zr.securify.data.NoteLook(italic = true)).pictures(2, 2, listOf(com.zr.securify.data.NotePic(pic.path, 8, 5))).now, 5, 5)
+        Profiles.prefs(act, "work1").edit { putString("notes", com.zr.securify.data.Note.listToJson(listOf(written))) }
         val made = BackupData.export(act); org.junit.Assert.assertEquals(0, made.leftOut)
         val info = BackupData.describe(made.json)!!
         org.junit.Assert.assertEquals(listOf("Personal" to 12, "Work" to 34, "Kids" to 5), info.profiles.map { it.profile.name to it.bookmarks })
@@ -1796,6 +1864,7 @@ class ScreensTestProfiles : ScreensBase() {
         org.junit.Assert.assertEquals(listOf(12, 34, 5), listOf("main", "work1", "kids1").map(::count))
         org.junit.Assert.assertEquals(2, Profiles.prefs(act, "work1").getInt("themeMode")); org.junit.Assert.assertEquals(1, Profiles.prefs(act, "main").getInt("themeMode"))
         org.junit.Assert.assertEquals(900L, File(Profiles.prefs(act, "work1").getString("homeBackground")!!).length())
+        org.junit.Assert.assertTrue(info.summary(), "1 note," in info.summary()); org.junit.Assert.assertEquals(listOf(written), com.zr.securify.data.Note.listFromJson(Profiles.prefs(act, "work1").getString("notes"))); org.junit.Assert.assertEquals(500L, pic.length())
         // One from before there were profiles goes into the open one alone.
         val old = JSONObject(made.json).apply { remove("profiles"); remove("open"); put("version", 2) }.toString()
         org.junit.Assert.assertTrue(BackupData.describe(old)!!.profiles.isEmpty())

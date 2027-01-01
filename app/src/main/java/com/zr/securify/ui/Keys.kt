@@ -75,10 +75,10 @@ class KeyDesk(private val app: AppState) {
 
     private fun down(e: KeyEvent): Boolean {
         if (forViewer(e) || forFiles(e)) return true
-        val covered = ui.overlays.any { !it.closing }
+        val covered = ui.overlays.any { !it.closing && !it.stays }
         if (e.keyCode == KeyEvent.KEYCODE_ESCAPE && e.hasNoModifiers()) {
             // Goes back one step, so a page inside Settings closes before Settings does.
-            if (covered) { if (e.repeatCount == 0) app.activity.onBackPressedDispatcher.onBackPressed(); return true }
+            if (covered || ui.overlays.any { !it.closing }) { if (e.repeatCount == 0) app.activity.onBackPressedDispatcher.onBackPressed(); return true }
             return escape()
         }
         if (covered) {
@@ -183,6 +183,7 @@ class KeyDesk(private val app: AppState) {
             BOOKMARKS -> app.openLibrary(tab, 0)
             HISTORY -> if (tab.secure) ui.toast("Secure tabs keep no history") else app.openLibrary(tab, 1)
             DOWNLOADS -> app.tapDownloads()
+            NOTES -> app.openNotes()
             SETTINGS -> app.openSettings()
             HELP -> app.openShortcuts()
             DEV_TOOLS -> if (page) app.dev.toggle(tab) else ui.toast("Open a page first")

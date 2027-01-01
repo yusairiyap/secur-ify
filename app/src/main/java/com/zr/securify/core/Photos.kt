@@ -103,6 +103,25 @@ class Photos(private val activity: ComponentActivity) {
         return keep(uri, "${prefix}_${System.currentTimeMillis()}", maxSide, type.startsWith("video/"), android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "mp4")
     }
 
+    /** See-through parts turn black in a JPG, which hides a drawing or a logo in black. */
+    private fun Bitmap.onWhite(): Bitmap = if (!hasAlpha()) this else Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { b ->
+        android.graphics.Canvas(b).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(this@onWhite, 0f, 0f, null) }
+    }
+
+    /** Pictures for a note: the app's own copies of [uris], or of what they pick now. */
+    suspend fun forNote(uris: List<Uri>? = null): List<com.zr.securify.data.NotePic> {
+        val stem = com.zr.securify.data.NoteBook.PIC_NAME
+        val files = if (uris == null) pickManyAndKeep(stem.dropLast(1), NOTE_SIDE, videos = false)
+        else uris.mapIndexedNotNull { i, u -> keep(u, "$stem${System.currentTimeMillis()}_$i", NOTE_SIDE, video = false) }
+        return withContext(Dispatchers.IO) {
+            files.mapNotNull { f ->
+                val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f, b)
+                if (b.outWidth > 0) com.zr.securify.data.NotePic(f, b.outWidth, b.outHeight) else null
+            }
+        }
+    }
+
     private fun keepImage(uri: Uri, name: String, maxSide: Int): String? {
         val resolver = activity.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -115,7 +134,7 @@ class Photos(private val activity: ComponentActivity) {
         val scale = maxSide.toFloat() / max(bmp.width, bmp.height)
         val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
         val file = File(Profiles.dir(activity), "$name.jpg")
-        FileOutputStream(file).use { out -> sized.compress(Bitmap.CompressFormat.JPEG, 88, out) }
+        FileOutputStream(file).use { out -> (if (name.startsWith(com.zr.securify.data.NoteBook.PIC_NAME)) sized.onWhite() else sized).compress(Bitmap.CompressFormat.JPEG, 88, out) }
         return file.absolutePath
     }
 
@@ -148,5 +167,10 @@ class Photos(private val activity: ComponentActivity) {
                 file.absolutePath
             }.getOrNull()
         }
+    }
+
+    private companion object {
+        /** Sharp on a tablet, and small enough to sync and back up. */
+        const val NOTE_SIDE = 1600
     }
 }

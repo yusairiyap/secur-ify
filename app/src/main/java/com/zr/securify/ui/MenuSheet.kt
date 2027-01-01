@@ -310,7 +310,7 @@ private fun TileRows(entries: List<MenuEntry>, cols: Int, home: MenuHome) {
                             val spot = remember { MenuSpot() }
                             Box(Modifier.weight(1f).then(if (e == null) Modifier else Modifier.movable(e.def.id)), contentAlignment = Alignment.Center) {
                                 if (e != null) Box(Modifier.rightMenu(spot)) {
-                                    ActionTile(e.icon, e.label, e.active, e.onTap, enabled = e.enabled, onHold = { spot.at = androidx.compose.ui.geometry.Offset(40f, 40f) })
+                                    ActionTile(e.icon, e.label, e.active, e.onTap, enabled = e.enabled, count = e.count, onHold = { spot.at = androidx.compose.ui.geometry.Offset(40f, 40f) })
                                     ItemMenu(e.def.id, spot, home)
                                 }
                             }
@@ -471,7 +471,7 @@ fun OverlayScope.FloatingPageMenu(paneId: String) {
                     val spot = remember { MenuSpot() }
                     Box(Modifier.fillMaxWidth().movable(e.def.id).rightMenu(spot)) {
                         if (e.def.id == "zoom") ZoomRow(e, tab)
-                        else FloatingRow(e.icon, e.label, active = e.active, enabled = e.enabled, onLongClick = { spot.at = androidx.compose.ui.geometry.Offset(80f, 40f) }) { e.onTap() }
+                        else FloatingRow(e.icon, e.label, active = e.active, enabled = e.enabled, onLongClick = { spot.at = androidx.compose.ui.geometry.Offset(80f, 40f) }, trailing = if (e.count == 0) null else ({ CountBadge(e.count) })) { e.onTap() }
                         ItemMenu(e.def.id, spot, home)
                     }
                 }

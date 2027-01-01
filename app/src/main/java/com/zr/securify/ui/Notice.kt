@@ -117,7 +117,7 @@ fun NoticeHost(ui: Ui) {
 }
 
 @Composable
-private fun NoticeCard(ui: Ui, n: Notice) {
+internal fun NoticeCard(ui: Ui, n: Notice) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()

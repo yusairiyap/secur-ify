@@ -165,7 +165,7 @@ fun OverlayScope.LibraryScreen(page: Int) {
     }
 }
 
-private fun whenText(t: Long): String {
+internal fun whenText(t: Long): String {
     val d = (System.currentTimeMillis() - t) / 60000
     return when {
         d < 1 -> "just now"
