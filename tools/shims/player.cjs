@@ -67,11 +67,39 @@ const look = `new Promise(d => setTimeout(() => { const r = window.__root, v = d
   await wait(1200); s = await skin(); ok('and stays away', !s.bar, s)
   await mouse('mouseMoved', 200, 100); await wait(150); await mouse('mouseMoved', 800, 600); await wait(900); s = await skin(); ok('leaving the video puts it away sooner', !s.bar, s)
   await mouse('mouseMoved', 200, 20); await click(200, 20, 'right', 2); s = await skin(); await shot('player-right-click')
-  ok('a right click opens the menu at the mouse, and the video plays on', s.menu && s.x === 200 && s.y === 20 && !s.paused && s.held === 0 && s.rows === 'mute,snap,dl,speed,loop,site', s)
+  ok('a right click opens the menu at the mouse, and the video plays on', s.menu && s.x === 200 && s.y === 20 && !s.paused && s.held === 0 && s.rows === 'mute,snap,dl,speed,zoom,loop,site', s)
   await click(620, 340, 'right', 2); s = await skin(); ok('near the corner it stays inside', s.menu && s.far >= 8 && s.low >= 8 && s.x >= 8 && s.y >= 8, s)
   await wait(3400); s = await skin(); ok('it waits for a choice', s.menu, s)
   await click(20, 180, 'left', 1); s = await skin(); ok('a click beside it closes it', !s.menu && !s.paused, s)
   await full('box'); await wait(700); await mouse('mouseMoved', 300, 300); await click(300, 300, 'right', 2); s = await skin(); ok('in full screen too', s.menu && s.bar, s); ok('over the bar, so each row can be clicked', s.free, s); await shot('player-right-click-full'); await back()
+  // Zoom. The video grows inside its own place, which our controls and the page around it keep.
+  const zoom = () => run(`(() => { const r = window.__root, L = [...r.children].find(e => e.classList.contains('sf-l')), v = document.getElementById('v'), b = v.getBoundingClientRect(), k = L.getBoundingClientRect(), z = v.__sfZoom, p = L.querySelector('.sf-zp')
+    const n = s => Math.round(s), c = (v.style.clipPath.match(/[\d.]+/g) || []).map(Number), vis = c.length ? { x: b.left + b.width * (c[3] ?? c[1] ?? c[0]) / 100, y: b.top + b.height * c[0] / 100, r: b.right - b.width * (c[1] ?? c[0]) / 100, b: b.bottom - b.height * (c[2] ?? c[0]) / 100 } : { x: b.left, y: b.top, r: b.right, b: b.bottom }
+    return { s: +z.s.toFixed(2), x: +z.x.toFixed(3), y: +z.y.toFixed(3), skin: [k.left, k.top, k.width, k.height].map(n).join(), seen: [vis.x, vis.y, vis.r, vis.b].map(n).join(), box: [b.left, b.top, b.width, b.height].map(n), style: v.getAttribute('style'), pill: getComputedStyle(p).opacity > 0.5 ? p.textContent : '', paused: v.paused, held: L.classList.contains('sf-held'), top: scrollY } })()`)
+  const wheel = (x, y, d) => ask('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: d })
+  const touch = (type, ...p) => ask('Input.dispatchTouchEvent', { type, touchPoints: p.map(([x, y], id) => ({ x, y, id })) })
+  await go({ ctl: true, only: false, on: true }); await run('document.body.style.height = "3000px"; v.style.opacity = "1"; v.muted = true; v.play().then(() => 1)'); await wait(200)
+  s = await zoom(); const plain = s.style
+  await mouse('mouseMoved', 300, 150); await wheel(300, 150, 100); await wait(500); s = await zoom(); ok('on a page the wheel scrolls the page', s.s === 1 && s.top > 50 && s.style === plain, s); await run('scrollTo(0, 0)'); await wait(200)
+  await click(160, 90, 'right', 2); await run(`[...window.__root.children].find(e => e.classList.contains('sf-l')).querySelector('.sf-row[data-a=zoom]').click()`); await wait(900); s = await zoom(); await shot('player-zoomed')
+  ok('the menu zooms to 200% at the mouse, inside its own place', s.s === 2 && Math.abs(s.x - 0.25) < 0.01 && Math.abs(s.y - 0.25) < 0.01 && s.skin === '0,0,640,360' && s.seen === '0,0,640,360' && /200%/.test(s.pill) && !s.paused, s)
+  await wheel(160, 90, -100); await wait(600); s = await zoom(); ok('then the wheel zooms on, and the page stays', s.s > 2.3 && s.s < 2.6 && s.top === 0 && s.seen === '0,0,640,360', s)
+  const was = s; await mouse('mouseMoved', 300, 150); await mouse('mousePressed', 300, 150, { button: 'left', buttons: 1, clickCount: 1 }); for (const i of [10, 30, 60]) await mouse('mouseMoved', 300 - i, 150 - i / 2, { button: 'left', buttons: 1 }); await mouse('mouseReleased', 240, 120, { button: 'left', clickCount: 1 }); await wait(400); s = await zoom()
+  ok('a drag moves the picture, and is no click', Math.abs((was.x - s.x) * 640 - 60) < 3 && Math.abs((was.y - s.y) * 360 - 30) < 3 && !s.paused && s.seen === '0,0,640,360', { was, s })
+  for (const i of [1, 2, 3, 4, 5]) { await mouse('mouseMoved', 600, 300); await mouse('mousePressed', 600, 300, { button: 'left', buttons: 1, clickCount: 1 }); await mouse('mouseMoved', 300, 200, { button: 'left', buttons: 1 }); await mouse('mouseMoved', 40, 40, { button: 'left', buttons: 1 }); await mouse('mouseReleased', 40, 40, { button: 'left', clickCount: 1 }) }
+  s = await zoom(); ok('and stops at its edge', Math.abs(s.x + (s.s - 1) / 2) < 0.01 && Math.abs(s.y + (s.s - 1) / 2) < 0.01 && s.seen === '0,0,640,360', s)
+  for (let i = 0; i < 9; i++) await wheel(320, 180, 100); await wait(900); s = await zoom(); ok('turned back, it is as it was', s.s === 1 && s.style === plain && !s.pill, { s, plain })
+  // Two fingers on the page, and one that moves it.
+  await ask('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+  const pinch = async () => { await touch('touchStart', [300, 180], [340, 180]); for (let i = 1; i <= 8; i++) { await touch('touchMove', [300 - i * 10, 180], [340 + i * 10, 180]); await wait(16) } await touch('touchEnd'); await wait(500) }
+  await pinch(); s = await zoom(); ok('a pinch zooms the video and not the page', s.s > 4 && s.s < 5.2 && s.top === 0 && s.held && await run('visualViewport.scale') === 1 && !s.paused, s)
+  const old = s; await touch('touchStart', [300, 180]); for (let i = 1; i <= 8; i++) { await touch('touchMove', [300, 180 + i * 10]); await wait(16) } await touch('touchEnd'); await wait(500); s = await zoom(); ok('one finger moves it, and the page stays', Math.abs((s.y - old.y) * 360 - 80) < 12 && s.top === 0 && !s.paused, { old, s })
+  await run(`[...window.__root.children].find(e => e.classList.contains('sf-l')).querySelector('.sf-zp').click()`); await wait(900); s = await zoom(); ok('the whole picture again with one tap', s.s === 1 && s.style === plain, s)
+  await touch('touchStart', [300, 300]); for (let i = 1; i <= 8; i++) { await touch('touchMove', [300, 300 - i * 20]); await wait(16) } await touch('touchEnd'); await wait(500); s = await zoom(); ok('and one finger scrolls the page again', s.top > 60 && !s.held, s); await run('scrollTo(0, 0)')
+  // A site that centres its video with a transform of its own, and the full screen.
+  await run(`v.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:640px;height:360px'; box.style.position = 'relative'; dispatchEvent(new Event('resize'))`); await wait(300); await pinch(); s = await zoom(); ok('with the site\'s own transform too', s.s > 4 && s.skin === '0,0,640,360' && s.seen === '0,0,640,360', s)
+  await full('box'); await wait(600); s = await zoom(); ok('full screen starts with the whole picture', s.s === 1 && s.held, s); await mouse('mouseMoved', 400, 300); await wheel(400, 300, -100); await wait(600); s = await zoom(); ok('and there the wheel zooms right away', s.s > 1.15 && s.s < 1.3, s); await back(); await wait(500); s = await zoom(); ok('back on the page it is whole', s.s === 1 && !s.held, s)
+  await full('v'); await wait(500); await pinch(); s = await zoom(); ok('a bare video in full screen zooms too', s.s > 4, s); await shot('player-zoomed-full'); await back(); await ask('Emulation.setTouchEmulationEnabled', { enabled: false })
   await go({ ctl: false, only: true }); await full('box'); s = await run(look); ok('a site that is left out', s.made === 0 && s.controls, s)
   ws.close(); chrome.kill(); server.close(); await wait(300); fs.rmSync(dir, { recursive: true, force: true })
   console.log(bad ? bad + ' BAD' : 'ALL OK'); process.exit(bad ? 1 : 0)

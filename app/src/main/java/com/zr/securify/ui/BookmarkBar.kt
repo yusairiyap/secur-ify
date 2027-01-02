@@ -335,7 +335,6 @@ private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, 
         /** The folder on the bar it hangs from, and the one in the list. */
         var root by remember { mutableStateOf(id) }
         var folder by remember { mutableStateOf(id) }
-        val at = under(spots().firstOrNull { it.first == root }?.second ?: from)
         androidx.compose.runtime.LaunchedEffect(root) { onOpen(root) }
         androidx.compose.runtime.SideEffect {
             onMouse { p, click ->

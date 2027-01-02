@@ -164,7 +164,7 @@ object VideoScript {
             root.appendChild(b);
             return b;
           }
-          var CSS = '.sf-l{position:fixed;left:0;top:0;display:none;box-sizing:border-box;pointer-events:auto;touch-action:pan-x pan-y pinch-zoom;font:500 12px system-ui,-apple-system,Roboto,sans-serif;color:#fff;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;overflow:hidden}' +
+          var CSS = '.sf-l{position:fixed;left:0;top:0;display:none;box-sizing:border-box;pointer-events:auto;touch-action:pan-x pan-y;font:500 12px system-ui,-apple-system,Roboto,sans-serif;color:#fff;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;overflow:hidden}' +
             '.sf-l *{box-sizing:border-box}' +
             '.sf-l button{all:unset;display:flex;align-items:center;justify-content:center;width:42px;height:42px;flex:none;border-radius:21px;cursor:pointer}' +
             '.sf-l button:active{background:rgba(255,255,255,.16)}' +
@@ -197,6 +197,9 @@ object VideoScript {
               'background:rgba(18,18,24,.62)!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 2px 10px rgba(0,0,0,.35)!important;' +
               'border:1px solid rgba(255,255,255,.22)!important;display:none!important}' +
             '.sf-site{background:transparent!important;pointer-events:none!important}.sf-site>*{display:none!important}.sf-l.sf-site>.sf-back{display:flex!important;pointer-events:auto}' +
+            '.sf-l.sf-held{touch-action:none}.sf-l.sf-zoomed{cursor:grab}.sf-l.sf-zoomed.sf-pan{cursor:grabbing}' +
+            '.sf-l .sf-zp{position:absolute!important;top:12px!important;left:50%!important;transform:translateX(-50%);width:auto!important;height:36px!important;padding:0 12px 0 14px!important;gap:8px;border-radius:18px!important;background:rgba(28,28,34,.85)!important;font-weight:700!important;font-size:14px!important;color:#fff!important;font-variant-numeric:tabular-nums;opacity:0;pointer-events:none;transition:opacity .2s}' +
+            '.sf-l.sf-zoomed.sf-on .sf-zp,.sf-l.sf-zoomed.sf-zooming .sf-zp{opacity:1;pointer-events:auto}' +
             '.sf-mi{display:none}.sf-narrow .sf-mi,.sf-all .sf-mi{display:block}.sf-menu.sf-all{max-height:calc(100% - 16px)}.sf-narrow .sf-snap,.sf-narrow .sf-mute,.sf-narrow .sf-dl{display:none}' +
             '.sf-small .sf-d{display:none}.sf-small .sf-bar{left:6px;right:6px;bottom:6px}';
           function svg(p, s) { s = s || 24; return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="#fff"><path d="' + p + '"/></svg>'; }
@@ -214,6 +217,8 @@ object VideoScript {
             back: 'M6 13a6 6 0 1 0 6-6v3L8 6l4-4v3a8 8 0 1 1-8 8h2z',
             speed: 'M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z',
             loop: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
+            zoom: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16a6.47 6.47 0 0 0 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zM10 7H9v2H7v1h2v2h1v-2h2V9h-2z',
+            close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
             check: 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
             chev: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
             arrowBack: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
@@ -228,6 +233,13 @@ object VideoScript {
           function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
           /** What fills the screen right now holds this video, or is it. */
           function fills(v) { var f = fsEl(); return !!f && (f === v || f.contains(v)); }
+          /** Where a video is on the screen, as if it wasn't zoomed. */
+          function boxOf(v) {
+            var r = v.getBoundingClientRect(), z = v.__sfZoom;
+            if (!z || z.s === 1) return r;
+            var w = r.width / z.s, h = r.height / z.s, x = r.left + r.width / 2 - z.x * w - w / 2, y = r.top + r.height / 2 - z.y * h - h / 2;
+            return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h };
+          }
           var snapWait = null, hideStyle = null;
           function addHideStyle() {
             if (hideStyle) return;
@@ -237,6 +249,7 @@ object VideoScript {
           }
           var fsVideo = null, fsStyle = null;
           function toggleFull(v) {
+            if (v.__sfZoom) v.__sfZoom.reset();
             if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} return; }
             var p = v.parentElement || v, req = p.requestFullscreen || p.webkitRequestFullscreen;
             if (!req) return;
@@ -244,6 +257,7 @@ object VideoScript {
             try { var pr = req.call(p); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
           }
           function fullChanged() {
+            items.forEach(function (it) { if (it.v.__sfZoom) it.v.__sfZoom.reset(); });
             if (!fsVideo) return;
             if (fsEl()) {
               fsVideo.style.setProperty('width', '100%', 'important');
@@ -272,13 +286,14 @@ object VideoScript {
               '<div class="sf-row" data-a="snap">' + svg(P.snap, 20) + '<span class="sf-lb">Snap picture</span></div>' +
               '<div class="sf-row" data-a="dl">' + svg(P.dl, 20) + '<span class="sf-lb">Download video</span></div><div class="sf-sep"></div></div>' +
               '<div class="sf-row" data-a="speed">' + svg(P.speed, 20) + '<span class="sf-lb">Speed</span><span class="sf-tr sf-rate">1×</span>' + svg(P.chev, 18) + '</div>' +
+              '<div class="sf-row" data-a="zoom">' + svg(P.zoom, 20) + '<span class="sf-lb">Zoom</span><span class="sf-tr sf-zm">Off</span></div>' +
               '<div class="sf-row" data-a="loop">' + svg(P.loop, 20) + '<span class="sf-lb">Loop</span><span class="sf-tr sf-loopck">' + svg(P.check, 18) + '</span></div>' +
               '<div class="sf-sep"></div>' +
               '<div class="sf-row" data-a="site">' + svg(P.site, 20) + '<span class="sf-lb">Show site player</span></div></div>' +
               '<div class="sf-sub"><div class="sf-head" data-a="main">' + svg(P.arrowBack, 20) + '<span>Speed</span></div>' +
               [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (r) {
                 return '<div class="sf-row" data-a="rate" data-s="' + r + '"><span class="sf-tr sf-ck">' + svg(P.check, 18) + '</span><span class="sf-lb">' + (r === 1 ? 'Normal' : r + '×') + '</span></div>';
-              }).join('') + '</div></div><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 20) + '</button>' +
+              }).join('') + '</div></div><button class="sf-zp" aria-label="Show the whole picture"><span></span>' + svg(P.close, 16) + '</button><button class="sf-back" aria-label="Use Secur-ify controls">' + svg(P.play, 20) + '</button>' +
               '<div class="sf-bar"><button class="sf-play" aria-label="Play"></button><span class="sf-t">0:00</span>' +
               '<div class="sf-strip"><div class="sf-frames">' + strip + '</div><div class="sf-fill"></div><div class="sf-knob"></div></div>' +
               '<span class="sf-d">0:00</span>' +
@@ -314,6 +329,108 @@ object VideoScript {
               if (site || e.pointerType !== 'mouse' || v.paused || scrub >= 0) return;
               clearTimeout(hideT); hideT = setTimeout(hide, 400);
             });
+            // ---- Zoom: pinch, the wheel or the menu, and drag what's bigger than its place ----
+            // The video itself is made bigger and cut off at its own edges, so the page around it stays as it is.
+            // Its place is kept in shares of its size, which also fits once that changes. "scale" and "translate" go
+            // on top of what the site does with "transform".
+            var Z = { s: 1, x: 0, y: 0, reset: function () { cancelAnimationFrame(zAnim); zAnim = 0; zLeft = 0; zoomSet(1, 0, 0); } };
+            v.__sfZoom = Z;
+            var zWas = null, zOff = null, zAnim = 0, zLeft = 0, zAt = null, zT = 0;
+            var Z_PROPS = ['scale', 'translate', 'clip-path', 'transition'];
+            function zoomSet(s, x, y) {
+              if (s < 1.01) { s = 1; x = 0; y = 0; }
+              if (s === 1 && !zWas) return;
+              if (!zWas) {
+                zWas = Z_PROPS.map(function (p) { return [p, v.style.getPropertyValue(p), v.style.getPropertyPriority(p)]; });
+                v.style.setProperty('transition', 'none', 'important');
+                // How far its middle is from the spot it grows from, which a site can move: seen from what twice the size does.
+                var a = v.getBoundingClientRect(); v.style.setProperty('scale', '2', 'important'); var b = v.getBoundingClientRect();
+                zOff = { x: (b.left + b.right - a.left - a.right) / 2, y: (b.top + b.bottom - a.top - a.bottom) / 2 };
+                v.style.setProperty('scale', '1', 'important');
+              }
+              var r = boxOf(v), m = (s - 1) / 2;
+              x = Math.max(-m, Math.min(m, x)); y = Math.max(-m, Math.min(m, y));
+              Z.s = s; Z.x = x; Z.y = y;
+              if (s === 1) {
+                zWas.forEach(function (p) { v.style.removeProperty(p[0]); if (p[1]) v.style.setProperty(p[0], p[1], p[2]); });
+                zWas = null;
+              } else {
+                var cut = function (n) { return (Math.max(0, n) / s * 100).toFixed(3) + '%'; };
+                v.style.setProperty('scale', String(s), 'important');
+                v.style.setProperty('translate', (x * r.width + (1 - s) * zOff.x).toFixed(2) + 'px ' + (y * r.height + (1 - s) * zOff.y).toFixed(2) + 'px', 'important');
+                v.style.setProperty('clip-path', 'inset(' + cut(m - y) + ' ' + cut(m + x) + ' ' + cut(m + y) + ' ' + cut(m - x) + ')', 'important');
+              }
+              var text = Math.round(s * 100) + '%';
+              L.classList.toggle('sf-zoomed', s > 1); q('.sf-zp span').textContent = text; q('.sf-zm').textContent = s > 1 ? text : 'Off';
+              held();
+              L.classList.add('sf-zooming'); clearTimeout(zT); zT = setTimeout(function () { L.classList.remove('sf-zooming'); }, 1200);
+            }
+            /** While it's zoomed or fills the screen, every finger on it is for it, and none scrolls the page or pulls it down. */
+            function held() {
+              L.classList.toggle('sf-held', Z.s > 1 || fills(v));
+              host.toggleAttribute('data-sf-zoomed', items.some(function (it) { return it.v.__sfZoom && it.v.__sfZoom.s > 1; }));
+            }
+            /** [by] times as big around a spot on the screen, moved along by [dx] and [dy]. */
+            function zoomBy(by, px, py, dx, dy) {
+              var r = boxOf(v), s = Math.max(1, Math.min(8, Z.s * by)), k = s / Z.s;
+              var cx = (px - r.left) / r.width - 0.5, cy = (py - r.top) / r.height - 0.5;
+              zoomSet(s < 1.01 && by <= 1 ? 1 : Math.max(s, 1.011), Z.x * k + cx * (1 - k) + dx / r.width, Z.y * k + cy * (1 - k) + dy / r.height);
+            }
+            /** Smoothly, [by] times as big or small in all. Turned on while it goes, the wheel adds to it. */
+            function glideBy(by, px, py) {
+              zLeft += Math.log(by); zAt = [px, py];
+              if (zAnim) return;
+              var last = performance.now();
+              zAnim = requestAnimationFrame(function step(t) {
+                var part = zLeft * (1 - Math.exp(-Math.min(50, Math.max(1, t - last)) / 60)); last = t;
+                if (Math.abs(zLeft) < 0.004) part = zLeft;
+                zLeft -= part;
+                // At either end there's nothing left to do.
+                if ((Z.s >= 8 && part > 0) || (Z.s === 1 && part < 0)) zLeft = part = 0;
+                if (part) zoomBy(Math.exp(part), zAt[0], zAt[1], 0, 0);
+                zAnim = zLeft ? requestAnimationFrame(step) : 0;
+              });
+            }
+            function wholeAgain() { var r = boxOf(v); glideBy(1 / (Z.s * 1.02), r.left + r.width / 2, r.top + r.height / 2); }
+            v.addEventListener('emptied', Z.reset);
+            q('.sf-zp').addEventListener('click', function () { wholeAgain(); show(); });
+            // With the page around it, the wheel is for the page until the picture is zoomed.
+            L.addEventListener('wheel', function (e) {
+              if (site || e.ctrlKey || (e.target.closest && e.target.closest('.sf-menu')) || !(Z.s > 1 || fills(v)) || !e.deltaY) return;
+              e.preventDefault(); e.stopPropagation();
+              glideBy(Math.exp(-Math.max(-1, Math.min(1, e.deltaY / (e.deltaMode ? 3 : 100))) * 0.2), e.clientX, e.clientY);
+              show();
+            }, { passive: false });
+            /** The fingers on it, or the mouse's button, and whether they did more than tap. */
+            var tips = new Map(), pinched = false, dragged = false;
+            function onPicture(e) { return !site && !(e.target.closest && (e.target.closest('.sf-bar') || e.target.closest('.sf-menu') || e.target.closest('.sf-zp'))); }
+            function middle() {
+              var a = Array.from(tips.values()), x = 0, y = 0;
+              a.forEach(function (p) { x += p.x / a.length; y += p.y / a.length; });
+              return { x: x, y: y, far: a.length < 2 ? 0 : Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) };
+            }
+            L.addEventListener('pointerdown', function (e) {
+              if (e.button > 0 || !onPicture(e)) return;
+              if (e.isPrimary) { tips.clear(); pinched = dragged = false; }
+              tips.set(e.pointerId, { x: e.clientX, y: e.clientY });
+              if (tips.size > 1) { pinched = true; clearTimeout(tapT); zLeft = 0; }
+              try { L.setPointerCapture(e.pointerId); } catch (x) {}
+            });
+            L.addEventListener('pointermove', function (e) {
+              var p = tips.get(e.pointerId);
+              if (!p) return;
+              if (tips.size === 1 && !pinched && !dragged) {
+                if (Z.s === 1 || Math.hypot(e.clientX - p.x, e.clientY - p.y) < 8) return;
+                dragged = true; L.classList.add('sf-pan');
+              }
+              var was = middle(); p.x = e.clientX; p.y = e.clientY; var now = middle();
+              if (Z.s === 1 && tips.size < 2) return;
+              zoomBy(was.far > 10 && now.far > 10 ? now.far / was.far : 1, now.x, now.y, now.x - was.x, now.y - was.y);
+            });
+            function lift(e) { tips.delete(e.pointerId); if (!tips.size) L.classList.remove('sf-pan'); }
+            L.addEventListener('pointercancel', lift);
+            // Two fingers never scroll or zoom the page from here.
+            ['touchstart', 'touchmove'].forEach(function (n) { L.addEventListener(n, function (e) { if (e.touches.length > 1 && !site && e.cancelable) e.preventDefault(); }, { passive: false }); });
             function hide() { if (scrub < 0 && !menu.classList.contains('sf-go')) L.classList.remove('sf-on'); }
             function showHint(p, text) {
               q('.sf-hi').innerHTML = svg(p, 24);
@@ -428,6 +545,9 @@ object VideoScript {
             L.addEventListener('pointerdown', function (e) { sx = e.clientX; sy = e.clientY; });
             L.addEventListener('pointerup', function (e) {
               if (e.button > 0) return;
+              lift(e);
+              if (pinched || dragged) return;
+              if (e.target.closest && e.target.closest('.sf-zp')) return;
               if (e.target.closest && (e.target.closest('.sf-bar') || e.target.closest('.sf-menu')) && L.classList.contains('sf-on')) return;
               if (menu.classList.contains('sf-go')) { menu.classList.remove('sf-go'); show(); return; }
               if (Math.abs(e.clientX - sx) > 12 || Math.abs(e.clientY - sy) > 12) return;
@@ -502,7 +622,11 @@ object VideoScript {
               if (a === 'site') { siteMode(true); return; }
               // On a narrow video these buttons live in this menu instead of the bar.
               if (a === 'mute' || a === 'snap' || a === 'dl') { (a === 'mute' ? mute : a === 'snap' ? snapB : dl).click(); return; }
-              if (a === 'loop') { v.loop = !v.loop; showHint(P.loop, v.loop ? 'Loop on' : 'Loop off'); }
+              if (a === 'zoom') {
+                var zr = boxOf(v), lr = L.getBoundingClientRect();
+                if (Z.s > 1) wholeAgain();
+                else glideBy(2, spot ? lr.left + spot.x : zr.left + zr.width / 2, spot ? lr.top + spot.y : zr.top + zr.height / 2);
+              } else if (a === 'loop') { v.loop = !v.loop; showHint(P.loop, v.loop ? 'Loop on' : 'Loop off'); }
               else if (a === 'rate') { var r = parseFloat(row.getAttribute('data-s')); v.playbackRate = r; showHint(P.speed, r === 1 ? 'Normal speed' : r + '×'); }
               update(); show();
             });
@@ -522,8 +646,8 @@ object VideoScript {
                 showHint(P.snap, 'Picture saved');
               } catch (e) {
                 // The page can't read video from another site, so the app copies the screen at the video instead.
-                var r = v.getBoundingClientRect(), vw = v.videoWidth, vh = v.videoHeight, x = r.left, y = r.top, w = r.width, h = r.height;
-                if (vw && vh) {
+                var r = boxOf(v), vw = v.videoWidth, vh = v.videoHeight, x = r.left, y = r.top, w = r.width, h = r.height;
+                if (vw && vh && Z.s === 1) {
                   var k = Math.min(r.width / vw, r.height / vh);
                   w = vw * k; h = vh * k; x = r.left + (r.width - w) / 2; y = r.top + (r.height - h) / 2;
                 }
@@ -546,7 +670,7 @@ object VideoScript {
             var site = false, hidden = [];
             function hideSite() {
               if (site) return;
-              var r = v.getBoundingClientRect();
+              var r = boxOf(v);
               if (!r.width || !r.height) return;
               var a = v, steps = 0;
               while (a.parentElement && steps < 6) {
@@ -570,6 +694,7 @@ object VideoScript {
             }
             function siteMode(on2) {
               site = on2;
+              Z.reset();
               L.classList.toggle('sf-site', on2);
               if (on2) { showSite(); if (v.__sfControls) v.controls = true; }
               else { if (v.__sfControls) v.controls = false; hideSite(); update(); show(); }
@@ -593,6 +718,7 @@ object VideoScript {
                 L.classList.toggle('sf-narrow', r.width < 640);
                 L.classList.toggle('sf-small', r.width < 380);
                 if (!site) hideSite();
+                held();
                 if (L.style.display !== 'block') {
                   L.style.display = 'block';
                   L.__used = true;
@@ -605,18 +731,19 @@ object VideoScript {
               hide: function () {
                 if (L.style.display === 'none') return;
                 L.style.display = 'none';
+                Z.reset();
                 menu.classList.remove('sf-go', 'sf-subon');
                 showSite();
                 if (v.__sfControls) { v.controls = true; v.__sfControls = false; }
               },
-              remove: function () { try { L.remove(); } catch (e) {} showSite(); if (v.__sfControls) v.controls = true; if (pv) { try { pv.removeAttribute('src'); pv.load(); } catch (e) {} } }
+              remove: function () { Z.reset(); held(); try { L.remove(); } catch (e) {} showSite(); if (v.__sfControls) v.controls = true; if (pv) { try { pv.removeAttribute('src'); pv.load(); } catch (e) {} } }
             };
           }
           function place() {
             pending = 0;
             var inFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
             for (var i = 0; i < items.length; i++) {
-              var it = items[i], r = it.v.getBoundingClientRect();
+              var it = items[i], r = boxOf(it.v);
               var seen = it.v.isConnected && r.bottom > 40 && r.top < innerHeight - 40 && r.right > 40 && r.left < innerWidth;
               var skinned = false, ours = ctl && (!only || fills(it.v));
               // Made when it's first needed, so a page of videos that never fill the screen costs nothing.

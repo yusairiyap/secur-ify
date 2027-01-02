@@ -2233,6 +2233,8 @@ class TabHolder(
               var bridge = window.__sfsc; if (!bridge) return;
               try { delete window.__sfsc; } catch (e) {}
               function down(el) {
+                // Over a zoomed video a finger moves the picture.
+                if (el && el.hasAttribute && el.hasAttribute('data-sf-zoomed')) return true;
                 for (; el && el.nodeType === 1 && el !== document.body && el !== document.documentElement; el = el.parentElement) {
                   if (el.scrollTop > 0) {
                     var o = getComputedStyle(el).overflowY;
