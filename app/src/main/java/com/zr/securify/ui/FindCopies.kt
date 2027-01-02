@@ -89,7 +89,7 @@ internal fun AppState.findCopies(
                     val n = java.util.concurrent.atomic.AtomicInteger()
                     val some = Dispatchers.IO.limitedParallelism(4)
                     kotlinx.coroutines.coroutineScope {
-                        for (p in pics) launch(some) { go(); if (p.id !in looks) host.look(p.id, LOOK_PX)?.let { looks[p.id] = it }; step(n.incrementAndGet()) }
+                        for (p in pics) launch(some) { go(); if (!looks.containsKey(p.id)) host.look(p.id, LOOK_PX)?.let { looks[p.id] = it }; step(n.incrementAndGet()) }
                     }
                 }
                 var n = 0
