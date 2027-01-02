@@ -33,6 +33,7 @@ class AppState(
     internal var asksToLeave = false
     val dev = DevTools(this)
     val keys = KeyDesk(this)
+    val mouse = MouseDesk(this)
     val dock = FilesDock(this)
     val reader = Reader(this)
     val addons = Addons(this)

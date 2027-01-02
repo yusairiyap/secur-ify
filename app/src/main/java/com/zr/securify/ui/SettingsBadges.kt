@@ -85,6 +85,13 @@ internal fun CategoryBadge(page: SettingsPage) {
                 }
             }
         }
+        SettingsPage.KEYS -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            // The keys for a new tab, as they're set.
+            val t = app.keys.binds.waysTo(Shortcut.NEW_TAB).firstOrNull()
+            for (k in t?.text.orEmpty().split(" + ").take(3)) if (k.isNotEmpty()) Box(
+                Modifier.defaultMinSize(22.dp, 22.dp).border(1.5.dp, cs.primary, RoundedCornerShape(6.dp)).padding(horizontal = 4.dp), contentAlignment = Alignment.Center,
+            ) { Text(k, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = cs.primary, maxLines = 1) }
+        }
         SettingsPage.EXTENSIONS -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (a in (com.zr.securify.ext.ExtShelf.exts + com.zr.securify.ext.ExtShelf.scripts).filter { it.on }.take(3)) AddonIcon(a, 22.dp)
         }

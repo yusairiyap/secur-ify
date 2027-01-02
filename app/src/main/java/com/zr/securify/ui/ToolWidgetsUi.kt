@@ -725,17 +725,18 @@ private fun BarBack(w: ToolWidget, at: Int, softStart: Boolean, softEnd: Boolean
 @Composable
 fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, room: Dp = Dp.Infinity, end: (@Composable (Color?) -> Unit)? = null) {
     val app = LocalApp.current
-    val settled = ToolWidgetKinds.fitBar(app.toolWidgets, max)
-    if (settled.isEmpty()) return
     val carry = app.barCarry
+    val settled = ToolWidgetKinds.fitBar(carry.list, max)
+    if (settled.isEmpty()) return
     // While the mouse carries one, the others make room where it would go, or close up when it's out of the bar.
     val moving = carry.widget != null && carry.pane == paneId
     val list = if (!moving) settled else carry.order.mapNotNull { id -> settled.firstOrNull { it.first.id == id } }
     val slack = with(LocalDensity.current) { 18.dp.toPx() }
     val pad = with(LocalDensity.current) { 8.dp.toPx() }
-    DisposableEffect(paneId, max) { carry.rooms[paneId] = max; onDispose { carry.widgets.remove(paneId); carry.rooms.remove(paneId) } }
+    DisposableEffect(paneId) { onDispose { carry.widgets.remove(paneId) } }
+    val coming = carry.floating?.takeIf { carry.into == paneId }
     /** Where each one is, for the mouse, and how it gives way. */
-    fun Modifier.spot(id: String) = onGloballyPositioned { carry.spots[carry.key(paneId, id)] = it.wholeBoundsInRoot() }.glides(moving).leftBehind(carry.widget == id)
+    fun Modifier.spot(id: String) = onGloballyPositioned { carry.spots[carry.key(paneId, id)] = it.wholeBoundsInRoot() }.glides(moving || coming != null).leftBehind(carry.widget == id || coming == id)
     val mine = !app.model.multiPane || app.model.focusedPane == paneId
     val haptics = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
@@ -759,14 +760,13 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, room: Dp = Dp
         ),
         enter = fadeIn(tween(200)) + scaleIn(tween(200), 0.9f), exit = fadeOut(tween(150)) + scaleOut(tween(150), 0.9f),
     ) {
-        val landing = if (carry.back) Modifier.border(2.dp, cs.primary, RoundedCornerShape(12.dp)) else Modifier
         if (list.isEmpty()) Box(Modifier.size(1.dp))
         else if (tabLook) {
             // One piece shaped like a tab, in the open tab's colour, blending from widget to widget, or with thin lines between them.
             // Against the screen's edge it runs right into it, without a corner or a gap.
             val shape = if (inStrip) RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp) else RoundedCornerShape(round)
             Row(
-                Modifier.padding(horizontal = 4.dp).then(landing).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(ADDRESS_HEIGHT))
+                Modifier.padding(horizontal = 4.dp).then(if (inStrip) Modifier.fillMaxHeight() else Modifier.height(ADDRESS_HEIGHT))
                     .clip(shape).background(if (inStrip) App.colors.card else cs.surfaceContainerHigh),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -783,7 +783,7 @@ fun BarWidgets(paneId: String, max: Int, inStrip: Boolean = false, room: Dp = Dp
                 }
             }
         } else {
-            Row(Modifier.padding(horizontal = 4.dp).then(landing), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((w, wide) in list) androidx.compose.runtime.key(w.id) {
                     Sized(wide) {
                         ToolWidgetFace(
@@ -808,12 +808,12 @@ internal fun smallestWidget(): Float = 80f * LocalDensity.current.fontScale.coer
 
 /** How many places the widgets of a [BarPlan] get: one more than there are when a player's buttons fit. */
 internal fun AppState.barPlacesIn(plan: com.zr.securify.data.BarPlan): Int {
-    val all = toolWidgets.count { it.place == "bar" }
+    val all = barCarry.list.count { it.place == "bar" }
     return if (plan.widgets == all && plan.widgets > 0 && plan.room / (plan.widgets + 1) >= 112f) plan.widgets + 1 else plan.widgets
 }
 
 /** How many places the toolbar's widgets take, out of [room]. */
-fun AppState.barPlaces(room: Int): Int = ToolWidgetKinds.fitBar(toolWidgets, room).sumOf { (_, wide) -> (if (wide) 2 else 1).toInt() }
+fun AppState.barPlaces(room: Int): Int = ToolWidgetKinds.fitBar(barCarry.list, room).sumOf { (_, wide) -> (if (wide) 2 else 1).toInt() }
 
 /** How many toolbar widgets a toolbar this wide has room for, after its own buttons. */
 fun barWidgetRoom(width: androidx.compose.ui.unit.Dp): Int = (width / 112.dp).toInt().coerceIn(0, 4)
@@ -849,12 +849,11 @@ fun FloatingWidgetLayer() {
                 if (!placed) { x.snapTo(tx); y.snapTo(ty); placed = true }
                 else { launch { x.animateTo(tx, spring(dampingRatio = 0.75f, stiffness = 500f)) }; y.animateTo(ty, spring(dampingRatio = 0.75f, stiffness = 500f)) }
             }
-            val lift by animateFloatAsState(if (dragging) 1.06f else 1f, spring(stiffness = 600f), label = "lift")
-            val alpha = w.text("opacity", "0.85").toFloatOrNull() ?: 0.85f
             val carry = app.barCarry
+            val lift by animateFloatAsState(if (!dragging) 1f else if (carry.into != null) 0.86f else 1.06f, spring(stiffness = 600f), label = "lift")
+            val alpha = w.text("opacity", "0.85").toFloatOrNull() ?: 0.85f
             val reach = with(density) { 12.dp.toPx() }
             val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
-            val finger = remember { arrayOf(Offset.Zero) }
             Box(
                 Modifier
                     .offset { IntOffset(x.value.roundToInt(), y.value.roundToInt()) }
@@ -870,9 +869,8 @@ fun FloatingWidgetLayer() {
                             onDragStart = { dragging = true; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                             onDragEnd = {
                                 dragging = false
-                                // Let go over the widgets in the bar, it joins them.
-                                carry.back = false
-                                carry.barAt(finger[0], reach)?.let { bar -> carry.dock(w.id, bar, finger[0].x); return@detectDragGestures }
+                                // Let go over the bar, it goes back in there.
+                                if (carry.settle(w.id, true)) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); return@detectDragGestures }
                                 var fx = if (roomX > 0) ((x.value - pad) / roomX).coerceIn(0f, 1f) else 0f
                                 val fy = if (roomY > 0) ((y.value - pad) / roomY).coerceIn(0f, 1f) else 0f
                                 // Settles against the nearer side, like a chat bubble.
@@ -883,13 +881,20 @@ fun FloatingWidgetLayer() {
                                 }
                                 app.changeToolWidget(w.id) { it.copy(x = fx, y = fy) }
                             },
-                            onDragCancel = { dragging = false; carry.back = false },
+                            onDragCancel = { dragging = false; carry.settle(w.id, false) },
                         ) { change, amount ->
                             change.consume()
-                            here[0]?.takeIf { it.isAttached }?.let { finger[0] = it.localToRoot(change.position); carry.back = carry.barAt(finger[0], reach) != null }
+                            here[0]?.takeIf { it.isAttached }?.let { spot ->
+                                val finger = spot.localToRoot(change.position)
+                                val was = carry.into
+                                carry.hover(w.id, finger, spot.boundsInRoot().translate(amount), reach, reach * 8)
+                                if (carry.into != null && was == null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            // While it's moved it can go up over the title bar too, which is above the pages.
+                            val above = app.drag.area?.top ?: 0f
                             scope.launch {
                                 x.snapTo((x.value + amount.x).coerceIn(pad, pad + roomX))
-                                y.snapTo((y.value + amount.y).coerceIn(pad, pad + roomY))
+                                y.snapTo((y.value + amount.y).coerceIn(pad - above, pad + roomY))
                             }
                         }
                     },

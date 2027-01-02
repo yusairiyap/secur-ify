@@ -292,6 +292,19 @@ class Library(private val sp: SavedPrefs) {
         write("history", history)
     }
 
+    /** Forgets every page of results for what was searched for. Answers with them, and where they were, to put back. */
+    fun forgetSearch(asked: String): List<Pair<Int, SiteLink>> {
+        val gone = history.withIndex().filter { com.zr.securify.core.Omni.searched(it.value.url).equals(asked, true) }.map { it.index to it.value }
+        history.removeAll(gone.map { it.second })
+        write("history", history)
+        return gone
+    }
+
+    fun putBack(gone: List<Pair<Int, SiteLink>>) {
+        for ((i, link) in gone) if (history.none { it.url == link.url }) history.add(i.coerceAtMost(history.size), link)
+        write("history", history)
+    }
+
     fun clearHistory() {
         history.clear()
         PageShots.clear()

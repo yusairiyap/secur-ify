@@ -52,6 +52,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zr.securify.core.App
@@ -87,10 +91,22 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
             .graphicsLayer { alpha = (shown.value * seen).coerceIn(0f, 1f) }
             .then(
                 if (o.live) Modifier
-                else Modifier.background(Color.Black.copy(alpha = 0.10f)).pointerInput(o) { detectTapGestures { scope.close(null) } },
+                else Modifier.background(Color.Black.copy(alpha = 0.10f)).pointerInput(o) { detectTapGestures { if (o.onMouse?.invoke(it, true) != true) scope.close(null) } }.pointerInput(o) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            val c = e.changes.firstOrNull() ?: continue
+                            if (c.type == PointerType.Mouse && !c.pressed && (e.type == PointerEventType.Move || e.type == PointerEventType.Enter) && !o.card.contains(c.position)) o.onMouse?.invoke(c.position, false)
+                        }
+                    }
+                },
             ),
     ) {
         var origin = TransformOrigin(0f, 0f)
+        // Gone along to something else, it glides there instead of jumping.
+        val to = o.moved ?: o.anchor
+        val glide = remember(o) { if (o.anchor.isSpecified) Animatable(o.anchor, Offset.VectorConverter) else null }
+        LaunchedEffect(to) { if (glide != null && glide.targetValue != to) glide.animateTo(to, spring(dampingRatio = 0.9f, stiffness = 700f)) }
         Layout(
             content = {
                 Box(
@@ -130,7 +146,7 @@ internal fun PopupOverlay(ui: Ui, o: Overlay, scope: OverlayScope) {
                 o.card = Rect(x.toFloat(), y.toFloat(), (x + p.width).toFloat(), (y + p.height).toFloat())
                 return@Layout layout(w, h) { p.place(x, y) }
             }
-            val at = if (o.anchor.isSpecified) o.anchor else Offset(w / 2f, h / 2f)
+            val at = glide?.value ?: Offset(w / 2f, h / 2f)
             // Opens to the right of and below the finger, and flips when there's no room.
             var x = at.x.roundToInt()
             if (x + p.width > right) x = at.x.roundToInt() - p.width

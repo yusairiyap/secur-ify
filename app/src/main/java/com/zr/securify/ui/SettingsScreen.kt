@@ -178,7 +178,7 @@ import com.zr.securify.data.Settings
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class SettingsPage { LOOK, LAYOUT, WIDGETS, EXTENSIONS, TABS, PAGES, TRANSLATE, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
+enum class SettingsPage { LOOK, LAYOUT, WIDGETS, KEYS, EXTENSIONS, TABS, PAGES, TRANSLATE, DOWNLOADS, SECURITY, NETWORK, SPEED, BACKUP, DIAGNOSTICS }
 
 private class Look(val title: String, val icon: ImageVector, val color: Color, val beta: Boolean = false)
 
@@ -192,6 +192,7 @@ private fun lookOf(p: SettingsPage): Look {
         SettingsPage.LOOK -> Look("Appearance", Icons.Rounded.Palette, c.tone(2))
         SettingsPage.LAYOUT -> Look("Layout", Icons.Rounded.SpaceDashboard, c.tone(3))
         SettingsPage.WIDGETS -> Look("Widgets", Icons.Rounded.Widgets, c.tone(9))
+        SettingsPage.KEYS -> Look("Shortcuts", Icons.Rounded.Keyboard, c.tone(12))
         SettingsPage.EXTENSIONS -> Look("Extensions", Icons.Rounded.Extension, c.tone(11), beta = true)
         SettingsPage.TRANSLATE -> Look("Translate", Icons.Rounded.Translate, c.tone(10))
         SettingsPage.SPEED -> Look("Performance", Icons.Rounded.Speed, c.tone(4))
@@ -214,6 +215,7 @@ private fun summary(p: SettingsPage, s: Settings, app: AppState): String = when 
     SettingsPage.LOOK -> themeName(s) ?: "Your own theme"
     SettingsPage.LAYOUT -> if (s.bottomBar && !app.wideScreen()) "Bottom bar" else "Top bar"
     SettingsPage.WIDGETS -> when (val n = app.toolWidgets.size) { 0 -> "None yet"; 1 -> "1 in use"; else -> "$n in use" }
+    SettingsPage.KEYS -> when (val n = s.binds.size) { 0 -> "Keys and mouse"; 1 -> "1 changed"; else -> "$n changed" }
     SettingsPage.EXTENSIONS -> { val n = com.zr.securify.ext.ExtShelf.exts.size + com.zr.securify.ext.ExtShelf.scripts.size; if (n == 0) "None yet" else "$n added" }
     SettingsPage.TRANSLATE -> if (s.translateOn) "To ${Languages.name(s.translateTarget)}" else "Off"
     SettingsPage.SPEED -> if (s.highRefresh) "Always fastest" else "Automatic"
@@ -668,8 +670,7 @@ private fun PageGroups(page: SettingsPage) {
                     "On each picture you can upload", s.pickerSizes,
                 ) { v -> s.update { pickerSizes = v } }
             }
-            SettingsGroup("Keyboard and developers") {
-                SettingRow(Icons.Rounded.Keyboard, "Keyboard shortcuts", help = "With a keyboard connected", onTap = { app.openShortcuts() })
+            SettingsGroup("Developers") {
                 SwitchRow(
                     Icons.Rounded.Code, "Developer tools",
                     "An allowed computer can look in too", s.devTools,
@@ -680,6 +681,7 @@ private fun PageGroups(page: SettingsPage) {
                 })
             }
         }
+        SettingsPage.KEYS -> BindsPage()
         SettingsPage.LOOK -> {
             ThemesTitle()
             LookCarousel()

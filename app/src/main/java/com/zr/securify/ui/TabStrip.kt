@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.core.VectorConverter
@@ -177,12 +178,13 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
         }
     }
     val haptics = LocalHapticFeedback.current
+    val at = remember { arrayOf(Rect.Zero) }
     BoxWithConstraints(
         if (caption != null) {
-            Modifier.fillMaxWidth().height(caption.height).areaBackground(ThemeArea.TABS)
+            Modifier.fillMaxWidth().height(caption.height).onGloballyPositioned { at[0] = it.boundsInRoot() }.areaBackground(ThemeArea.TABS)
                 .padding(start = caption.start + 6.dp, end = caption.end, top = 4.dp)
         } else {
-            Modifier.fillMaxWidth().height(44.dp).areaBackground(ThemeArea.TABS).padding(start = 6.dp, top = 6.dp)
+            Modifier.fillMaxWidth().height(44.dp).onGloballyPositioned { at[0] = it.boundsInRoot() }.areaBackground(ThemeArea.TABS).padding(start = 6.dp, top = 6.dp)
         },
     ) {
         // In the window's title bar only + shows; All tabs is a swipe down on the address bar.
@@ -190,6 +192,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
         // Widgets get room as long as a tab or two still fit beside them, so they stay in narrow panes too.
         val ownButtons = if (tabsButton) 48.dp * 2 else 48.dp
         val widgetRoom = barWidgetRoom(maxWidth - ownButtons - 48.dp - 112.dp * list.size.coerceIn(1, 2))
+        WidgetZone(paneId, widgetRoom, caption != null, at)
         val widgetsWidth = 116.dp * app.barPlaces(widgetRoom)
         val buttons = ownButtons + widgetsWidth
         val width: Dp = ((maxWidth - buttons - 48.dp) / list.size.coerceAtLeast(1)).coerceIn(112.dp, 220.dp)

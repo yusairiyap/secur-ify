@@ -485,11 +485,12 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
     val lineWidth by animateDpAsState(if (focused) 3.dp else 1.dp, tween(300), label = "width")
     val torLine = torConnectingProgress(secure)
     val torColor = torPurple()
+    val barAt = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .onGloballyPositioned { app.ui.bars[paneId] = it.boundsInRoot() }
+            .onGloballyPositioned { barAt[0] = it.boundsInRoot(); app.ui.bars[paneId] = barAt[0] }
             .areaBackground(ThemeArea.ADDRESS)
             .drawBehind {
                 val w = lineWidth.toPx()
@@ -514,9 +515,14 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
         val usable = BarButtons.usable(app, paneId, tab)
         // Without a tab strip, toolbar widgets sit after the address, before the buttons there.
         val plan = com.zr.securify.data.BarPlan.of(
-            (barWidth - 48.dp * (1 + fixed)).value, usable.size, if (strip) 0 else app.toolWidgets.count { it.place == "bar" }, smallestWidget(),
+            (barWidth - 48.dp * (1 + fixed)).value, usable.size, if (strip) 0 else app.barCarry.list.count { it.place == "bar" }, smallestWidget(),
         )
         val carry = app.barCarry
+        if (!strip) {
+            // As many as there are, and one more if that fits.
+            val more = app.toolWidgets.count { it.place == "bar" } + 1
+            WidgetZone(paneId, com.zr.securify.data.BarPlan.of((barWidth - 48.dp * (1 + fixed)).value, usable.size, more, smallestWidget()).widgets, false, barAt)
+        }
         val moving = carry.button != null && carry.pane == paneId
         // The buttons that show, with the address among them. While the mouse carries one it's where it would go.
         val settled = usable.take(plan.buttons).partition { it in app.settings.barLeft }.let { (l, r) -> l + BarButtons.ADDRESS + r }

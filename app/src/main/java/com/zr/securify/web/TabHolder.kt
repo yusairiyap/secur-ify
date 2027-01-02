@@ -354,6 +354,7 @@ class TabHolder(
                 "mouse" to true, "link" to text("link"), "image" to text("image"), "text" to text("text"), "editable" to o.optBoolean("editable"),
             ) + touchPoint())
             "sel" -> selectionMoved()
+            "mid" -> host.emit(id, "middle", mapOf("mods" to o.optString("m")))
             "open" -> text("link")?.let { host.emit(id, "newTab", mapOf("url" to it, "secure" to secure, "background" to o.optBoolean("back"))) }
             "drag" -> text("link")?.let { link -> webView?.let { startLinkDrag(it, link) } }
         }
@@ -2028,7 +2029,12 @@ class TabHolder(
                 if (n - selAt > 120) { selAt = n; send({ k: 'sel' }); }
               });
               function open(e, back) { var l = link(e); if (!l) return; e.preventDefault(); send({ k: 'open', link: l, back: back }); }
-              window.addEventListener('auxclick', function (e) { if (e.isTrusted && e.button === 1 && !e.defaultPrevented) open(e, !e.shiftKey); });
+              // The middle button opens a link behind. Anywhere else the app may have something for it to do.
+              window.addEventListener('auxclick', function (e) {
+                if (!e.isTrusted || e.button !== 1 || e.defaultPrevented) return;
+                if (link(e)) open(e, !e.shiftKey);
+                else send({ k: 'mid', m: (e.ctrlKey ? 'c' : '') + (e.shiftKey ? 's' : '') + (e.altKey ? 'a' : '') });
+              });
               window.addEventListener('click', function (e) {
                 if (!e.isTrusted || e.button !== 0 || e.defaultPrevented || !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
                 open(e, !e.shiftKey);

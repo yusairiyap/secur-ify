@@ -105,6 +105,8 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
     var intoFolder by remember { mutableStateOf<String?>(null) }
     var gapX by remember { mutableStateOf<Float?>(null) }
     var barRect by remember { mutableStateOf(Rect.Zero) }
+    // The folder whose list is open. With the mouse, going along the bar opens the next one's instead.
+    var opened by remember { mutableStateOf<String?>(null) }
     // A bookmark dragged off the bar, over a pane: a drop opens it there or in a new pane.
     var outside by remember { mutableStateOf(false) }
     val band = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
@@ -173,7 +175,7 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                 val hovered = intoFolder == e.id
                 BarChip(
                     e,
-                    highlighted = hovered,
+                    highlighted = hovered, open = opened == e.id,
                     modifier = Modifier
                         .onGloballyPositioned { bounds[e.id] = it.boundsInRoot() }
                         .zIndex(if (dragging) 2f else 0f)
@@ -216,7 +218,8 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
                                         false
                                     } == null
                                     if (released) {
-                                        app.openBarEntry(item, tabNow, paneNow, origin)
+                                        if (item.link != null) app.model.navigate(tabNow, item.link.url, fromHome = false)
+                                        else app.openBarFolder(e.id, tabNow, paneNow, { opened = it }) { current.filter { it.folder != null }.mapNotNull { f -> bounds[f.id]?.let { f.id to it } } }
                                         continue
                                     }
                                     if (!held) continue
@@ -294,18 +297,18 @@ fun BookmarkBar(paneId: String, tab: BrowserTab) {
 }
 
 @Composable
-private fun BarChip(e: BarEntry, highlighted: Boolean, modifier: Modifier) {
+private fun BarChip(e: BarEntry, highlighted: Boolean, open: Boolean, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     Row(
         modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (highlighted) cs.primary.copy(alpha = 0.18f) else Color.Transparent)
+            .background(if (highlighted || open) cs.primary.copy(alpha = 0.18f) else Color.Transparent)
             .then(if (highlighted) Modifier.border(1.5.dp, cs.primary, RoundedCornerShape(12.dp)) else Modifier)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .widthIn(max = 200.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (e.folder != null) Icon(if (highlighted) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = cs.primary)
+        if (e.folder != null) Icon(if (highlighted || open) Icons.Rounded.FolderOpen else Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = cs.primary)
         else SiteIcon(e.link!!.url, 18.dp, title = e.link.title)
         // A bookmark set to icon only shows just its icon here.
         if (e.link?.iconOnly != true) {
@@ -318,17 +321,33 @@ private fun BarChip(e: BarEntry, highlighted: Boolean, modifier: Modifier) {
     }
 }
 
-private fun AppState.openBarEntry(e: BarEntry, tab: BrowserTab, paneId: String, at: Offset) {
-    val link = e.link
-    if (link != null) model.navigate(tab, link.url, fromHome = false)
-    else e.folder?.let { openBarFolder(it.id, tab, paneId, at) }
-}
-
-/** A folder's bookmarks in a small floating list under the bar; folders inside open in the same list. */
-private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, at: Offset) = ui.launch {
-    ui.popup<Unit>(at + Offset(0f, 24f)) {
+/**
+ * A folder's bookmarks in a small floating list under the bar; folders inside open in the same list. The list goes
+ * along with the mouse to the other folders of the bar, which are at [spots], like in a desktop browser. [onOpen]
+ * hears which one it's at, and null once it's closed.
+ */
+private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, onOpen: (String?) -> Unit, spots: () -> List<Pair<String, Rect>>) = ui.launch {
+    val gap = 6f * activity.resources.displayMetrics.density
+    fun under(r: Rect) = Offset(r.left, r.bottom + gap)
+    val from = spots().firstOrNull { it.first == id }?.second ?: return@launch
+    try { ui.popup<Unit>(under(from)) {
         val lib = LocalApp.current.library
+        /** The folder on the bar it hangs from, and the one in the list. */
+        var root by remember { mutableStateOf(id) }
         var folder by remember { mutableStateOf(id) }
+        val at = under(spots().firstOrNull { it.first == root }?.second ?: from)
+        androidx.compose.runtime.LaunchedEffect(root) { onOpen(root) }
+        androidx.compose.runtime.SideEffect {
+            onMouse { p, click ->
+                val (to, r) = spots().firstOrNull { it.second.contains(p) } ?: return@onMouse false
+                // A click on the one that's open closes it.
+                if (to == root) return@onMouse false
+                root = to
+                folder = to
+                moveTo(under(r))
+                click
+            }
+        }
         FloatingCard(width = 300.dp) {
             if (lib.folder(folder) == null) {
                 close()
@@ -339,7 +358,11 @@ private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, 
             androidx.compose.animation.AnimatedContent(
                 folder,
                 transitionSpec = {
-                    val deeper = lib.pathTo(targetState).size > lib.pathTo(initialState).size
+                    val to = lib.pathTo(targetState).size
+                    val was = lib.pathTo(initialState).size
+                    // Along the bar it slides the way the mouse went.
+                    val bar = lib.foldersIn("").map { it.id }
+                    val deeper = if (targetState in bar && initialState in bar) bar.indexOf(targetState) > bar.indexOf(initialState) else to > was
                     val dir = if (deeper) 1 else -1
                     (androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240)) { it / 3 * dir } +
                         androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)))
@@ -354,7 +377,7 @@ private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, 
                 val here = lib.folder(shown) ?: return@AnimatedContent
                 androidx.compose.foundation.layout.Column {
                     FloatingHeader(here.name, "${lib.countIn(shown)} bookmarks")
-                    if (shown != id) FloatingRow(Icons.AutoMirrored.Rounded.ArrowBack, lib.folder(here.parent)?.name ?: "Back") { folder = here.parent }
+                    if (here.parent.isNotEmpty()) FloatingRow(Icons.AutoMirrored.Rounded.ArrowBack, lib.folder(here.parent)?.name ?: "Back") { folder = here.parent }
                     FloatingDivider()
                     val subs = lib.foldersIn(shown)
                     val marks = lib.bookmarksIn(shown)
@@ -377,7 +400,7 @@ private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, 
                 }
             }
         }
-    }
+    } } finally { onOpen(null) }
 }
 
 /**

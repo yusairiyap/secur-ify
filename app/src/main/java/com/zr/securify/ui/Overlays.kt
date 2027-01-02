@@ -116,6 +116,10 @@ class Overlay internal constructor(
     val stays get() = live && anchor.isSpecified
     /** What a [live] card keeps clear of, in window pixels. */
     var spot by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+    /** Where a floating menu has gone since it opened, when it moves along to something else. It glides there. */
+    internal var moved by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+    /** Hears where the mouse is around a floating menu, and a click there first: true keeps the menu open. */
+    internal var onMouse: ((androidx.compose.ui.geometry.Offset, click: Boolean) -> Boolean)? = null
     /** Where a floating card is, in window pixels. */
     internal var card = androidx.compose.ui.geometry.Rect.Zero
     internal val result = CompletableDeferred<Any?>()
@@ -144,6 +148,12 @@ class OverlayScope(private val ui: Ui, private val overlay: Overlay) {
 
     /** Fades a floating menu out without closing it, so a finger that started on it can keep dragging. */
     fun ghost(on: Boolean) { overlay.ghost = on }
+
+    /** Takes a floating menu along to hang from [at]. */
+    internal fun moveTo(at: androidx.compose.ui.geometry.Offset) { overlay.moved = at }
+
+    /** Tells [on] where the mouse goes around a floating menu, and of clicks there, as in [Overlay.onMouse]. */
+    internal fun onMouse(on: (androidx.compose.ui.geometry.Offset, click: Boolean) -> Boolean) { overlay.onMouse = on }
 }
 
 /**

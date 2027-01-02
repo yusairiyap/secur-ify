@@ -1,6 +1,7 @@
 package com.zr.securify.ui
 
 import android.content.res.Configuration
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.foundation.background
@@ -12,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,9 +40,30 @@ class KeyDesk(private val app: AppState) {
             it.keyboard == Configuration.KEYBOARD_QWERTY && it.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES
         }
 
+    /** What everything is set to right now. */
+    val binds: Binds get() = settled.takeIf { it.changed === app.settings.binds } ?: Binds(app.settings.binds).also { settled = it }
+    private var settled = Binds()
+
+    /** Takes every press while someone chooses new keys in Settings. */
+    var catcher: ((Trigger) -> Unit)? = null
+
     fun onKey(e: KeyEvent): Boolean {
         if (e.action == KeyEvent.ACTION_UP) return taken.remove(e.keyCode)
         if (e.action != KeyEvent.ACTION_DOWN) return false
+        // Android sends the side buttons of a mouse as its Back and Forward keys.
+        val side = if (e.isFromSource(InputDevice.SOURCE_MOUSE)) when (e.keyCode) { KeyEvent.KEYCODE_BACK -> Trigger.BACK; KeyEvent.KEYCODE_FORWARD -> Trigger.FORWARD; else -> null } else null
+        catcher?.let { catch ->
+            if (side == null && (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE && e.hasNoModifiers())) return@let
+            if (side != null) app.mouse.sideDone(side)
+            if (e.repeatCount == 0) catch(side?.let { Trigger(By.MOUSE, it, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed) } ?: Trigger.of(Combo(e.keyCode, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed)))
+            taken.add(e.keyCode)
+            return true
+        }
+        if (side != null) {
+            val took = app.mouse.onSide(Trigger(By.MOUSE, side, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed))
+            if (took) taken.add(e.keyCode) else taken.remove(e.keyCode)
+            return took
+        }
         val took = down(e)
         if (took) taken.add(e.keyCode) else taken.remove(e.keyCode)
         return took
@@ -89,7 +113,7 @@ class KeyDesk(private val app: AppState) {
         }
         // The Windows or search key belongs to Android.
         if (e.isMetaPressed) return false
-        val s = Shortcut.of(e.keyCode, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed)
+        val s = binds.of(Combo(e.keyCode, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed))
         if (s != null && (!s.dev || app.settings.devTools)) {
             if (e.repeatCount == 0 || s.repeats) run(s, e.keyCode - KeyEvent.KEYCODE_1)
             return true
@@ -129,11 +153,12 @@ class KeyDesk(private val app: AppState) {
         return true
     }
 
-    private fun run(s: Shortcut, number: Int) {
+    /** Does [s] in the pane in use. [number] is which tab, for going to one by its place. */
+    fun run(s: Shortcut, number: Int = 0) {
         val pane = model.focusedPane
         val tab = model.focusedTab
         // A locked secure tab answers only to what has nothing to do with its page.
-        if (tab.veiled && s in setOf(ADDRESS, BACK, HOME, FORWARD)) return
+        if (tab.veiled && s in setOf(ADDRESS, BACK, HOME, FORWARD, DUPLICATE, SECURE_MODE)) return
         val page = tab.created && !tab.showHome && !tab.veiled
         val native = model.native
         fun show(t: BrowserTab?) { if (t != null) { model.showTab(t.id, pane); focusPage(t) } }
@@ -186,6 +211,28 @@ class KeyDesk(private val app: AppState) {
             NOTES -> app.openNotes()
             SETTINGS -> app.openSettings()
             HELP -> app.openShortcuts()
+            DUPLICATE -> model.duplicateTab(tab.id)
+            STOP -> if (page) native.tab("stop", tab.id)
+            TOP -> if (page) scroll(tab, "top")
+            BOTTOM -> if (page) scroll(tab, "end")
+            SCREEN_UP -> if (page) scroll(tab, "up")
+            SCREEN_DOWN -> if (page) scroll(tab, "down")
+            COPY_ADDRESS -> if (page) app.copyText(tab.url, "Address")
+            SHARE -> if (page) native.send("share", mapOf("text" to tab.url))
+            READER -> if (page) app.toggleReader(tab)
+            TRANSLATE -> app.openTranslator(tab)
+            DESKTOP -> { model.setDesktop(tab, !tab.desktop); ui.toast(if (tab.desktop) "Desktop site is on" else "Desktop site is off") }
+            SAVE_MEDIA -> if (page) app.openPageMedia(tab)
+            SAVE_PAGE -> if (page) app.savePage(tab)
+            RESET -> if (page) ui.launch { app.resetTab(tab) } else ui.toast("Open a page first")
+            CLEAR_SITE -> if (page) ui.launch { app.clearSite(tab) } else ui.toast("Open a page first")
+            CLEAR_HISTORY -> ui.launch { app.askClearHistory() }
+            SECURE_MODE -> app.toggleSecure(tab)
+            LOCK_SECURE -> if (app.settings.lockSecure) com.zr.securify.core.AppLock.lockSecure(app.activity) else ui.toast("Turn on their lock in Settings first")
+            AD_BLOCK -> if (page) app.toggleAdBlock(tab)
+            TOR_ROUTE -> if (app.settings.usesTor) { model.newIdentity(); ui.toast("New Tor circuits for new connections") } else ui.toast("Tor is off")
+            FILES -> if (android.os.Build.VERSION.SDK_INT >= 30) app.openFiles()
+            MENU -> app.openMenu(pane, app.menuSpots[pane]?.let { androidx.compose.ui.geometry.Offset(it.right - 8f, it.bottom - 6f) })
             DEV_TOOLS -> if (page) app.dev.toggle(tab) else ui.toast("Open a page first")
             DEV_PICK -> if (page) app.dev.startPicking(tab)
             DEV_CONSOLE -> if (page) app.dev.toggle(tab, DevTool.CONSOLE)
@@ -207,36 +254,84 @@ class KeyDesk(private val app: AppState) {
         }
     }
 
-    /** Ctrl and the wheel changes the text size of the page under the mouse. */
+    private fun scroll(tab: BrowserTab, to: String) { app.host.tabs[tab.id]?.webView?.evaluateJavascript("($SCROLL)('$to')", null) }
+
+    /** When the wheel last did something that isn't meant to run on, like going to the next tab. */
+    private var turnedAt = 0L
+
+    /** The wheel with a key or the right button held: Ctrl changes the text size of the page under the mouse. */
     fun onWheel(e: MotionEvent): Boolean {
-        if (e.actionMasked != MotionEvent.ACTION_SCROLL || e.metaState and KeyEvent.META_CTRL_ON == 0 || ui.overlays.isNotEmpty()) return false
+        if (e.actionMasked != MotionEvent.ACTION_SCROLL || ui.overlays.any { !it.closing }) return false
+        fun meta(m: Int) = e.metaState and m != 0
+        val right = e.buttonState and MotionEvent.BUTTON_SECONDARY != 0
+        val ctrl = meta(KeyEvent.META_CTRL_ON); val shift = meta(KeyEvent.META_SHIFT_ON); val alt = meta(KeyEvent.META_ALT_ON)
+        if (!ctrl && !shift && !alt && !right) return false
         // Over the files beside the page it changes the size of their grid.
         val at = androidx.compose.ui.geometry.Offset(e.x, e.y)
         if (app.dock.open && app.dock.at.contains(at)) return false
-        val by = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        // With Shift held, Android turns it sideways.
+        val by = e.getAxisValue(MotionEvent.AXIS_VSCROLL).let { if (it == 0f) e.getAxisValue(MotionEvent.AXIS_HSCROLL) else it }
         if (by == 0f) return false
+        val what = if (right) { if (by > 0) Trigger.RIGHT_UP else Trigger.RIGHT_DOWN } else if (by > 0) Trigger.WHEEL_UP else Trigger.WHEEL_DOWN
+        val s = binds.of(Trigger(By.MOUSE, what, ctrl, shift, alt)) ?: return false
+        if (right) app.mouse.wheeled()
         val pane = app.drag.paneAt(at)?.first ?: model.focusedPane
-        zoom(model.tabInPane(pane), if (by > 0) "zoomIn" else "zoomOut")
+        when (s) {
+            ZOOM_IN -> zoom(model.tabInPane(pane), "zoomIn")
+            ZOOM_OUT -> zoom(model.tabInPane(pane), "zoomOut")
+            ZOOM_RESET -> zoom(model.tabInPane(pane), "zoomReset")
+            else -> if (e.eventTime - turnedAt > 180) { turnedAt = e.eventTime; model.focusPane(pane); run(s) }
+        }
         return true
+    }
+
+    /** The middle button on a page, where there's no link to open. */
+    fun onMiddle(tab: BrowserTab, mods: String) {
+        val s = binds.of(Trigger(By.MOUSE, Trigger.MIDDLE, 'c' in mods, 's' in mods, 'a' in mods)) ?: return
+        model.paneOfTab(tab.id)?.let(model::focusPane)
+        run(s)
+    }
+
+    private companion object {
+        /** Scrolls the page, or the box in it that takes up most of the screen where the page itself doesn't scroll. */
+        const val SCROLL = """function (to) {
+            var r = document.scrollingElement || document.documentElement, e = r;
+            if (r.scrollHeight <= innerHeight + 4) {
+                for (var n = document.elementFromPoint(innerWidth / 2, innerHeight / 2); n && n !== document.body; n = n.parentElement)
+                    if (n.scrollHeight > n.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(n).overflowY)) { e = n; break; }
+            }
+            var h = e === r ? innerHeight : e.clientHeight;
+            e.scrollTo({ top: to === 'top' ? 0 : to === 'end' ? e.scrollHeight : e.scrollTop + (to === 'up' ? -1 : 1) * h * 0.9, behavior: 'smooth' });
+        }"""
     }
 }
 
-/** Every keyboard shortcut, by what it's for. */
+/** Every keyboard shortcut and mouse line, by what it's for. */
 fun AppState.openShortcuts() = ui.launch {
     ui.sheet<Unit> {
-        Panel(Icons.Rounded.Keyboard, "Keyboard shortcuts") {
-            val groups = Shortcut.entries.filter { !it.dev || settings.devTools }.groupBy { it.group }.mapValues { (_, l) -> l.map { it.label to it.combos.first().text } }
-            for ((group, list) in groups + ("Files panel" to FileKey.entries.map { it.label to it.combos.first().text }) + ("Pictures and videos" to ViewKey.entries.map { it.label to it.combos.first().text })) {
+        val binds = keys.binds
+        Panel(Icons.Rounded.Keyboard, "Shortcuts", actions = { TextButton({ close(); openSettings(SettingsPage.KEYS) }) { Text("Change") } }) {
+            val groups = Shortcut.entries.filter { !it.dev || settings.devTools }.groupBy { it.group }.mapValues { (_, l) -> l.mapNotNull { s -> binds.waysTo(s, By.KEYS).firstOrNull()?.let { s.label to it.text } } }
+            val mouse = binds.all(By.MOUSE).map { (t, s) -> s.label to t.text } + if (settings.mouseLines) binds.all(By.LINE).map { (t, s) -> s.label to t.text } else emptyList()
+            for ((group, list) in groups + ("Mouse" to mouse) + ("Files panel" to FileKey.entries.map { it.label to it.combos.first().text }) + ("Pictures and videos" to ViewKey.entries.map { it.label to it.combos.first().text })) {
+                if (list.isEmpty()) continue
                 Text(group, Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 for ((label, keys) in list) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        keys,
-                        Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 9.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                    KeyCap(keys)
                 }
             }
         }
     }
+}
+
+/** Keys, or what's done with the mouse, as on a key. */
+@Composable
+internal fun KeyCap(text: String, strong: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
+    Text(
+        text,
+        Modifier.clip(RoundedCornerShape(8.dp)).background(if (strong) cs.primaryContainer else cs.surfaceContainerHighest).padding(horizontal = 9.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelMedium, color = if (strong) cs.onPrimaryContainer else cs.onSurface,
+    )
 }

@@ -211,3 +211,13 @@ fun AppState.openSiteSheet(tab: BrowserTab, paneId: String) = ui.launch {
     val at = ui.bars[paneId]?.left ?: 0f
     ui.sheet<Unit>(fromLeft = at < activity.window.decorView.width / 2f) { SiteSheet(tab) }
 }
+
+/** Clears the history once they've said so, with everything that remembers a page from it. */
+suspend fun AppState.askClearHistory() {
+    val shared = com.zr.securify.core.Shared.HISTORY in com.zr.securify.core.Profiles.shared
+    if (!ui.confirm("Clear all history?", if (shared) "For every profile, as they share it. Bookmarks stay." else "Bookmarks stay.", yes = "Clear")) return
+    library.clearHistory()
+    host.tabs.values.forEach { it.forgetShots() }
+    com.zr.securify.web.RecentFixes.clear()
+    model.closedTabs.clear()
+}

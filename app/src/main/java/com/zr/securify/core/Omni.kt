@@ -19,6 +19,17 @@ object Omni {
         return runCatching { URLDecoder.decode(q, "UTF-8") }.getOrNull()?.trim()?.ifEmpty { null }
     }
 
+    /** What was searched for lately, newest first, each once. */
+    fun recent(history: List<SiteLink>, max: Int = 8): List<String> {
+        val out = LinkedHashMap<String, String>()
+        for (link in history) {
+            val asked = searched(link.url) ?: continue
+            out.putIfAbsent(asked.lowercase(), asked)
+            if (out.size == max) break
+        }
+        return out.values.toList()
+    }
+
     /**
      * What matches [text], best first, much like Chrome: a site whose name starts with it, then words that
      * start with it, then the rest. Every word typed has to be found. Lately visited wins a tie.

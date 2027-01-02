@@ -149,6 +149,12 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
 
     val input = text.text.trim()
     // With nothing typed, the row of site icons already shows bookmarks, so the list stays empty.
+    // Instead it shows what you searched for lately, like Chrome.
+    val past = if (input.isNotEmpty() || secure) emptyList() else remember(app.library.history.toList()) { Omni.recent(app.library.history) }
+    fun forget(q: String) {
+        val gone = app.library.forgetSearch(q)
+        app.ui.notify("Search removed", Icons.Rounded.History, listOf("Undo" to { app.library.putBack(gone) }))
+    }
     val own = remember(input, secure) { Omni.find(input, app.library.bookmarks, if (secure) emptyList() else app.library.history) }
     val suggestions = own.sites
     val isSearch = input.isNotEmpty() && UrlUtil.fromInput(input, "\u0000%s").startsWith("\u0000")
@@ -167,7 +173,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
     val mineFirst = app.settings.suggestFirst == Omni.MINE
     val panes = isTablet() && app.settings.suggestPanes && !secure && input.isNotEmpty()
     // What Enter opens: what's typed, or the row the arrow keys are on.
-    val rows = if (input.isEmpty()) listOfNotNull(clipboard) else listOf(input) + if (mineFirst) suggestions.map { it.url } + predicted else predicted + suggestions.map { it.url }
+    val rows = if (input.isEmpty()) past + listOfNotNull(clipboard) else listOf(input) + if (mineFirst) suggestions.map { it.url } + predicted else predicted + suggestions.map { it.url }
     var at by remember(input) { androidx.compose.runtime.mutableIntStateOf(-1) }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     fun step(by: Int) {
@@ -369,6 +375,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
             fun searches() = items(predicted, key = { "p$it" }) { q -> SearchRow(q, input, q in asked, Modifier.animateItem().row(q), { go(q) }) { text = TextFieldValue("$q ", TextRange(q.length + 1)) } }
             fun sites() = items(suggestions, key = { it.url }) { link -> SiteRow(link, input, app.library.isBookmarked(link.url), Modifier.animateItem().row(link.url), { go(link.url) }) { text = TextFieldValue(link.url, TextRange(link.url.length)) } }
             if (mineFirst) { sites(); searches() } else { searches(); sites() }
+            items(past, key = { "h$it" }) { q -> PastRow(q, Modifier.animateItem().row(q), { go(q) }, { text = TextFieldValue("$q ", TextRange(q.length + 1)) }, { forget(q) }) }
             val clip = clipboard
             if (input.isEmpty() && clip != null) item {
                 ListItem(
@@ -430,6 +437,31 @@ private fun SearchRow(q: String, typed: String, before: Boolean, modifier: Modif
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     modifier = modifier.clickable(onClick = onTap),
 )
+
+/** What was searched for before. Held or right clicked, it can be removed. */
+@Composable
+private fun PastRow(q: String, modifier: Modifier, onTap: () -> Unit, onUse: () -> Unit, onForget: () -> Unit) {
+    val spot = remember { MenuSpot() }
+    val from = remember { arrayOf(Offset.Zero) }
+    Box(modifier.onGloballyPositioned { from[0] = it.positionInRoot() }) {
+        SpotMenu(spot) {
+            Acts(
+                listOf(
+                    FolderAct("Search again", Icons.Rounded.Search, onTap),
+                    FolderAct("Edit", Icons.Rounded.Edit, onUse),
+                    FolderAct("Remove", Icons.Rounded.Close, onForget),
+                ), spot::close,
+            )
+        }
+        ListItem(
+            headlineContent = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingContent = { RowIcon(Icons.Rounded.History, false) },
+            trailingContent = { IconButton(onClick = onUse) { Icon(Icons.Rounded.NorthWest, "Use this and keep typing", Modifier.size(18.dp)) } },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.tapMenu(onTap) { spot.at = it - from[0] },
+        )
+    }
+}
 
 /** A bookmark, with a star, or a page you visited. */
 @Composable

@@ -169,6 +169,11 @@ class Settings(private val sp: SavedPrefs) {
     var playerOffSites by mutableStateOf<List<String>>(emptyList())
     /** How much nearer the title bar's tabs and widgets go to the window's buttons than Android asks, in dp. */
     var captionNear by mutableStateOf<Int>(52)
+    /** What keys, mouse buttons and mouse lines do, where that was changed. See [com.zr.securify.ui.Binds]. */
+    var binds by mutableStateOf<Map<String, String>>(emptyMap())
+    /** Drawing a line with the right mouse button held does something, and the line shows. */
+    var mouseLines by mutableStateOf<Boolean>(true)
+    var mouseTrail by mutableStateOf<Boolean>(true)
     /** Folders in a list say how big they are. Off at first, since it goes through everything inside them. */
     var folderSizes by mutableStateOf<Boolean>(false)
     /** The picture or video behind a folder of the files panel, by its address. */
@@ -509,6 +514,9 @@ class Settings(private val sp: SavedPrefs) {
         sp.getBool("videoFullOnly")?.let { videoFullOnly = it }
         sp.getStringList("playerOffSites")?.let { playerOffSites = it }
         sp.getInt("captionNear")?.let { captionNear = it }
+        sp.getString("binds")?.let { raw -> runCatching { val o = JSONObject(raw); binds = o.keys().asSequence().associateWith { o.optString(it) } } }
+        sp.getBool("mouseLines")?.let { mouseLines = it }
+        sp.getBool("mouseTrail")?.let { mouseTrail = it }
         sp.getBool("folderSizes")?.let { folderSizes = it }
         sp.getString("folderBacks")?.let { folderBacks = FolderBack.decode(it) }
         sp.getString("gridCols")?.let { raw -> runCatching { val o = JSONObject(raw); gridCols = o.keys().asSequence().associateWith { o.optInt(it) } } }
@@ -694,6 +702,9 @@ class Settings(private val sp: SavedPrefs) {
             putBool("videoFullOnly", videoFullOnly)
             putStringList("playerOffSites", playerOffSites)
             putInt("captionNear", captionNear)
+            putString("binds", JSONObject(binds).toString())
+            putBool("mouseLines", mouseLines)
+            putBool("mouseTrail", mouseTrail)
             putBool("folderSizes", folderSizes)
             putString("folderBacks", FolderBack.encode(folderBacks))
             putString("gridCols", JSONObject(gridCols).toString())

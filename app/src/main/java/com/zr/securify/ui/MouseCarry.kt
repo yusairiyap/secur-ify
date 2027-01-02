@@ -4,19 +4,26 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,8 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
@@ -37,12 +47,16 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.zr.securify.data.ToolWidget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // Moving the toolbar's buttons, the menu's items and the title bar's widgets with the mouse. A finger holds them
@@ -114,8 +128,18 @@ internal class BarCarry(private val app: AppState) {
     /** A widget that's out of the bar, and would float here. */
     var out by mutableStateOf(false)
         private set
-    /** A floating widget that's over the bar, and would go into it. */
-    var back by mutableStateOf(false)
+    /** A floating widget on its way around, and where it's drawn. */
+    var floating by mutableStateOf<String?>(null)
+        private set
+    var face by mutableStateOf(Rect.Zero)
+        private set
+    /** The pane whose bar it's close to, and the one whose bar it would go into if it was let go now. */
+    var near by mutableStateOf<String?>(null)
+        private set
+    var into by mutableStateOf<String?>(null)
+        private set
+    /** The bar's widgets with it among them, where it would go. */
+    private var spotFor by mutableIntStateOf(0)
 
     private var was = emptyList<String>()
     private var bar = Rect.Zero
@@ -125,8 +149,9 @@ internal class BarCarry(private val app: AppState) {
     val spots = HashMap<String, Rect>()
     /** Where the widgets of a bar are all together. */
     val widgets = HashMap<String, Rect>()
-    /** How many widgets each bar has room for. */
-    val rooms = HashMap<String, Int>()
+    /** The bar that widgets can be put in, per pane: where it is, how many it has room for, and whether it's the title bar. */
+    class Zone(private val spot: Array<Rect>, val room: Int, val title: Boolean) { val at get() = spot[0] }
+    val zones = HashMap<String, Zone>()
     fun key(pane: String, id: String) = "$pane|$id"
     fun spotAt(pane: String, p: Offset, of: List<String>) = of.firstOrNull { spots[key(pane, it)]?.contains(p) == true }
     private fun middles(pane: String) = order.associateWith { spots[key(pane, it)]?.center?.x ?: Float.MAX_VALUE }
@@ -170,17 +195,39 @@ internal class BarCarry(private val app: AppState) {
         }
     }
 
-    /** Puts a floating widget in the bar, where the mouse or finger is. */
-    fun dock(id: String, bar: String, x: Float) {
-        val all = app.toolWidgets
-        val inBar = all.filter { it.place == "bar" }.map { it.id }
-        val at = ordered(inBar + id, id, x, inBar.associateWith { spots[key(bar, it)]?.center?.x ?: Float.MAX_VALUE })
-        app.saveToolWidgets(app.toolWidgets.map { if (it.id == id) it.copy(place = "bar") else it }.byId(all.map { it.id }.withOrder(at)))
+    /**
+     * Follows a floating widget that's being dragged to [p], with its face at [face]. Within [reach] of a bar it says so,
+     * and over one the others make room for it. [slack] is how far past the bar's edges still counts as over it.
+     */
+    fun hover(id: String, p: Offset, face: Rect, slack: Float, reach: Float) {
+        at = p
+        this.face = face
+        if (floating != id) floating = id
+        val z = zones.entries.filter { (_, z) -> p.x in z.at.left..z.at.right && p.y < z.at.bottom + reach && p.y > z.at.top - reach }.minByOrNull { (_, z) -> abs(p.y - z.at.center.y) }
+        if (near != z?.key) near = z?.key
+        val over = z?.takeIf { (_, z) -> p.y < z.at.bottom + slack && inBar().size < z.room }?.key
+        if (over != null) spotFor = place(id, over, p.x).indexOf(id)
+        if (into != over) into = over
     }
 
-    /** The bar whose widgets are at [p], with a little room around them, if it has a place for one more. */
-    fun barAt(p: Offset, slack: Float): String? = widgets.entries.firstOrNull { it.value.inflate(slack).contains(p) }?.key
-        ?.takeIf { bar -> app.toolWidgets.count { it.place == "bar" } < (rooms[bar] ?: 0) }
+    /** It was let go, or the drag was broken off. True when it went into the bar. */
+    fun settle(id: String, dropped: Boolean): Boolean {
+        val bar = into.takeIf { dropped }
+        val list = docked(id, spotFor)
+        floating = null; near = null; into = null
+        if (bar != null) app.saveToolWidgets(list)
+        return bar != null
+    }
+
+    private fun inBar() = app.toolWidgets.filter { it.place == "bar" }.map { it.id }
+    private fun place(id: String, bar: String, x: Float) = ordered(inBar() + id, id, x, inBar().associateWith { spots[key(bar, it)]?.center?.x ?: Float.MAX_VALUE })
+    private fun docked(id: String, at: Int): List<ToolWidget> {
+        val order = inBar().toMutableList().apply { add(at.coerceIn(0, size), id) }
+        return app.toolWidgets.map { if (it.id == id) it.copy(place = "bar") else it }.byId(app.toolWidgets.map { it.id }.withOrder(order))
+    }
+
+    /** The toolbar's and floating widgets, with one that's being put back already in its place. */
+    val list: List<ToolWidget> get() = floating?.takeIf { into != null }?.let { docked(it, spotFor) } ?: app.toolWidgets
 }
 
 /** The widgets in the order of their [ids]. */
@@ -216,6 +263,7 @@ internal fun BarCarryLayer(carry: BarCarry) {
             shape = CircleShape, color = cs.primaryContainer, contentColor = cs.onPrimaryContainer, shadowElevation = 8.dp,
         ) { Box(contentAlignment = Alignment.Center) { Icon(def.icon, null) } }
     }
+    BarHint(carry)
     val w = carry.widget?.let { id -> app.toolWidgets.firstOrNull { it.id == id } } ?: return
     // Grows from its look in the bar into the one it has over a page.
     val grown by animateFloatAsState(if (carry.out) 1f else 0.86f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "grown")
@@ -226,5 +274,60 @@ internal fun BarCarryLayer(carry: BarCarry) {
     ) { ToolWidgetFace(w, floating = true) }
 }
 
+/** Shows a floating widget the way back: the bar lights up, and words under the widget say what letting go does. */
+@Composable
+private fun BarHint(carry: BarCarry) {
+    val cs = MaterialTheme.colorScheme
+    val last = remember { arrayOfNulls<BarCarry.Zone>(1) }
+    val zone = carry.near?.let { carry.zones[it] }
+    if (zone != null) last[0] = zone
+    val shown by animateFloatAsState(if (zone != null) 1f else 0f, spring(stiffness = 700f), label = "hint")
+    val z = last[0]?.takeIf { shown > 0.01f } ?: return
+    val over = carry.into != null
+    val full = !over && LocalApp.current.toolWidgets.count { it.place == "bar" } >= z.room
+    val name = if (z.title) "title bar" else "toolbar"
+    val lit by animateFloatAsState(if (over) 1f else 0.45f, spring(stiffness = 700f), label = "lit")
+    if (!full) Canvas(Modifier.offset { IntOffset(z.at.left.roundToInt(), z.at.top.roundToInt()) }.size(with(LocalDensity.current) { DpSize(z.at.width.toDp(), z.at.height.toDp()) })) {
+        val r = CornerRadius(12.dp.toPx())
+        val inset = 2.dp.toPx()
+        val area = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
+        drawRoundRect(cs.primary.copy(alpha = 0.16f * lit * shown), Offset(inset, inset), area, r)
+        drawRoundRect(
+            cs.primary.copy(alpha = lit * shown), Offset(inset, inset), area, r,
+            style = Stroke(2.dp.toPx(), pathEffect = if (over) null else PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))),
+        )
+    }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val room = LocalWindowInfo.current.containerSize.width
+    Surface(
+        Modifier.offset {
+            val gap = 10.dp.toPx()
+            IntOffset(
+                (carry.face.center.x - size.width / 2f).coerceIn(gap, (room - size.width - gap).coerceAtLeast(gap)).roundToInt(),
+                (maxOf(carry.face.bottom, z.at.bottom) + gap).roundToInt(),
+            )
+        }.onSizeChanged { size = it }.graphicsLayer { alpha = if (size == IntSize.Zero) 0f else shown },
+        shape = CircleShape, color = if (over) cs.primary else cs.inverseSurface, contentColor = if (over) cs.onPrimary else cs.inverseOnSurface, shadowElevation = 6.dp,
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (full) Icons.Rounded.Block else Icons.Rounded.VerticalAlignTop, null, Modifier.size(18.dp))
+            Text(
+                when { full -> "No room in the $name"; over -> "Let go to put it in the $name"; else -> "Drag it onto the $name to put it back" },
+                Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1,
+            )
+        }
+    }
+}
+
 /** A faint place in the bar for what's being carried. */
 internal fun Modifier.leftBehind(on: Boolean): Modifier = if (on) graphicsLayer { alpha = 0.25f } else this
+
+/** Says where floating widgets can be put back in this pane's bar, and for how many there's [room]. */
+@Composable
+internal fun WidgetZone(paneId: String, room: Int, title: Boolean, at: Array<Rect>) {
+    val app = LocalApp.current
+    val carry = app.barCarry
+    val mine = !app.model.multiPane || app.model.focusedPane == paneId
+    androidx.compose.runtime.SideEffect { if (mine) carry.zones[paneId] = BarCarry.Zone(at, room, title) else carry.zones.remove(paneId) }
+    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { carry.zones.remove(paneId) } }
+}

@@ -13,7 +13,7 @@ private fun ctrl(key: Int) = Combo(key, ctrl = true)
 private fun ctrlShift(key: Int) = Combo(key, ctrl = true, shift = true)
 private fun alt(key: Int) = Combo(key, alt = true)
 
-private fun keyName(k: Int): String = when (k) {
+internal fun keyName(k: Int): String = when (k) {
     in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> ('A' + (k - KeyEvent.KEYCODE_A)).toString()
     in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> ('0' + (k - KeyEvent.KEYCODE_0)).toString()
     in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 -> "F${k - KeyEvent.KEYCODE_F1 + 1}"
@@ -32,12 +32,32 @@ private fun keyName(k: Int): String = when (k) {
     KeyEvent.KEYCODE_COMMA -> ","
     KeyEvent.KEYCODE_SLASH -> "/"
     KeyEvent.KEYCODE_BACKSLASH -> "\\"
-    else -> ""
+    KeyEvent.KEYCODE_DPAD_UP -> "↑"
+    KeyEvent.KEYCODE_DPAD_DOWN -> "↓"
+    KeyEvent.KEYCODE_PAGE_UP -> "Page up"
+    KeyEvent.KEYCODE_PAGE_DOWN -> "Page down"
+    KeyEvent.KEYCODE_INSERT -> "Insert"
+    KeyEvent.KEYCODE_PERIOD -> "."
+    KeyEvent.KEYCODE_SEMICOLON -> ";"
+    KeyEvent.KEYCODE_APOSTROPHE -> "'"
+    KeyEvent.KEYCODE_LEFT_BRACKET -> "["
+    KeyEvent.KEYCODE_RIGHT_BRACKET -> "]"
+    KeyEvent.KEYCODE_GRAVE -> "`"
+    KeyEvent.KEYCODE_PLUS, KeyEvent.KEYCODE_NUMPAD_ADD -> "Number +"
+    KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> "Number -"
+    in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> "Number ${k - KeyEvent.KEYCODE_NUMPAD_0}"
+    KeyEvent.KEYCODE_SEARCH -> "Search key"
+    KeyEvent.KEYCODE_REFRESH -> "Refresh key"
+    KeyEvent.KEYCODE_FORWARD -> "Forward key"
+    KeyEvent.KEYCODE_NUMPAD_ENTER -> ""
+    // The rest by Android's own names, like "MEDIA_PLAY" as "Media play".
+    else -> KeyEvent.keyCodeToString(k).removePrefix("KEYCODE_").lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
 /**
  * Everything a keyboard can do in the browser, the way desktop browsers do it. The first
- * way to press each one is the one the list in Settings shows.
+ * way to press each one is the one the list shows. People can change which keys, mouse buttons and lines
+ * ask for each of these in Settings; those changes are in [Binds], and the ones here are what it comes with.
  * [repeats] ones go on while the keys are held.
  */
 enum class Shortcut(val group: String, val label: String, vararg val combos: Combo, val repeats: Boolean = false) {
@@ -55,6 +75,7 @@ enum class Shortcut(val group: String, val label: String, vararg val combos: Com
     SPLIT("Tabs", "Split the screen", ctrl(KeyEvent.KEYCODE_BACKSLASH)),
     NEXT_PANE("Tabs", "Next pane", Combo(KeyEvent.KEYCODE_DPAD_RIGHT, ctrl = true, alt = true)),
     LAST_PANE("Tabs", "Previous pane", Combo(KeyEvent.KEYCODE_DPAD_LEFT, ctrl = true, alt = true)),
+    DUPLICATE("Tabs", "Duplicate the tab"),
 
     ADDRESS("Pages", "Go to the address bar", ctrl(KeyEvent.KEYCODE_L), alt(KeyEvent.KEYCODE_D), Combo(KeyEvent.KEYCODE_F6), Combo(KeyEvent.KEYCODE_SEARCH)),
     BACK("Pages", "Back", alt(KeyEvent.KEYCODE_DPAD_LEFT)),
@@ -62,6 +83,11 @@ enum class Shortcut(val group: String, val label: String, vararg val combos: Com
     HOME("Pages", "Home page", alt(KeyEvent.KEYCODE_MOVE_HOME)),
     RELOAD("Pages", "Reload", ctrl(KeyEvent.KEYCODE_R), Combo(KeyEvent.KEYCODE_F5), Combo(KeyEvent.KEYCODE_REFRESH)),
     FRESH("Pages", "Reload without the cache", ctrlShift(KeyEvent.KEYCODE_R), ctrl(KeyEvent.KEYCODE_F5), Combo(KeyEvent.KEYCODE_F5, shift = true)),
+    STOP("Pages", "Stop loading"),
+    TOP("Pages", "To the top of the page"),
+    BOTTOM("Pages", "To the end of the page"),
+    SCREEN_UP("Pages", "Up one screen", repeats = true),
+    SCREEN_DOWN("Pages", "Down one screen", repeats = true),
     FIND("Pages", "Find in the page", ctrl(KeyEvent.KEYCODE_F)),
     FIND_NEXT("Pages", "Next match", ctrl(KeyEvent.KEYCODE_G), Combo(KeyEvent.KEYCODE_F3), repeats = true),
     FIND_LAST("Pages", "Previous match", ctrlShift(KeyEvent.KEYCODE_G), Combo(KeyEvent.KEYCODE_F3, shift = true), repeats = true),
@@ -71,11 +97,29 @@ enum class Shortcut(val group: String, val label: String, vararg val combos: Com
     PRINT("Pages", "Print or save as PDF", ctrl(KeyEvent.KEYCODE_P)),
     WHOLE_SCREEN("Pages", "Whole screen", Combo(KeyEvent.KEYCODE_F11)),
 
+    COPY_ADDRESS("Pages", "Copy the address"),
+    SHARE("Pages", "Share the page"),
+    READER("Pages", "Reader mode"),
+    TRANSLATE("Pages", "Translate"),
+    DESKTOP("Pages", "Desktop site on or off"),
+    SAVE_MEDIA("Pages", "Save from the page"),
+    SAVE_PAGE("Pages", "Save for offline"),
+
+    RESET("Privacy", "Reset identity", ctrlShift(KeyEvent.KEYCODE_X)),
+    CLEAR_SITE("Privacy", "Clear this site's data", ctrlShift(KeyEvent.KEYCODE_FORWARD_DEL), ctrlShift(KeyEvent.KEYCODE_DEL)),
+    CLEAR_HISTORY("Privacy", "Clear all history"),
+    SECURE_MODE("Privacy", "Secure mode on or off"),
+    LOCK_SECURE("Privacy", "Lock secure tabs"),
+    AD_BLOCK("Privacy", "Ad blocker on or off"),
+    TOR_ROUTE("Privacy", "New Tor circuits"),
+
     BOOKMARK("Library", "Bookmark this page", ctrl(KeyEvent.KEYCODE_D)),
     BOOKMARKS("Library", "Bookmarks", ctrlShift(KeyEvent.KEYCODE_O)),
     HISTORY("Library", "History", ctrl(KeyEvent.KEYCODE_H)),
     DOWNLOADS("Library", "Downloads", ctrl(KeyEvent.KEYCODE_J)),
     NOTES("Library", "Notes", ctrlShift(KeyEvent.KEYCODE_Y)),
+    FILES("Library", "Files"),
+    MENU("Library", "The menu"),
     SETTINGS("Library", "Settings", ctrl(KeyEvent.KEYCODE_COMMA)),
     HELP("Library", "This list", ctrl(KeyEvent.KEYCODE_SLASH)),
 

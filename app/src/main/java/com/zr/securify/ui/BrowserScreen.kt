@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import android.net.Uri
 import androidx.activity.BackEventCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -142,6 +143,10 @@ fun BrowserScreen() {
         if (!model.handleBack()) app.activity.moveTaskToBack(true)
     }
 
+    // With another job for the mouse's Back button, Android still sends its own Back after it, which is then left alone.
+    val sideBack = app.keys.binds.of(Trigger(By.MOUSE, Trigger.BACK)) != Shortcut.BACK
+    BackHandler(enabled = sideBack && ui.overlays.isEmpty()) { if (!app.mouse.sideBack && !model.handleBack()) app.activity.moveTaskToBack(true) }
+
     val strip = anyTabStrip()
     val captionTabs = captionTabsShown()
     // In a desktop window the tabs sit in the title bar, next to the window's own buttons.
@@ -207,6 +212,7 @@ fun BrowserScreen() {
     OverlayHost(ui)
     TabFlightLayer(app.flights)
     BarCarryLayer(app.barCarry)
+    MouseLineLayer(app.mouse)
     NoticeHost(ui)
     AppLockLayer()
 }
@@ -257,6 +263,7 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "userScript" -> addons.addScript(e["url"] as? String ?: "", model.tabById(e["tab"] as? String))
         "addonsRest" -> ui.notify("This page kept stopping", androidx.compose.material.icons.Icons.Rounded.Extension, listOf("Extensions" to { openExtensions() }), tone = NoticeTone.BAD, detail = "Its tab goes on without extensions")
         "external" -> external(e)
+        "middle" -> model.tabById(e["tab"] as? String)?.let { keys.onMiddle(it, e["mods"] as? String ?: "") }
         "contextMenu" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab
             val x = (e["x"] as? Number)?.toFloat()

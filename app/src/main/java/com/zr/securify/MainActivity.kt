@@ -184,20 +184,22 @@ class MainActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         sync.touch()
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) dropping = app?.ui?.early(ev.eventTime) == true
+        if (!dropping && app?.mouse?.onTouch(ev, { super.dispatchTouchEvent(it) }, { super.dispatchGenericMotionEvent(it) }) == true) return true
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN || ev.actionMasked == android.view.MotionEvent.ACTION_UP) app?.flights?.touched(ev.x, ev.y)
         return dropping || super.dispatchTouchEvent(ev)
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
-        com.zr.securify.core.AppLock.app || app?.keys?.onWheel(ev) == true || super.dispatchGenericMotionEvent(ev)
+        com.zr.securify.core.AppLock.app || app?.keys?.onWheel(ev) == true || app?.mouse?.onButton(ev) == true || super.dispatchGenericMotionEvent(ev)
 
     /** The list Android shows for its own shortcut key. */
     override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {
         super.onProvideKeyboardShortcuts(data, menu, deviceId)
         val dev = app?.settings?.devTools == true
         for ((group, list) in com.zr.securify.ui.Shortcut.entries.filter { !it.dev || dev }.groupBy { it.group }) {
-            data.add(android.view.KeyboardShortcutGroup(group, list.map { s ->
-                val c = s.combos.first()
+            val binds = app?.keys?.binds ?: com.zr.securify.ui.Binds()
+            data.add(android.view.KeyboardShortcutGroup(group, list.mapNotNull { s ->
+                val c = binds.waysTo(s, com.zr.securify.ui.By.KEYS).firstOrNull()?.combo ?: return@mapNotNull null
                 var mods = 0
                 if (c.ctrl) mods = mods or android.view.KeyEvent.META_CTRL_ON
                 if (c.shift) mods = mods or android.view.KeyEvent.META_SHIFT_ON
