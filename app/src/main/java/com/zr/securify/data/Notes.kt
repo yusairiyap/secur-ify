@@ -240,17 +240,61 @@ class NoteSteps(start: NoteText) {
     fun redo(): Step? = if (canRedo) list[++at].also { wasTyping = false } else null
 }
 
+/**
+ * The part of a page a note hangs on. What's known of it is kept in several ways, since sites change, and the page's
+ * script picks what's most like it. [page] is where it is, as [pageOf] has it; with [all] it's looked for on every
+ * page of the site. [dx] and [dy] are how far the note was moved from its usual place, and [small] is a hidden one.
+ */
+@Immutable
+data class NotePin(
+    val page: String, val all: Boolean = false, val tag: String = "", val id: String = "", val name: String = "", val type: String = "",
+    val label: String = "", val css: String = "", val field: Boolean = false, val dx: Int = 0, val dy: Int = 0, val small: Boolean = false,
+) {
+    fun fits(url: String) = all || page == pageOf(url)
+
+    /** What it's called in lists: its own words, or what kind of thing it is. */
+    val title: String
+        get() = label.ifEmpty {
+            when {
+                field -> "A box to type in"
+                tag == "img" || tag == "video" -> "A picture"
+                tag == "a" -> "A link"
+                tag == "button" -> "A button"
+                else -> "A part of the page"
+            }
+        }
+
+    fun toJson(): JSONObject = JSONObject().put("u", page).apply {
+        fun some(k: String, v: String) { if (v.isNotEmpty()) put(k, v) }
+        some("t", tag); some("i", id); some("n", name); some("y", type); some("l", label); some("c", css)
+        if (all) put("a", true); if (field) put("f", true); if (small) put("h", true)
+        if (dx != 0) put("x", dx); if (dy != 0) put("v", dy)
+    }
+
+    companion object {
+        fun read(o: JSONObject?): NotePin? = o?.takeIf { it.optString("t").isNotEmpty() }?.let {
+            NotePin(it.optString("u"), it.optBoolean("a"), it.optString("t"), it.optString("i"), it.optString("n"), it.optString("y"), it.optString("l"), it.optString("c"), it.optBoolean("f"), it.optInt("x"), it.optInt("v"), it.optBoolean("h"))
+        }
+
+        /** A page without what changes from visit to visit: its host and path, and nothing after them. */
+        fun pageOf(url: String): String = url.substringAfter("://").substringBefore('#').substringBefore('?').removePrefix("www.").trimEnd('/')
+    }
+}
+
 /** A note. [site] is the website it belongs to, like "example.com", or "" for a general one. */
 @Immutable
-data class Note(val id: String, val site: String, val body: NoteText, val made: Long, val time: Long) {
-    fun toJson(): JSONObject = body.write(JSONObject().put("s", site).put("m", made).put("d", time)).put("id", id)
+data class Note(val id: String, val site: String, val body: NoteText, val made: Long, val time: Long, val pin: NotePin? = null) {
+    fun toJson(): JSONObject = body.write(JSONObject().put("s", site).put("m", made).put("d", time)).put("id", id).apply { if (pin != null) put("p", pin.toJson()) }
+
+    /** It belongs somewhere else now. What it hung on is left behind. */
+    fun movedTo(to: String) = if (to == site) this else copy(site = to, pin = null)
 
     companion object {
         /** Null when it's not a list at all, which is something else than an empty one. */
         fun listFromJson(raw: String?): List<Note>? = runCatching {
             val a = JSONArray(raw!!)
             (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("id").isNotEmpty() }
-                .map { o -> Note(o.getString("id"), o.optString("s"), NoteText.read(o), o.optLong("m"), o.optLong("d")) }
+                .map { o -> Note(o.getString("id"), o.optString("s"), NoteText.read(o), o.optLong("m"), o.optLong("d"), NotePin.read(o.optJSONObject("p"))) }
         }.getOrNull()
 
         fun listToJson(list: List<Note>): String = JSONArray(list.map { it.toJson() }).toString()
@@ -281,6 +325,10 @@ class NoteBook(private val sp: SavedPrefs) {
     fun of(site: String) = list.filter { it.site == site }
     fun count(site: String) = if (site.isEmpty()) 0 else list.count { it.site == site }
     fun note(id: String) = list.firstOrNull { it.id == id }
+    /** The notes that hang on the page at [url]. */
+    fun pinnedOn(url: String): List<Note> = Note.siteOf(url).let { s -> if (s.isEmpty()) emptyList() else list.filter { it.site == s && it.pin?.fits(url) == true } }
+    /** Changes where a note hangs, which isn't writing in it. */
+    fun pin(id: String, change: (NotePin) -> NotePin?) { val n = note(id) ?: return; val p = n.pin ?: return; put(n.copy(pin = change(p))) }
 
     fun put(n: Note) {
         list.removeAll { it.id == n.id }

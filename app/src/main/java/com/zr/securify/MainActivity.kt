@@ -102,6 +102,8 @@ class MainActivity : ComponentActivity() {
         h.slide = { tab -> model.paneOfTab(tab)?.let { app?.slide(it) } }
         h.covered = { x, y, right -> app?.ui?.covers(x, y, right) == true }
 
+        h.pinsFor = { url, width -> app?.pins?.forPage(url, width) }
+
         setContent {
             SecurifyTheme(settings) {
                 CompositionLocalProvider(LocalApp provides state, LocalUi provides ui) {

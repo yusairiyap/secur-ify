@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ImageSearch
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Translate
@@ -162,6 +163,8 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
             add(Extra(Icons.Outlined.Print, "Print or PDF") { run { native.tab("print", tab.id) } })
         }
         val inspect = if (settings.devTools) Extra(Icons.Rounded.Code, "Inspect", "Look at how this part of the page is made") { run { native.tab("inspectHeld", tab.id) } } else null
+        // A note can hang on what was pressed, like a box to type in.
+        val pin = if (tab.created && tab.url.startsWith("http")) Extra(Icons.Rounded.PushPin, "Pin a note here", "It shows above this each time") { run { app.pins.start(tab, held = true) } } else null
         val host = UrlUtil.host(target)
         val title = host.ifEmpty { if (link != null) "Link" else if (image != null) "Picture" else "Video" }
         val isPicture = image != null && link == null
@@ -190,10 +193,9 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                     for (q in quick) FloatingRow(q.icon, q.label, tint = if (q.secure) App.colors.secondary else null) { q.onTap() }
                     if (rows.isNotEmpty()) FloatingDivider()
                     for (r in rows) FloatingRow(r.icon, r.title) { r.onTap() }
-                    if (inspect != null) {
-                        if (!plain || typing.isNotEmpty() || pageRows.isNotEmpty()) FloatingDivider()
-                        FloatingRow(inspect.icon, inspect.title) { inspect.onTap() }
-                    }
+                    val last = listOfNotNull(pin, inspect)
+                    if (last.isNotEmpty() && (!plain || typing.isNotEmpty() || pageRows.isNotEmpty())) FloatingDivider()
+                    for (r in last) FloatingRow(r.icon, r.title) { r.onTap() }
                 }
             }
             return@launch
@@ -233,7 +235,7 @@ fun AppState.showPageMenu(link: String?, image: String?, tab: BrowserTab, pane: 
                     for (q in quick) QuickButton(q, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(14.dp))
-                val all = rows + listOfNotNull(inspect)
+                val all = rows + listOfNotNull(pin, inspect)
                 if (all.isNotEmpty()) {
                     Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(24.dp)) {
                         Column { all.forEach { r -> MenuLine(r.icon, r.title, r.subtitle, r.onTap) } }

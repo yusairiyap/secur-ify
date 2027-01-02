@@ -145,15 +145,15 @@ internal class Glide(private val scope: CoroutineScope, private val rest: Float,
     }
 }
 
-/** Tapping does [onTap]. Holding or right clicking opens a menu, told where. */
+/** Tapping does [onTap]. Holding or right clicking opens a menu, told where. The middle button can have its own. */
 @Composable
-fun Modifier.tapMenu(onTap: () -> Unit, onMenu: (Offset) -> Unit): Modifier {
+fun Modifier.tapMenu(onTap: () -> Unit, onMiddle: (() -> Unit)? = null, onMenu: (Offset) -> Unit): Modifier {
     val origin = remember { arrayOf(Offset.Zero, Offset.Zero) }
     return onGloballyPositioned { origin[0] = it.positionInRoot() }
         .pointerInput(Unit) {
             awaitEachGesture { origin[1] = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position }
         }
-        .otherClicks(onRight = onMenu)
+        .otherClicks(onMiddle, onMenu)
         .combinedClickable(onLongClick = { onMenu(origin[0] + origin[1]) }, onClick = onTap)
 }
 

@@ -88,6 +88,7 @@ enum class Shortcut(val group: String, val label: String, vararg val combos: Com
     BOTTOM("Pages", "To the end of the page"),
     SCREEN_UP("Pages", "Up one screen", repeats = true),
     SCREEN_DOWN("Pages", "Down one screen", repeats = true),
+    GLIDE("Pages", "Scroll by moving the mouse"),
     FIND("Pages", "Find in the page", ctrl(KeyEvent.KEYCODE_F)),
     FIND_NEXT("Pages", "Next match", ctrl(KeyEvent.KEYCODE_G), Combo(KeyEvent.KEYCODE_F3), repeats = true),
     FIND_LAST("Pages", "Previous match", ctrlShift(KeyEvent.KEYCODE_G), Combo(KeyEvent.KEYCODE_F3, shift = true), repeats = true),

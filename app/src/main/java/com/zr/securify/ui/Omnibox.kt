@@ -137,6 +137,11 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
         if (value.isBlank()) return
         leave(value.trim())
     }
+    // The middle button opens it in a tab behind, and this page stays for the next one.
+    fun behind(value: String) {
+        app.model.newTab(secure = secure, url = UrlUtil.fromInput(value, app.settings.searchTemplate), show = false, opener = app.model.focusedTab.id)
+        app.ui.toast("Opened in a tab behind")
+    }
     // What a held or right clicked site can do, besides opening here.
     fun siteActs(url: String, open: Boolean, edit: Boolean = true) = listOfNotNull(
         if (open) FolderAct("Open", Icons.AutoMirrored.Rounded.OpenInNew) { go(url) } else null,
@@ -291,11 +296,11 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
             Modifier.fillMaxSize().graphicsLayer { alpha = lateList() }.imePadding(), mineFirst,
             searches = {
                 item(key = "typed") { TypedRow(input, isSearch, engineName, Modifier.row(input)) { go(input) } }
-                items(predicted, key = { "p$it" }) { q -> SearchRow(q, input, q in asked, Modifier.animateItem().row(q), { go(q) }) { text = TextFieldValue("$q ", TextRange(q.length + 1)) } }
+                items(predicted, key = { "p$it" }) { q -> SearchRow(q, input, q in asked, Modifier.animateItem().row(q).otherClicks({ behind(q) }), { go(q) }) { text = TextFieldValue("$q ", TextRange(q.length + 1)) } }
             },
             sites = {
                 if (suggestions.isEmpty()) item(key = "none") { EmptyState(Icons.Rounded.TravelExplore, "None of your sites match") }
-                items(suggestions, key = { it.url }) { link -> SiteRow(link, input, app.library.isBookmarked(link.url), Modifier.animateItem().row(link.url), { go(link.url) }) { text = TextFieldValue(link.url, TextRange(link.url.length)) } }
+                items(suggestions, key = { it.url }) { link -> SiteRow(link, input, app.library.isBookmarked(link.url), Modifier.animateItem().row(link.url).otherClicks({ behind(link.url) }), { go(link.url) }) { text = TextFieldValue(link.url, TextRange(link.url.length)) } }
             },
         )
         else LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = lateList(); translationY = (1f - grown()) * -20.dp.toPx() }.imePadding(), list) {
@@ -352,7 +357,7 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                             Box(Modifier.onGloballyPositioned { from[0] = it.positionInRoot() }) {
                             SpotMenu(spot) { Acts(siteActs(link.url, open = true), spot::close) }
                             Column(
-                                Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).tapMenu({ go(link.url) }) { spot.at = it - from[0] }.padding(vertical = 8.dp),
+                                Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).tapMenu({ go(link.url) }, { behind(link.url) }) { spot.at = it - from[0] }.padding(vertical = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Box(
@@ -372,10 +377,10 @@ fun OverlayScope.OmniboxPage(initial: String, secure: Boolean, page: Pair<String
                 }
             }
             if (input.isNotEmpty()) item(key = "typed") { TypedRow(input, isSearch, engineName, Modifier.row(input)) { go(input) } }
-            fun searches() = items(predicted, key = { "p$it" }) { q -> SearchRow(q, input, q in asked, Modifier.animateItem().row(q), { go(q) }) { text = TextFieldValue("$q ", TextRange(q.length + 1)) } }
-            fun sites() = items(suggestions, key = { it.url }) { link -> SiteRow(link, input, app.library.isBookmarked(link.url), Modifier.animateItem().row(link.url), { go(link.url) }) { text = TextFieldValue(link.url, TextRange(link.url.length)) } }
+            fun searches() = items(predicted, key = { "p$it" }) { q -> SearchRow(q, input, q in asked, Modifier.animateItem().row(q).otherClicks({ behind(q) }), { go(q) }) { text = TextFieldValue("$q ", TextRange(q.length + 1)) } }
+            fun sites() = items(suggestions, key = { it.url }) { link -> SiteRow(link, input, app.library.isBookmarked(link.url), Modifier.animateItem().row(link.url).otherClicks({ behind(link.url) }), { go(link.url) }) { text = TextFieldValue(link.url, TextRange(link.url.length)) } }
             if (mineFirst) { sites(); searches() } else { searches(); sites() }
-            items(past, key = { "h$it" }) { q -> PastRow(q, Modifier.animateItem().row(q), { go(q) }, { text = TextFieldValue("$q ", TextRange(q.length + 1)) }, { forget(q) }) }
+            items(past, key = { "h$it" }) { q -> PastRow(q, Modifier.animateItem().row(q), { go(q) }, { text = TextFieldValue("$q ", TextRange(q.length + 1)) }, { forget(q) }, { behind(q) }) }
             val clip = clipboard
             if (input.isEmpty() && clip != null) item {
                 ListItem(
@@ -440,7 +445,7 @@ private fun SearchRow(q: String, typed: String, before: Boolean, modifier: Modif
 
 /** What was searched for before. Held or right clicked, it can be removed. */
 @Composable
-private fun PastRow(q: String, modifier: Modifier, onTap: () -> Unit, onUse: () -> Unit, onForget: () -> Unit) {
+private fun PastRow(q: String, modifier: Modifier, onTap: () -> Unit, onUse: () -> Unit, onForget: () -> Unit, onMiddle: () -> Unit) {
     val spot = remember { MenuSpot() }
     val from = remember { arrayOf(Offset.Zero) }
     Box(modifier.onGloballyPositioned { from[0] = it.positionInRoot() }) {
@@ -458,7 +463,7 @@ private fun PastRow(q: String, modifier: Modifier, onTap: () -> Unit, onUse: () 
             leadingContent = { RowIcon(Icons.Rounded.History, false) },
             trailingContent = { IconButton(onClick = onUse) { Icon(Icons.Rounded.NorthWest, "Use this and keep typing", Modifier.size(18.dp)) } },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            modifier = Modifier.tapMenu(onTap) { spot.at = it - from[0] },
+            modifier = Modifier.tapMenu(onTap, onMiddle) { spot.at = it - from[0] },
         )
     }
 }

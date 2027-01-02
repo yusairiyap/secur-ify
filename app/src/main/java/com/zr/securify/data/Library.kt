@@ -158,6 +158,48 @@ class Library(private val sp: SavedPrefs) {
         saveBookmarks()
     }
 
+    /** All the bookmarks and folders as they are, for Undo after something happened to several. */
+    class Keepsake(val bookmarks: List<SiteLink>, val folders: List<BookmarkFolder>)
+    fun keepsake() = Keepsake(bookmarks.toList(), folders.toList())
+
+    /**
+     * Puts back what's gone or was moved since [was], each where it was. Anything added in the meantime stays.
+     * [folders] says it's about where things are, so what's still there goes back to its folder.
+     */
+    fun back(was: Keepsake, folders: Boolean = false) {
+        for ((i, f) in was.folders.withIndex()) {
+            val now = this.folders.indexOfFirst { it.id == f.id }
+            if (now < 0) this.folders.add(i.coerceAtMost(this.folders.size), f) else if (folders) this.folders[now] = this.folders[now].copy(parent = f.parent)
+        }
+        for ((i, b) in was.bookmarks.withIndex()) {
+            val now = bookmarks.indexOfFirst { it.url == b.url }
+            if (now < 0) bookmarks.add(i.coerceAtMost(bookmarks.size), b)
+            else if (folders && bookmarks[now].folder != b.folder) { val m = bookmarks.removeAt(now).copy(folder = b.folder); bookmarks.add(i.coerceAtMost(bookmarks.size), m) }
+        }
+        saveFolders(); saveBookmarks()
+    }
+
+    /** Deletes the bookmarks at [urls], and the folders [dirs] with everything in them. */
+    fun removeMany(urls: Set<String>, dirs: Set<String>) {
+        bookmarks.removeAll { it.url in urls }
+        saveBookmarks()
+        for (d in dirs) deleteFolder(d)
+    }
+
+    /** Moves several at once, in the order they have. Answers how many there were to move. */
+    fun moveMany(urls: Set<String>, dirs: Set<String>, folder: String): Int {
+        var n = 0
+        for (d in dirs) if (folder(d)?.parent != folder && !(folder.isNotEmpty() && isInside(folder, d))) { moveFolder(d, folder); n++ }
+        val going = bookmarks.filter { it.url in urls && it.folder != folder }
+        if (going.isNotEmpty()) {
+            bookmarks.removeAll(going)
+            val first = bookmarks.indexOfFirst { it.folder == folder }
+            bookmarks.addAll(if (first < 0) bookmarks.size else first, going.map { it.copy(folder = folder) })
+            saveBookmarks()
+        }
+        return n + going.size
+    }
+
     private fun saveBookmarks() = write("bookmarks", bookmarks)
     private fun saveFolders() = sp.edit { putString("bookmarkFolders", JSONArray().apply { folders.forEach { put(it.toJson()) } }.toString()) }
 
@@ -293,9 +335,13 @@ class Library(private val sp: SavedPrefs) {
     }
 
     /** Forgets every page of results for what was searched for. Answers with them, and where they were, to put back. */
-    fun forgetSearch(asked: String): List<Pair<Int, SiteLink>> {
-        val gone = history.withIndex().filter { com.zr.securify.core.Omni.searched(it.value.url).equals(asked, true) }.map { it.index to it.value }
-        history.removeAll(gone.map { it.second })
+    fun forgetSearch(asked: String) = forget { com.zr.securify.core.Omni.searched(it.url).equals(asked, true) }
+
+    fun removeHistory(urls: Set<String>) = forget { it.url in urls }
+
+    private fun forget(which: (SiteLink) -> Boolean): List<Pair<Int, SiteLink>> {
+        val gone = history.withIndex().filter { which(it.value) }.map { it.index to it.value }
+        history.removeAll(gone.map { it.second }.toSet())
         write("history", history)
         return gone
     }

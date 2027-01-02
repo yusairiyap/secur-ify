@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -259,5 +260,17 @@ private fun downloadInfo(d: Map<String, Any?>): String {
         "paused" -> "$far · Paused"
         "failed" -> "Failed"
         else -> "$far · ${downloadPace(received, total, speed)}"
+    }
+}
+
+/** The browser's message, on a bottom sheet: that's a window of its own over it, and Undo has to be in reach. */
+@Composable
+internal fun BoxScope.SheetNotice() {
+    val ui = LocalApp.current.ui
+    val n = ui.notice
+    val held = remember { arrayOfNulls<Notice>(1) }
+    if (n != null) held[0] = n
+    androidx.compose.animation.AnimatedVisibility(n != null, Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+        held[0]?.let { ThemedArea(ThemeArea.NOTICE) { NoticeCard(ui, it) } }
     }
 }

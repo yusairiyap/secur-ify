@@ -188,6 +188,7 @@ fun BrowserScreen() {
                     SplitView(model.root, app.settings.liveResize, model.layoutTick) { id -> PaneView(id) }
                     PaneGhostLayer()
                     FloatingWidgetLayer()
+                    PinPickLayer(app.pins)
                     DropOverlay()
                 }
                 // The bottom bar steps aside for the keyboard like Chrome's: it fades and slides
@@ -263,6 +264,8 @@ private fun AppState.onPageEvent(e: Map<String, Any?>) {
         "userScript" -> addons.addScript(e["url"] as? String ?: "", model.tabById(e["tab"] as? String))
         "addonsRest" -> ui.notify("This page kept stopping", androidx.compose.material.icons.Icons.Rounded.Extension, listOf("Extensions" to { openExtensions() }), tone = NoticeTone.BAD, detail = "Its tab goes on without extensions")
         "external" -> external(e)
+        "pin" -> pins.onPage(e)
+        "part" -> pins.onPart(model.tabById(e["tab"] as? String), e["part"] as? String)
         "middle" -> model.tabById(e["tab"] as? String)?.let { keys.onMiddle(it, e["mods"] as? String ?: "") }
         "contextMenu" -> {
             val tab = model.tabById(e["tab"] as? String) ?: model.focusedTab

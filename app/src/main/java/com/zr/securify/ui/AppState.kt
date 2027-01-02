@@ -50,6 +50,7 @@ class AppState(
     /** What they wrote down, for the open profile. */
     val notes by lazy { com.zr.securify.data.NoteBook(prefs) }
     /** The notes that float under their toolbar button, while they do. */
+    internal val pins = NotePins(this)
     internal var notesCard by mutableStateOf<Overlay?>(null)
     val saved by lazy { com.zr.securify.data.SavedPages(activity) }
 

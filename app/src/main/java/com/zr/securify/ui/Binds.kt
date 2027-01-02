@@ -27,6 +27,9 @@ data class Trigger(val by: By, val what: String, val ctrl: Boolean = false, val 
 
     val combo get() = Combo(what.toIntOrNull() ?: 0, ctrl, shift, alt)
 
+    /** Why it can't do [s]: gliding goes by the mouse, so only the middle button alone starts it. */
+    fun fits(s: Shortcut) = s != GLIDE || this == Trigger(By.MOUSE, MIDDLE)
+
     /** Why it can't be used for anything else, or null when it can. */
     val refused: String?
         get() {
@@ -122,6 +125,7 @@ class Binds(val changed: Map<String, String> = emptyMap()) {
             fun mouse(what: String, s: Shortcut, ctrl: Boolean = false) = put(Trigger(By.MOUSE, what, ctrl), s)
             mouse(Trigger.BACK, Shortcut.BACK)
             mouse(Trigger.FORWARD, Shortcut.FORWARD)
+            mouse(Trigger.MIDDLE, GLIDE)
             mouse(Trigger.WHEEL_UP, ZOOM_IN, ctrl = true)
             mouse(Trigger.WHEEL_DOWN, ZOOM_OUT, ctrl = true)
             mouse(Trigger.RIGHT_UP, LAST_TAB)

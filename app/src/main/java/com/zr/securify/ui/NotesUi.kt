@@ -65,7 +65,12 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoSizeSelectActual
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.PhotoSizeSelectSmall
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.DropdownMenu
@@ -145,12 +150,12 @@ internal fun AppState.noteSite(tab: BrowserTab): String = if (tab.showHome || ta
 internal fun AppState.notesOn(tab: BrowserTab): Int = notes.count(noteSite(tab))
 
 /** What the panel starts with: the list, a [fresh] note for a site or a general one, or the note [id]. */
-internal class NotesStart(val fresh: String? = null, val id: String? = null)
+internal class NotesStart(val fresh: String? = null, val id: String? = null, val pin: com.zr.securify.data.NotePin? = null)
 
-/** Opens the notes as a panel, like downloads. [new] starts one for that site, or a general one with "". */
-fun AppState.openNotes(new: String? = null, id: String? = null) = ui.launch {
+/** Opens the notes as a panel, like downloads. [new] starts one for that site, or a general one with "", hanging on [pin] if there is one. */
+fun AppState.openNotes(new: String? = null, id: String? = null, pin: com.zr.securify.data.NotePin? = null) = ui.launch {
     notesCard?.let { ui.close(it, null) }
-    val url = ui.sheet<String>(area = ThemeArea.LIBRARY) { NotesPanel(NotesStart(new, id), card = false) }
+    val url = ui.sheet<String>(area = ThemeArea.LIBRARY) { NotesPanel(NotesStart(new, id, pin), card = false) }
     if (url != null) model.navigate(model.focusedTab, url)
 }
 
@@ -187,7 +192,7 @@ internal fun OverlayScope.NotesPanel(start: NotesStart, card: Boolean) {
     val book = app.notes
     // A floating one stays while they browse, so it follows the page.
     val site = app.noteSite(app.model.focusedTab)
-    val draft = remember { start.fresh?.let { fresh(it) } }
+    val draft = remember { start.fresh?.let { fresh(it).copy(pin = start.pin) } }
     /** The note that's open, kept apart from the list, as a new one isn't in it yet. */
     var writing by remember { mutableStateOf(draft ?: start.id?.let(book::note)) }
     var shelf by remember { mutableStateOf(if (site.isNotEmpty()) Shelf.SITE else Shelf.GENERAL) }
@@ -203,15 +208,7 @@ internal fun OverlayScope.NotesPanel(start: NotesStart, card: Boolean) {
             if (id.isEmpty()) NoteList(shown, site, card, { shelf = it }, { writing = it }) { writing = fresh(if (shown == Shelf.SITE) site else "") }
             else Box(stepCard(if (card) ThemeArea.MENU else ThemeArea.LIBRARY).fillMaxSize()) { last[0]?.let { NoteEditor(it, site, card) { writing = null } } }
         }
-        // The bottom sheet is a window of its own over the browser's messages, and Undo has to be in reach.
-        if (!card && !LocalSidePanel.current) {
-            val n = app.ui.notice
-            val held = remember { arrayOfNulls<Notice>(1) }
-            if (n != null) held[0] = n
-            androidx.compose.animation.AnimatedVisibility(n != null, Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                held[0]?.let { ThemedArea(ThemeArea.NOTICE) { NoticeCard(app.ui, it) } }
-            }
-        }
+        if (!card && !LocalSidePanel.current) SheetNotice()
     }
 }
 
@@ -240,6 +237,12 @@ private fun OverlayScope.NoteList(shelf: Shelf, site: String, card: Boolean, onS
                 Icons.AutoMirrored.Rounded.StickyNote2, "Notes", if (site.isNotEmpty()) site else if (all.isEmpty()) null else if (all.size == 1) "1 note" else "${all.size} notes",
                 Modifier.padding(start = 20.dp, end = 8.dp, top = if (card) 8.dp else 0.dp),
             ) {
+                if (all.any { it.pin != null }) {
+                    val on = app.settings.notesOnPages
+                    IconButton({ app.settings.update { notesOnPages = !on }; app.ui.toast(if (on) "Pinned notes are hidden on all pages" else "Pinned notes show on their pages") }) {
+                        Icon(if (on) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, if (on) "Hide pinned notes on pages" else "Show pinned notes on pages")
+                    }
+                }
                 if (all.isNotEmpty()) IconButton({ searching = !searching; if (!searching) query = "" }) { Icon(Icons.Rounded.Search, "Search") }
                 if (card) IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close") }
             }
@@ -308,7 +311,7 @@ private fun PlaceIcon(site: String, size: Int) =
     else SiteIcon("https://$site/", size.dp, title = site)
 
 @Composable
-private fun noteColors(): NoteColors {
+internal fun noteColors(): NoteColors {
     val cs = MaterialTheme.colorScheme
     val ink = cs.onSurface.toArgb()
     val ground = App.colors.sheet.copy(alpha = 1f).toArgb()
@@ -348,6 +351,12 @@ private fun OverlayScope.NoteCard(n: Note, site: String, named: Boolean, onOpen:
             Column(Modifier.weight(1f)) {
                 Text(n.body.title.ifEmpty { if (n.body.pics.size > 1) "${n.body.pics.size} pictures" else "Picture" }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (rest.isNotEmpty()) Text(rest, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                n.pin?.let { p ->
+                    Row(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).background(cs.secondaryContainer).padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.PushPin, "Pinned to", Modifier.size(13.dp), tint = cs.onSecondaryContainer)
+                        Text(p.title, Modifier.padding(start = 5.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 Text((if (named) n.site.ifEmpty { "General" } + " · " else "") + whenText(n.time), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             n.body.pics.firstOrNull()?.let { p ->
@@ -381,7 +390,13 @@ private fun OverlayScope.NoteMenu(n: Note, site: String, done: () -> Unit, onOpe
         act(Icons.Rounded.ContentCopy, "Copy text") { app.copyText(text, "Note") }
         act(Icons.Rounded.Share, "Share text") { app.model.native.send("share", mapOf("text" to text)) }
     }
-    fun move(to: String) { app.notes.put(n.copy(site = to)); app.ui.toast(if (to.isEmpty()) "Moved to General" else "Moved to $to") }
+    val tab = app.model.focusedTab
+    if (n.pin != null) {
+        if (site.isNotEmpty() && n.site == site && n.pin.fits(tab.url)) act(Icons.Rounded.MyLocation, "Show on the page") { close(); app.pins.show(tab, n.id) }
+        act(Icons.Rounded.LinkOff, "Unpin") { app.pins.unpin(n) }
+    }
+    if (site.isNotEmpty()) act(Icons.Rounded.PushPin, if (n.pin == null) "Pin to the page" else "Pin somewhere else") { close(); app.pins.start(tab, n.id) }
+    fun move(to: String) { app.notes.put(n.movedTo(to)); app.ui.toast(if (to.isEmpty()) "Moved to General" else "Moved to $to") }
     if (n.site.isNotEmpty()) act(Icons.Rounded.DriveFileMove, "Make it general") { move("") }
     if (site.isNotEmpty() && n.site != site) act(Icons.Rounded.DriveFileMove, "Move to $site") { move(site) }
     act(Icons.Rounded.DeleteOutline, "Delete") { app.deleteNote(n) }
@@ -444,7 +459,9 @@ private fun OverlayScope.NoteEditor(first: Note, here: String, card: Boolean, on
             return
         }
         // Moving it isn't writing in it.
-        saved[0] = was.copy(site = place, body = body, time = if (body == was.body) was.time else System.currentTimeMillis())
+        // Where it hangs may have been changed on the page meanwhile.
+        val now = if (there) was.copy(pin = book.note(was.id)?.pin) else was
+        saved[0] = now.movedTo(place).copy(body = body, time = if (body == was.body) was.time else System.currentTimeMillis())
         book.put(saved[0])
     }
     val keep by rememberUpdatedState(::save)
@@ -457,6 +474,7 @@ private fun OverlayScope.NoteEditor(first: Note, here: String, card: Boolean, on
     // Another device wrote in it, and nobody did here.
     val stored = book.note(first.id)
     LaunchedEffect(stored) { if (stored != null && stored != saved[0] && box.now == saved[0].body) { saved[0] = stored; place = stored.site; box.refresh(stored.body) } }
+    val pinned = (stored ?: saved[0].also { edits }).pin?.takeIf { place == saved[0].site }
     fun add(uris: List<Uri>?) = app.ui.launch {
         val pics = app.photos.forNote(uris)
         if (pics.isNotEmpty()) box.put(pics) else if (uris != null) app.ui.toast("That picture can't be read")
@@ -473,10 +491,26 @@ private fun OverlayScope.NoteEditor(first: Note, here: String, card: Boolean, on
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = if (card) 6.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Box(Modifier.weight(1f)) { PlaceChip(place, listOf(first.site, here).filter { it.isNotEmpty() }.distinct() + "") { place = it } }
+            if (here.isNotEmpty() && pinned == null) IconButton({
+                save(false)
+                val there = book.note(first.id) != null
+                close()
+                app.pins.start(app.model.focusedTab, first.id.takeIf { there })
+            }) { Icon(Icons.Rounded.PushPin, "Pin to the page") }
             IconButton({ box.undo() }, enabled = box.canUndo) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
             IconButton({ box.redo() }, enabled = box.canRedo) { Icon(Icons.AutoMirrored.Rounded.Redo, "Redo") }
             IconButton({ save(false); gone[0] = true; book.note(first.id)?.let { app.deleteNote(it) }; onBack() }) { Icon(Icons.Rounded.DeleteOutline, "Delete note") }
             if (card) IconButton({ close() }) { Icon(Icons.Rounded.Close, "Close") }
+        }
+        pinned?.let { p ->
+            fun change(f: (com.zr.securify.data.NotePin) -> com.zr.securify.data.NotePin?) { saved[0] = saved[0].copy(pin = f(p)); book.pin(first.id, f); edits++ }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PushPin, null, Modifier.size(16.dp), tint = cs.primary)
+                Text(p.title, Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                SmallChip(if (p.all) "Whole site" else "This page", p.all) { change { it.copy(all = !it.all) } }
+                IconButton({ change { null } }) { Icon(Icons.Rounded.LinkOff, "Unpin", Modifier.size(20.dp)) }
+            }
+            if (p.field) Text("Tapped on the page, all of this is filled in", Modifier.padding(start = 40.dp, end = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             key(scroll) { AndroidView({ (scroll.parent as? ViewGroup)?.removeView(scroll); scroll }, Modifier.fillMaxSize()) }

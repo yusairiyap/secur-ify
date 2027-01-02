@@ -101,7 +101,7 @@ internal suspend fun askName(app: AppState, title: String, current: String, acti
     app.ui.prompt(title, current, ok = action, hint = "Folder name", icon = Icons.Rounded.Folder, most = 40, blankOk = false)
         ?.trim()?.takeIf { it.isNotEmpty() }
 
-private suspend fun newFolder(app: AppState, parent: String) {
+internal suspend fun newFolder(app: AppState, parent: String) {
     val name = askName(app, "New folder", "", "Create") ?: return
     app.library.addFolder(name, parent)
 }
@@ -144,11 +144,12 @@ private suspend fun exportBookmarks(app: AppState) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun OverlayScope.BookmarksPane(
+internal fun OverlayScope.BookmarksPane(
     folder: String,
     onFolder: (String) -> Unit,
     grid: Boolean,
     query: String,
+    picks: LinkPicks,
 ) {
     val app = LocalApp.current
     val lib = app.library
@@ -191,8 +192,13 @@ fun OverlayScope.BookmarksPane(
     /** Where [key] is drawn right now: its resting place moved aside by the gap. */
     fun shown(key: String): Rect? = bounds[key]?.translate(reorder.shift(key))
 
+    // How far the finger went since it picked something up. Let go where it was, it picks it instead.
+    val went = remember { arrayOf(Offset.Zero, Offset.Zero) }
+    val near = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
+
     fun lift(at: Offset) {
-        if (searching) return
+        went[0] = at; went[1] = at
+        if (searching) { entries.firstOrNull { bounds[it.key]?.contains(at) == true }?.let { haptics.performHapticFeedback(HapticFeedbackType.LongPress); picks.toggle(it.key) }; return }
         chips.clear()
         val key = entries.firstOrNull { bounds[it.key]?.contains(at) == true }?.key ?: return
         val dir = key.startsWith("d:")
@@ -206,6 +212,7 @@ fun OverlayScope.BookmarksPane(
 
     fun follow(at: Offset) {
         val d = reorder.dragging ?: return
+        went[1] = at
         rootPointer = area[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: rootPointer
         val chip = chips.entries.firstOrNull { (k, r) -> k != d && r.contains(rootPointer) && canGoInto(d, k) }?.key
         // Over the middle of another folder: drop into it, and leave the gap where it is.
@@ -226,6 +233,8 @@ fun OverlayScope.BookmarksPane(
     }
 
     fun moveInto(key: String, dest: String) {
+        // One of several that are picked takes the others along.
+        if (key in picks && picks.picked.size > 1) { app.moveInto(picks, dest); return }
         when (val e = entryOf(key)) {
             is Entry.Mark -> lib.moveBookmark(e.link, dest)
             is Entry.Dir -> lib.moveFolder(e.folder.id, dest)
@@ -240,6 +249,7 @@ fun OverlayScope.BookmarksPane(
         val into = over
         over = null
         when {
+            into == null && (went[1] - went[0]).getDistance() < near -> { reorder.cancel(); picks.toggle(d) }
             into != null -> {
                 reorder.cancel()
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -288,10 +298,15 @@ fun OverlayScope.BookmarksPane(
                     )
                 },
         ) {
+            val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            val box = remember(picks) { PickBox() }
+            val boxed = remember(picks) { arrayOf<List<String>>(emptyList()) }
+            val order = entries.map { it.key }
             val pinch = rememberPinchGrid("bookmarks", !grid, 160.dp, onList = { l -> app.settings.update { libraryGrid = !l } })
             LazyVerticalGrid(
                 pinch.cells(160.dp),
-                Modifier.fillMaxSize().pinchGrid(pinch),
+                Modifier.fillMaxSize().pinchGrid(pinch).pickBox(box, state, { boxed[0] = picks.picked.toList() }) { now -> picks.boxed(now, boxed[0]) },
+                state = state,
                 userScrollEnabled = dragging == null && !pinch.pinching,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -314,23 +329,24 @@ fun OverlayScope.BookmarksPane(
                             .then(if (dragging == null) Modifier.animateItem() else Modifier)
                             .zIndex(if (lifted) 5f else 0f)
                             .onGloballyPositioned { c ->
+                                box.place(e.key, c)
                                 val a = area[0]
                                 if (!reorder.busy && a != null && a.isAttached) bounds[e.key] = a.localBoundingBoxOf(c, clipBounds = false)
                             }
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
-                                alpha = if (lifted && over != null) 0.7f else 1f
+                                alpha = if (lifted && over != null) 0.7f else if (dragging != null && dragging in picks && e.key in picks && !lifted) 0.4f else 1f
                                 val t = if (lifted) reorder.liftedOffset() else if (reorder.busy) shift else Offset.Zero
                                 translationX = t.x
                                 translationY = t.y
                             },
                     ) {
                         when (e) {
-                            is Entry.Dir -> FolderTile(e.folder, grid, highlight = over == e.key, onOpen = { onFolder(e.folder.id) })
+                            is Entry.Dir -> FolderTile(e.folder, grid, highlight = over == e.key, picked = e.key in picks, onPick = { picks.toggle(e.key) }, onOpen = { if (!picks.click(e.key, order)) onFolder(e.folder.id) })
                             is Entry.Mark -> {
                                 val link = e.link
-                                val open = { close(link.url) }
+                                val open = { if (!picks.click(e.key, order)) close(link.url) }
                                 val newTab = { close(); app.model.newTab(url = link.url); Unit }
                                 val remove = {
                                     val i = lib.bookmarks.indexOf(link)
@@ -338,8 +354,8 @@ fun OverlayScope.BookmarksPane(
                                     app.ui.snack("Removed ${link.title}", "Undo") { lib.restoreBookmark(i, link) }
                                 }
                                 val edit = { app.ui.launch { app.editBookmark(link) }; Unit }
-                                if (grid) PageCard(link, false, open, newTab, remove, onEdit = edit, holdOpensTab = false)
-                                else PageRow(link, false, open, newTab, remove, onEdit = edit, holdOpensTab = false)
+                                if (grid) PageCard(link, false, open, newTab, remove, edit, e.key in picks, onPick = { picks.toggle(e.key) })
+                                else PageRow(link, false, open, newTab, remove, edit, e.key in picks, onPick = { picks.toggle(e.key) })
                             }
                         }
                     }
@@ -446,12 +462,13 @@ private fun EmptyFolder(searching: Boolean, inFolder: Boolean) {
 }
 
 @Composable
-private fun FolderMenu(f: BookmarkFolder, state: androidx.compose.runtime.MutableState<Boolean>, icon: @Composable () -> Unit) {
+private fun FolderMenu(f: BookmarkFolder, state: androidx.compose.runtime.MutableState<Boolean>, onPick: () -> Unit, icon: @Composable () -> Unit) {
     val app = LocalApp.current
     var open by state
     Box {
         IconButton({ open = true }) { icon() }
         DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text("Pick") }, { open = false; onPick() })
             DropdownMenuItem({ Text("Rename") }, {
                 open = false
                 app.ui.launch { askName(app, "Rename folder", f.name, "Save")?.let { app.library.renameFolder(f.id, it) } }
@@ -477,7 +494,7 @@ private fun FolderMenu(f: BookmarkFolder, state: androidx.compose.runtime.Mutabl
 }
 
 @Composable
-private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, onOpen: () -> Unit) {
+private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit) {
     val app = LocalApp.current
     val cs = MaterialTheme.colorScheme
     val n = app.library.countIn(f.id)
@@ -487,9 +504,9 @@ private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, onO
         add("$n ${if (n == 1) "bookmark" else "bookmarks"}")
     }.joinToString(" · ")
     val menu = remember { mutableStateOf(false) }
-    val ring = if (highlight) Modifier.border(2.dp, cs.primary, RoundedCornerShape(if (grid) 18.dp else 16.dp)) else Modifier
+    val ring = if (highlight || picked) Modifier.border(2.dp, cs.primary, RoundedCornerShape(if (grid) 18.dp else 16.dp)) else Modifier
     if (grid) {
-        Surface(color = if (highlight) cs.primaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp), modifier = ring) {
+        Surface(color = if (highlight || picked) cs.primaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp), modifier = ring) {
             Column(Modifier.rightHold { menu.value = true }.clickable(onClick = onOpen)) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(1.25f)
@@ -497,8 +514,9 @@ private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, onO
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.Folder, null, Modifier.size(64.dp), tint = Color.White.copy(alpha = 0.92f))
+                    PickTick(picked, Modifier.align(Alignment.TopStart))
                     Box(Modifier.align(Alignment.TopEnd)) {
-                        FolderMenu(f, menu) {
+                        FolderMenu(f, menu, onPick) {
                             Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.MoreHoriz, "More", Modifier.size(18.dp), tint = Color.White)
                             }
@@ -514,7 +532,7 @@ private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, onO
     } else {
         Row(
             Modifier.fillMaxWidth().then(ring).clip(RoundedCornerShape(16.dp))
-                .background(if (highlight) cs.primaryContainer else Color.Transparent)
+                .background(if (highlight || picked) cs.primaryContainer else Color.Transparent)
                 .rightHold { menu.value = true }
                 .clickable(onClick = onOpen)
                 .padding(start = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -523,13 +541,13 @@ private fun FolderTile(f: BookmarkFolder, grid: Boolean, highlight: Boolean, onO
             Box(
                 Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(cs.primary.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Folder, null, Modifier.size(28.dp), tint = cs.primary) }
+            ) { Icon(Icons.Rounded.Folder, null, Modifier.size(28.dp), tint = cs.primary); PickTick(picked) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                 Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
-            FolderMenu(f, menu) { Icon(Icons.Rounded.MoreVert, "More") }
+            FolderMenu(f, menu, onPick) { Icon(Icons.Rounded.MoreVert, "More") }
         }
     }
 }

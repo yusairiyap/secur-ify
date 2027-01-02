@@ -57,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -76,15 +75,18 @@ import com.zr.securify.core.App
 
 // Settings > Shortcuts: which keys, mouse buttons and mouse lines do what.
 
+/** Saves what's changed, and tells the pages, which scroll along with the mouse by themselves. */
+private fun AppState.keep(changed: Map<String, String>) { settings.update { binds = changed }; model.applyPrefs() }
+
 /** Saves what [t] does from now on, and says what it did before. */
 private fun AppState.bind(t: Trigger, s: Shortcut?) {
     val was = keys.binds.of(t)
     if (was == s) return
     val before = settings.binds
-    settings.update { binds = keys.binds.with(t, s) }
+    keep(keys.binds.with(t, s))
     ui.notify(
         if (s == null) "${t.text} does nothing now" else "${t.text}: ${s.label}", Icons.Rounded.Check,
-        listOf("Undo" to { settings.update { binds = before } }), detail = if (was != null && s != null) "It was for: ${was.label}" else null,
+        listOf("Undo" to { keep(before) }), detail = if (was != null && s != null) "It was for: ${was.label}" else null,
     )
 }
 
@@ -104,7 +106,7 @@ internal fun BindsPage() {
     AnimatedContent(by, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) }, label = "by") { shown ->
         Column {
             when (shown) {
-                By.KEYS -> for ((group, list) in Shortcut.entries.filter { !it.dev || s.devTools }.groupBy { it.group }) SettingsGroup(group) {
+                By.KEYS -> for ((group, list) in Shortcut.entries.filter { (!it.dev || s.devTools) && it != Shortcut.GLIDE }.groupBy { it.group }) SettingsGroup(group) {
                     for (action in list) {
                         val ways = binds.waysTo(action, By.KEYS)
                         BindRow(action.label, { Caps(ways) }) { app.changeKeys(action) }
@@ -134,8 +136,8 @@ internal fun BindsPage() {
             if (binds.changedIn(shown) > 0) Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
                 TextButton({
                     val before = s.binds
-                    s.update { this.binds = app.keys.binds.reset(shown) }
-                    app.ui.notify("Back to how they came", Icons.Rounded.RestartAlt, listOf("Undo" to { s.update { this.binds = before } }))
+                    app.keep(app.keys.binds.reset(shown))
+                    app.ui.notify("Back to how they came", Icons.Rounded.RestartAlt, listOf("Undo" to { app.keep(before) }))
                 }) {
                     Icon(Icons.Rounded.RestartAlt, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -197,7 +199,7 @@ private fun AppState.pickFor(t: Trigger) = ui.launch {
                 if (on) Icon(Icons.Rounded.Check, null, tint = cs.onPrimaryContainer)
             }
             Line("Nothing", now == null, "")
-            for ((group, list) in Shortcut.entries.filter { (!it.dev || settings.devTools) && it != Shortcut.PICK_TAB }.groupBy { it.group }) {
+            for ((group, list) in Shortcut.entries.filter { (!it.dev || settings.devTools) && it != Shortcut.PICK_TAB && t.fits(it) }.groupBy { it.group }) {
                 Text(group, Modifier.padding(start = 26.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = cs.primary)
                 for (a in list) Line(a.label, a == now, a.name)
             }

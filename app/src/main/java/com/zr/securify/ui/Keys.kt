@@ -145,6 +145,7 @@ class KeyDesk(private val app: AppState) {
         val dev = app.dev.of(tab)
         when {
             dev?.picking == true -> app.dev.stopPicking(tab.id)
+            app.pins.picking != null -> app.pins.stop()
             model.immersive -> model.handleBack()
             tab.findOpen -> { model.closeFind(tab); focusPage(tab) }
             tab.loading && !tab.showHome -> model.native.tab("stop", tab.id)
@@ -215,6 +216,8 @@ class KeyDesk(private val app: AppState) {
             STOP -> if (page) native.tab("stop", tab.id)
             TOP -> if (page) scroll(tab, "top")
             BOTTOM -> if (page) scroll(tab, "end")
+            // The page does this by itself, from the moment the button goes down.
+            GLIDE -> Unit
             SCREEN_UP -> if (page) scroll(tab, "up")
             SCREEN_DOWN -> if (page) scroll(tab, "down")
             COPY_ADDRESS -> if (page) app.copyText(tab.url, "Address")

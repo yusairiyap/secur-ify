@@ -348,7 +348,7 @@ fun BookmarksView(tab: BrowserTab) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     for (m in marks.take(20)) {
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { app.model.navigate(tab, m.url) }
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).otherClicks({ app.openBehind(m.url) }).clickable { app.model.navigate(tab, m.url) }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

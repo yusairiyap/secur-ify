@@ -174,6 +174,8 @@ class Settings(private val sp: SavedPrefs) {
     /** Drawing a line with the right mouse button held does something, and the line shows. */
     var mouseLines by mutableStateOf<Boolean>(true)
     var mouseTrail by mutableStateOf<Boolean>(true)
+    /** Notes that hang on parts of a page show there. */
+    var notesOnPages by mutableStateOf<Boolean>(true)
     /** Folders in a list say how big they are. Off at first, since it goes through everything inside them. */
     var folderSizes by mutableStateOf<Boolean>(false)
     /** The picture or video behind a folder of the files panel, by its address. */
@@ -337,6 +339,7 @@ class Settings(private val sp: SavedPrefs) {
             "uploadQuality" to uploadQuality,
             "forceZoom" to forceZoom,
             "linksBehind" to linksBehind,
+            "middleGlide" to (com.zr.securify.ui.Binds(binds).of(com.zr.securify.ui.Trigger(com.zr.securify.ui.By.MOUSE, com.zr.securify.ui.Trigger.MIDDLE)) == com.zr.securify.ui.Shortcut.GLIDE),
             "showNetErrors" to showNetErrors,
             "saveToPhone" to true,
             "downloadThreads" to downloadThreads,
@@ -517,6 +520,7 @@ class Settings(private val sp: SavedPrefs) {
         sp.getString("binds")?.let { raw -> runCatching { val o = JSONObject(raw); binds = o.keys().asSequence().associateWith { o.optString(it) } } }
         sp.getBool("mouseLines")?.let { mouseLines = it }
         sp.getBool("mouseTrail")?.let { mouseTrail = it }
+        sp.getBool("notesOnPages")?.let { notesOnPages = it }
         sp.getBool("folderSizes")?.let { folderSizes = it }
         sp.getString("folderBacks")?.let { folderBacks = FolderBack.decode(it) }
         sp.getString("gridCols")?.let { raw -> runCatching { val o = JSONObject(raw); gridCols = o.keys().asSequence().associateWith { o.optInt(it) } } }
@@ -705,6 +709,7 @@ class Settings(private val sp: SavedPrefs) {
             putString("binds", JSONObject(binds).toString())
             putBool("mouseLines", mouseLines)
             putBool("mouseTrail", mouseTrail)
+            putBool("notesOnPages", notesOnPages)
             putBool("folderSizes", folderSizes)
             putString("folderBacks", FolderBack.encode(folderBacks))
             putString("gridCols", JSONObject(gridCols).toString())

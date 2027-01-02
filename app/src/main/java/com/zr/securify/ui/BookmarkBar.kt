@@ -390,7 +390,7 @@ private fun AppState.openBarFolder(id: String, tab: BrowserTab, paneId: String, 
                     for (m in marks) {
                         FloatingRow(
                             null, m.title.ifBlank { m.url }, hint = com.zr.securify.core.UrlUtil.host(m.url),
-                            touch = Modifier.folderItemDrag(this@popup, m, paneId) { showBarMenu(BarEntry(m.url, null, m), tab, paneId, at) },
+                            touch = Modifier.otherClicks({ openBehind(m.url) }) { spot -> showBarMenu(BarEntry(m.url, null, m), tab, paneId, spot) }.folderItemDrag(this@popup, m, paneId) { showBarMenu(BarEntry(m.url, null, m), tab, paneId, at) },
                             trailing = { SiteIcon(m.url, 18.dp, title = m.title) },
                         ) {
                             close()

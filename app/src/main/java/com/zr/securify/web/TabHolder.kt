@@ -350,7 +350,9 @@ class TabHolder(
         val o = runCatching { org.json.JSONObject(data ?: return) }.getOrNull() ?: return
         fun text(k: String) = o.optString(k).ifEmpty { null }
         when (o.optString("k")) {
-            "menu" -> host.emit(id, "contextMenu", mapOf(
+            "pin" -> host.emit(id, "pin", mapOf("note" to o.optString("id"), "do" to o.optString("do"), "on" to o.optBoolean("on"), "dx" to o.optInt("dx"), "dy" to o.optInt("dy")))
+            "part" -> host.emit(id, "part", mapOf("part" to data))
+            "menu" -> if (pinPick == null) host.emit(id, "contextMenu", mapOf(
                 "mouse" to true, "link" to text("link"), "image" to text("image"), "text" to text("text"), "editable" to o.optBoolean("editable"),
             ) + touchPoint())
             "sel" -> selectionMoved()
@@ -360,16 +362,43 @@ class TabHolder(
         }
     }
 
+    /** Hears which spot was tapped while someone picks a part of the page for a note. Scrolling still works meanwhile. */
+    var pinPick: ((fx: Float, fy: Float) -> Unit)? = null
+    /** What the page was last told of its notes. Nothing is ever sent to a page that has none. */
+    private var pinsTold: String? = null
+
+    /** Shows the notes that hang on parts of this page, or takes them down. */
+    fun sendPins() {
+        val to = linkMain ?: return
+        val now = currentUrl?.takeIf { it.startsWith("http") }?.let { host.pinsFor?.invoke(it, webView?.width ?: 0) }
+        if (now == pinsTold) return
+        pinsTold = now
+        runCatching { to.postMessage(now ?: NO_PINS) }
+    }
+
+    /** Asks the page's script for something about picking or showing notes. False when the page has none of our scripts. */
+    fun askPins(what: org.json.JSONObject): Boolean = linkMain != null && runCatching { linkMain?.postMessage(what.toString()) }.isSuccess
+
+    /** Where the last press was on the page, as shares of what's in view. */
+    val pressed: Pair<Float, Float> get() = spotX to spotY
+
     // Every frame of the page, so a link inside one opens behind too. The page's own never makes room for others.
     private var linkMain: androidx.webkit.JavaScriptReplyProxy? = null
     private val linkFrames = ArrayDeque<androidx.webkit.JavaScriptReplyProxy>()
     private fun greet(isMain: Boolean, frame: androidx.webkit.JavaScriptReplyProxy) {
-        if (isMain) { linkMain = frame; tellZoom() } else { linkFrames += frame; if (linkFrames.size > 24) linkFrames.removeFirst() }
+        if (isMain) { linkMain = frame; pinsTold = null; tellZoom() } else { linkFrames += frame; if (linkFrames.size > 24) linkFrames.removeFirst() }
         if (Prefs.linksBehind) runCatching { frame.postMessage("1") }
+        if (Prefs.middleGlide) runCatching { frame.postMessage("m1") }
+        if (isMain) sendPins()
     }
 
-    /** Tells the page whether a tap on a link opens it in a tab behind. */
-    fun tellLinks() { for (f in linkFrames + listOfNotNull(linkMain)) runCatching { f.postMessage(if (Prefs.linksBehind) "1" else "0") } }
+    /** Tells the page whether a tap on a link opens it in a tab behind, and whether the middle button scrolls. */
+    fun tellLinks() {
+        for (f in linkFrames + listOfNotNull(linkMain)) runCatching {
+            f.postMessage(if (Prefs.linksBehind) "1" else "0")
+            f.postMessage(if (Prefs.middleGlide) "m1" else "m0")
+        }
+    }
 
     val currentUrl: String? get() = webView?.url ?: lastUrl
 
@@ -504,8 +533,9 @@ class TabHolder(
             host.downloads.start(id, url, userAgent, disposition, mime, length, cookieFor(url))
         }
         // A right click's menu comes from the page script instead, which knows more about the spot.
-        wv.setOnCreateContextMenuListener { _, _, _ -> if (!mouseDown || !mouseScripts) onContextMenu(wv) }
+        wv.setOnCreateContextMenuListener { _, _, _ -> if (pinPick != null) return@setOnCreateContextMenuListener; if (!mouseDown || !mouseScripts) onContextMenu(wv) }
         wv.setOnHoverListener { v, ev ->
+            pinPick?.let { askPins(org.json.JSONObject().put("k", "over").put("x", (ev.x / v.width).toDouble()).put("y", (ev.y / v.height).toDouble())); return@setOnHoverListener false }
             val p = picker ?: return@setOnHoverListener false
             p.over((ev.x / v.width).coerceIn(0f, 1f), (ev.y / v.height).coerceIn(0f, 1f))
             true
@@ -544,6 +574,17 @@ class TabHolder(
                     android.view.MotionEvent.ACTION_UP -> p.pick(fx, fy)
                 }
                 return@setOnTouchListener true
+            }
+            // A tap picks a part for a note, and the page never hears that it was one.
+            pinPick?.let { p ->
+                val mouse = ev.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_MOUSE
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) { touchX = ev.x; touchY = ev.y }
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && ev.eventTime - ev.downTime < 600 && kotlin.math.hypot(ev.x - touchX, ev.y - touchY) < 12f * v.resources.displayMetrics.density) {
+                    if (!mouse) android.view.MotionEvent.obtain(ev).let { c -> c.action = android.view.MotionEvent.ACTION_CANCEL; v.onTouchEvent(c); c.recycle() }
+                    p((ev.x / v.width).coerceIn(0f, 1f), (ev.y / v.height).coerceIn(0f, 1f))
+                    return@setOnTouchListener true
+                }
+                return@setOnTouchListener mouse
             }
             // A page shown at a test size is drawn smaller, and its touches count in its own size.
             val sx = refresh.scaleX
@@ -1777,6 +1818,7 @@ class TabHolder(
             val moved = !isReload && url != lastUrl
             lastUrl = url
             host.emit(id, "nav", navState())
+            if (moved) sendPins()
             if (moved && !backing) keepTapped(1)
             // A page from memory is there at once, and may not say so in any other way.
             if (backing) view.postVisualStateCallback(System.nanoTime(), object : WebView.VisualStateCallback() {
@@ -1996,6 +2038,7 @@ class TabHolder(
          * Mouse habits from a computer. It listens after the page's own handlers and stays out
          * of anything the page dealt with itself, like a map with its own right click menu.
          */
+        private const val NO_PINS = """{"k":"pins","list":[],"look":{},"w":0}"""
         val MOUSE_SCRIPT = """
             (function(){
               var bridge = window.__sfms; if (!bridge) return;
@@ -2011,7 +2054,7 @@ class TabHolder(
                 return '';
               }
               var mouse = false;
-              window.addEventListener('pointerdown', function (e) { mouse = e.pointerType === 'mouse'; }, { capture: true, passive: true });
+              window.addEventListener('pointerdown', function (e) { mouse = e.pointerType === 'mouse'; if (mouse && e.button === 1) glide(e); }, { capture: true });
               window.addEventListener('contextmenu', function (e) {
                 if (!e.isTrusted || e.defaultPrevented || e.pointerType !== 'mouse') return;
                 e.preventDefault();
@@ -2031,7 +2074,7 @@ class TabHolder(
               function open(e, back) { var l = link(e); if (!l) return; e.preventDefault(); send({ k: 'open', link: l, back: back }); }
               // The middle button opens a link behind. Anywhere else the app may have something for it to do.
               window.addEventListener('auxclick', function (e) {
-                if (!e.isTrusted || e.button !== 1 || e.defaultPrevented) return;
+                if (!e.isTrusted || e.button !== 1 || e.defaultPrevented || glided(e)) return;
                 if (link(e)) open(e, !e.shiftKey);
                 else send({ k: 'mid', m: (e.ctrlKey ? 'c' : '') + (e.shiftKey ? 's' : '') + (e.altKey ? 'a' : '') });
               });
@@ -2042,7 +2085,15 @@ class TabHolder(
               // Links open behind: every tap does what Ctrl does. Heard before the page hears it, since many sites
               // open their links themselves. Places on this same page and downloads stay as they are.
               var behind = false;
-              bridge.onmessage = function (m) { behind = m.data === '1'; };
+              bridge.onmessage = function (m) {
+                var d = m.data;
+                if (d === '1' || d === '0') behind = d === '1';
+                else if (d === 'm1' || d === 'm0') glides = d === 'm1';
+                else if (typeof d === 'string' && d.charAt(0) === '{') pins(JSON.parse(d));
+              };
+              // Scrolling along with the mouse, and notes that hang on parts of the page. See PageParts.
+              ${PageParts.GLIDE}
+              ${PageParts.PINS}
               function hello() { send({ k: 'hello' }); }
               hello();
               window.addEventListener('pageshow', function (e) { if (e.persisted) hello(); });

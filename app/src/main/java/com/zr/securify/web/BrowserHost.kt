@@ -196,9 +196,9 @@ class BrowserHost(val activity: Activity) {
                 ))
             }
             "setPrefs" -> {
-                val behind = Prefs.linksBehind
+                val behind = Prefs.linksBehind to Prefs.middleGlide
                 call.arguments<Map<*, *>>()?.let { Prefs.update(it) }
-                tabs.values.forEach { it.applyLivePrefs(); if (behind != Prefs.linksBehind) it.tellLinks() }
+                tabs.values.forEach { it.applyLivePrefs(); if (behind != Prefs.linksBehind to Prefs.middleGlide) it.tellLinks() }
                 result.success(null)
             }
             "setNetwork" -> {
@@ -849,6 +849,8 @@ class BrowserHost(val activity: Activity) {
      * Whether something of the app's lies over the page at window pixels (x, y) for a mouse button,
      * the right one or another. Android hands mouse buttons to the page even then. Set by the activity.
      */
+    /** What to tell a page about its notes, from its address and how wide it's shown, or null when it has none. */
+    var pinsFor: ((url: String, width: Int) -> String?)? = null
     var covered: ((x: Float, y: Float, right: Boolean) -> Boolean)? = null
 
     /** The bars over a tab's page, while a pane shows it. Set by the activity. */
