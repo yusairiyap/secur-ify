@@ -196,7 +196,11 @@ internal fun OverlayScope.BookmarksPane(
     val went = remember { arrayOf(Offset.Zero, Offset.Zero) }
     val near = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
 
+    // What's under the finger hears it being let go as well, before this does, and would open.
+    val held = remember { BooleanArray(1) }
+
     fun lift(at: Offset) {
+        held[0] = true
         went[0] = at; went[1] = at
         if (searching) { entries.firstOrNull { bounds[it.key]?.contains(at) == true }?.let { haptics.performHapticFeedback(HapticFeedbackType.LongPress); picks.toggle(it.key) }; return }
         chips.clear()
@@ -245,6 +249,7 @@ internal fun OverlayScope.BookmarksPane(
     }
 
     fun drop() {
+        held[0] = false
         val d = reorder.dragging ?: return
         val into = over
         over = null
@@ -343,10 +348,10 @@ internal fun OverlayScope.BookmarksPane(
                             },
                     ) {
                         when (e) {
-                            is Entry.Dir -> FolderTile(e.folder, grid, highlight = over == e.key, picked = e.key in picks, onPick = { picks.toggle(e.key) }, onOpen = { if (!picks.click(e.key, order)) onFolder(e.folder.id) })
+                            is Entry.Dir -> FolderTile(e.folder, grid, highlight = over == e.key, picked = e.key in picks, onPick = { picks.toggle(e.key) }, onOpen = { if (!held[0] && !picks.click(e.key, order)) onFolder(e.folder.id) })
                             is Entry.Mark -> {
                                 val link = e.link
-                                val open = { if (!picks.click(e.key, order)) close(link.url) }
+                                val open = { if (!held[0] && !picks.click(e.key, order)) close(link.url) }
                                 val newTab = { close(); app.model.newTab(url = link.url); Unit }
                                 val remove = {
                                     val i = lib.bookmarks.indexOf(link)

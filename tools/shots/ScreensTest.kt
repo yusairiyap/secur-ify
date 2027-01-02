@@ -659,7 +659,7 @@ class ScreensTestSides : ScreensBase() {
     /** Lines drawn with the right button, a right click that still is one, and the mouse's side buttons. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun lines() {
         start(false); page(); app.model.newTab(secure = false, url = "https://b.test/").title = "Second"; idle(900); val m = app.model; val n = m.tabs.size
-        for (mode in 1..2) { app.settings.update { themeMode = mode }; draw(listOf(o(700f, 300f), o(705f, 200f), o(520f, 205f)), "lines-last-tab-$mode"); check(m.focusedTab.title == if (mode == 1) "A test page" else "Second") { "up and left is the tab before: ${m.focusedTab.title}" } }
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; draw(listOf(o(700f, 300f), o(705f, 200f), o(if (mode == 1) 520f else 890f, 205f)), "lines-tab-$mode"); check(m.focusedTab.title == if (mode == 1) "A test page" else "Second") { "up and left is the tab before: ${m.focusedTab.title}" } }
         draw(listOf(o(700f, 300f), o(600f, 300f), o(700f, 300f), o(600f, 300f)), "lines-nothing"); check(m.tabs.size == n && app.ui.overlays.isEmpty() && app.mouse.path.isEmpty()) { "nothing" }
         draw(listOf(o(700f, 300f), o(705f, 420f), o(880f, 425f)), "lines-close"); check(m.tabs.size == n - 1) { "down and right closes it" }
         // On the home page a right click that doesn't move still opens a menu, and with the lines off it always does.
@@ -680,7 +680,7 @@ class ScreensTestSides : ScreensBase() {
         val news = l.addFolder("News"); val work = l.addFolder("Work"); val fun2 = l.addFolder("Recipes"); for ((t, f) in listOf("Morning paper" to news, "Radio" to news, "World" to news, "Plan for the week" to work, "Mail" to work, "Soup" to fun2)) l.toggleBookmark(t, "https://${t.take(3).lowercase()}.test/", f.id)
         l.toggleBookmark("Maps", "https://maps.test/"); idle(1500)
         for (mode in 1..2) { app.settings.update { themeMode = mode }; idle(600)
-            val a = text("News").center; hover(listOf(a, a)); idle(600); shotAll("barfolders-first-$mode"); check(has("Radio")) { "open" }
+            val a = text("News").center; touch(0, a.x, a.y); touch(1, a.x, a.y); idle(900); shotAll("barfolders-first-$mode"); check(has("Radio")) { "open" }
             val b = text("Work").center; point(b.x, b.y); shotAll("barfolders-next-$mode"); check(has("Plan for the week") && !has("Radio") && app.ui.overlays.size == 1) { "the next one" }
             val c = text("Recipes").center; point(c.x, c.y); check(has("Soup") && !has("Mail")) { "and the next" }
             // Going into the list, or over a plain bookmark, changes nothing.
@@ -709,7 +709,7 @@ class ScreensTestSides : ScreensBase() {
     /** A tab opened behind comes into view in a full strip, at its end or right beside the one that's open. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun stripFollows() {
         start(false); page(); val m = app.model; for (i in 1..16) m.newTab(secure = false, url = "https://t$i.test/").title = "Tab $i"
-        idle(1500); m.selectTab(m.tabs[1].id, m.focusedPane); idle(1500); shot("strip-before")
+        idle(1500); m.selectTab(m.tabs[2].id, m.focusedPane); idle(1500); shot("strip-before")
         fun seen(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes().map { it.boundsInRoot }.any { it.width > 20 && it.top < 60 && it.right < 1230 }
         check(seen("Tab 1") && !seen("Tab 16")) { "a full strip, at its start" }
         m.newTab(secure = false, url = "https://new.test/", show = false, opener = m.focusedTab.id).title = "From a link"; idle(1500); shot("strip-end"); check(seen("From a link") && m.focusedTab.title == "Tab 1") { "at the end" }
@@ -866,9 +866,9 @@ class ScreensTestSides : ScreensBase() {
             hover(listOf(spot("c").center, o(900f, 300f), o(300f, 420f)), "carry-$look-out"); check(ids().toSet() == setOf("b-bar", "a-bar", "c-float")) { "${ids()}" }; shot("carry-$look-floats", 1200)
             val w = app.toolWidgets.first { it.id == "c" }; check(w.x == 0f && w.y in 0.2f..0.8f) { "${w.x} ${w.y}" }
             val face = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("floating-c")).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.center ?: o(60f, 420f)
-            hover(listOf(face, o(500f, 200f)), "carry-$look-hint") { check(has("Drag it onto the tab bar to put it back")) { "hint" } }
+            hover(listOf(face, o(500f, 200f), o(1000f, 90f)), "carry-$look-hint") { check(has("Drag it onto the tab bar to put it back")) { "hint" } }
             val now = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("floating-c")).fetchSemanticsNodes().first().boundsInRoot.center
-            hover(listOf(now, o(500f, 200f), spot("a").center), "carry-$look-back") { check(has("Let go to put it in the tab bar")) { "over it" } }; check(ids().toSet() == setOf("b-bar", "a-bar", "c-bar")) { "${ids()} from $face" }; shot("carry-$look-in", 900)
+            hover(listOf(now, o(900f, 200f), spot("a").center), "carry-$look-back") { check(has("Let go to put it in the tab bar")) { "over it" } }; check(ids().toSet() == setOf("b-bar", "a-bar", "c-bar")) { "${ids()} from $face" }; shot("carry-$look-in", 900)
         }
     }
 
@@ -2224,7 +2224,7 @@ class ScreensTestDownloads : ScreensBase() {
         app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; idle(1500)
         fun click(t: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(t) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(600) }
         fun tile(t: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(t, substring = true) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(600) }
-        rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("More")).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].let { a -> rule.runOnUiThread { a.action!!.invoke() } }; idle(900); shotAll("copies-$name-menu"); click("Find duplicate pictures")
+        rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("More for this folder")).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].let { a -> rule.runOnUiThread { a.action!!.invoke() } }; idle(900); shotAll("copies-$name-menu"); click("Find duplicate pictures")
         for (mode in 1..2) { app.settings.update { themeMode = mode }; until("found") { texts("3 the same").isNotEmpty() }; idle(900); shotAll("copies-$name-found-$mode") }
         check(texts("Goes").size == 2 && texts("Stays").size == 1) { "one stays" }
         // The one that stays can't be ticked as well.

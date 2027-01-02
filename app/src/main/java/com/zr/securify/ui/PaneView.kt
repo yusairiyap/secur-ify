@@ -521,7 +521,7 @@ fun PaneToolbar(paneId: String, tab: BrowserTab) {
         if (!strip) {
             // As many as there are, and one more if that fits.
             val more = app.toolWidgets.count { it.place == "bar" } + 1
-            WidgetZone(paneId, com.zr.securify.data.BarPlan.of((barWidth - 48.dp * (1 + fixed)).value, usable.size, more, smallestWidget()).widgets, false, barAt)
+            WidgetZone(paneId, com.zr.securify.data.BarPlan.of((barWidth - 48.dp * (1 + fixed)).value, usable.size, more, smallestWidget()).widgets, "toolbar", barAt)
         }
         val moving = carry.button != null && carry.pane == paneId
         // The buttons that show, with the address among them. While the mouse carries one it's where it would go.

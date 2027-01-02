@@ -150,7 +150,7 @@ internal class BarCarry(private val app: AppState) {
     /** Where the widgets of a bar are all together. */
     val widgets = HashMap<String, Rect>()
     /** The bar that widgets can be put in, per pane: where it is, how many it has room for, and whether it's the title bar. */
-    class Zone(private val spot: Array<Rect>, val room: Int, val title: Boolean) { val at get() = spot[0] }
+    class Zone(private val spot: Array<Rect>, val room: Int, val name: String) { val at get() = spot[0] }
     val zones = HashMap<String, Zone>()
     fun key(pane: String, id: String) = "$pane|$id"
     fun spotAt(pane: String, p: Offset, of: List<String>) = of.firstOrNull { spots[key(pane, it)]?.contains(p) == true }
@@ -285,7 +285,7 @@ private fun BarHint(carry: BarCarry) {
     val z = last[0]?.takeIf { shown > 0.01f } ?: return
     val over = carry.into != null
     val full = !over && LocalApp.current.toolWidgets.count { it.place == "bar" } >= z.room
-    val name = if (z.title) "title bar" else "toolbar"
+    val name = z.name
     val lit by animateFloatAsState(if (over) 1f else 0.45f, spring(stiffness = 700f), label = "lit")
     if (!full) Canvas(Modifier.offset { IntOffset(z.at.left.roundToInt(), z.at.top.roundToInt()) }.size(with(LocalDensity.current) { DpSize(z.at.width.toDp(), z.at.height.toDp()) })) {
         val r = CornerRadius(12.dp.toPx())
@@ -324,10 +324,10 @@ internal fun Modifier.leftBehind(on: Boolean): Modifier = if (on) graphicsLayer 
 
 /** Says where floating widgets can be put back in this pane's bar, and for how many there's [room]. */
 @Composable
-internal fun WidgetZone(paneId: String, room: Int, title: Boolean, at: Array<Rect>) {
+internal fun WidgetZone(paneId: String, room: Int, name: String, at: Array<Rect>) {
     val app = LocalApp.current
     val carry = app.barCarry
     val mine = !app.model.multiPane || app.model.focusedPane == paneId
-    androidx.compose.runtime.SideEffect { if (mine) carry.zones[paneId] = BarCarry.Zone(at, room, title) else carry.zones.remove(paneId) }
+    androidx.compose.runtime.SideEffect { if (mine) carry.zones[paneId] = BarCarry.Zone(at, room, name) else carry.zones.remove(paneId) }
     androidx.compose.runtime.DisposableEffect(paneId) { onDispose { carry.zones.remove(paneId) } }
 }
