@@ -13,9 +13,9 @@ const page = `<!doctype html><meta name=viewport content="width=device-width"><s
 <label for=m>Email</label><input id=m name=email type=email placeholder="you@example.com"><input id=pw type=password aria-label="Password">
 <textarea name=about></textarea><select id=s><option>Choose<option value=my>Malaysia<option value=sg>Singapore</select>
 <section id=card style="margin-top:100px;width:400px;padding:20px;background:#eee"><h2>Delivery</h2><p>Arrives on Friday</p></section><div id=box><div>Scrolls</div></div><a id=l href="/other">A link</a></main>
-<script>window.heard=[];m.addEventListener('input',e=>heard.push('input:'+e.target.value));m.addEventListener('change',()=>heard.push('change'));document.addEventListener('click',()=>heard.push('click'));
+<script>window.heard=[];const M=document.getElementById('m');M.addEventListener('input',e=>heard.push('input:'+e.target.value));M.addEventListener('change',()=>heard.push('change'));document.addEventListener('click',()=>heard.push('click'));
 // The site puts the value back unless it heard of it, as many do.
-setInterval(()=>{if(m.value&&!heard.some(h=>h==='input:'+m.value))m.value=''},50)</script>`
+setInterval(()=>{if(M.value&&!heard.some(h=>h==='input:'+M.value))M.value=''},50)</script>`
 const before = `(() => { const a = Element.prototype.attachShadow; window.__roots = []; Element.prototype.attachShadow = function (o) { const r = a.call(this, { ...o, mode: 'open' }); __roots.push(r); return r }
   window.__said = []; window.__sfms = { postMessage(m) { m = JSON.parse(m); __said.push(m); if (m.k === 'hello') { const b = this; window.__tell = d => b.onmessage({ data: typeof d === 'string' ? d : JSON.stringify(d) }); __tell('m1') } } } })();` + SCRIPT
 const look = { b: '#fff8e1', i: '#222222', a: '#8a5a00', h: '#f3e3b8', l: '#d9cba6' }

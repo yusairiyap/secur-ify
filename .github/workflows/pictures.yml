@@ -82,7 +82,7 @@ jobs:
         with: { node-version: '22' }
       - run: |
           mkdir -p pics; r=0
-          CHROMIUM=google-chrome SHOTS=pics timeout 120 xvfb-run -a node tools/shims/pins.cjs > pins.log 2>&1 || { r=1; echo "::error::pins"; }; cat pins.log; grep -E 'BAD|Error' pins.log | cut -c1-900 | while read -r l; do echo "::error::$l"; done
+          CHROMIUM=google-chrome SHOTS=pics timeout 120 xvfb-run -a node tools/shims/pins.cjs > pins.log 2>&1 || { r=1; echo "::error::pins"; }; cat pins.log; grep -E 'BAD|Error' pins.log | sort -u | cut -c1-900 | while read -r l; do echo "::error::$l"; done
           CHROMIUM=google-chrome timeout 200 xvfb-run -a node tools/shims/player.cjs | grep -v '^ok' || r=1; exit $r
       - uses: actions/upload-artifact@v4
         if: always()
