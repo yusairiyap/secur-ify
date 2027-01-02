@@ -35,6 +35,22 @@ class NotesTest {
         assertNull(plain("a").typed(1, 0, "b", NoteLook(pic = pic)).looks[1].pic)
     }
 
+    @Test fun aNoteThatHangsOnAPage() {
+        val pin = com.zr.securify.data.NotePin("shop.test/cart", tag = "input", id = "code", label = "Gift code", css = "#code", field = true, dx = -12, dy = 30, small = true)
+        val n = Note("n1", "shop.test", plain("A"), 5, 6, pin)
+        assertEquals(listOf(n), Note.listFromJson(Note.listToJson(listOf(n)))); assertNull(Note.listFromJson(Note.listToJson(listOf(n.copy(pin = null))))!![0].pin)
+        assertEquals("shop.test/cart", com.zr.securify.data.NotePin.pageOf("https://www.shop.test/cart/?id=4#top"))
+        assertTrue(pin.fits("https://shop.test/cart?b=2")); assertFalse(pin.fits("https://shop.test/")); assertTrue(pin.copy(all = true).fits("https://shop.test/"))
+        assertEquals("Gift code", pin.title); assertEquals("A box to type in", pin.copy(label = "").title); assertEquals("A link", pin.copy(label = "", field = false, tag = "a").title)
+        // On another site there's nothing for it to hang on.
+        assertNull(n.movedTo("b.test").pin); assertEquals(n, n.movedTo("shop.test"))
+        val book = NoteBook(FakePrefs()); book.put(n); assertEquals(listOf(n), book.pinnedOn("https://www.shop.test/cart")); assertTrue(book.pinnedOn("https://shop.test/").isEmpty() && book.pinnedOn("https://b.test/cart").isEmpty())
+        book.pin("n1") { it.copy(dx = 4) }; assertEquals(4, book.note("n1")!!.pin!!.dx); assertEquals(6, book.note("n1")!!.time); book.pin("n1") { null }; assertNull(book.note("n1")!!.pin)
+        // Words from a page are only words, and cut short.
+        val got = com.zr.securify.ui.PinWords.read("""{"tag":"input","label":"${"x".repeat(200)}","field":true}""", "https://a.test/b"); assertEquals(80, got!!.label.length); assertTrue(got.field); assertEquals("a.test/b", got.page)
+        assertNull(com.zr.securify.ui.PinWords.read("nonsense", "https://a.test/")); assertNull(com.zr.securify.ui.PinWords.read("{}", "https://a.test/"))
+    }
+
     @Test fun nextLettersLook() {
         val n = NoteText.of("Title", red).put(5, 0, NoteText.of("\nplain"))
         assertEquals(red, n.lookAt(5)); assertEquals(red, n.lookAt(2)); assertEquals(NoteLook.PLAIN, n.lookAt(6))

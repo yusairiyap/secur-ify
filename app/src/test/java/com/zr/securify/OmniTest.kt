@@ -36,6 +36,11 @@ class OmniTest {
         assertEquals(listOf("https://notes.example/a", "https://diary.example/a"), own.sites.map { it.url })
     }
 
+    @Test fun `past searches, newest first and each once`() {
+        val h = listOf("https://www.google.com/search?q=rain+boots", "https://news.example/", "https://duckduckgo.com/?q=Rain+Boots", "https://duckduckgo.com/?q=tea").map { SiteLink("", it) }
+        assertEquals(listOf("rain boots", "tea"), Omni.recent(h)); assertEquals(listOf("rain boots"), Omni.recent(h, 1)); assertTrue(Omni.recent(emptyList()).isEmpty())
+    }
+
     @Test fun `reads what was searched for`() {
         assertEquals("green tea & milk", Omni.searched("https://www.google.com/search?hl=en&q=green+tea+%26+milk"))
         assertNull(Omni.searched("https://duckduckgo.com/about"))

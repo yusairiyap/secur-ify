@@ -8,11 +8,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms))
 let bad = 0
 const ok = (name, yes, x) => { console.log(yes ? 'ok  ' : 'BAD ', name, yes ? '' : JSON.stringify(x)); if (!yes) bad++ }
 
-const page = `<!doctype html><meta name=viewport content="width=device-width"><style>body{margin:0;font:16px sans-serif}main{padding:200px 40px 1800px}input,textarea{display:block;width:240px;height:36px;margin:0 0 140px;box-sizing:border-box}
+const page = `<!doctype html><meta name=viewport content="width=device-width"><style>body{margin:0;font:16px sans-serif}main{padding:110px 40px 1800px}input,textarea{display:block;width:240px;height:36px;margin:0 0 84px;box-sizing:border-box}
 #box{width:300px;height:120px;overflow:auto;border:1px solid}#box div{height:900px;width:900px}</style><main>
 <label for=m>Email</label><input id=m name=email type=email placeholder="you@example.com"><input id=pw type=password aria-label="Password">
 <textarea name=about></textarea><select id=s><option>Choose<option value=my>Malaysia<option value=sg>Singapore</select>
-<section id=card style="margin-top:160px;width:400px;padding:20px;background:#eee"><h2>Delivery</h2><p>Arrives on Friday</p></section><div id=box><div>Scrolls</div></div><a id=l href="/other">A link</a></main>
+<section id=card style="margin-top:100px;width:400px;padding:20px;background:#eee"><h2>Delivery</h2><p>Arrives on Friday</p></section><div id=box><div>Scrolls</div></div><a id=l href="/other">A link</a></main>
 <script>window.heard=[];m.addEventListener('input',e=>heard.push('input:'+e.target.value));m.addEventListener('change',()=>heard.push('change'));document.addEventListener('click',()=>heard.push('click'));
 // The site puts the value back unless it heard of it, as many do.
 setInterval(()=>{if(m.value&&!heard.some(h=>h==='input:'+m.value))m.value=''},50)</script>`
@@ -42,7 +42,7 @@ const look = { b: '#fff8e1', i: '#222222', a: '#8a5a00', h: '#f3e3b8', l: '#d9cb
   const notes = () => run(`[...document.querySelectorAll('*')].filter(e => e.shadowRoot && e.shadowRoot.querySelector('.c,.d') && getComputedStyle(e).visibility === 'visible').map(e => { const c = e.shadowRoot.querySelector('.c,.d'), r = c.getBoundingClientRect(), t = c.querySelector('.t')
     return { x: r.left, y: r.top, w: r.width, h: r.height, b: r.bottom, dot: c.className === 'd', text: t ? t.textContent : '', say: (c.querySelector('.h span') || {}).textContent, pics: c.querySelectorAll('canvas').length, bold: t ? [...t.children].filter(s => s.style.fontWeight === '700').map(s => s.textContent).join() : '',
       b3: [...c.querySelectorAll('button')].map(b => { const k = b.getBoundingClientRect(); return { t: b.title, x: k.left + k.width / 2, y: k.top + k.height / 2 } }) } })`)
-  const pick = async s => { await tell({ k: 'pick' }); const r = await rect(s), v = await run('[innerWidth, innerHeight]'); await tell({ k: 'take', x: (r.x + r.w / 2) / v[0], y: (r.y + Math.min(r.h / 2, 20)) / v[1] }); return (await said('part')).pop() }
+  const pick = async s => { await run(`document.querySelector('${s}').scrollIntoView({ block: 'nearest' })`); await wait(50); await tell({ k: 'pick' }); const r = await rect(s), v = await run('[innerWidth, innerHeight]'); await tell({ k: 'take', x: (r.x + r.w / 2) / v[0], y: (r.y + Math.min(r.h / 2, 20)) / v[1] }); return (await said('part')).pop() || {} }
   const put = (list, w = 0) => tell({ k: 'pins', look, w, list: list.map(l => ({ pics: [], small: false, dx: 0, dy: 0, ...l })) })
 
   await go()
@@ -55,6 +55,7 @@ const look = { b: '#fff8e1', i: '#222222', a: '#8a5a00', h: '#f3e3b8', l: '#d9cb
   await tell({ k: 'grow', by: -1 }); p = (await said('part')).pop(); ok('and back', p.tag === 'h2' && !p.back, p)
   await tell({ k: 'done' }); ok('nothing of it stays', await run(`![...document.documentElement.children].some(e => e.shadowRoot)`))
 
+  await run('scrollTo(0, 0)')
   // Showing, filling in, moving, hiding, removing.
   await put([{ id: 'n1', runs: [{ t: 'zr@', b: 1 }, { t: 'example.com' }], pin: email }, { id: 'n2', runs: [{ t: 'Ask for the gate code' }, { p: 0 }], pics: ['iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='], pin: card }]); await wait(300)
   let s = await notes(), m = await rect('#m'), k = await rect('#card')

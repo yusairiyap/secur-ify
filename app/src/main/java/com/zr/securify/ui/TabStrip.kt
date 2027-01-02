@@ -68,10 +68,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
@@ -150,6 +146,26 @@ fun captionArea(): CaptionArea {
     }
 }
 
+/** How long the strip takes to scroll to a tab. */
+private const val TO_TAB = 320
+
+/**
+ * How far to scroll the strip for tab [i] of [count] to be seen whole, 0 when it is. All are [each] wide, the strip
+ * shows [view] and is at [now]. A bit of the next tab ([peek]) shows too, so it's clear that there are more.
+ */
+internal fun stripScroll(i: Int, count: Int, each: Float, now: Float, view: Float, peek: Float): Float {
+    if (i < 0 || view <= 0f) return 0f
+    val more = peek.coerceAtMost((view - each).coerceAtLeast(0f) / 2f)
+    val last = (count * each - view).coerceAtLeast(0f)
+    val from = i * each
+    val to = when {
+        from < now -> from - more
+        from + each > now + view + 0.5f -> from + each - view + more
+        else -> return 0f
+    }
+    return to.coerceIn(0f, last) - now
+}
+
 /**
  * Chrome-style row of tabs above a pane, on tablets. Every pane has its own.
  * Tap a tab to show it; tap the open tab again or hold it for its menu; hold
@@ -163,20 +179,6 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
     val active = model.paneTabs[paneId]
     val fg = MaterialTheme.colorScheme.onSurfaceVariant
     val state = rememberLazyListState()
-    // Bring the open tab into view only when it's hidden, so adding a tab at the
-    // end doesn't slide the others around.
-    LaunchedEffect(active, list.size) {
-        kotlinx.coroutines.delay(ADDING + 20L)
-        val i = list.indexOfFirst { it.id == active }
-        if (i < 0) return@LaunchedEffect
-        val info = state.layoutInfo
-        val seen = info.visibleItemsInfo.firstOrNull { it.index == i }
-        when {
-            seen == null -> if (i < state.firstVisibleItemIndex) state.animateScrollToItem(i) else state.animateScrollToItem(i, -(info.viewportEndOffset - info.viewportStartOffset) + (info.visibleItemsInfo.firstOrNull()?.size ?: 0))
-            seen.offset < info.viewportStartOffset -> state.animateScrollBy((seen.offset - info.viewportStartOffset).toFloat())
-            seen.offset + seen.size > info.viewportEndOffset -> state.animateScrollBy((seen.offset + seen.size - info.viewportEndOffset).toFloat())
-        }
-    }
     val haptics = LocalHapticFeedback.current
     val at = remember { arrayOf(Rect.Zero) }
     BoxWithConstraints(
@@ -206,19 +208,21 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             had = list.size
         }
         val each = if (adding) room.value else width
-        // A tab that opened behind, out of view past the last one, lights up the strip's end instead.
-        val edge = remember { androidx.compose.animation.core.Animatable(0f) }
-        LaunchedEffect(paneId) {
-            androidx.compose.runtime.snapshotFlow { app.flights.landings[paneId] ?: 0 }.drop(1).collectLatest {
-                kotlinx.coroutines.delay(ADDING.toLong())
-                val last = model.tabsIn(paneId).lastIndex
-                if (state.layoutInfo.visibleItemsInfo.any { i -> i.index == last }) return@collectLatest
-                app.flights.lit.clear()
-                edge.animateTo(1f, androidx.compose.animation.core.tween(120))
-                edge.animateTo(0f, androidx.compose.animation.core.tween(800))
-            }
+        // The open tab comes into view, and so does one that was just added, also when it opened behind. With both, as
+        // after a link, the new one wins: the page that's on screen shows itself. Tabs that are in view stay put.
+        val px = with(androidx.compose.ui.platform.LocalDensity.current) { width.toPx() }
+        val peek = with(androidx.compose.ui.platform.LocalDensity.current) { 28.dp.toPx() }
+        val known = remember { arrayOf<Set<String>?>(null) }
+        LaunchedEffect(active, list.map { it.id }, width) {
+            // Once the others have made way, or it would stop short of where the tab ends up.
+            kotlinx.coroutines.delay(ADDING + 40L)
+            val ids = model.tabsIn(paneId).map { it.id }
+            val old = known[0]
+            val to = ids.lastOrNull { old != null && it !in old } ?: active
+            known[0] = ids.toSet()
+            val by = stripScroll(ids.indexOf(to), ids.size, px, state.firstVisibleItemIndex * px + state.firstVisibleItemScrollOffset, state.layoutInfo.viewportSize.width.toFloat(), peek)
+            if (by != 0f) state.animateScrollBy(by, androidx.compose.animation.core.tween(TO_TAB, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         }
-        val light = MaterialTheme.colorScheme.primary
         // The tabs take only the room they need, so the + sits right after the last one.
         val stripWidth by animateDpAsState(
             (width * list.size).coerceAtMost(maxWidth - buttons - 48.dp).coerceAtLeast(0.dp),
@@ -231,13 +235,7 @@ fun TabStrip(paneId: String, caption: CaptionArea? = null) {
             val own = if (caption != null) Modifier.systemGestureExclusion() else Modifier
             androidx.compose.runtime.DisposableEffect(paneId) { app.flights.strips.add(paneId); onDispose { app.flights.strips.remove(paneId) } }
             LazyRow(
-                Modifier.width(stripWidth).fillMaxHeight().then(own).wheelAcross(state).drawWithContent {
-                    drawContent()
-                    if (edge.value > 0f) {
-                        val from = size.width - 72.dp.toPx()
-                        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, light.copy(alpha = 0.5f * edge.value)), startX = from, endX = size.width), topLeft = Offset(from, 0f))
-                    }
-                },
+                Modifier.width(stripWidth).fillMaxHeight().then(own).wheelAcross(state),
                 state = state,
             ) {
                 itemsIndexed(list, key = { _, t -> t.id }) { _, tab ->
