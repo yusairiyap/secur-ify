@@ -18,7 +18,7 @@ jobs:
       - name: Compile
         run: |
           r=0; ./gradlew --console=plain compileDebugKotlin > c.log 2>&1 || r=$?
-          grep -E '^e: |^w: .*(Note|Overlays|Photos|Bind|Mouse|Popup|Omni|Keys)' c.log | sed 's#file://.*/securify/##' | sort -u | head -60 || tail -30 c.log
+          grep -E '^e: |^w: .*(Note|Copies|Overlays|Photos|Bind|Mouse|Popup|Omni|Keys)' c.log | sed 's#file://.*/securify/##' | sort -u | head -60 || tail -30 c.log
           [ $r = 0 ] || exit $r
           tools/shots.sh '*NoSuchScreens*' > t.log 2>&1 || true; grep -E '^e: ' t.log | sed 's#file://.*/securify/##' | sort -u; ! grep -q '^e: ' t.log
   others:

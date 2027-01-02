@@ -153,6 +153,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import com.zr.securify.browser.NativeBrowser
@@ -885,8 +886,8 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
 
     fun failed(what: String) = app.ui.notify(what, Icons.Rounded.ReportProblem, tone = NoticeTone.BAD)
 
-    fun askDelete(ids: List<String>) = app.ui.launch {
-        if (ids.isEmpty()) return@launch
+    suspend fun sureDelete(ids: List<String>): Boolean {
+        if (ids.isEmpty()) return false
         val dirs = ids.count { it.startsWith(DIR) }
         val what = if (dirs == 0) "files" else if (dirs == ids.size) "folders" else "files and folders"
         val sure = app.ui.confirm(
@@ -895,7 +896,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
                 if (phone) (if (ids.size == 1) "It can't be brought back" else "They can't be brought back") else "Also gone from $root",
             "Delete", danger = true,
         )
-        if (!sure) return@launch
+        if (!sure) return false
         picked.clear()
         // Each file leaves the list as it goes, with a bar showing how far along it is.
         working = Triple("Deleting", 0, ids.size)
@@ -907,7 +908,9 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
         working = null
         load()
         app.ui.notify(if (ids.size == 1) "Deleted" else "Deleted ${ids.size} $what", Icons.Outlined.DeleteOutline)
+        return true
     }
+    fun askDelete(ids: List<String>) = app.ui.launch { sureDelete(ids) }
 
     // Where a range picked with Shift starts.
     val anchor = remember { arrayOfNulls<String>(1) }
@@ -1066,6 +1069,22 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
         val within = own.filter { it.status == "done" && FolderPath.isInside(it.folder, f) }
         return FolderAsked(FolderPath.name(f).ifEmpty { root }, where, null, com.zr.securify.data.FileWork.Load(within.sumOf { it.total }, within.size, Kept.ownDirs.count { it != f && FolderPath.isInside(it, f) }))
     }
+    /** Looks for pictures that are in folder [f] more than once. What's ticked there is deleted as always. */
+    fun findCopies(f: String) {
+        val address = full(f)
+        app.findCopies(
+            FolderPath.name(f).ifEmpty { root },
+            load = { deep ->
+                if (phone) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { model.native.host.downloads.pictures(address, deep) }
+                else own.filter { it.status == "done" && it.isThere && it.mime.startsWith("image/") && (it.folder == f || deep && FolderPath.isInside(it.folder, f)) }
+            },
+            starred = { placeOf(it) in s.favFiles },
+            where = { d -> folderOf(d).trimEnd('/').substringAfterLast('/') },
+            view = { list, i -> app.showDownloadViewer(list, i) },
+            remove = { sureDelete(it) },
+        )
+    }
+    fun copiesAct(f: String) = FolderAct("Find duplicate pictures", Icons.Rounded.Difference) { findCopies(f) }
     fun properties(ids: List<String>) {
         val files = filesAt(place, folder).filter { it.id in ids }
         val dirs = ids.filter { it.startsWith(DIR) }.map { it.removePrefix(DIR) }
@@ -1193,7 +1212,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
         if (!phone && shown.isNotEmpty()) add(FolderAct("Delete all here", Icons.Rounded.DeleteSweep) { askDelete(shown.map { it.id }) })
         if (Kept.panes.size < Kept.MOST) add(FolderAct("Split below", Icons.Rounded.HorizontalSplit) { shelf.split(pane, pane.place, pane.folder) })
         addAll(backActs())
-        if (!favourites && (!phone || allowed == true)) add(FolderAct("Properties", Icons.Outlined.Info) { app.showProperties(listOf(folderAsked(folder)), emptyList()) })
+        if (!favourites && (!phone || allowed == true)) { add(copiesAct(folder)); add(FolderAct("Properties", Icons.Outlined.Info) { app.showProperties(listOf(folderAsked(folder)), emptyList()) }) }
         if (!alone) add(FolderAct("Close this pane", Icons.Rounded.Close) { close() })
     }
 
@@ -1448,6 +1467,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
                     add(FolderAct("Move", Icons.AutoMirrored.Rounded.DriveFileMove) { askMoveFolder(f) })
                     add(FolderAct("Copy", Icons.Rounded.ContentCopy) { hold(listOf(DIR + f), copy = true) })
                     add(FolderAct("Pick", Icons.Rounded.CheckCircleOutline) { toggle(DIR + f) })
+                    add(copiesAct(f))
                     add(FolderAct("Properties", Icons.Outlined.Info) { properties(listOf(DIR + f)) })
                     add(FolderAct("Delete", Icons.Outlined.DeleteOutline) { deleteFolder(f) })
                 }
@@ -1622,7 +1642,7 @@ private fun PaneFiles(pane: FilesPane, shelf: FilesShelf, carry: Carry, lighter:
                 add(FolderAct(if (!grid) "Show as grid" else if (single) "Show as list" else "Show one by one", if (!grid) Icons.Rounded.GridView else if (single) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda) { pinch.next() })
                 if (Kept.panes.size < Kept.MOST) add(FolderAct("Split below", Icons.Rounded.HorizontalSplit) { shelf.split(pane, place, folder) })
                 addAll(backActs())
-                if (!favourites && (!phone || allowed == true)) add(FolderAct("Properties", Icons.Outlined.Info) { app.showProperties(listOf(folderAsked(folder)), emptyList()) })
+                if (!favourites && (!phone || allowed == true)) { add(copiesAct(folder)); add(FolderAct("Properties", Icons.Outlined.Info) { app.showProperties(listOf(folderAsked(folder)), emptyList()) }) }
                 if (!alone) add(FolderAct("Close this pane", Icons.Rounded.Close) { close() })
                 add(FolderAct("Look again", Icons.Rounded.Refresh) { app.ui.launch { shelf.refresh() } })
             }) { room.close() }

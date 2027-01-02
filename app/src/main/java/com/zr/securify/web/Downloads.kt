@@ -1388,6 +1388,30 @@ class Downloads(private val host: BrowserHost) {
     /** Adds up a folder on the phone, by its address. Null when it can't be read or [go] said to stop. Slow. */
     fun measure(folder: String, go: (FileWork.Load) -> Boolean): FileWork.Load? = files.of(folder)?.takeIf { it.isDirectory }?.let { runCatching { FileWork.measure(it, go) }.getOrNull() }
 
+    /** The pictures in a folder on the phone, by its address, with [deep] also those in the folders inside it. Slow. */
+    fun pictures(folder: String, deep: Boolean): List<Map<String, Any?>> =
+        files.of(folder)?.let { d -> FileWork.every(d, deep) { mimeOf(it.name).startsWith("image/") } }.orEmpty().map(::shown)
+
+    /** Something only the same file has, or null when it can't be read. Reads all of it. */
+    fun print(id: String): String? = runCatching {
+        val f = seen(id) ?: return null
+        val sum = java.security.MessageDigest.getInstance("SHA-256")
+        (if (f.file != null) f.file.inputStream() else host.activity.contentResolver.openInputStream(f.uri))!!.use { s ->
+            val some = ByteArray(1 shl 16)
+            while (true) { val n = s.read(some); if (n < 0) break; sum.update(some, 0, n) }
+        }
+        java.util.Base64.getEncoder().encodeToString(sum.digest())
+    }.getOrNull()
+
+    /** How a picture looks, to find others like it. Slow. */
+    fun look(id: String, px: Int): com.zr.securify.data.Copies.Look? = runCatching {
+        val f = seen(id) ?: return null
+        val (w, h) = previews.sizeOf(f) ?: return null
+        val b = previews.small(f, px)?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return null
+        val all = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        com.zr.securify.data.Copies.lookOf(all, b.width, b.height, w, h)
+    }.getOrNull()
+
     /** Width over height of a picture, or null. Slow. */
     fun shape(id: String): Float? = runCatching { seen(id)?.let(previews::shape) }.getOrNull()
 

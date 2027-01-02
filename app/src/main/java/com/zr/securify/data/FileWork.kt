@@ -62,6 +62,18 @@ object FileWork {
         return emptyList()
     }
 
+    /** Every file in [folder] that [fits], with [deep] also in the folders inside it. Hidden ones are left alone. Stops at [most]. */
+    fun every(folder: File, deep: Boolean, most: Int = 20_000, fits: (File) -> Boolean): List<File> {
+        val out = ArrayList<File>()
+        val next = ArrayDeque(listOf(folder))
+        while (next.isNotEmpty() && out.size < most) {
+            val here = list(next.removeFirst()) ?: continue
+            out += here.files.filter(fits)
+            if (deep) next += here.folders
+        }
+        return out
+    }
+
     /** Whether [f] is [folder] or somewhere in it. Phones don't tell capitals apart. */
     fun isInside(f: File, folder: File): Boolean {
         val a = f.canonicalFile.path.lowercase()
