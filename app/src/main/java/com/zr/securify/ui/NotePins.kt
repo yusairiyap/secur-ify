@@ -46,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zr.securify.browser.BrowserTab
 import com.zr.securify.core.App
-import com.zr.securify.core.Ink
+import com.zr.securify.data.Ink
 import com.zr.securify.data.Note
 import com.zr.securify.data.NotePic
 import com.zr.securify.data.NotePin

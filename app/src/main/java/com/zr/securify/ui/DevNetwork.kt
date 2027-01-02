@@ -179,7 +179,7 @@ private fun RequestRow(e: NetEntry, on: Boolean, from: Double, to: Double, onTap
     val ink = if (e.failed) cs.error else cs.onSurface
     val bar = kindColor(e.kind)
     Column(
-        Modifier.fillMaxWidth().background(if (on) cs.primary.copy(alpha = 0.14f) else Color.Transparent).tapMenu(onTap, onMenu)
+        Modifier.fillMaxWidth().background(if (on) cs.primary.copy(alpha = 0.14f) else Color.Transparent).tapMenu(onTap, onMenu = onMenu)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

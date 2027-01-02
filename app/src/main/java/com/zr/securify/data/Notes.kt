@@ -254,9 +254,9 @@ data class NotePin(
 
     /** What it's called in lists: its own words, or what kind of thing it is. */
     val title: String
-        get() = label.ifEmpty {
+        get() = this.label.ifEmpty {
             when {
-                field -> "A box to type in"
+                this.field -> "A box to type in"
                 tag == "img" || tag == "video" -> "A picture"
                 tag == "a" -> "A link"
                 tag == "button" -> "A button"
