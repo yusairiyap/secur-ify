@@ -131,8 +131,10 @@ internal class NotePins(private val app: AppState) {
         val list = app.notes.pinnedOn(url).sortedBy { it.made }
         if (list.isEmpty()) return null
         return JSONObject().put("k", "pins").put("list", JSONArray(list.map { PinWords.of(it, look, ::shot) })).put("look", PinWords.look(look))
-            .put("w", (width / app.activity.resources.displayMetrics.density).toInt()).toString()
+            .put("w", wide(width)).toString()
     }
+
+    private fun wide(px: Int) = (px / app.activity.resources.displayMetrics.density).toInt()
 
     /** Tells every open page what hangs on it now. Pages that have nothing new hear nothing. */
     fun tell() { for (t in app.host.tabs.values.toList()) t.sendPins() }
@@ -164,7 +166,7 @@ internal class NotePins(private val app: AppState) {
     fun start(tab: BrowserTab, id: String? = null, held: Boolean = false) {
         stop()
         val page = app.host.tabs[tab.id] ?: return
-        if (!page.askPins(JSONObject().put("k", "pick"))) { app.ui.toast("Reload the page, then try again"); return }
+        if (!page.askPins(JSONObject().put("k", "pick").put("look", colors?.let(PinWords::look)).put("w", wide(page.webView?.width ?: 0)))) { app.ui.toast("Reload the page, then try again"); return }
         picking = Picking(tab, id, tab.url)
         page.pinPick = { x, y -> take(page, x, y) }
         if (held) page.pressed.let { (x, y) -> take(page, x, y) }

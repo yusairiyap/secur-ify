@@ -88,7 +88,7 @@ object PageParts {
         var FIELD = 'input:not([type=hidden]),textarea,select,[contenteditable=""],[contenteditable=true],[role=textbox],[role=combobox]';
         function pins(m) {
           if (m.k === 'pins') setPins(m);
-          else if (m.k === 'pick') startPick();
+          else if (m.k === 'pick') { if (m.look) { pinLook = m.look; pinWide = m.w; } startPick(); }
           else if (m.k === 'over') { if (picking) lookAt(partAt(m.x, m.y)); }
           else if (m.k === 'take') { if (!picking) startPick(); lookAt(partAt(m.x, m.y)); tellPart(); }
           else if (m.k === 'grow') { if (picking && picking.el) { grow(m.by); tellPart(); } }

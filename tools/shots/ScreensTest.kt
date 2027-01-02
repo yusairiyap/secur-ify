@@ -664,7 +664,7 @@ class ScreensTestSides : ScreensBase() {
         draw(listOf(o(700f, 300f), o(705f, 420f), o(880f, 425f)), "lines-close"); check(m.tabs.size == n - 1) { "down and right closes it" }
         // On the home page a right click that doesn't move still opens a menu, and with the lines off it always does.
         m.goHome(m.focusedTab); idle(1500); fun menu(why: String) { shot("lines-menu"); check(app.ui.overlays.isNotEmpty()) { why }; app.ui.closeAll(); idle(600) }
-        val card = o(640f, 640f); draw(listOf(card, card)); menu("a right click")
+        val card = text("GitHub").center; draw(listOf(card, card)); menu("a right click")
         app.settings.update { mouseLines = false }; val was = m.tabs.size; draw(listOf(o(700f, 300f), o(705f, 420f), o(880f, 425f))); check(m.tabs.size == was && app.mouse.path.isEmpty()) { "off" }; app.ui.closeAll(); idle(600)
         // The side buttons and the wheel go by what's set.
         app.settings.update { binds = mapOf("m..forward" to "NEW_TAB", "m.s.wheelUp" to "ALL_TABS") }; idle(300)
@@ -693,13 +693,16 @@ class ScreensTestSides : ScreensBase() {
         val f = l.addFolder("Trips"); for (t in listOf("Ferry", "Hotel", "Museum", "Night train", "Weather")) { l.toggleBookmark(t, "https://${t.take(4).trim().lowercase()}.test/"); l.addHistory(t, "https://${t.take(4).trim().lowercase()}.test/a") }
         app.openLibrary(app.model.focusedTab, 0); idle(1500)
         for (mode in 1..2) { s.update { themeMode = mode }; idle(600); key(KeyEvent.KEYCODE_A, ctrl); idle(600); shotAll("picks-$name-all-$mode"); check(has("6 picked")) { "Ctrl A" }; key(KeyEvent.KEYCODE_ESCAPE); idle(600); check(!has("6 picked") && app.ui.overlays.isNotEmpty()) { "Esc" } }
-        // Held, and then a tap adds to it.
-        val h = text("Hotel").center; touch(0, h.x, h.y); idle(900); touch(1, h.x, h.y); idle(600); check(has("1 picked")) { "held" }; click("Museum"); check(has("2 picked")) { "tapped" }; shotAll("picks-$name-two")
+        // Held, and then a tap adds to it. On a phone the panel is a window of its own.
+        fun hold(t: String) { val g = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)!!
+            @Suppress("UNCHECKED_CAST") val top = if (wide) act.window.decorView else (g.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<android.view.View>).last()
+            val at = text(t).center; val now = android.os.SystemClock.uptimeMillis(); for (what in 0..1) { top.dispatchTouchEvent(android.view.MotionEvent.obtain(now, android.os.SystemClock.uptimeMillis(), what, at.x, at.y, 0)); idle(900) } }
+        hold("Hotel"); check(has("1 picked")) { "held" }; click("Museum"); check(has("2 picked")) { "tapped" }; shotAll("picks-$name-two")
         tap("Move picked"); idle(900); shotAll("picks-$name-move"); click("Trips"); idle(600); if (has("Move here")) click("Move here"); idle(900); shotAll("picks-$name-moved"); check(l.bookmarksIn(f.id).map { it.title }.toSet() == setOf("Hotel", "Museum")) { l.bookmarks.map { it.title + it.folder } }
         rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(l.bookmarksIn(f.id).isEmpty() && l.bookmarks.size == 5) { "undone" }
         key(KeyEvent.KEYCODE_A, ctrl); key(KeyEvent.KEYCODE_FORWARD_DEL); idle(900); check(l.bookmarks.isEmpty() && l.folders.isEmpty()) { "deleted" }; shotAll("picks-$name-deleted"); rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(l.bookmarks.size == 5 && l.folders.size == 1) { "back" }
         app.ui.closeAll(); idle(900); app.openLibrary(app.model.focusedTab, 1); idle(1500); val n = app.model.tabs.size
-        val w = text("Weather").center; touch(0, w.x, w.y); idle(900); touch(1, w.x, w.y); idle(600); click("Ferry"); shotAll("picks-$name-history"); tap("Open in new tabs"); idle(900); check(app.model.tabs.size == n + 2 && app.model.focusedTab.title == "A test page") { "behind" }
+        hold("Weather"); click("Ferry"); shotAll("picks-$name-history"); tap("Open in new tabs"); idle(900); check(app.model.tabs.size == n + 2 && app.model.focusedTab.title == "A test page") { "behind" }
         app.ui.closeAll(); idle(900); app.openLibrary(app.model.focusedTab, 1); idle(1500); val all = l.history.size; key(KeyEvent.KEYCODE_A, ctrl); key(KeyEvent.KEYCODE_FORWARD_DEL); idle(600); check(l.history.isEmpty()) { "history" }; rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(l.history.size == all) { "back again" }
         app.ui.closeAll(); idle(600)
     }
