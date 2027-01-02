@@ -176,9 +176,9 @@ private fun CopySet(
             for (p in g.pics) {
                 val on = p.id in ticked
                 val shrink by animateFloatAsState(if (on) 0.9f else 1f, Motion.fade(), label = "tick")
-                Column(Modifier.width(104.dp)) {
+                Column(Modifier.width(100.dp)) {
                     Box(
-                        Modifier.size(104.dp).graphicsLayer { scaleX = shrink; scaleY = shrink }.clip(RoundedCornerShape(16.dp))
+                        Modifier.size(100.dp).graphicsLayer { scaleX = shrink; scaleY = shrink }.clip(RoundedCornerShape(16.dp))
                             .then(if (on) Modifier.border(3.dp, cs.error, RoundedCornerShape(16.dp)) else Modifier)
                             .semantics { selected = on; contentDescription = "${p.name}, ${if (on) "goes" else "stays"}" }
                             .tapMenu({ onTap(p) }) { onView(p) },
