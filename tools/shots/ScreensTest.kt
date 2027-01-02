@@ -600,11 +600,22 @@ class ScreensTestSides : ScreensBase() {
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun menusTablet() = menus("tablet")
     @Test @Config(sdk = [35], qualifiers = "w411dp-h800dp-port-xhdpi") fun menusPhone() = menus("phone")
 
-    private fun hover(stops: List<androidx.compose.ui.geometry.Offset>, look: String? = null) {
+    private fun hover(stops: List<androidx.compose.ui.geometry.Offset>, look: String? = null, held: () -> Unit = {}) {
         val down = android.os.SystemClock.uptimeMillis(); val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE })
         fun e(what: Int, o: androidx.compose.ui.geometry.Offset) { val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { x = o.x; y = o.y; pressure = 1f; size = 1f })
             app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), what, 1, p, c, 0, if (what == 1) 0 else android.view.MotionEvent.BUTTON_PRIMARY, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)); idle(16) }
-        e(0, stops[0]); for (i in 1 until stops.size) for (k in 1..12) e(2, stops[i - 1] + (stops[i] - stops[i - 1]) * (k / 12f)); idle(600); look?.let { shot(it, 0) }; e(1, stops.last()); idle(900)
+        e(0, stops[0]); for (i in 1 until stops.size) for (k in 1..12) e(2, stops[i - 1] + (stops[i] - stops[i - 1]) * (k / 12f)); idle(600); look?.let { shot(it, 0) }; held(); e(1, stops.last()); idle(900)
+    }
+    /** The mouse goes here without a button. */
+    private fun point(x: Float, y: Float) { val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE }); val now = android.os.SystemClock.uptimeMillis()
+        val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y })
+        for (what in listOf(android.view.MotionEvent.ACTION_HOVER_ENTER, android.view.MotionEvent.ACTION_HOVER_MOVE)) app.activity.window.decorView.dispatchGenericMotionEvent(android.view.MotionEvent.obtain(now, now, what, 1, p, c, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)); idle(600) }
+    /** A line drawn with the right button held, as the whole app gets it, with [look] taken before it's let go. */
+    private fun draw(stops: List<androidx.compose.ui.geometry.Offset>, look: String? = null) {
+        val down = android.os.SystemClock.uptimeMillis(); val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE })
+        fun e(what: Int, at: androidx.compose.ui.geometry.Offset) { val c = arrayOf(android.view.MotionEvent.PointerCoords().apply { x = at.x; y = at.y; pressure = 1f; size = 1f })
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), what, 1, p, c, 0, if (what == 1) 0 else android.view.MotionEvent.BUTTON_SECONDARY, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)); idle(16) }
+        e(0, stops[0]); for (i in 1 until stops.size) for (k in 1..12) e(2, stops[i - 1] + (stops[i] - stops[i - 1]) * (k / 12f)); idle(300); look?.let { shot(it, 0) }; e(1, stops.last()); idle(700)
     }
     private fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x, y)
 
@@ -618,6 +629,119 @@ class ScreensTestSides : ScreensBase() {
         val n = app.model.tabs.size; click("Open in new tab"); idle(1500); check(app.model.tabs.size == n + 1 && app.model.tabs.any { it.url == "https://b.test/" } && app.ui.overlays.isEmpty()) { "new tab" }
         app.model.goHome(app.model.focusedTab); idle(1500); shot("address-home-bar"); check(at("Site info").right <= at("Home").left + 1) { "the site button and Home side by side" }
     }
+
+    /** What was searched for before, on the home page's address page. */
+    private fun past(name: String) {
+        start(false); app.settings.update { showHelp = true }; for (q in listOf("rain boots", "weather tomorrow", "how to fold a map", "green tea")) app.library.addHistory(q, "https://duckduckgo.com/?q=" + q.replace(' ', '+')); app.library.addHistory("News", "https://news.test/")
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; app.model.goHome(app.model.focusedTab); idle(900); app.openOmnibox(app.model.focusedTab); idle(1200); shotAll("past-$name-$mode"); check(has("green tea") && has("rain boots")) { "past searches" }; if (mode == 1) { app.ui.closeAll(); idle(900) } }
+        val r = text("weather tomorrow").center; press(r.x, r.y); shotAll("past-$name-menu"); check(has("Search again") && has("Remove")) { "menu" }; click("Remove"); idle(900); shotAll("past-$name-removed"); check(!has("weather tomorrow") && has("Undo")) { "removed" }
+        rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(has("weather tomorrow")) { "back" }
+        click("rain boots"); idle(1200); check(app.ui.overlays.isEmpty() && "rain" in app.model.focusedTab.url) { app.model.focusedTab.url }
+        app.model.newTab(secure = true); idle(900); app.openOmnibox(app.model.focusedTab); idle(1200); check(!has("green tea")) { "none in a secure tab" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun pastTablet() = past("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun pastPhone() = past("phone")
+
+    /** Keys, mouse buttons and lines that do what they're told, and the page where that's set. */
+    private fun binds(name: String) {
+        start(false); page(); val s = app.settings; s.update { showHelp = true }; idle(900)
+        for (mode in 1..2) { s.update { themeMode = mode }; app.openSettings(); idle(1500); if (mode == 1) shotAll("binds-$name-settings"); click("Shortcuts"); idle(900); shotAll("binds-$name-keys-$mode"); click("Mouse"); idle(900); shotAll("binds-$name-mouse-$mode"); click("Gestures"); idle(900); shotAll("binds-$name-lines-$mode"); if (mode == 1) { app.ui.closeAll(); idle(900) } }
+        // A line for something else.
+        click("Reload"); idle(900); shotAll("binds-$name-pick"); click("Duplicate the tab"); idle(900); shotAll("binds-$name-picked"); check(app.keys.binds.of(Trigger.line("UD")) == Shortcut.DUPLICATE && s.binds.size == 1 && has("Undo")) { s.binds }; click("Reset the gestures"); idle(600); check(s.binds.isEmpty()) { "reset" }
+        // New keys, and ones that can't be.
+        click("Keyboard"); idle(900); click(Shortcut.RESET.label); idle(900); shotAll("binds-$name-catch"); key(KeyEvent.KEYCODE_A); idle(400); shotAll("binds-$name-refused"); check(has("Hold Ctrl or Alt too, or it can't be typed")) { "refused" }
+        key(KeyEvent.KEYCODE_F9); idle(400); shotAll("binds-$name-caught"); check(has("F9")) { "caught" }; click("Use these"); idle(900); check(app.keys.binds.of(Trigger.of(Combo(KeyEvent.KEYCODE_F9))) == Shortcut.RESET && com.zr.securify.data.Settings(com.zr.securify.core.SavedPrefs(act)).apply { load() }.binds == s.binds) { "kept: ${s.binds}" }
+        app.ui.closeAll(); idle(900)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun bindsTablet() = binds("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun bindsPhone() = binds("phone")
+
+    /** Lines drawn with the right button, a right click that still is one, and the mouse's side buttons. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun lines() {
+        start(false); page(); app.model.newTab(secure = false, url = "https://b.test/").title = "Second"; idle(900); val m = app.model; val n = m.tabs.size
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; draw(listOf(o(700f, 300f), o(705f, 200f), o(520f, 205f)), "lines-last-tab-$mode"); check(m.focusedTab.title == if (mode == 1) "A test page" else "Second") { "up and left is the tab before: ${m.focusedTab.title}" } }
+        draw(listOf(o(700f, 300f), o(600f, 300f), o(700f, 300f), o(600f, 300f)), "lines-nothing"); check(m.tabs.size == n && app.ui.overlays.isEmpty() && app.mouse.path.isEmpty()) { "nothing" }
+        draw(listOf(o(700f, 300f), o(705f, 420f), o(880f, 425f)), "lines-close"); check(m.tabs.size == n - 1) { "down and right closes it" }
+        // On the home page a right click that doesn't move still opens a menu, and with the lines off it always does.
+        m.goHome(m.focusedTab); idle(1500); fun menu(why: String) { shot("lines-menu"); check(app.ui.overlays.isNotEmpty()) { why }; app.ui.closeAll(); idle(600) }
+        val card = o(640f, 640f); draw(listOf(card, card)); menu("a right click")
+        app.settings.update { mouseLines = false }; val was = m.tabs.size; draw(listOf(o(700f, 300f), o(705f, 420f), o(880f, 425f))); check(m.tabs.size == was && app.mouse.path.isEmpty()) { "off" }; app.ui.closeAll(); idle(600)
+        // The side buttons and the wheel go by what's set.
+        app.settings.update { binds = mapOf("m..forward" to "NEW_TAB", "m.s.wheelUp" to "ALL_TABS") }; idle(300)
+        val now = android.os.SystemClock.uptimeMillis(); val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE })
+        fun e(what: Int, button: Int, turn: Float, meta: Int) = android.view.MotionEvent.obtain(now, now, what, 1, p, arrayOf(android.view.MotionEvent.PointerCoords().apply { x = 600f; y = 400f; if (turn != 0f) setAxisValue(android.view.MotionEvent.AXIS_VSCROLL, turn) }), meta, button, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)
+        act.dispatchGenericMotionEvent(e(android.view.MotionEvent.ACTION_BUTTON_PRESS, android.view.MotionEvent.BUTTON_FORWARD, 0f, 0).also { org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(it, "setActionButton", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, android.view.MotionEvent.BUTTON_FORWARD)) }); idle(900); check(m.tabs.size == was + 1) { "side button" }
+        act.dispatchGenericMotionEvent(e(android.view.MotionEvent.ACTION_SCROLL, 0, 1f, KeyEvent.META_SHIFT_ON)); idle(900); check(app.ui.overlays.isNotEmpty()) { "shift and the wheel" }; app.ui.closeAll(); idle(600)
+    }
+
+    /** With a folder of the bookmark bar open, the mouse opens the next one just by going there. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun barFolders() {
+        start(false); page(); app.settings.update { bookmarkBar = "always" }; val l = app.library
+        val news = l.addFolder("News"); val work = l.addFolder("Work"); val fun2 = l.addFolder("Recipes"); for ((t, f) in listOf("Morning paper" to news, "Radio" to news, "World" to news, "Plan for the week" to work, "Mail" to work, "Soup" to fun2)) l.toggleBookmark(t, "https://${t.take(3).lowercase()}.test/", f.id)
+        l.toggleBookmark("Maps", "https://maps.test/"); idle(1500)
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; idle(600)
+            val a = text("News").center; hover(listOf(a, a)); idle(600); shotAll("barfolders-first-$mode"); check(has("Radio")) { "open" }
+            val b = text("Work").center; point(b.x, b.y); shotAll("barfolders-next-$mode"); check(has("Plan for the week") && !has("Radio") && app.ui.overlays.size == 1) { "the next one" }
+            val c = text("Recipes").center; point(c.x, c.y); check(has("Soup") && !has("Mail")) { "and the next" }
+            // Going into the list, or over a plain bookmark, changes nothing.
+            val m = text("Maps").center; point(m.x, m.y); check(has("Soup")) { "a bookmark" }; app.ui.closeAll(); idle(600) }
+    }
+
+    /** Several bookmarks and pages picked with the mouse, the keys and a hold, and what's done with them. */
+    private fun picks(name: String) {
+        start(false); page(); val s = app.settings; s.update { libraryGrid = false }; val l = app.library; val wide = name == "tablet"; val ctrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        val f = l.addFolder("Trips"); for (t in listOf("Ferry", "Hotel", "Museum", "Night train", "Weather")) { l.toggleBookmark(t, "https://${t.take(4).trim().lowercase()}.test/"); l.addHistory(t, "https://${t.take(4).trim().lowercase()}.test/a") }
+        app.openLibrary(app.model.focusedTab, 0); idle(1500)
+        for (mode in 1..2) { s.update { themeMode = mode }; idle(600); key(KeyEvent.KEYCODE_A, ctrl); idle(600); shotAll("picks-$name-all-$mode"); check(has("6 picked")) { "Ctrl A" }; key(KeyEvent.KEYCODE_ESCAPE); idle(600); check(!has("6 picked") && app.ui.overlays.isNotEmpty()) { "Esc" } }
+        // Held, and then a tap adds to it.
+        val h = text("Hotel").center; touch(0, h.x, h.y); idle(900); touch(1, h.x, h.y); idle(600); check(has("1 picked")) { "held" }; click("Museum"); check(has("2 picked")) { "tapped" }; shotAll("picks-$name-two")
+        tap("Move picked"); idle(900); shotAll("picks-$name-move"); click("Trips"); idle(600); if (has("Move here")) click("Move here"); idle(900); shotAll("picks-$name-moved"); check(l.bookmarksIn(f.id).map { it.title }.toSet() == setOf("Hotel", "Museum")) { l.bookmarks.map { it.title + it.folder } }
+        rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(l.bookmarksIn(f.id).isEmpty() && l.bookmarks.size == 5) { "undone" }
+        key(KeyEvent.KEYCODE_A, ctrl); key(KeyEvent.KEYCODE_FORWARD_DEL); idle(900); check(l.bookmarks.isEmpty() && l.folders.isEmpty()) { "deleted" }; shotAll("picks-$name-deleted"); rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(l.bookmarks.size == 5 && l.folders.size == 1) { "back" }
+        app.ui.closeAll(); idle(900); app.openLibrary(app.model.focusedTab, 1); idle(1500); val n = app.model.tabs.size
+        val w = text("Weather").center; touch(0, w.x, w.y); idle(900); touch(1, w.x, w.y); idle(600); click("Ferry"); shotAll("picks-$name-history"); tap("Open in new tabs"); idle(900); check(app.model.tabs.size == n + 2 && app.model.focusedTab.title == "A test page") { "behind" }
+        app.ui.closeAll(); idle(900); app.openLibrary(app.model.focusedTab, 1); idle(1500); val all = l.history.size; key(KeyEvent.KEYCODE_A, ctrl); key(KeyEvent.KEYCODE_FORWARD_DEL); idle(600); check(l.history.isEmpty()) { "history" }; rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(l.history.size == all) { "back again" }
+        app.ui.closeAll(); idle(600)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun picksTablet() = picks("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun picksPhone() = picks("phone")
+
+    /** A tab opened behind comes into view in a full strip, at its end or right beside the one that's open. */
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun stripFollows() {
+        start(false); page(); val m = app.model; for (i in 1..16) m.newTab(secure = false, url = "https://t$i.test/").title = "Tab $i"
+        idle(1500); m.selectTab(m.tabs[1].id, m.focusedPane); idle(1500); shot("strip-before")
+        fun seen(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes().map { it.boundsInRoot }.any { it.width > 20 && it.top < 60 && it.right < 1230 }
+        check(seen("Tab 1") && !seen("Tab 16")) { "a full strip, at its start" }
+        m.newTab(secure = false, url = "https://new.test/", show = false, opener = m.focusedTab.id).title = "From a link"; idle(1500); shot("strip-end"); check(seen("From a link") && m.focusedTab.title == "Tab 1") { "at the end" }
+        // A copy goes right after its own tab, which is out of view now.
+        m.duplicateTab(m.tabs[2].id); m.focusedTab.title = "The copy"; idle(1500); shot("strip-beside"); check(seen("The copy")) { "beside it" }
+        // With nothing new, scrolling away stays as it is.
+        val w = m.focusedTab; w.title = "Still the copy"; idle(900); check(seen("Still the copy"))
+    }
+
+    /** A note that hangs on a part of a page: picking the part, writing it, the list, and what the page is told. */
+    private fun pins(name: String) {
+        start(false); page(); val s = app.settings; s.update { showHelp = true; barButtons = listOf("notes", "reload") }; val tab = app.model.focusedTab; val book = app.notes
+        val picking = NotePins::class.java.getDeclaredField("picking\$delegate").apply { isAccessible = true }.get(app.pins) as androidx.compose.runtime.MutableState<NotePins.Picking?>
+        fun part(id: String? = null, field: Boolean = true) { picking.value = NotePins.Picking(tab, id, tab.url); idle(900) }
+        val word = """{"k":"part","tag":"input","id":"email","label":"Email address","css":"#email","field":true,"wider":true,"back":false}"""
+        for (mode in 1..2) { s.update { themeMode = mode }; part(); shot("pins-$name-pick-$mode"); check(has("Tap a part of the page")) { "asks" }; app.pins.onPart(tab, word); idle(600); shot("pins-$name-part-$mode"); check(has("Email address") && has("Pin")) { "has it" }; if (mode == 1) { key(KeyEvent.KEYCODE_ESCAPE); idle(600); check(app.pins.picking == null && !has("Email address")) { "Esc" } } }
+        click("Pin"); idle(1200); shotAll("pins-$name-editor"); check(app.pins.picking == null && box() != null && has("Email address") && has("This page")) { "written for it" }
+        type("me@example.com"); click("This page"); idle(600); tap("Back"); idle(900); shotAll("pins-$name-list"); val n = book.list.single(); check(n.pin?.label == "Email address" && n.pin!!.all && n.pin!!.field && n.site == "a.test" && n.body.text == "me@example.com") { "$n" }
+        // What the page is told, in the colours of the theme, and nothing with the eye off.
+        val told = JSONObject(app.pins.forPage("https://www.a.test/other", 1280)!!); check(told.getString("k") == "pins" && told.getJSONArray("list").getJSONObject(0).let { it.getString("id") == n.id && it.getJSONArray("runs").getJSONObject(0).getString("t") == "me@example.com" } && told.getJSONObject("look").getString("b").length == 7) { "$told" }
+        check(app.pins.forPage("https://b.test/", 1280) == null) { "another site" }; tap("Hide pinned notes on pages"); check(!s.notesOnPages && app.pins.forPage("https://a.test/", 1280) == null) { "hidden" }; tap("Show pinned notes on pages")
+        tap("More"); shotAll("pins-$name-menu"); check(has("Show on the page") && has("Unpin") && has("Pin somewhere else")) { "menu" }; click("Unpin"); idle(600); check(book.list.single().pin == null) { "unpinned" }; rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(book.list.single().pin != null) { "back" }
+        // From the page: moved, folded up, opened, and gone with a way back.
+        app.pins.onPage(mapOf("note" to n.id, "do" to "move", "dx" to 12, "dy" to -30)); app.pins.onPage(mapOf("note" to n.id, "do" to "small", "on" to true)); book.list.single().pin!!.let { check(it.dx == 12 && it.dy == -30 && it.small) { "$it" } }
+        app.ui.closeAll(); idle(900); app.pins.onPage(mapOf("note" to n.id, "do" to "edit")); idle(1200); check(box()?.now?.text == "me@example.com") { "edit" }; app.ui.closeAll(); idle(900); check(book.list.single().pin?.dx == 12) { "the editor leaves it where it hangs" }
+        app.pins.onPage(mapOf("note" to n.id, "do" to "remove")); idle(600); shot("pins-$name-removed"); check(book.list.isEmpty() && has("Undo")) { "gone" }; rule.runOnUiThread { app.ui.notice!!.actions.single().second() }; idle(600); check(book.list.size == 1)
+        // Another note, hung there instead; and another tab ends the picking.
+        book.put(com.zr.securify.data.Note("g", "", com.zr.securify.data.NoteText.of("General"), 5, 5)); part("g"); app.pins.onPart(tab, word.replace("}", ",\"secret\":true}")); idle(300); click("Pin"); idle(900); shot("pins-$name-secret"); check(book.note("g")!!.let { it.site == "a.test" && it.pin != null } && has("Notes aren't locked")) { "hung, and told" }
+        part(); app.model.newTab(secure = false, url = "https://b.test/"); idle(900); check(app.pins.picking == null) { "another tab" }
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun pinsTablet() = pins("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun pinsPhone() = pins("phone")
 
     private fun box(): NoteBox? { val g = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)!!
         @Suppress("UNCHECKED_CAST") val all = g.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<android.view.View>
@@ -742,7 +866,9 @@ class ScreensTestSides : ScreensBase() {
             hover(listOf(spot("c").center, o(900f, 300f), o(300f, 420f)), "carry-$look-out"); check(ids().toSet() == setOf("b-bar", "a-bar", "c-float")) { "${ids()}" }; shot("carry-$look-floats", 1200)
             val w = app.toolWidgets.first { it.id == "c" }; check(w.x == 0f && w.y in 0.2f..0.8f) { "${w.x} ${w.y}" }
             val face = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("floating-c")).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.center ?: o(60f, 420f)
-            hover(listOf(face, o(500f, 200f), spot("a").center), "carry-$look-back"); check(ids().toSet() == setOf("b-bar", "a-bar", "c-bar")) { "${ids()} from $face" }; shot("carry-$look-in", 900)
+            hover(listOf(face, o(500f, 200f)), "carry-$look-hint") { check(has("Drag it onto the tab bar to put it back")) { "hint" } }
+            val now = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("floating-c")).fetchSemanticsNodes().first().boundsInRoot.center
+            hover(listOf(now, o(500f, 200f), spot("a").center), "carry-$look-back") { check(has("Let go to put it in the tab bar")) { "over it" } }; check(ids().toSet() == setOf("b-bar", "a-bar", "c-bar")) { "${ids()} from $face" }; shot("carry-$look-in", 900)
         }
     }
 
@@ -2089,6 +2215,28 @@ class ScreensTestDownloads : ScreensBase() {
     private fun texts(t: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(t)).fetchSemanticsNodes()
     private var downAt = 0L
     private fun touch(what: Int, x: Float, y: Float) { val now = android.os.SystemClock.uptimeMillis(); if (what == 0) downAt = now; app.activity.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(downAt, now, what, x, y, 0)); idle(16) }
+
+    /** Pictures that are in a folder more than once: exact ones ticked, ones that look alike not, and only the ticked go. */
+    private fun copies(name: String) {
+        ready(); val lake = File(spot, "Lake.jpg").readBytes(); File(spot, "Lake (1).jpg").writeBytes(lake); File(spot, "Lake - Copy.jpg").writeBytes(lake); File(spot, "Recipes/Lake.jpg").writeBytes(lake)
+        // The same picture, smaller.
+        val b = android.graphics.BitmapFactory.decodeByteArray(lake, 0, lake.size); File(spot, "Lake small.jpg").outputStream().use { Bitmap.createScaledBitmap(b, 200, 190, true).compress(Bitmap.CompressFormat.JPEG, 70, it) }
+        app.openDownloads(); until("listed") { texts("Garden").isNotEmpty() }; idle(1500)
+        fun click(t: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText(t) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(600) }
+        fun tile(t: String) { rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(t, substring = true) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(600) }
+        rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("More")).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].let { a -> rule.runOnUiThread { a.action!!.invoke() } }; idle(900); shotAll("copies-$name-menu"); click("Find duplicate pictures")
+        for (mode in 1..2) { app.settings.update { themeMode = mode }; until("found") { texts("3 the same").isNotEmpty() }; idle(900); shotAll("copies-$name-found-$mode") }
+        check(texts("Goes").size == 2 && texts("Stays").size == 1) { "one stays" }
+        // The one that stays can't be ticked as well.
+        tile("Lake.jpg, stays"); check(texts("Goes").size == 2) { "one of each stays" }
+        click("Look alike too"); until("alike") { texts("4 look alike").isNotEmpty() }; idle(900); shotAll("copies-$name-alike"); check(texts("Goes").size == 2 && texts("Stays").size == 2) { "only ticked when they're the same" }
+        click("Folders inside too"); until("deep") { texts("5 look alike").isNotEmpty() }; idle(900); shotAll("copies-$name-deep"); click("Folders inside too"); click("Look alike too"); until("again") { texts("3 the same").isNotEmpty() }
+        rule.runOnUiThread { rule.onAllNodes(androidx.compose.ui.test.hasText("Delete 2", substring = true) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().last().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }; idle(900); shotAll("copies-$name-sure"); check(File(spot, "Lake (1).jpg").exists()) { "asks first" }
+        click("Delete"); until("deleted") { !File(spot, "Lake (1).jpg").exists() && !File(spot, "Lake - Copy.jpg").exists() }; idle(900); shotAll("copies-$name-done"); check(File(spot, "Lake.jpg").exists() && File(spot, "Lake small.jpg").exists() && File(spot, "Recipes/Lake.jpg").exists() && texts("Duplicate pictures").isEmpty()) { "only those two" }
+        app.ui.closeAll(); idle(600)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun copiesTablet() = copies("tablet")
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h880dp-port-xhdpi") fun copiesPhone() = copies("phone")
 
     /** Everything that can be done with folders, on a phone's storage that isn't the app's own. */
     @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi") fun folders() {
